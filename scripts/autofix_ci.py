@@ -557,9 +557,15 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
         if not mine or any(f"HEAD is now at {sha7}" not in job_log(j["id"]) for j in mine):
             out.update(inconclusive=True, reasons=["the run did not test the pushed commit"])
             return out
-    # Where it ran: the failed job's runner labels, or (Crusoe and its ARC fallback) the same GPU.
+    # Where it ran: the failed job's GPU (a scheduled job on Crusoe re-runs on ARC when dispatched
+    # on a branch), or (Crusoe and its ARC fallback) the recipe's GPU.
     gpu = recipe.get("gpu") or ""
     want_labels = {job_family(j["job_name"]): sorted(j.get("labels") or []) for j in plan["jobs"]}
+
+    def same_runner(got: list, want: list) -> bool:
+        return (len(got) == len(want) and all(any(_same_gpu(x, y) for y in want) for x in got)
+                and all(any(_same_gpu(x, y) for x in got) for y in want))
+
     for fam in families:
         got = [j for j in mine if job_family(j["name"]) == fam]
         if not got:
@@ -567,7 +573,7 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
         elif gpu:
             if any(not any(gpu in label for label in j.get("labels") or []) for j in got):
                 out["reasons"].append(f"`{fam.split('|')[0]}` ran on {got[0].get('labels')}, not a {gpu} runner")
-        elif want_labels.get(fam) and any(sorted(j.get("labels") or []) != want_labels[fam] for j in got):
+        elif want_labels.get(fam) and any(not same_runner(j.get("labels") or [], want_labels[fam]) for j in got):
             out["reasons"].append(f"`{fam.split('|')[0]}` ran on {got[0].get('labels')}, not {want_labels[fam]}")
     fix_kind = rec["fix"]["fix_kind"]
     before: dict[tuple, str] = {}
