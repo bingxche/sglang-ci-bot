@@ -1041,6 +1041,21 @@ class VerifyRunTest(unittest.TestCase):
         v = autofix.verify_run(self.PLAN, {**self.REC, "head_sha": "other"}, self.RUN, self.jobs(), lambda _: PASSED_LOG)
         self.assertFalse(v["ok"])
 
+    def test_a_crusoe_failure_passes_on_arc_with_the_same_gpu(self):
+        # R551: the scheduled 8-GPU job failed on Crusoe; the branch dispatch ran on ARC's MI35x pool.
+        name = "base-c-test-large-8-gpu-amd-mi35x (rocm10, {}, 0)"
+        plan = {**self.PLAN,
+                "jobs": [{**self.PLAN["jobs"][0], "job_name": name.format("linux-sglang-mi35x-spur"),
+                          "labels": ["linux-sglang-mi35x-spur"]}],
+                "recipe": {**self.PLAN["recipe"], "families": [af_ci.job_family(name.format("x"))]}}
+        arc = name.format("linux-mi35x-gpu-8")
+        v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(name=arc, labels=("linux-mi35x-gpu-8",)),
+                               lambda _: PASSED_LOG)
+        self.assertTrue(v["ok"], v["reasons"])
+        v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(name=arc, labels=("linux-mi300-8gpu-sglang",)),
+                               lambda _: PASSED_LOG)
+        self.assertIn("ran on", " ".join(v["reasons"]))
+
     def test_a_partition_that_died_early_does_not_hide_the_pass(self):
         jobs = [{"id": 11, "name": SMALL.replace(", 3)", ", 0)"), "status": "completed",
                  "labels": ["linux-mi300-1gpu-sglang"], "html_url": "https://j/11"}] + self.jobs()
