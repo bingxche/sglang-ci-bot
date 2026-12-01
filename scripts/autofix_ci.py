@@ -160,9 +160,10 @@ def mono_recipe(j: JobName, text: str) -> tuple[Recipe | None, str]:
     Each model is its own dispatch: two models would hold both CI nodes. The Saturday
     ``weekly (<model>)`` job runs every benchmark (up to a day) and is left to people.
 
-    The workflow must take ``tier``: the change that added it also gave a run from a branch its
-    own concurrency group. Before it, a dispatch shared the nightly's group, whose one pending
-    slot a newer run takes: it would cancel a scheduled nightly waiting there, or be cancelled."""
+    The workflow must take ``tier``: the change that added it (sgl-amd-mono#232) also gave a run
+    from a branch its own concurrency group. Before it, a dispatch shared the nightly's group,
+    whose one pending slot a newer run takes: it would cancel a scheduled nightly waiting there,
+    or be cancelled."""
     if j.base != "nightly" or len(j.params) != 1:
         return None, f"`{j.base}` is not a nightly model job"
     if "workflow_dispatch:" not in text or not re.search(r"^\s+models:\s*$", text, re.M):
