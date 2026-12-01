@@ -1,6 +1,7 @@
 """ci-autofix's GitHub and git access: reads with any token, writes (push,
 dispatch, draft PR, branch deletion) only with ``AUTOFIX_TOKEN`` and only on
-``BRANCH_PREFIX`` branches (``check_branch()``)."""
+``BRANCH_PREFIX`` branches (``check_branch()``). A ``GitHub`` is one repo's;
+``for_repo()`` gives another's (sgl-amd-mono's nightly is fixed there)."""
 
 import base64
 import collections
@@ -17,7 +18,6 @@ from pathlib import Path
 import requests
 
 from autofix_config import (
-    API,
     ARTIFACT_NAME_RE,
     AUTOFIX_LOGIN,
     BRANCH_PREFIX,
@@ -36,6 +36,7 @@ from utils import (
     get_run_jobs,
     gh_get,
     gh_headers,
+    workflow_repo,
 )
 
 # Reads that hang would hold the hourly job (and every tick queued behind it).
@@ -43,22 +44,35 @@ TIMEOUT = 60
 
 
 class GitHub:
-    """sglang reads (amd-bot's token) and writes (``AUTOFIX_TOKEN``); tests swap in a fake."""
+    """One repo's reads (amd-bot's token) and writes (``AUTOFIX_TOKEN``); tests swap in a fake.
+    Methods that take a workflow accept its monitored name (``sgl-project/sgl-amd-mono/nightly-amd.yml``)."""
 
-    def __init__(self, token: str, write_token: str = ""):
+    def __init__(self, token: str, write_token: str = "", repo: str = REPO):
         self.token = token
         self.write_token = write_token
+        self.repo = repo
+        self.api = f"https://api.github.com/repos/{repo}"
+        self._others: dict[str, "GitHub"] = {}
         self._runs: dict[int, dict] = {}
         self._jobs: dict[int, list[dict]] = {}
         self._logs: dict[int, str] = {}
         self._scheduled: dict[tuple, list[dict]] = {}
         self._files: dict[int, list[dict]] = {}
         self._artifacts: dict[tuple, dict[str, str]] = {}
-        self._dispatched: set[str] = set()  # workflows this process dispatched on main
+        self._dispatched: set[str] = set()  # workflows this process dispatched
+
+    def at(self, repo: str) -> "GitHub":
+        """The same tokens, for *repo*."""
+        if repo == self.repo:
+            return self
+        if repo not in self._others:
+            self._others[repo] = GitHub(self.token, self.write_token, repo)
+        return self._others[repo]
 
     # reads ---------------------------------------------------------------
     def _get(self, endpoint: str, **params):
-        resp = gh_get(f"{API}/{endpoint}", headers=gh_headers(self.token), params=params or None, timeout=TIMEOUT)
+        resp = gh_get(f"{self.api}/{endpoint}", headers=gh_headers(self.token), params=params or None,
+                      timeout=TIMEOUT)
         if resp.status_code in (404, 422):
             return None
         resp.raise_for_status()
@@ -71,14 +85,14 @@ class GitHub:
 
     def jobs(self, run_id: int, fresh: bool = False) -> list[dict]:
         if fresh or run_id not in self._jobs:
-            self._jobs[run_id] = get_run_jobs(self.token, run_id)
+            self._jobs[run_id] = get_run_jobs(self.token, run_id, self.repo)
         return self._jobs[run_id]
 
     def job_log(self, job_id: int) -> str:
         """A job's log; a failed download (``LOG_UNAVAILABLE``) is not kept, so a later call tries again."""
         if job_id in self._logs:
             return self._logs[job_id]
-        text = download_job_logs(self.token, job_id)
+        text = download_job_logs(self.token, job_id, self.repo)
         if not text.startswith(LOG_UNAVAILABLE):
             self._logs[job_id] = text
         return text
@@ -90,14 +104,14 @@ class GitHub:
         key = (workflow, running)
         if key not in self._scheduled:
             status = {} if running else {"status": "completed"}
-            data = self._get(f"actions/workflows/{workflow}/runs", event="schedule", branch="main",
+            data = self._get(f"actions/workflows/{workflow_repo(workflow)[1]}/runs", event="schedule", branch="main",
                              per_page=30, **status) or {}
             self._scheduled[key] = data.get("workflow_runs") or []
         return self._scheduled[key]
 
     def search_prs(self, query: str) -> list[dict]:
         resp = gh_get("https://api.github.com/search/issues", headers=gh_headers(self.token),
-                      params={"q": f"repo:{REPO} is:pr {query}", "per_page": 50}, timeout=TIMEOUT)
+                      params={"q": f"repo:{self.repo} is:pr {query}", "per_page": 50}, timeout=TIMEOUT)
         if resp.status_code == 422:
             return []
         resp.raise_for_status()
@@ -118,7 +132,7 @@ class GitHub:
 
     def pr_files(self, number: int) -> list[dict]:
         if number not in self._files:
-            self._files[number] = get_pr_changed_files(self.token, number)
+            self._files[number] = get_pr_changed_files(self.token, number, self.repo)
         return self._files[number]
 
     def commits_touching(self, path: str, since: str) -> list[dict]:
@@ -133,10 +147,10 @@ class GitHub:
         return data.get("commits") or []
 
     def pr_diff(self, number: int) -> str:
-        return get_pr_diff(self.token, number)
+        return get_pr_diff(self.token, number, self.repo)
 
     def branch_runs(self, workflow: str, branch: str) -> list[dict]:
-        data = self._get(f"actions/workflows/{workflow}/runs", branch=branch,
+        data = self._get(f"actions/workflows/{workflow_repo(workflow)[1]}/runs", branch=branch,
                          event="workflow_dispatch", per_page=20) or {}
         return data.get("workflow_runs") or []
 
@@ -186,21 +200,31 @@ class GitHub:
         counts too, since GitHub may not list it yet."""
         if workflow in self._dispatched:
             return True
-        data = self._get(f"actions/workflows/{workflow}/runs", event="workflow_dispatch", per_page=10) or {}
-        return any(r.get("status") in ("queued", "in_progress", "waiting", "pending", "requested")
-                   for r in data.get("workflow_runs") or [])
+        data = self._get(f"actions/workflows/{workflow_repo(workflow)[1]}/runs", event="workflow_dispatch",
+                         per_page=10) or {}
+        return any(r.get("status") in _ACTIVE for r in data.get("workflow_runs") or [])
+
+    def workflow_busy(self, workflow: str) -> bool:
+        """Whether any run of *workflow* is queued or running, scheduled or dispatched. For a
+        workflow with one concurrency group that does not cancel in progress (sgl-amd-mono's
+        nightly): a run dispatched behind another waits as the group's pending run, and GitHub
+        cancels a pending run when a newer one arrives, ours or the next scheduled one."""
+        if workflow in self._dispatched:
+            return True
+        data = self._get(f"actions/workflows/{workflow_repo(workflow)[1]}/runs", per_page=20) or {}
+        return any(r.get("status") in _ACTIVE for r in data.get("workflow_runs") or [])
 
     def pr_for_branch(self, branch: str, sha: str) -> dict | None:
         """The PR already opened from *branch* at commit *sha* (a tick that died after opening it);
         an older PR from a branch of the same name does not count."""
-        prs = self._get("pulls", head=f"{REPO.split('/')[0]}:{branch}", state="all", per_page=10) or []
+        prs = self._get("pulls", head=f"{self.repo.split('/')[0]}:{branch}", state="all", per_page=10) or []
         return next((p for p in prs if (p.get("head") or {}).get("sha") == sha), None)
 
     # writes (AUTOFIX_TOKEN) ------------------------------------------------
     def _write(self, method: str, path: str, **kwargs) -> requests.Response:
         if not self.write_token:
             raise RuntimeError("AUTOFIX_TOKEN is not set")
-        resp = requests.request(method, f"{API}/{path}", headers=gh_headers(self.write_token),
+        resp = requests.request(method, f"{self.api}/{path}", headers=gh_headers(self.write_token),
                                 timeout=60, **kwargs)
         resp.raise_for_status()
         return resp
@@ -224,9 +248,9 @@ class GitHub:
             if ref != "main" or not recipe.get("ref_input") or not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
                 raise RuntimeError(f"refusing to dispatch on {ref!r} without the autofix commit as an input")
             inputs[recipe["ref_input"]] = sha
-        self._write("POST", f"actions/workflows/{recipe['workflow']}/dispatches", json={"ref": ref, "inputs": inputs})
-        if ref != branch:
-            self._dispatched.add(recipe["workflow"])
+        self._write("POST", f"actions/workflows/{workflow_repo(recipe['workflow'])[1]}/dispatches",
+                    json={"ref": ref, "inputs": inputs})
+        self._dispatched.add(recipe["workflow"])
 
     def create_draft_pr(self, title: str, body: str, branch: str) -> dict:
         check_branch(branch)
@@ -241,12 +265,19 @@ class GitHub:
 
     def delete_branch(self, branch: str) -> None:
         check_branch(branch)
-        resp = requests.delete(f"{API}/git/refs/heads/{branch}", headers=gh_headers(self.write_token), timeout=60)
+        resp = requests.delete(f"{self.api}/git/refs/heads/{branch}", headers=gh_headers(self.write_token),
+                               timeout=60)
         if resp.status_code not in (204, 404, 422):
             resp.raise_for_status()
 
 
 LOG_UNAVAILABLE = "[Failed to fetch logs"  # how download_job_logs() reports a failed download
+_ACTIVE = ("queued", "in_progress", "waiting", "pending", "requested")
+
+
+def for_repo(gh: GitHub, repo: str) -> GitHub:
+    """*gh* for *repo*: sglang's is *gh* itself."""
+    return gh if repo == REPO else gh.at(repo)
 
 
 def _tail(stream, size: int) -> tuple[bytes, bytes]:
@@ -331,11 +362,11 @@ def clean_git_env(home: Path) -> dict:
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
 
 
-def clean_checkout(repo: Path, sha: str, env: dict) -> None:
-    """A fresh clone holding only *sha*, for the publish job."""
+def clean_checkout(repo: Path, sha: str, env: dict, source: str = REPO) -> None:
+    """A fresh clone of *source* holding only *sha*, for the publish job."""
     repo.mkdir(parents=True)
     git(repo, "init", "-q", env=env)
-    git(repo, "fetch", "-q", "--depth", "1", f"https://github.com/{REPO}.git", sha, timeout=900, env=env)
+    git(repo, "fetch", "-q", "--depth", "1", f"https://github.com/{source}.git", sha, timeout=900, env=env)
     git(repo, "-c", "core.hooksPath=/dev/null", "checkout", "-q", "--detach", "FETCH_HEAD", env=env)
 
 
@@ -351,7 +382,7 @@ def push_branch(wt: Path, branch: str, message: str, gh: GitHub, env: dict | Non
     sha = git(wt, "rev-parse", "HEAD", env=env).strip()
     auth = base64.b64encode(f"x-access-token:{gh.write_token}".encode()).decode()
     git(wt, "-c", "core.hooksPath=/dev/null", "-c", f"http.https://github.com/.extraheader=AUTHORIZATION: basic {auth}",
-        "push", "--no-verify", "--force", f"https://github.com/{REPO}.git", f"HEAD:refs/heads/{branch}",
+        "push", "--no-verify", "--force", f"https://github.com/{gh.repo}.git", f"HEAD:refs/heads/{branch}",
         timeout=600, env=env)
     return sha
 

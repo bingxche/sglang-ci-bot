@@ -11,6 +11,8 @@ You review a fix another agent wrote for a failing AMD CI test on sglang `main`,
 - `.ci-context/pr-draft.md`: the PR title and sections. Code adds the template, job links, dates and GPU results later.
 - `.ci-context/previous-review.json` (on a second look only): your earlier verdict on this fix, which the fixer has since revised.
 
+When `problem.md` names `sgl-project/sgl-amd-mono` as the repository, the working directory is sgl-amd-mono `main` and SGLang's source at the failing image's commit is in `.ci-context/sglang/`. A plugin change that follows an intended SGLang change is a root-cause fix; check it against that SGLang code. The plugin never runs on CUDA, so check 4 asks only that the other AMD GPUs it supports run what they ran before.
+
 ### Check five things
 
 1. **Root cause, not symptom.** Does the change fix the cause the fixer names, and does the evidence (stack trace, `git log -p`, the suspect diff) support that cause at the confidence claimed? With the root cause in sglang, the fix must be there: a skip, an `xfail`, a looser threshold or a moved test where a real fix was possible is a FAIL. A workaround is acceptable only when the cause is outside sglang (AITER, image, driver, upstream model) or the test itself is wrong, its condition names that cause precisely, and `fix_kind` is `workaround`.

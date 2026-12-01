@@ -5,8 +5,8 @@
 of the last N days, how many have a dispatch recipe (``autofix_ci.recipe_for()``),
 and which do not.
 
-``prs`` (D0–D4): every draft PR the bot opened on sgl-project/sglang, and
-the autofix state on the daily issues:
+``prs`` (D0–D4): every draft PR the bot opened on sgl-project/sglang (and
+sgl-amd-mono, ``FIX_REPOS``), and the autofix state on the daily issues:
   - D0: no hour started more than ``AUTOFIX_MAX_PER_HOUR`` problems, and
     every waiting problem got a queue notice;
   - D1: a dispatched run on a commit of the PR, of the same workflow and
@@ -41,7 +41,7 @@ import autofix_pr as af_pr  # noqa: E402
 import autofix_state as af_state  # noqa: E402
 from daily_cross_workflow_summary import collect_workflow_analyses  # noqa: E402
 from monitor_ci import MONITORED_WORKFLOWS, get_issue_comments  # noqa: E402
-from utils import SGLANG_REPO_PATH, gh_get, gh_headers  # noqa: E402
+from utils import REPO, SGLANG_REPO_PATH, gh_get, gh_headers, workflow_repo  # noqa: E402
 
 log = logging.getLogger("autofix-audit")
 
@@ -112,8 +112,11 @@ def cmd_recipes(args, token: str) -> int:
     now = datetime.now(timezone.utc)
     sglang = Path(args.sglang)
     ref = args.ref
+    other_repos = af_ci.workflow_yaml_at("origin/main")  # sgl-amd-mono's, from its clone
 
     def workflow_yaml(workflow: str) -> str | None:
+        if workflow_repo(workflow)[0] != REPO:
+            return other_repos(workflow)
         r = subprocess.run(["git", "show", f"{ref}:.github/workflows/{workflow}"], cwd=sglang,
                            capture_output=True, text=True, encoding="utf-8")
         return r.stdout if r.returncode == 0 else None
@@ -263,17 +266,23 @@ def cmd_prs(args, token: str) -> int:
     violations += audit_states(states, args.max_per_hour)
 
     template_path = Path(args.sglang) / ".github" / "pull_request_template.md"
-    template = template_path.read_text(encoding="utf-8") if template_path.exists() else ""
-    label_exists = gh._get("labels/workaround") is not None
-    prs = gh.search_prs(f'in:body "amd-bot-autofix:" author:{args.author}')
-    for item in prs:
-        pr = gh.pull(item["number"])
-        if not pr or not af_pr.PR_MARKER_RE.search(pr.get("body") or ""):
-            continue
-        files = gh.pr_files(pr["number"])
-        data = pr_data(pr.get("body") or "")
-        violations += audit_pr_text(pr, files, template, label_exists, data.get("fix_kind") or "root-cause")
-        violations += audit_pr_runs(pr, data, gh)
+    sglang_template = template_path.read_text(encoding="utf-8") if template_path.exists() else ""
+    prs = []
+    for repo in af_config.FIX_REPOS:
+        rgh = af_github.for_repo(gh, repo)
+        # Another repo's template is not at hand here; its sections are not checked.
+        template = sglang_template if rgh is gh else ""
+        label_exists = rgh._get("labels/workaround") is not None
+        found = rgh.search_prs(f'in:body "amd-bot-autofix:" author:{args.author}')
+        prs += found
+        for item in found:
+            pr = rgh.pull(item["number"])
+            if not pr or not af_pr.PR_MARKER_RE.search(pr.get("body") or ""):
+                continue
+            files = rgh.pr_files(pr["number"])
+            data = pr_data(pr.get("body") or "")
+            violations += audit_pr_text(pr, files, template, label_exists, data.get("fix_kind") or "root-cause")
+            violations += audit_pr_runs(pr, data, rgh)
 
     print(f"# Autofix audit: {len(prs)} bot PR(s), {len(states)} day(s) of state\n")
     print("\n".join(f"- {v}" for v in violations) if violations else "No violations.")

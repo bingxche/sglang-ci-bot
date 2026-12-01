@@ -13,7 +13,7 @@ from autofix_ci import job_family
 from autofix_config import FIX_PR_STALE_HOURS, MAX_BODY_WORDS
 from autofix_github import GitHub
 from autofix_state import hidden_json
-from utils import SGLANG_REPO_PATH
+from utils import REPO, SGLANG_REPO_PATH, ensure_source_repo
 
 log = logging.getLogger("autofix")
 
@@ -21,7 +21,8 @@ log = logging.getLogger("autofix")
 PR_MARKER = "<!-- amd-bot-autofix: {problem} -->"
 PR_DATA_PREFIX = "<!-- amd-bot-autofix-data:v1 "
 PR_MARKER_RE = re.compile(r"<!-- amd-bot-autofix: (R\d+) -->")
-FORBIDDEN_PATHS = (re.compile(r"^docker/"), re.compile(r"^python/pyproject[^/]*\.toml$"),
+# sglang's version pins are in python/pyproject*.toml, sgl-amd-mono's SGLang pin in pyproject.toml.
+FORBIDDEN_PATHS = (re.compile(r"^docker/"), re.compile(r"^(?:python/)?pyproject[^/]*\.toml$"),
                    re.compile(r"(^|/)CODEOWNERS$"))
 TEST_PATH_RE = re.compile(r"(^|/)tests?/|(^|/)test_[^/]*\.py$")
 _SKIP_RE = re.compile(
@@ -260,7 +261,8 @@ def render_pr_body(template: str, plan: dict, fix: dict, verification: dict, che
     if section in filled:
         out += ["", filled[section]]
     recipe = plan["recipe"]
-    data = {"problem": plan["id"], "fix_kind": fix["fix_kind"], "workflow": recipe["workflow"],
+    data = {"problem": plan["id"], "repo": plan.get("repo") or REPO, "fix_kind": fix["fix_kind"],
+            "workflow": recipe["workflow"],
             "families": recipe["families"], "ref_input": recipe.get("ref_input", ""),
             "gpu": recipe.get("gpu", ""), "tests": plan["tests"], "run_id": verification.get("run_id"),
             "head_sha": head_sha, "review": checks.get("review", ""),
@@ -313,6 +315,7 @@ def open_pr(plan: dict, rec: dict, verification: dict, gh: GitHub, template: str
     return pr
 
 
-def pr_template() -> str:
-    path = SGLANG_REPO_PATH / ".github" / "pull_request_template.md"
-    return path.read_text(encoding="utf-8")
+def pr_template(repo: str = REPO) -> str:
+    """*repo*'s PR template, from its clone (sglang's is made by ``ensure_sglang_repo()``)."""
+    root = SGLANG_REPO_PATH if repo == REPO else ensure_source_repo(repo)
+    return (root / ".github" / "pull_request_template.md").read_text(encoding="utf-8")

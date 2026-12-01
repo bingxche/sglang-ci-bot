@@ -24,21 +24,24 @@ from autofix_ci import (
     is_perf,
     job_family,
     job_label,
+    log_value,
     ran_first,
     recipe_for,
     run_history,
     same_job,
 )
 from autofix_config import (
+    AGGREGATOR_JOBS,
     AUTOFIX_WORKFLOWS,
     BRANCH_PREFIX,
+    CHEAPEST_TARGETS,
     FIX_PR_STALE_HOURS,
     HISTORY_RUNS,
     HISTORY_SCAN,
     NOT_FIXED,
     SPUR_GPU,
 )
-from autofix_github import GitHub
+from autofix_github import GitHub, for_repo
 from autofix_pr import PR_MARKER
 from daily_cross_workflow_summary import (
     _cluster_ids,
@@ -48,7 +51,7 @@ from daily_cross_workflow_summary import (
     parse_suspect_prs_comment,
 )
 from failure_tracker import deterministic_rows
-from utils import get_issue
+from utils import REPO, get_issue, workflow_repo
 
 
 def take_for_this_hour(
@@ -68,11 +71,13 @@ def take_for_this_hour(
 
 
 _HEADING_ID_RE = re.compile(r"<!--\s*(R\d+(?:\s*·\s*R\d+)*)\s*-->")
-_FIX_LINK_RE = re.compile(r"\*\*In-flight fix\*\*:\s*✅\s*\[#(\d+)\](?:\(([^)\s]*)\))?")
+# `✅ [#50036](…/sgl-project/sglang/pull/50036)`, or `✅ [sgl-project/sgl-amd-mono#223](…)` for another repo.
+_FIX_LINK_RE = re.compile(r"\*\*In-flight fix\*\*:\s*✅\s*\[(?:([\w.-]+/[\w.-]+))?#(\d+)\](?:\(([^)\s]*)\))?")
 
 
 def problem_sections(summary: str) -> dict[str, dict]:
-    """Per problem ID: its plain-language name and whether the report shows a fix."""
+    """Per problem ID: its plain-language name and whether the report shows a fix: ``fix_ref``
+    is the report's fix PR as ``(repo, number)``; ``fix_pr`` holds it when it is an sglang PR."""
     out: dict[str, dict] = {}
     current: list[str] = []
     # Hidden `<!-- R386 -->` IDs; reports before 2026-11-06 wrote them as visible text. A report
@@ -113,11 +118,15 @@ def problem_sections(summary: str) -> dict[str, dict]:
         if m and len(current) == 1:
             entry = out.setdefault(current[0], {"name": current[0], "fix": False, "fix_pr": None, "named": False,
                                                 "text": []})
+            # A link that is no PR's names no repo ("").
+            url = re.search(r"github\.com/([\w.-]+/[\w.-]+)/pull/", m.group(3) or "")
+            repo = url.group(1) if url else "" if m.group(3) else m.group(1) or REPO
+            entry["fix_ref"] = (repo, int(m.group(2)))
             # A fix in another repo (AITER, Miles) is a fix, but its number is not an sglang PR.
-            if m.group(2) and "github.com/sgl-project/sglang/pull/" not in m.group(2):
+            if repo != REPO:
                 entry["elsewhere"] = True
             else:
-                entry["fix_pr"] = int(m.group(1))
+                entry["fix_pr"] = int(m.group(2))
     return out
 
 
@@ -127,11 +136,16 @@ class Problem:
     name: str
     jobs: list[dict]                 # per-job analyses, with "workflow"
     suspect: dict | None = None
-    fix_pr: int | None = None
+    fix_pr: int | None = None        # the report's fix PR, in the problem's repo
     report_fix: bool = False
-    fix_elsewhere: bool = False      # the report's fix is a PR in another repo (AITER, Miles)
+    fix_elsewhere: bool = False      # the report's fix is a PR in another repo (AITER, Miles, SGLang)
     # The failing tests that are this problem's (``own_tests()``); a job's other failures are not.
     tests: list[tuple[str, str]] = field(default_factory=list)
+
+
+def problem_repo(jobs: list[dict]) -> str:
+    """The repo a fix goes to: that of the jobs in an autofix workflow (sgl-amd-mono's nightly), else sglang."""
+    return next((workflow_repo(j["workflow"])[0] for j in jobs if j["workflow"] in AUTOFIX_WORKFLOWS), REPO)
 
 
 def load_problems(token: str, bot_repo: str, issue_num: int) -> list[Problem]:
@@ -151,11 +165,15 @@ def load_problems(token: str, bot_repo: str, issue_num: int) -> list[Problem]:
             continue
         section = sections.get(pid, {})
         suspect = suspects.get(pid)
+        repo = problem_repo(jobs)
+        # The suspect block's fix PR is in the suspect PR's repo; the report's, in its link's.
+        fixes = [(suspect.get("repo"), suspect["fix_pr"])] if (suspect or {}).get("fix_pr") else []
+        fixes += [tuple(section["fix_ref"])] if section.get("fix_ref") else []
         problems.append(Problem(
             pid, section.get("name") or pid, jobs, suspect,
-            fix_pr=(suspect or {}).get("fix_pr") or section.get("fix_pr"),
+            fix_pr=next((n for r, n in fixes if r == repo), None),
             report_fix=section.get("fix", False),
-            fix_elsewhere=section.get("elsewhere", False),
+            fix_elsewhere=any(r != repo for r, _ in fixes),
             tests=own_tests(jobs, "\n".join(section.get("text") or []),
                             exclusive=all(membership[j["job_id"]] == 1 for j in jobs)),
         ))
@@ -221,9 +239,9 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
     checks puts the cheap ones first; ``find_fix_pr()`` and the history come last."""
     jobs = []
     for ja in p.jobs:
-        if ja["workflow"] not in AUTOFIX_WORKFLOWS:
+        if ja["workflow"] not in AUTOFIX_WORKFLOWS or ja["job_name"] in AGGREGATOR_JOBS.get(ja["workflow"], ()):
             continue
-        run = gh.run(run_id_of(ja["run_url"]))
+        run = for_repo(gh, workflow_repo(ja["workflow"])[0]).run(run_id_of(ja["run_url"]))
         if run.get("event") == "schedule" and run.get("head_branch") == "main":
             jobs.append({**ja, "run": run})
     if not jobs:
@@ -240,7 +258,8 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
     infra = classify_infra(errors)
     # A server an earlier test of the job leaked looks the same: only a job whose first test
     # file failed this way found the GPUs taken before it started.
-    if infra == GPU_MEMORY and not all(ran_first(gh.job_log(j["job_id"]), files) for j in jobs):
+    if infra == GPU_MEMORY and not all(
+            ran_first(for_repo(gh, workflow_repo(j["workflow"])[0]).job_log(j["job_id"]), files) for j in jobs):
         infra = None
     if infra:
         return None, f"infrastructure ({infra})"
@@ -257,12 +276,20 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
             reasons.append(why)
     if not groups:
         return None, "no dispatch recipe: " + "; ".join(dict.fromkeys(reasons))
-    # One dispatch per attempt: the group with the most failed jobs, and it must cover every test.
-    group = max(groups.values(), key=len)
+    # One dispatch per attempt, and it must cover every test: the group whose jobs failed the most of
+    # them, then the cheapest, then the one with the most failed jobs. sgl-amd-mono's model jobs all
+    # run the unit tests, each its own dispatch, and some analyses name fewer of the failures than
+    # others; its `common` job runs little else (minutes, where a model's runs for hours).
+    def covers(g: list) -> set:
+        return {t for t in problem_tests([j for _, j in g]) if t in own}
+    group = max(groups.values(), key=lambda g: (len(covers(g)), g[0][0].target in CHEAPEST_TARGETS, len(g)))
     group_jobs = [j for _, j in group]
-    covered = {t for t in problem_tests(group_jobs) if t in own}
+    covered = covers(group)
     if set(tests) - covered:
         return None, "its tests failed in jobs no single dispatch can re-run"
+    # From here on, the repo of the dispatch: where the history, the fix PRs and the fix are.
+    repo = workflow_repo(group_jobs[0]["workflow"])[0]
+    gh = for_repo(gh, repo)
 
     if p.fix_elsewhere:
         return None, "the report shows a fix in another repo"
@@ -314,20 +341,25 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
                           + ("opened after the test last passed" if passed_at else "and no passing run is known"))
         stalled.append(p.fix_pr)
     since = (first_fail or {}).get("at") or (now - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    fix = find_fix_pr(gh, tests, since, exclude={(p.suspect or {}).get("pr")})
+    fix = find_fix_pr(gh, tests, since, exclude=suspect_in(p.suspect, repo))
     if fix:
         return None, f"fix PR #{fix} names the test file"
 
     in_group = {j["job_id"] for j in group_jobs}
+    jobs_out = plan_jobs(gh, group_jobs, own)
+    recipes = plan_recipes(group, workflow_yaml)
+    extra = {}
+    if repo != REPO:
+        extra = {"repo": repo, **mono_run_facts(gh, group_jobs, recipes, workflow_yaml)}
     return {
         "id": p.id,
         "name": p.name,
-        "jobs": plan_jobs(gh, group_jobs, own),
+        "jobs": jobs_out,
         "other_jobs": [{k: ja[k] for k in ("job_id", "job_name", "run_url", "workflow")}
                        for ja in p.jobs if ja["job_id"] not in in_group],
         "tests": [list(t) for t in tests],
         "errors": list(dict.fromkeys(errors))[:10],
-        **plan_recipes(group, workflow_yaml),
+        **recipes,
         "first_fail": first_fail,
         "last_pass": last_pass,
         "failing_runs": streak,
@@ -335,7 +367,32 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
         "failed_jobs": len(p.jobs),
         "suspect": p.suspect,
         "stalled_fix_prs": stalled,
+        **extra,
     }, ""
+
+
+def suspect_in(suspect: dict | None, repo: str) -> set:
+    """The suspect PR's number, as a PR of *repo* that ``find_fix_pr()`` must not count."""
+    return {suspect["pr"]} if suspect and suspect.get("repo", REPO) == repo else set()
+
+
+def mono_run_facts(gh: GitHub, jobs: list[dict], recipes: dict, workflow_yaml) -> dict:
+    """What an sgl-amd-mono job log says about the newest failing job, for the re-run and the agent.
+
+    The dispatch pins that job's SGLang image (the nightly otherwise takes the newest), so the
+    re-run tests the fix where it failed; it passes the job's tier too when the workflow has a
+    ``tier`` input (without one, a dispatched model runs every benchmark). ``sglang_ref`` is
+    the image's SGLang commit and date: the fix agent reads SGLang there.
+    """
+    newest = max(jobs, key=lambda j: j["run"]["created_at"])
+    raw = gh.job_log(newest["job_id"])
+    image, tier, sglang = log_value(raw, "image"), log_value(raw, "tier"), log_value(raw, "sglang")
+    text = workflow_yaml(recipes["recipe"]["workflow"]) or ""
+    for name, value in (("image", image), ("tier", tier)):
+        if value and re.search(rf"^\s+{name}:\s*$", text, re.M):
+            recipes["recipe"]["inputs"][name] = value
+    sha, _, date = sglang.partition(" ")
+    return {"image": image, "sglang_ref": {"sha": sha, "date": date} if sha else None}
 
 
 def plan_jobs(gh: GitHub, jobs: list[dict], own: set) -> list[dict]:

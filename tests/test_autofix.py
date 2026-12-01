@@ -446,7 +446,7 @@ class PatchGateTest(unittest.TestCase):
             self.assertEqual(af_pr.gate_patch(d, {"fix_kind": "workaround"}), [], d)
 
     def test_forbidden_paths(self):
-        for path in ("docker/rocm.Dockerfile", "python/pyproject_rocm.toml", ".github/CODEOWNERS"):
+        for path in ("docker/rocm.Dockerfile", "python/pyproject_rocm.toml", "pyproject.toml", ".github/CODEOWNERS"):
             d = self.diff(path, ["a"], ["b"])
             self.assertTrue(any("may not change" in p for p in af_pr.gate_patch(d, self.ROOT_CAUSE)), path)
 
@@ -1151,7 +1151,7 @@ class TickTest(unittest.TestCase):
 
             # The publish job: pushes the patch and dispatches the job.
             pushed = mock.Mock(side_effect=lambda plan, rec, patch, gh: rec.update(
-                head_sha="abc", dispatched_at=NOW.isoformat()))
+                head_sha="abc", dispatched_at=NOW.isoformat()) or True)
             with mock.patch.multiple(autofix, push_and_dispatch=pushed, **common):
                 autofix.publish_phase("t", "o/r", "live", 3, gh, handoff, NOW)
             self.assertEqual(pushed.call_args.args[2], record["patch"])
@@ -1714,6 +1714,265 @@ class BranchGuardTest(unittest.TestCase):
                      lambda: gh.create_draft_pr("t", "b", "michael/fix")):
             with self.assertRaises(RuntimeError):
                 call()
+
+
+MONO = "sgl-project/sgl-amd-mono"
+MONO_WF = utils.MONO_NIGHTLY_WORKFLOW
+MONO_JOB = "nightly (deepseek_v41)"
+MONO_FILE = "test/unit/test_contract.py"
+MONO_FUNC = "test_sglang_provides_what_the_plugin_reads"
+MONO_YAML = """
+on:
+  workflow_dispatch:
+    inputs:
+      weekly:
+      models:
+      image:
+"""
+
+
+def mono_log(unit: str, pinned: str = "FAILED", image: str = "rocm/sgl-dev:v0.5.23-rocm10-mi35x-20261129") -> str:
+    """An sgl-amd-mono nightly job log, shaped like 46359329663's: the pinned release's contract
+    step (the image's mono, not the tested commit), then the tested commit's unit step."""
+    test = f"{MONO_FILE}::{MONO_FUNC}[sgl_amd_mono/minimax_m3/spec.py]"
+    lines = [
+        f"  CI_IMAGE: {image}",
+        '##[group]Run bash harness/scripts/ci/slurm_launch.sh "deepseek_v41" "tests"',
+        "[mono-ci 05:42:21] $ python3 -m pytest -v -rA --junitxml=/ci/out/logs/pinned-contract.xml "
+        f"{MONO_FILE}  (cwd=/sgl-workspace/sgl-amd-mono, log=pinned-contract.log)",
+        f"{test} {pinned} [ 80%]",
+        "[mono-ci 05:49:30] $ python3 -m pytest -v -rA --junitxml=/ci/out/logs/unit.xml test/unit  "
+        "(cwd=/ci/pr, log=unit.log)",
+        f"{test} {unit} [ 12%]",
+        "[mono-ci 05:50:53] exit 1: unit",
+        "Node `crsuse2-m2m-v3-060` · baseline: n/a · SGLang `332d662a9a 2026-11-29 [Refactor] hicache: x (#53495)`",
+    ]
+    return "\n".join(f"2026-11-30T05:42:30.4280204Z {line}" for line in lines)
+
+
+class MonoGitHub(TimelineGitHub):
+    """sgl-amd-mono's runs: ``at()`` must be asked for, and job logs are mono's."""
+
+    def __init__(self, runs, **kw):
+        super().__init__(runs, **kw)
+        self.repo = af_config.REPO
+        self.asked = []
+
+    def at(self, repo):
+        self.asked.append(repo)
+        self.repo = repo
+        return self
+
+    def run(self, run_id, fresh=False):
+        assert self.repo == MONO, "a mono run read through sglang's API"
+        return super().run(run_id)
+
+    def job_log(self, job_id):
+        return mono_log("PASSED" if super().job_log(job_id) is PASSED_LOG else "FAILED")
+
+
+def mono_problem(**kw) -> af_select.Problem:
+    analysis = ("### Failed Tests\n| Test File | Test Function | Error |\n|---|---|---|\n"
+                f"| `{MONO_FILE}` | `{MONO_FUNC}[…/minimax_m3/spec.py]` | no file matches minimax_sparse_backend.py |\n")
+    job = {"job_id": 7, "job_name": MONO_JOB, "workflow": MONO_WF, "analysis": analysis,
+           "run_url": f"https://github.com/{MONO}/actions/runs/46359329663"}
+    kw.setdefault("tests", af_select.own_tests([job], "", exclusive=True))
+    return af_select.Problem("R546", "MiniMax-M3 file move", [job], **kw)
+
+
+class MonoTest(unittest.TestCase):
+    """sgl-amd-mono's nightly: planned, re-run and checked on sgl-amd-mono."""
+
+    yaml = staticmethod({**YAMLS, MONO_WF: MONO_YAML}.get)
+
+    def test_each_model_is_its_own_job_and_dispatch(self):
+        self.assertNotEqual(af_ci.job_family(MONO_JOB), af_ci.job_family("nightly (glm53)"))
+        recipe, why = af_ci.recipe_for(MONO_WF, MONO_JOB, self.yaml)
+        self.assertEqual(why, "")
+        self.assertEqual(af_ci.dispatch_inputs([recipe]), {"models": "deepseek_v41"})
+        glm, _ = af_ci.recipe_for(MONO_WF, "nightly (glm53)", self.yaml)
+        self.assertNotEqual(recipe.group, glm.group)
+        # Saturday's weekly runs every benchmark; the PR test runs each PR's own change.
+        self.assertIsNone(af_ci.recipe_for(MONO_WF, "weekly (deepseek_v41)", self.yaml)[0])
+        self.assertIn("each PR's own change", af_ci.recipe_for(utils.MONO_PR_TEST_WORKFLOW, "test (x, full)",
+                                                                self.yaml)[1])
+        self.assertIsNone(af_ci.recipe_for(MONO_WF, MONO_JOB, YAMLS.get)[0])
+
+    def test_the_pinned_release_step_is_not_the_tested_commit(self):
+        # 11-30: the image's pinned mono release fails the contract test whatever main does.
+        self.assertEqual(af_ci.test_outcome(mono_log("PASSED"), MONO_FILE, MONO_FUNC).status, "passed")
+        self.assertEqual(af_ci.test_outcome(mono_log("FAILED", pinned="PASSED"), MONO_FILE, MONO_FUNC).status,
+                         "failed")
+        self.assertIn("(cwd=/ci/pr, log=unit.log)", af_ci.segment_text(mono_log("FAILED"), MONO_FILE))
+        log = mono_log("FAILED")
+        self.assertEqual((af_ci.log_value(log, "image"), af_ci.log_value(log, "tier"), af_ci.log_value(log, "sglang")),
+                         ("rocm/sgl-dev:v0.5.23-rocm10-mi35x-20261129", "tests", "332d662a9a 2026-11-29"))
+        # An sglang log has no mono steps and is read whole, as before.
+        self.assertEqual(af_ci.tested_lines(["a", "b"]), ["a", "b"])
+
+    def test_a_mono_failure_is_planned_on_mono(self):
+        gh = MonoGitHub([("2026-11-30T05:24:00Z", {MONO_JOB: False}), ("2026-11-29T05:20:00Z", {MONO_JOB: False}),
+                         ("2026-11-26T05:21:00Z", {MONO_JOB: True})])
+        plan, why = autofix.build_plan(mono_problem(), gh, self.yaml, NOW)
+        self.assertEqual(why, "")
+        self.assertIn(MONO, gh.asked)
+        self.assertEqual(plan["repo"], MONO)
+        self.assertEqual(plan["tests"], [[MONO_FILE, MONO_FUNC]])
+        # The re-run pins the failing run's image; with no `tier` input, no tier is passed.
+        self.assertEqual(plan["recipe"]["inputs"],
+                         {"models": "deepseek_v41", "image": "rocm/sgl-dev:v0.5.23-rocm10-mi35x-20261129"})
+        self.assertEqual(plan["sglang_ref"], {"sha": "332d662a9a", "date": "2026-11-29"})
+        self.assertEqual(plan["failing_runs"], 2)
+        tiered = staticmethod({**YAMLS, MONO_WF: MONO_YAML + "      tier:\n"}.get)
+        plan, _ = autofix.build_plan(mono_problem(), gh, tiered, NOW)
+        self.assertEqual(plan["recipe"]["inputs"]["tier"], "tests")
+
+    def test_the_common_job_is_the_cheapest_rerun(self):
+        # Every model job runs the unit tests; `common` runs little else.
+        p = mono_problem()
+        common = {**p.jobs[0], "job_id": 8, "job_name": "nightly (common)"}
+        p = af_select.Problem(p.id, p.name, [p.jobs[0], common], tests=p.tests)
+        gh = MonoGitHub([("2026-11-30T05:24:00Z", {MONO_JOB: False, "nightly (common)": False}),
+                         ("2026-11-29T05:20:00Z", {MONO_JOB: False, "nightly (common)": False})])
+        plan, why = autofix.build_plan(p, gh, self.yaml, NOW)
+        self.assertEqual((why, plan["recipe"]["inputs"]["models"]), ("", "common"))
+
+    def test_fix_links_are_read_per_repo(self):
+        summary = "\n".join([
+            "### <!-- R1 --> Plugin reads — sgl-amd-mono nightly-amd · ✅ fix open",
+            "- **In-flight fix**: ✅ [sgl-project/sgl-amd-mono#223](https://github.com/sgl-project/sgl-amd-mono/pull/223)",
+            "### <!-- R2 --> Draft capture — sgl-amd-mono nightly-amd · ✅ fix merged",
+            "- **In-flight fix**: ✅ [#53137](https://github.com/sgl-project/sglang/pull/53137) merged",
+            "### <!-- R3 --> Issue — pr-test-amd · ✅ fix open",
+            "- **In-flight fix**: ✅ [#12](https://github.com/sgl-project/sglang/issues/12)",
+        ])
+        sections = af_select.problem_sections(summary)
+        self.assertEqual(sections["R1"]["fix_ref"], (MONO, 223))
+        self.assertEqual((sections["R1"].get("elsewhere"), sections["R1"]["fix_pr"]), (True, None))
+        self.assertEqual(sections["R2"]["fix_ref"], (af_config.REPO, 53137))
+        self.assertEqual((sections["R3"]["fix_ref"], sections["R3"].get("elsewhere")), (("", 12), True))
+        # For a mono problem, an SGLang fix is a fix elsewhere; a mono fix PR is its own.
+        gh = MonoGitHub([("2026-11-30T05:24:00Z", {MONO_JOB: False}), ("2026-11-29T05:20:00Z", {MONO_JOB: False})])
+        self.assertEqual(autofix.build_plan(mono_problem(fix_elsewhere=True), gh, self.yaml, NOW)[1],
+                         "the report shows a fix in another repo")
+        gh.pulls = {223: open_pr(223, NOW - timedelta(hours=3))}
+        self.assertEqual(autofix.build_plan(mono_problem(fix_pr=223), gh, self.yaml, NOW)[1],
+                         "the report shows a fix PR (#223)")
+
+    def test_the_mono_nightly_is_dispatched_only_when_idle(self):
+        gh = af_github.GitHub("t", "w")
+        mono = gh.at(MONO)
+        self.assertIs(af_github.for_repo(gh, af_config.REPO), gh)
+        self.assertEqual(mono.api, f"https://api.github.com/repos/{MONO}")
+        with mock.patch.object(mono, "_get", return_value={"workflow_runs": [{"status": "in_progress"}]}) as get:
+            self.assertTrue(mono.workflow_busy(MONO_WF))
+        self.assertEqual(get.call_args.args[0], "actions/workflows/nightly-amd.yml/runs")
+        plan = {"repo": MONO, "recipe": {"workflow": MONO_WF, "inputs": {"models": "deepseek_v41"}}}
+        rec = {"branch": "bingxche/autofix-r546-x", "head_sha": "a" * 40}
+        with mock.patch.object(mono, "workflow_busy", return_value=True), mock.patch.object(mono, "dispatch") as d:
+            self.assertFalse(autofix.dispatch_when_free(plan, rec, gh))
+            d.assert_not_called()
+        with mock.patch.object(mono, "workflow_busy", return_value=False), mock.patch.object(mono, "dispatch") as d:
+            self.assertTrue(autofix.dispatch_when_free(plan, rec, gh))
+            d.assert_called_once()
+
+    def test_a_pushed_fix_waits_then_dispatches(self):
+        state = af_state.new_day_state({}, "2026-11-09", NOW)
+        plan = {"id": "R546", "repo": MONO, "tests": [],
+                "recipe": {"workflow": MONO_WF, "inputs": {"models": "deepseek_v41"}}}
+        state["problems"]["R546"] = {"name": "x", "attempts": 1, "status": "ready", "updated": NOW.isoformat(),
+                                     "repo": MONO, "plan": plan,
+                                     "attempt": {"branch": "bingxche/autofix-r546-x", "base_sha": "b"}}
+        gh = mock.Mock()
+        free = mock.Mock(side_effect=[False, False, True])
+        write_log = mock.Mock()
+        common = dict(ensure_sglang_repo=mock.Mock(), pr_template=mock.Mock(return_value=TEMPLATE),
+                      find_log_comment=mock.Mock(), write_log=write_log, dispatch_when_free=free)
+
+        def push(plan, rec, patch, gh):
+            rec["head_sha"] = "a" * 40
+            return autofix.dispatch_when_free(plan, rec, gh)
+
+        def tick(state, at):
+            with tempfile.TemporaryDirectory() as tmp:
+                handoff = Path(tmp)
+                autofix.patch_path(handoff, "R546").parent.mkdir(parents=True)
+                autofix.patch_path(handoff, "R546").write_bytes(b"diff")
+                autofix.save_handoff(handoff, 5, state)
+                with mock.patch.multiple(autofix, push_and_dispatch=push, **common):
+                    autofix.publish_phase("t", "o/r", "live", 3, gh, handoff, at)
+            return write_log.call_args.args[4]
+
+        # A nightly is running: the branch is pushed, the dispatch waits.
+        state = tick(state, NOW)
+        entry = state["problems"]["R546"]
+        self.assertEqual((entry["status"], entry["pushed"]), ("pushed", ["bingxche/autofix-r546-x"]))
+        state = tick(state, NOW + timedelta(hours=1))
+        self.assertEqual(state["problems"]["R546"]["status"], "pushed")
+        # It is idle now: dispatched.
+        state = tick(state, NOW + timedelta(hours=2))
+        self.assertEqual(state["problems"]["R546"]["status"], "dispatched")
+        # Busy for longer than a dispatch may wait: the attempt ends and the branch goes.
+        state["problems"]["R546"].update(status="pushed", attempts=2)
+        free.side_effect = [False]
+        state = tick(state, NOW + timedelta(hours=30))
+        self.assertEqual(state["problems"]["R546"]["status"], "gave-up")
+        self.assertIn("busy", state["problems"]["R546"]["reason"])
+
+    def test_a_mono_run_is_verified_from_its_tested_steps(self):
+        plan = {"repo": MONO, "tests": [[MONO_FILE, MONO_FUNC]],
+                "jobs": [{"job_id": 7, "job_name": MONO_JOB, "run_url": "u", "labels": ["self-hosted", "sgl-amd-mono-mi355x"],
+                          "tests": [[MONO_FILE, MONO_FUNC]]}],
+                "recipe": {"workflow": MONO_WF, "families": [af_ci.job_family(MONO_JOB)]}}
+        run = {"id": 9, "path": ".github/workflows/nightly-amd.yml", "head_sha": "abc", "status": "completed",
+               "html_url": f"https://github.com/{MONO}/actions/runs/9"}
+        jobs = [{"id": 10, "name": MONO_JOB, "status": "completed", "labels": ["self-hosted", "sgl-amd-mono-mi355x"],
+                 "html_url": "https://j/10"}]
+        v = af_ci.verify_run(plan, VerifyRunTest.REC, run, jobs, lambda _: mono_log("PASSED"))
+        self.assertEqual((v["done"], v["ok"]), (True, True), v["reasons"])
+        v = af_ci.verify_run(plan, VerifyRunTest.REC, run, jobs, lambda _: mono_log("FAILED", pinned="PASSED"))
+        self.assertFalse(v["ok"])
+        wrong = {**run, "path": ".github/workflows/pr-test-amd.yml"}
+        self.assertTrue(af_ci.verify_run(plan, VerifyRunTest.REC, wrong, jobs, lambda _: "")["inconclusive"])
+
+    def test_the_agent_gets_mono_and_sglangs_source(self):
+        plan = {"id": "R546", "name": "MiniMax-M3 file move", "repo": MONO, "tests": [[MONO_FILE, MONO_FUNC]],
+                "jobs": [], "image": "rocm/sgl-dev:x", "sglang_ref": {"sha": "332d662a9a", "date": "2026-11-29"},
+                "recipe": {"workflow": MONO_WF, "inputs": {"models": "deepseek_v41"}, "families": []}}
+        text = af_agents.render_problem_context(plan, af_agents.SGLANG_REF_DIR)
+        self.assertIn(f"Repository: {MONO}", text)
+        self.assertIn("`332d662a9a` of 2026-11-29", text)
+        self.assertIn(".ci-context/sglang/", text)
+        created, attached = mock.Mock(), mock.Mock(return_value=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            created.return_value = Path(tmp)
+            with mock.patch.multiple(
+                    af_agents, git=mock.Mock(return_value="base\n"), create_agent_worktree=created,
+                    remove_agent_worktree=mock.Mock(), collect_ci_runtime_env=mock.Mock(side_effect=AssertionError),
+                    attach_sglang=attached, run_fix_agent=mock.Mock(return_value={"status": "no-fix", "reason": "x"})):
+                result = af_agents.start_attempt(plan, 1, mock.Mock(), "origin/main")
+        self.assertEqual(result.status, "no-fix")
+        self.assertEqual(created.call_args.kwargs["source"], utils.source_repo_path(MONO))
+        attached.assert_called_once()
+
+    def test_checks_on_a_mono_test_need_only_mono(self):
+        runs = []
+
+        def fake_run(cmd, **kw):
+            runs.append((cmd, kw.get("env", {}).get("PYTHONPATH")))
+            out = "E   ModuleNotFoundError: No module named 'sglang'" if "pytest" in cmd else ""
+            return subprocess.CompletedProcess(cmd, 1 if "pytest" in cmd else 0, stdout=out, stderr="")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(af_agents.subprocess, "run", side_effect=fake_run):
+            (Path(tmp) / "test" / "unit").mkdir(parents=True)
+            (Path(tmp) / MONO_FILE).write_text("x = 1\n")
+            problems, _ = af_agents.run_checks(Path(tmp), [MONO_FILE], MONO)
+            self.assertEqual(problems, [])
+            self.assertEqual(next(p for c, p in runs if "pytest" in c), tmp)
+            # In sglang, a missing sglang module is a broken test.
+            runs.clear()
+            problems, _ = af_agents.run_checks(Path(tmp), [MONO_FILE])
+        self.assertTrue(problems)
 
 
 class PinnedModelTest(unittest.TestCase):

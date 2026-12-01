@@ -1226,9 +1226,9 @@ def get_run_jobs(token: str, run_id: int, repo: str = REPO) -> list[dict]:
     return all_jobs
 
 
-def get_pr_diff(token: str, pr_number: int) -> str:
+def get_pr_diff(token: str, pr_number: int, repo: str = REPO) -> str:
     """Fetch the unified diff for a PR."""
-    url = f"https://api.github.com/repos/{REPO}/pulls/{pr_number}"
+    url = f"https://api.github.com/repos/{repo}/pulls/{pr_number}"
     headers = gh_headers(token)
     headers["Accept"] = "application/vnd.github.diff"
     resp = gh_get(url, headers=headers)
@@ -1237,9 +1237,9 @@ def get_pr_diff(token: str, pr_number: int) -> str:
     return ""
 
 
-def get_pr_changed_files(token: str, pr_number: int) -> list[dict]:
+def get_pr_changed_files(token: str, pr_number: int, repo: str = REPO) -> list[dict]:
     """Fetch the list of files changed in a PR."""
-    url = f"https://api.github.com/repos/{REPO}/pulls/{pr_number}/files"
+    url = f"https://api.github.com/repos/{repo}/pulls/{pr_number}/files"
     all_files: list[dict] = []
     page = 1
     while True:
@@ -2273,6 +2273,11 @@ def ensure_sglang_repo(ref: str = "main") -> Path:
 _source_repo_lock = threading.Lock()
 
 
+def source_repo_path(repo: str) -> Path:
+    """Where ``ensure_source_repo()`` keeps the clone of *repo* (a repo other than Miles)."""
+    return SGLANG_REPO_PATH if repo == REPO else AGENT_WORKSPACE / repo.replace("/", "__")
+
+
 def ensure_source_repo(repo: str) -> Path:
     """The clone the agents read for a workflow of *repo*.
 
@@ -2288,7 +2293,7 @@ def ensure_source_repo(repo: str) -> Path:
         if path is None:
             raise RuntimeError(f"Could not prepare the {MILES_REPO} clone")
         return path
-    path = AGENT_WORKSPACE / repo.replace("/", "__")
+    path = source_repo_path(repo)
     with _source_repo_lock:
         if (path / ".git").exists():
             subprocess.run(["git", "worktree", "prune"], cwd=path, capture_output=True, timeout=30)
