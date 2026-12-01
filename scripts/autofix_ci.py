@@ -59,8 +59,8 @@ def job_family(name: str) -> str:
     Where it ran is checked separately (``verify_run()``), so a job that moved
     to another pool of the same GPU still matches."""
     j = parse_job_name(name)
-    # disagg: the config is the job; sgl-amd-mono's nightly (no ROCm version): the model.
-    if j.base.startswith("nightly-mi355x-") or not j.rocm:
+    # disagg: the config is the job; sgl-amd-mono's nightly (no ROCm version): the model, not a runner.
+    if j.base.startswith("nightly-mi355x-") or (not j.rocm and j.params and not j.runner):
         return f"{j.base}|{j.params[0] if j.params else ''}"
     return f"{j.base}|{j.rocm}"
 

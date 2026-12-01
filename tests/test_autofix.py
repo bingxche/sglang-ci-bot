@@ -1787,6 +1787,8 @@ class MonoTest(unittest.TestCase):
 
     def test_each_model_is_its_own_job_and_dispatch(self):
         self.assertNotEqual(af_ci.job_family(MONO_JOB), af_ci.job_family("nightly (glm53)"))
+        # A runner label is no model: one job on two pools stays one family.
+        self.assertEqual(af_ci.job_family("x (linux-mi325-gpu-1)"), af_ci.job_family("x (linux-mi325-gpu-2)"))
         recipe, why = af_ci.recipe_for(MONO_WF, MONO_JOB, self.yaml)
         self.assertEqual(why, "")
         self.assertEqual(af_ci.dispatch_inputs([recipe]), {"models": "deepseek_v41"})
@@ -1863,6 +1865,9 @@ class MonoTest(unittest.TestCase):
         gh = af_github.GitHub("t", "w")
         mono = gh.at(MONO)
         self.assertIs(af_github.for_repo(gh, af_config.REPO), gh)
+        self.assertIs(af_github.for_repo(gh, MONO), mono)
+        # From mono's client back to sglang's (the suspect PR of a mono problem is often SGLang's).
+        self.assertEqual(af_github.for_repo(mono, af_config.REPO).repo, af_config.REPO)
         self.assertEqual(mono.api, f"https://api.github.com/repos/{MONO}")
         with mock.patch.object(mono, "_get", return_value={"workflow_runs": [{"status": "in_progress"}]}) as get:
             self.assertTrue(mono.workflow_busy(MONO_WF))

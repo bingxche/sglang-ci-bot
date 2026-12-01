@@ -276,8 +276,8 @@ _ACTIVE = ("queued", "in_progress", "waiting", "pending", "requested")
 
 
 def for_repo(gh: GitHub, repo: str) -> GitHub:
-    """*gh* for *repo*: sglang's is *gh* itself."""
-    return gh if repo == REPO else gh.at(repo)
+    """*gh* for *repo*. A client that is not a ``GitHub`` (a test's fake) is sglang's."""
+    return gh if repo == (gh.repo if isinstance(gh, GitHub) else REPO) else gh.at(repo)
 
 
 def _tail(stream, size: int) -> tuple[bytes, bytes]:

@@ -646,8 +646,12 @@ def smoke_publish(gh: GitHub, handoff: Path, out_dir: Path) -> int:
         entry = {"plan": plan, "attempt": rec, "run_id": None}
         try:
             dispatched = push_and_dispatch(plan, rec, patch_path(handoff, plan["id"]).read_bytes(), gh)
+            waited = 0
             while not dispatched:
+                if waited >= DISPATCH_TIMEOUT_HOURS * 3600:
+                    raise RuntimeError(f"{plan['recipe']['workflow']} was busy for {DISPATCH_TIMEOUT_HOURS} h")
                 time.sleep(300)
+                waited += 300
                 dispatched = dispatch_when_free(plan, rec, gh)
             while True:
                 status, v = poll_dispatched(plan["id"], entry, gh, datetime.now(timezone.utc))
