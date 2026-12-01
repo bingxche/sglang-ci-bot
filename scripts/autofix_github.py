@@ -59,7 +59,7 @@ class GitHub:
         self._scheduled: dict[tuple, list[dict]] = {}
         self._files: dict[int, list[dict]] = {}
         self._artifacts: dict[tuple, dict[str, str]] = {}
-        self._dispatched: set[str] = set()  # workflows this process dispatched
+        self._dispatched: set[str] = set()  # workflows this process dispatched on main
 
     def at(self, repo: str) -> "GitHub":
         """The same tokens, for *repo*."""
@@ -204,16 +204,6 @@ class GitHub:
                          per_page=10) or {}
         return any(r.get("status") in _ACTIVE for r in data.get("workflow_runs") or [])
 
-    def workflow_busy(self, workflow: str) -> bool:
-        """Whether any run of *workflow* is queued or running, scheduled or dispatched. For a
-        workflow with one concurrency group that does not cancel in progress (sgl-amd-mono's
-        nightly): a run dispatched behind another waits as the group's pending run, and GitHub
-        cancels a pending run when a newer one arrives, ours or the next scheduled one."""
-        if workflow in self._dispatched:
-            return True
-        data = self._get(f"actions/workflows/{workflow_repo(workflow)[1]}/runs", per_page=20) or {}
-        return any(r.get("status") in _ACTIVE for r in data.get("workflow_runs") or [])
-
     def pr_for_branch(self, branch: str, sha: str) -> dict | None:
         """The PR already opened from *branch* at commit *sha* (a tick that died after opening it);
         an older PR from a branch of the same name does not count."""
@@ -250,7 +240,8 @@ class GitHub:
             inputs[recipe["ref_input"]] = sha
         self._write("POST", f"actions/workflows/{workflow_repo(recipe['workflow'])[1]}/dispatches",
                     json={"ref": ref, "inputs": inputs})
-        self._dispatched.add(recipe["workflow"])
+        if ref != branch:
+            self._dispatched.add(recipe["workflow"])
 
     def create_draft_pr(self, title: str, body: str, branch: str) -> dict:
         check_branch(branch)

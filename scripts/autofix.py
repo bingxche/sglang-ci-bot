@@ -63,7 +63,6 @@ from autofix_ci import (  # noqa: E402
 from autofix_config import (  # noqa: E402
     AUTOFIX_WORKFLOWS,
     DISPATCH_TIMEOUT_HOURS,
-    EXCLUSIVE_WORKFLOWS,
     FIX_REPOS,
     MAX_ATTEMPTS,
     MAX_UNAVAILABLE,
@@ -161,7 +160,7 @@ def poll_dispatched(pid: str, entry: dict, gh: GitHub, now: datetime) -> tuple[s
     return ("verified" if v["ok"] else "failed"), v
 
 
-def push_and_dispatch(plan: dict, rec: dict, patch: bytes, gh: GitHub) -> bool:
+def push_and_dispatch(plan: dict, rec: dict, patch: bytes, gh: GitHub) -> None:
     """Commit the fix job's *patch* on its base as the token's owner, push the branch, dispatch the job.
 
     Sets ``rec["head_sha"]`` as soon as the branch is pushed (so a failed
@@ -169,8 +168,6 @@ def push_and_dispatch(plan: dict, rec: dict, patch: bytes, gh: GitHub) -> bool:
     ``rec["dispatched_at"]`` after the dispatch. The commit is made in a
     fresh clone with no hooks and no user or system git config: the shared
     clone and the home directory are writable by code the fix job's agent ran.
-    Returns False when the branch is pushed but the dispatch waits: an
-    ``EXCLUSIVE_WORKFLOWS`` workflow has a run queued or going (``dispatch_when_free()``).
     """
     check_branch(rec["branch"])
     source = plan.get("repo") or REPO
@@ -182,8 +179,6 @@ def push_and_dispatch(plan: dict, rec: dict, patch: bytes, gh: GitHub) -> bool:
         git(repo, "-c", "core.hooksPath=/dev/null", "apply", "--binary", "--index", "-", input=patch,
             timeout=120, env=env)
         rec["head_sha"] = push_branch(repo, rec["branch"], rec["message"], gh, env=env)
-    if plan["recipe"]["workflow"] in EXCLUSIVE_WORKFLOWS:
-        return dispatch_when_free(plan, rec, gh)
     if plan.get("fallback_recipe"):
         try:
             # A run in Crusoe's dispatch group (someone's, or ours from this tick) would be cancelled by ours.
@@ -197,18 +192,6 @@ def push_and_dispatch(plan: dict, rec: dict, patch: bytes, gh: GitHub) -> bool:
         plan["recipe"] = plan.pop("fallback_recipe")
         plan["arc_because"] = why
     dispatch(plan["recipe"], rec, gh)
-    return True
-
-
-def dispatch_when_free(plan: dict, rec: dict, gh: GitHub) -> bool:
-    """Dispatch an ``EXCLUSIVE_WORKFLOWS`` recipe only when no run of the workflow is queued or
-    going: GitHub keeps one pending run per concurrency group, so ours would cancel a scheduled
-    nightly waiting there, or be cancelled by the next one. False: try again next tick."""
-    gh = for_repo(gh, plan.get("repo") or REPO)
-    if gh.workflow_busy(plan["recipe"]["workflow"]):
-        return False
-    dispatch(plan["recipe"], rec, gh)
-    return True
 
 
 def dispatch(recipe: dict, rec: dict, gh: GitHub) -> None:
@@ -381,7 +364,7 @@ def fix_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, handof
     eligible, retries = [], []
     for p in load_problems(token, bot_repo, issue_num):
         entry = state["problems"].get(p.id, {})
-        if entry.get("status") in ("ready", "pushed", "dispatched", "opened", "gave-up"):
+        if entry.get("status") in ("ready", "dispatched", "opened", "gave-up"):
             continue
         try:
             plan, why = build_plan(p, gh, yaml, now)
@@ -468,37 +451,17 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
                     continue
                 rec = entry["attempt"]
                 try:
-                    dispatched = push_and_dispatch(entry["plan"], rec, path.read_bytes(), gh)
+                    push_and_dispatch(entry["plan"], rec, path.read_bytes(), gh)
                 except Exception as exc:  # git timeouts too: the entry must not stay `ready`
                     if rec.get("head_sha"):
                         entry["pushed"] = sorted({*entry.get("pushed", []), rec["branch"]})
                     end_attempt(state, pid, entry, now, "push or dispatch failed", str(exc)[:300], gh)
                     continue
                 entry["pushed"] = sorted({*entry.get("pushed", []), rec["branch"]})
-                if not dispatched:
-                    rec["pushed_at"] = now.isoformat()
-                    entry.update(status="pushed", updated=now.isoformat(timespec="seconds"))
-                    add_event(state, now, pid, f"attempt {entry['attempts']}: fix pushed; the job is dispatched "
-                              "once no run of its workflow is queued or going", rec["branch"])
-                    continue
                 entry.update(status="dispatched", run_id=None, run_url="", updated=now.isoformat(timespec="seconds"))
                 add_event(state, now, pid, f"attempt {entry['attempts']}: fix pushed, job dispatched",
                           rec["branch"] + (f" (on ARC: {entry['plan']['arc_because']})"
                                            if entry["plan"].get("arc_because") else ""))
-            elif status == "pushed":
-                rec = entry["attempt"]
-                try:
-                    dispatched = dispatch_when_free(entry["plan"], rec, gh)
-                except Exception as exc:
-                    end_attempt(state, pid, entry, now, "dispatch failed", str(exc)[:300], gh)
-                    continue
-                if dispatched:
-                    entry.update(status="dispatched", run_id=None, run_url="",
-                                 updated=now.isoformat(timespec="seconds"))
-                    add_event(state, now, pid, f"attempt {entry['attempts']}: job dispatched", rec["branch"])
-                elif now - datetime.fromisoformat(rec["pushed_at"]) > timedelta(hours=DISPATCH_TIMEOUT_HOURS):
-                    end_attempt(state, pid, entry, now, "dispatch waited",
-                                f"{entry['plan']['recipe']['workflow']} was busy for {DISPATCH_TIMEOUT_HOURS} h", gh)
             elif status == "dispatched":
                 check_dispatched(pid, entry, gh, state, now, template)
             elif status == "retry" and now - datetime.fromisoformat(entry["updated"]) > timedelta(days=3):
@@ -645,14 +608,7 @@ def smoke_publish(gh: GitHub, handoff: Path, out_dir: Path) -> int:
         t0 = time.time()
         entry = {"plan": plan, "attempt": rec, "run_id": None}
         try:
-            dispatched = push_and_dispatch(plan, rec, patch_path(handoff, plan["id"]).read_bytes(), gh)
-            waited = 0
-            while not dispatched:
-                if waited >= DISPATCH_TIMEOUT_HOURS * 3600:
-                    raise RuntimeError(f"{plan['recipe']['workflow']} was busy for {DISPATCH_TIMEOUT_HOURS} h")
-                time.sleep(300)
-                waited += 300
-                dispatched = dispatch_when_free(plan, rec, gh)
+            push_and_dispatch(plan, rec, patch_path(handoff, plan["id"]).read_bytes(), gh)
             while True:
                 status, v = poll_dispatched(plan["id"], entry, gh, datetime.now(timezone.utc))
                 if status == "failed" and try_fallback(plan, rec, entry, v, gh):

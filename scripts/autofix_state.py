@@ -66,7 +66,6 @@ def add_event(state: dict, now: datetime, pid: str, event: str, detail: str = ""
 
 _STATUS_TEXT = {
     "ready": "🧪 fix passed the checks; pushing it",
-    "pushed": "⏸️ fix on a branch, waiting to dispatch the job",
     "dispatched": "🔄 fix on a branch, re-running the job",
     "opened": "✅ draft PR opened",
     "gave-up": "❌ gave up",
@@ -110,8 +109,7 @@ def _render_log_comment(state: dict, mode: str, cap: int, now: datetime) -> str:
     ]
     # Problems autofix worked on; the ones it skipped are in the decisions below.
     active = {pid: p for pid, p in state["problems"].items() if p.get("status") and (
-              p["status"] in ("ready", "pushed", "dispatched", "retry")
-              or p.get("updated", "").startswith(state["date"]))}
+              p["status"] in ("ready", "dispatched", "retry") or p.get("updated", "").startswith(state["date"]))}
     if active:
         lines += ["| Problem | Status | Attempts | Detail |", "|---|---|---|---|"]
         for pid, p in sorted(active.items(), key=lambda kv: kv[1].get("updated", ""), reverse=True):

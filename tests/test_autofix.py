@@ -1727,6 +1727,7 @@ on:
     inputs:
       weekly:
       models:
+      tier:
       image:
 """
 
@@ -1799,6 +1800,9 @@ class MonoTest(unittest.TestCase):
         self.assertIn("each PR's own change", af_ci.recipe_for(utils.MONO_PR_TEST_WORKFLOW, "test (x, full)",
                                                                 self.yaml)[1])
         self.assertIsNone(af_ci.recipe_for(MONO_WF, MONO_JOB, YAMLS.get)[0])
+        # Without `tier` the workflow is the one whose branch dispatches share the nightly's group.
+        old = {MONO_WF: MONO_YAML.replace("      tier:\n", "")}.get
+        self.assertIn("no `tier` input", af_ci.recipe_for(MONO_WF, MONO_JOB, old)[1])
 
     def test_the_pinned_release_step_is_not_the_tested_commit(self):
         # 11-30: the image's pinned mono release fails the contract test whatever main does.
@@ -1820,14 +1824,11 @@ class MonoTest(unittest.TestCase):
         self.assertIn(MONO, gh.asked)
         self.assertEqual(plan["repo"], MONO)
         self.assertEqual(plan["tests"], [[MONO_FILE, MONO_FUNC]])
-        # The re-run pins the failing run's image; with no `tier` input, no tier is passed.
-        self.assertEqual(plan["recipe"]["inputs"],
-                         {"models": "deepseek_v41", "image": "rocm/sgl-dev:v0.5.23-rocm10-mi35x-20261129"})
+        # The re-run pins the failing run's image and tier.
+        self.assertEqual(plan["recipe"]["inputs"], {"models": "deepseek_v41", "tier": "tests",
+                                                    "image": "rocm/sgl-dev:v0.5.23-rocm10-mi35x-20261129"})
         self.assertEqual(plan["sglang_ref"], {"sha": "332d662a9a", "date": "2026-11-29"})
         self.assertEqual(plan["failing_runs"], 2)
-        tiered = staticmethod({**YAMLS, MONO_WF: MONO_YAML + "      tier:\n"}.get)
-        plan, _ = autofix.build_plan(mono_problem(), gh, tiered, NOW)
-        self.assertEqual(plan["recipe"]["inputs"]["tier"], "tests")
 
     def test_the_common_job_is_the_cheapest_rerun(self):
         # Every model job runs the unit tests; `common` runs little else.
@@ -1861,7 +1862,7 @@ class MonoTest(unittest.TestCase):
         self.assertEqual(autofix.build_plan(mono_problem(fix_pr=223), gh, self.yaml, NOW)[1],
                          "the report shows a fix PR (#223)")
 
-    def test_the_mono_nightly_is_dispatched_only_when_idle(self):
+    def test_mono_reads_and_writes_go_to_mono(self):
         gh = af_github.GitHub("t", "w")
         mono = gh.at(MONO)
         self.assertIs(af_github.for_repo(gh, af_config.REPO), gh)
@@ -1869,60 +1870,15 @@ class MonoTest(unittest.TestCase):
         # From mono's client back to sglang's (the suspect PR of a mono problem is often SGLang's).
         self.assertEqual(af_github.for_repo(mono, af_config.REPO).repo, af_config.REPO)
         self.assertEqual(mono.api, f"https://api.github.com/repos/{MONO}")
-        with mock.patch.object(mono, "_get", return_value={"workflow_runs": [{"status": "in_progress"}]}) as get:
-            self.assertTrue(mono.workflow_busy(MONO_WF))
+        with mock.patch.object(mono, "_get", return_value={"workflow_runs": []}) as get:
+            mono.scheduled_runs(MONO_WF)
         self.assertEqual(get.call_args.args[0], "actions/workflows/nightly-amd.yml/runs")
-        plan = {"repo": MONO, "recipe": {"workflow": MONO_WF, "inputs": {"models": "deepseek_v41"}}}
-        rec = {"branch": "bingxche/autofix-r546-x", "head_sha": "a" * 40}
-        with mock.patch.object(mono, "workflow_busy", return_value=True), mock.patch.object(mono, "dispatch") as d:
-            self.assertFalse(autofix.dispatch_when_free(plan, rec, gh))
-            d.assert_not_called()
-        with mock.patch.object(mono, "workflow_busy", return_value=False), mock.patch.object(mono, "dispatch") as d:
-            self.assertTrue(autofix.dispatch_when_free(plan, rec, gh))
-            d.assert_called_once()
-
-    def test_a_pushed_fix_waits_then_dispatches(self):
-        state = af_state.new_day_state({}, "2026-11-09", NOW)
-        plan = {"id": "R546", "repo": MONO, "tests": [],
-                "recipe": {"workflow": MONO_WF, "inputs": {"models": "deepseek_v41"}}}
-        state["problems"]["R546"] = {"name": "x", "attempts": 1, "status": "ready", "updated": NOW.isoformat(),
-                                     "repo": MONO, "plan": plan,
-                                     "attempt": {"branch": "bingxche/autofix-r546-x", "base_sha": "b"}}
-        gh = mock.Mock()
-        free = mock.Mock(side_effect=[False, False, True])
-        write_log = mock.Mock()
-        common = dict(ensure_sglang_repo=mock.Mock(), pr_template=mock.Mock(return_value=TEMPLATE),
-                      find_log_comment=mock.Mock(), write_log=write_log, dispatch_when_free=free)
-
-        def push(plan, rec, patch, gh):
-            rec["head_sha"] = "a" * 40
-            return autofix.dispatch_when_free(plan, rec, gh)
-
-        def tick(state, at):
-            with tempfile.TemporaryDirectory() as tmp:
-                handoff = Path(tmp)
-                autofix.patch_path(handoff, "R546").parent.mkdir(parents=True)
-                autofix.patch_path(handoff, "R546").write_bytes(b"diff")
-                autofix.save_handoff(handoff, 5, state)
-                with mock.patch.multiple(autofix, push_and_dispatch=push, **common):
-                    autofix.publish_phase("t", "o/r", "live", 3, gh, handoff, at)
-            return write_log.call_args.args[4]
-
-        # A nightly is running: the branch is pushed, the dispatch waits.
-        state = tick(state, NOW)
-        entry = state["problems"]["R546"]
-        self.assertEqual((entry["status"], entry["pushed"]), ("pushed", ["bingxche/autofix-r546-x"]))
-        state = tick(state, NOW + timedelta(hours=1))
-        self.assertEqual(state["problems"]["R546"]["status"], "pushed")
-        # It is idle now: dispatched.
-        state = tick(state, NOW + timedelta(hours=2))
-        self.assertEqual(state["problems"]["R546"]["status"], "dispatched")
-        # Busy for longer than a dispatch may wait: the attempt ends and the branch goes.
-        state["problems"]["R546"].update(status="pushed", attempts=2)
-        free.side_effect = [False]
-        state = tick(state, NOW + timedelta(hours=30))
-        self.assertEqual(state["problems"]["R546"]["status"], "gave-up")
-        self.assertIn("busy", state["problems"]["R546"]["reason"])
+        recipe = {"workflow": MONO_WF, "inputs": {"models": "deepseek_v41", "tier": "tests"}}
+        with mock.patch.object(af_github.requests, "request") as req:
+            mono.dispatch("bingxche/autofix-r546-x", "a" * 40, recipe)
+        self.assertEqual(req.call_args.args[1],
+                         f"https://api.github.com/repos/{MONO}/actions/workflows/nightly-amd.yml/dispatches")
+        self.assertEqual(req.call_args.kwargs["json"]["ref"], "bingxche/autofix-r546-x")
 
     def test_a_mono_run_is_verified_from_its_tested_steps(self):
         plan = {"repo": MONO, "tests": [[MONO_FILE, MONO_FUNC]],

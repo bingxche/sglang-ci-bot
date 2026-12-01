@@ -78,10 +78,6 @@ AGGREGATOR_JOBS = {MONO_NIGHTLY_WORKFLOW: ("report",)}
 # Dispatch targets preferred when several cover a problem's tests: sgl-amd-mono's `common` runs only
 # the unit and common kernel tests.
 CHEAPEST_TARGETS = ("common",)
-# Workflows with one concurrency group that keeps a single pending run: a dispatch behind a
-# running nightly would wait as that pending run, and cancel, or be cancelled by, the next
-# scheduled one. Autofix dispatches them only when no run is queued or running.
-EXCLUSIVE_WORKFLOWS = (MONO_NIGHTLY_WORKFLOW,)
 # The repos autofix pushes to and opens draft PRs on.
 FIX_REPOS = tuple(dict.fromkeys(workflow_repo(w)[0] for w in AUTOFIX_WORKFLOWS))
 # Per repo: the package its own imports start with, and the directory that holds it in a

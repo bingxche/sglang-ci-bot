@@ -156,14 +156,19 @@ def recipe_for(workflow: str, job_name: str, workflow_yaml) -> tuple[Recipe | No
 
 def mono_recipe(j: JobName, text: str) -> tuple[Recipe | None, str]:
     """sgl-amd-mono's nightly: ``nightly (<model>)`` is re-run by dispatching the workflow on the
-    branch with that one model in ``models``. Each model is its own dispatch: two models would hold
-    both CI nodes. The Saturday ``weekly (<model>)`` job runs every benchmark (up to a day) and is
-    left to people. A dispatch runs the model at the full tier, unless the workflow takes a ``tier``
-    input; then the job's own tier is passed (``plan_recipes()``)."""
+    branch with that one model in ``models``, at the job's own ``tier`` (``mono_run_facts()``).
+    Each model is its own dispatch: two models would hold both CI nodes. The Saturday
+    ``weekly (<model>)`` job runs every benchmark (up to a day) and is left to people.
+
+    The workflow must take ``tier``: the change that added it also gave a run from a branch its
+    own concurrency group. Before it, a dispatch shared the nightly's group, whose one pending
+    slot a newer run takes: it would cancel a scheduled nightly waiting there, or be cancelled."""
     if j.base != "nightly" or len(j.params) != 1:
         return None, f"`{j.base}` is not a nightly model job"
     if "workflow_dispatch:" not in text or not re.search(r"^\s+models:\s*$", text, re.M):
         return None, "the mono nightly cannot run one model by hand"
+    if not re.search(r"^\s+tier:\s*$", text, re.M):
+        return None, "the mono nightly takes no `tier` input (a dispatch would run every benchmark)"
     return Recipe(MONO_NIGHTLY_WORKFLOW, (MONO_NIGHTLY_WORKFLOW, j.params[0]), j.params[0], "models", ()), ""
 
 
