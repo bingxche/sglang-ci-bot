@@ -9,7 +9,7 @@ fixes, attempts, agent budgets, and size limits.
 
 import os
 
-from utils import REPO
+from utils import MONO_NIGHTLY_WORKFLOW, MONO_PR_TEST_WORKFLOW, REPO, workflow_repo
 
 MODES = ("off", "live")
 DEFAULT_MODE = "off"
@@ -22,7 +22,6 @@ MAX_ATTEMPTS = 2
 AUTOFIX_LOGIN = "bingxche"
 NOTIFY_USER = AUTOFIX_LOGIN
 BRANCH_PREFIX = f"{AUTOFIX_LOGIN}/autofix-"
-API = f"https://api.github.com/repos/{REPO}"
 
 # Agent budgets: effort max is slow, so these are generous (R9).
 AGENT_TIMEOUT_SECS = int(os.environ.get("AUTOFIX_AGENT_TIMEOUT_SECS", "7200"))
@@ -51,9 +50,10 @@ MAX_BODY_WORDS = 275
 MAX_COMMENT_CHARS = 60_000
 MAX_STATE_DIFF = 6_000
 MAX_PREVIOUS = 12_000
-# Failing jobs' log artifacts handed to the fix agent: an artifact name must look like logs,
-# and these caps keep `.ci-context/artifacts/` small.
-ARTIFACT_NAME_RE = r"fail|log|error|crash|debug|dump"
+# Failing jobs' log artifacts handed to the fix agent: an artifact name must look like logs
+# (sgl-amd-mono's are `mono-ci-<model>`: result.json and each step's log), and these caps keep
+# `.ci-context/artifacts/` small.
+ARTIFACT_NAME_RE = r"fail|log|error|crash|debug|dump|^mono-ci-"
 MAX_ARTIFACT_BYTES = 50_000_000   # an artifact zip larger than this is not downloaded
 MAX_ARTIFACT_FILE_CHARS = 200_000  # each text file: its last this many characters
 MAX_ARTIFACT_TOTAL_CHARS = 1_000_000
@@ -69,13 +69,27 @@ DISAGG_WORKFLOW = "nightly-amd-mi355x-disagg.yml"
 # input, without the ARC queue. Only MI35x failures use it, for the suites it offers.
 SPUR_WORKFLOW = "test-amd-mi35x-spur.yml"
 SPUR_GPU = "mi35x"
-# Workflows whose scheduled failures the bot fixes.
-AUTOFIX_WORKFLOWS = (PR_TEST_WORKFLOW, NIGHTLY_WORKFLOW, DISAGG_WORKFLOW)
+# Workflows whose scheduled failures the bot fixes. sgl-amd-mono's nightly tests mono `main`
+# on the newest SGLang image; its fixes are branches and draft PRs on sgl-amd-mono.
+AUTOFIX_WORKFLOWS = (PR_TEST_WORKFLOW, NIGHTLY_WORKFLOW, DISAGG_WORKFLOW, MONO_NIGHTLY_WORKFLOW)
+# Jobs that only list again what the workflow's other jobs failed: sgl-amd-mono's `report`
+# fails with every model job, and its analysis names their tests.
+AGGREGATOR_JOBS = {MONO_NIGHTLY_WORKFLOW: ("report",)}
+# Dispatch targets preferred when several cover a problem's tests: sgl-amd-mono's `common` runs only
+# the unit and common kernel tests.
+CHEAPEST_TARGETS = ("common",)
+# The repos autofix pushes to and opens draft PRs on.
+FIX_REPOS = tuple(dict.fromkeys(workflow_repo(w)[0] for w in AUTOFIX_WORKFLOWS))
+# Per repo: the package its own imports start with, and the directory that holds it in a
+# checkout (``pytest --collect-only`` runs with it on PYTHONPATH). Another package missing on
+# the bot's runner (torch, or SGLang for sgl-amd-mono) only needs the file to compile.
+PACKAGES = {REPO: ("sglang", "python"), workflow_repo(MONO_NIGHTLY_WORKFLOW)[0]: ("sgl_amd_mono", "")}
 # Monitored workflows the bot leaves alone, and why.
 NOT_FIXED = {
     "nightly-test-amd-miles-rocm10.yml": "tests the sglang inside the Miles image, not a branch",
     "nightly-test-amd-miles-rocm10-mi30x.yml": "tests the sglang inside the Miles image, not a branch",
     "amd-aiter-scout.yml": "tests AITER main; not a scheduled failure of sglang main",
+    MONO_PR_TEST_WORKFLOW: "tests each PR's own change, not main",
 }
 
 

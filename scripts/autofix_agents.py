@@ -17,10 +17,11 @@ from autofix_config import (
     BRANCH_PREFIX,
     MAX_ATTEMPTS,
     MAX_STATE_DIFF,
+    PACKAGES,
     REVIEW_MAX_TURNS,
     REVIEW_TIMEOUT_SECS,
 )
-from autofix_github import REPO_LOCK, GitHub, git, staged_diff, staged_patch
+from autofix_github import REPO_LOCK, GitHub, for_repo, git, staged_diff, staged_patch
 from autofix_pr import (
     TEST_PATH_RE,
     build_title,
@@ -33,6 +34,7 @@ from autofix_pr import (
 )
 from autofix_select import run_id_of
 from utils import (
+    REPO,
     SGLANG_REPO_PATH,
     ModelUnavailable,
     claude_code_analyze,
@@ -40,14 +42,28 @@ from utils import (
     create_agent_worktree,
     env_without_tokens,
     remove_agent_worktree,
+    source_repo_path,
 )
+
+# Where a fix for another repo's problem finds SGLang's source, at the commit the failing image
+# has (``attach_sglang()``). Inside `.ci-context/`, so it is never part of the patch.
+SGLANG_REF_DIR = ".ci-context/sglang"
 
 log = logging.getLogger("autofix")
 
 
-def render_problem_context(plan: dict) -> str:
+def render_problem_context(plan: dict, sglang_dir: str = "") -> str:
     """``.ci-context/problem.md``: the facts code collected about the problem."""
-    lines = [f"# Problem: {plan['name']}", "", "## Failing tests", ""]
+    lines = [f"# Problem: {plan['name']}", ""]
+    repo = plan.get("repo") or REPO
+    if repo != REPO:
+        ref = plan.get("sglang_ref") or {}
+        lines += [f"- Repository: {repo} (the working directory is its `main`)",
+                  f"- SGLang image of the failing run: `{plan.get('image') or 'unknown'}`, SGLang "
+                  + (f"`{ref['sha']}` of {ref['date']}" if ref else "commit unknown"),
+                  f"- SGLang's source at that commit: `{sglang_dir}/` (read only)" if sglang_dir
+                  else "- SGLang's source is not available here", ""]
+    lines += ["## Failing tests", ""]
     lines += [f"- `{f}` :: `{fn}`" for f, fn in plan["tests"]]
     lines += ["", "## Failed jobs (scheduled runs on main)", ""]
     for j in plan["jobs"]:
@@ -118,10 +134,12 @@ def run_review_agent(wt: Path, plan: dict, fix: dict, diff: str, title: str, con
     return parse_review(text)
 
 
-def run_checks(wt: Path, files: list[str]) -> tuple[list[str], dict]:
+def run_checks(wt: Path, files: list[str], repo: str = REPO) -> tuple[list[str], dict]:
     """pre-commit on the changed files (run twice: formatters may fix the first), and
-    ``pytest --collect-only`` on changed test files; a test that needs a GPU-only
-    package falls back to compiling it."""
+    ``pytest --collect-only`` on changed test files; a test that needs a package other
+    than the repo's own (``PACKAGES``: a GPU-only one, or SGLang for sgl-amd-mono) falls
+    back to compiling it."""
+    package, package_dir = PACKAGES.get(repo, PACKAGES[REPO])
     problems, checks = [], {"pre_commit": False, "tests_changed": False}
     # These run code the agent wrote (its tests, its hook config): no token may be in reach.
     env = env_without_tokens()
@@ -143,12 +161,12 @@ def run_checks(wt: Path, files: list[str]) -> tuple[list[str], dict]:
     for f in tests:
         r = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", f], cwd=wt,
                            capture_output=True, text=True, timeout=600,
-                           env={**env, "PYTHONPATH": str(wt / "python")})
+                           env={**env, "PYTHONPATH": str(wt / package_dir)})
         out = r.stdout + r.stderr
         if r.returncode == 0:
             continue
         missing = re.search(r"No module named '([\w.]+)'", out)
-        if missing and not missing.group(1).startswith("sglang"):
+        if missing and not missing.group(1).startswith(package):
             c = subprocess.run([sys.executable, "-m", "py_compile", f], cwd=wt, capture_output=True, text=True,
                                env=env)
             if c.returncode == 0:
@@ -165,12 +183,15 @@ class AttemptResult:
 
 
 def deepen_clone(plans: list[dict]) -> None:
-    """Fetch main back to the oldest failure window of *plans*, once, before the attempts start.
+    """Fetch sglang's main back to the oldest failure window of *plans*, once, before the attempts
+    start; for another repo's plan (a full clone already), back to the commit its image has.
 
     ``--shallow-since`` can also make history shorter, so it must not run while
     an agent reads the clone's history.
     """
-    dates = [d for p in plans for d in [(p.get("last_pass") or p.get("first_fail") or {}).get("date")] if d]
+    dates = [d for p in plans for d in [(p.get("last_pass") or p.get("first_fail") or {}).get("date")
+                                        if (p.get("repo") or REPO) == REPO
+                                        else (p.get("sglang_ref") or {}).get("date")] if d]
     if dates:
         git(SGLANG_REPO_PATH, "fetch", "-q", "origin", "main", f"--shallow-since={min(dates)}",
             timeout=900, check=False)
@@ -185,13 +206,21 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
     run ``ensure_sglang_repo()`` and ``deepen_clone()``; attempts run in
     parallel threads.
     """
+    repo = plan.get("repo") or REPO
+    source = source_repo_path(repo)
+    gh = for_repo(gh, repo)
+    sglang_dir = ""
     with REPO_LOCK:  # `git worktree add` on the shared clone is not safe to run concurrently
-        base_sha = git(SGLANG_REPO_PATH, "rev-parse", base_ref).strip()
-        wt = create_agent_worktree(f"autofix-{plan['id']}-{attempt}{branch_tag}", base_sha)
+        base_sha = git(source, "rev-parse", base_ref).strip()
+        wt = create_agent_worktree(f"autofix-{plan['id']}-{attempt}{branch_tag}", base_sha, source=source)
+        if repo != REPO and attach_sglang(wt, plan.get("sglang_ref")):
+            sglang_dir = SGLANG_REF_DIR
     try:
         if git(wt, "rev-parse", "HEAD").strip() != base_sha:
             raise RuntimeError(f"could not check out {base_sha}")
-        context = {"problem.md": render_problem_context(plan), "ci-runtime-env.md": collect_ci_runtime_env(wt)}
+        context = {"problem.md": render_problem_context(plan, sglang_dir)}
+        if repo == REPO:  # the env sglang's AMD CI sets; sgl-amd-mono's runs come with the image
+            context["ci-runtime-env.md"] = collect_ci_runtime_env(wt)
         for j in plan["jobs"][:3]:
             text = "\n\n".join(segment_text(gh.job_log(j["job_id"]), f) for f, _ in plan["tests"]) or \
                 "\n".join(clean_log(gh.job_log(j["job_id"]))[-400:])
@@ -200,14 +229,17 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
             name = parse_job_name(j["job_name"])
             try:
                 run_id = run_id_of(j["run_url"])
-                arts = gh.log_artifacts(run_id, name.rocm, prefer=name.base)
+                # sgl-amd-mono's are per model (`mono-ci-<model>`), its jobs `nightly (<model>)`.
+                prefer = name.base if name.rocm or not name.params else name.params[0]
+                arts = gh.log_artifacts(run_id, name.rocm, prefer=prefer)
             except Exception as exc:  # the job logs are still there; say what is missing
                 log.warning("%s: artifacts of %s unreadable (%s)", plan["id"], j["run_url"], exc)
                 continue
             for path, text in arts.items():
                 context.setdefault(f"artifacts/{run_id}/{path}", text)
-        if plan.get("suspect"):
-            context["suspect-pr.diff"] = gh.pr_diff(plan["suspect"]["pr"])[:200_000]
+        if plan.get("suspect"):  # often an SGLang PR for an sgl-amd-mono problem
+            suspect = plan["suspect"]
+            context["suspect-pr.diff"] = for_repo(gh, suspect.get("repo") or REPO).pr_diff(suspect["pr"])[:200_000]
         lp, ff = plan.get("last_pass") or {}, plan.get("first_fail") or {}
         if lp.get("sha") and ff.get("sha"):
             commits = gh.compare(lp["sha"], ff["sha"])
@@ -234,7 +266,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                 if not problems:
                     problems = check_title(title, fix["fix_kind"]) + check_pr_text(fix)
                 if not problems:
-                    problems, checks = run_checks(wt, files)
+                    problems, checks = run_checks(wt, files, repo)
                     diff = staged_diff(wt)  # pre-commit may have reformatted
                 if not problems:
                     try:
@@ -268,7 +300,24 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
         return AttemptResult("failed", f"agent or git failed: {exc}"[:300])
     finally:
         with REPO_LOCK:
-            remove_agent_worktree(wt)
+            if sglang_dir:
+                git(SGLANG_REPO_PATH, "worktree", "remove", "--force", str(wt / SGLANG_REF_DIR), check=False)
+            remove_agent_worktree(wt, source)
+
+
+def attach_sglang(wt: Path, ref: dict | None) -> bool:
+    """Check SGLang out at ``ref["sha"]`` (the failing image's commit, often abbreviated) into the
+    worktree's ``SGLANG_REF_DIR``: an sgl-amd-mono plugin breaks when SGLang moves what it reads,
+    and the fix is written against SGLang's new code. False when the commit is not in the clone
+    (``deepen_clone()`` fetched back to its date)."""
+    if not (ref and ref.get("sha")):
+        return False
+    full = git(SGLANG_REPO_PATH, "rev-parse", "--verify", "--quiet", f"{ref['sha']}^{{commit}}", check=False).strip()
+    if not full:
+        log.warning("SGLang %s is not in the clone; the agent works without SGLang's source", ref["sha"])
+        return False
+    git(SGLANG_REPO_PATH, "worktree", "add", "--detach", str(wt / SGLANG_REF_DIR), full, timeout=600)
+    return True
 
 
 def _slug(text: str) -> str:
@@ -281,6 +330,7 @@ def _first_sentence(text: str) -> str:
 
 def previous_attempt_text(rec: dict, verification: dict, gh: GitHub, plan: dict) -> str:
     """``.ci-context/previous-attempt.md`` for a second attempt after the GPU run failed."""
+    gh = for_repo(gh, plan.get("repo") or REPO)
     lines = ["# Previous attempt: the GPU re-run failed", "",
              f"Run: {verification.get('run_url')}", "", "## Failed checks", ""]
     lines += [f"- {r}" for r in verification.get("reasons") or []]

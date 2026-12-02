@@ -1,6 +1,7 @@
-"""What ci-autofix reads from sglang CI: job names and their dispatch recipes
-(``recipe_for()``), the errors it leaves to people (``classify_infra()``),
-and test results in job logs (``test_outcome()``, ``verify_run()``)."""
+"""What ci-autofix reads from sglang CI and sgl-amd-mono's nightly: job names and
+their dispatch recipes (``recipe_for()``), the errors it leaves to people
+(``classify_infra()``), and test results in job logs (``test_outcome()``,
+``verify_run()``)."""
 
 import re
 import subprocess
@@ -15,7 +16,14 @@ from autofix_config import (
     SPUR_GPU,
     SPUR_WORKFLOW,
 )
-from utils import SGLANG_REPO_PATH
+from utils import (
+    MONO_NIGHTLY_WORKFLOW,
+    REPO,
+    SGLANG_REPO_PATH,
+    ensure_source_repo,
+    source_repo_path,
+    workflow_repo,
+)
 
 
 # The pr-test-amd.yml job that calls pr-test-amd-extra.yml on schedules.
@@ -51,7 +59,8 @@ def job_family(name: str) -> str:
     Where it ran is checked separately (``verify_run()``), so a job that moved
     to another pool of the same GPU still matches."""
     j = parse_job_name(name)
-    if j.base.startswith("nightly-mi355x-"):  # disagg: the config is the job
+    # disagg: the config is the job; sgl-amd-mono's nightly (no ROCm version): the model, not a runner.
+    if j.base.startswith("nightly-mi355x-") or (not j.rocm and j.params and not j.runner):
         return f"{j.base}|{j.params[0] if j.params else ''}"
     return f"{j.base}|{j.rocm}"
 
@@ -116,6 +125,8 @@ def recipe_for(workflow: str, job_name: str, workflow_yaml) -> tuple[Recipe | No
     if workflow not in AUTOFIX_WORKFLOWS:
         return None, f"{workflow} is not an autofix workflow"
     j = parse_job_name(job_name)
+    if workflow == MONO_NIGHTLY_WORKFLOW:
+        return mono_recipe(j, workflow_yaml(workflow) or "")
     arch_m = _ARCH_RE.match(j.runner)
     arch = (("runner_arch", arch_m.group(1)),) if arch_m else ()
 
@@ -141,6 +152,25 @@ def recipe_for(workflow: str, job_name: str, workflow_yaml) -> tuple[Recipe | No
         return Recipe(workflow, (workflow, inputs), j.base, "target_stage", inputs), ""
     inputs = (("rocm_version", j.rocm), ("continue_on_error", "true"))
     return Recipe(workflow, (workflow, inputs), j.base, "job_filter", inputs), ""
+
+
+def mono_recipe(j: JobName, text: str) -> tuple[Recipe | None, str]:
+    """sgl-amd-mono's nightly: ``nightly (<model>)`` is re-run by dispatching the workflow on the
+    branch with that one model in ``models``, at the job's own ``tier`` (``mono_run_facts()``).
+    Each model is its own dispatch: two models would hold both CI nodes. The Saturday
+    ``weekly (<model>)`` job runs every benchmark (up to a day) and is left to people.
+
+    The workflow must take ``tier``: the change that added it (sgl-amd-mono#232) also gave a run
+    from a branch its own concurrency group. Before it, a dispatch shared the nightly's group,
+    whose one pending slot a newer run takes: it would cancel a scheduled nightly waiting there,
+    or be cancelled."""
+    if j.base != "nightly" or len(j.params) != 1:
+        return None, f"`{j.base}` is not a nightly model job"
+    if "workflow_dispatch:" not in text or not re.search(r"^\s+models:\s*$", text, re.M):
+        return None, "the mono nightly cannot run one model by hand"
+    if not re.search(r"^\s+tier:\s*$", text, re.M):
+        return None, "the mono nightly takes no `tier` input (a dispatch would run every benchmark)"
+    return Recipe(MONO_NIGHTLY_WORKFLOW, (MONO_NIGHTLY_WORKFLOW, j.params[0]), j.params[0], "models", ()), ""
 
 
 def crusoe_recipe_for(workflow: str, job_name: str, workflow_yaml) -> Recipe | None:
@@ -245,6 +275,50 @@ _STANDALONE_STATUS_RE = re.compile(r"^(ok|FAIL|ERROR|skipped\b.*|PASSED|FAILED|S
 
 def clean_log(raw: str) -> list[str]:
     return [_TS_RE.sub("", line.rstrip("\r")) for line in (raw or "").splitlines()]
+
+
+# sgl-amd-mono's CI runs each step as `[mono-ci 05:49:30] $ <command>  (cwd=/ci/pr, log=unit.log)`.
+_MONO_STEP_RE = re.compile(r"^\[mono-ci [\d:]+\] \$ .*\(cwd=(\S+), log=([^)]+)\)\s*$")
+# The steps that run the tested commit; the others run the mono release pinned in the image
+# (`pinned-contract`, from /sgl-workspace) or, in a PR test, the base branch.
+MONO_TESTED_CWD = "/ci/pr"
+
+
+def mono_steps(lines: list[str]) -> list[list[str]]:
+    """An sgl-amd-mono log's steps that ran the tested commit, each from its step line; [] for
+    any other log. A pinned-contract step fails on the image's old mono release whatever the
+    tested commit does."""
+    steps: list[list[str]] = []
+    keep = False
+    for line in lines:
+        m = _MONO_STEP_RE.match(line.strip())
+        if m:
+            keep = m.group(1) == MONO_TESTED_CWD
+            if keep:
+                steps.append([])
+        if keep and steps:
+            steps[-1].append(line)
+    return steps
+
+
+def tested_lines(lines: list[str]) -> list[str]:
+    """The lines a test result is read from: in an sgl-amd-mono log, its tested steps only."""
+    if not any(_MONO_STEP_RE.match(line.strip()) for line in lines):
+        return lines
+    return [line for step in mono_steps(lines) for line in step]
+
+
+def log_value(raw_log: str, what: str) -> str:
+    """A value an sgl-amd-mono job log states, or "": ``image`` (``CI_IMAGE``), ``tier`` (the
+    launcher's second argument), ``sglang`` (the image's SGLang commit and date, from the report
+    line ``SGLang `332d662a9a 2026-11-29 …```)."""
+    patterns = {"image": r"^\s*CI_IMAGE: (\S+)", "tier": r'slurm_launch\.sh "[^"]+" "([^"]+)"',
+                "sglang": r"SGLang `([0-9a-f]{7,40} \d{4}-\d{2}-\d{2})"}
+    for line in clean_log(raw_log):
+        m = re.search(patterns[what], line)
+        if m:
+            return m.group(1)
+    return ""
 
 
 @dataclass
@@ -386,7 +460,7 @@ def test_outcome(raw_log: str, test_file: str, test_func: str) -> Outcome:
     that passed with no line naming the function counts as passed only when
     nothing in it was skipped.
     """
-    lines = clean_log(raw_log)
+    lines = tested_lines(clean_log(raw_log))
     segments = file_segments(lines)
     mine = [s for s in segments if s.file and same_file(s.file, test_file)]
     if segments and not mine:
@@ -455,11 +529,14 @@ def unrelated_failures(raw_log: str, tests: list[tuple[str, str]]) -> list[str]:
 
 
 def segment_text(raw_log: str, test_file: str, max_lines: int = 300) -> str:
-    """The tail of the last attempt of *test_file* in the log (for the agent and the PR)."""
-    mine = [s for s in file_segments(clean_log(raw_log)) if s.file and same_file(s.file, test_file)]
+    """The tail of the last attempt of *test_file* in the log (for the agent and the PR); in an
+    sgl-amd-mono log, the tail of the last tested step that names the file."""
+    lines = clean_log(raw_log)
+    mine = [s.lines for s in file_segments(lines) if s.file and same_file(s.file, test_file)]
+    mine = mine or [st for st in mono_steps(lines) if any(test_file in line for line in st)]
     if not mine:
         return ""
-    return "\n".join(mine[-1].lines[-max_lines:])
+    return "\n".join(mine[-1][-max_lines:])
 
 
 def fails_for_sure(history: list[str]) -> bool:
@@ -517,9 +594,17 @@ def verified_numbers(segment: str) -> tuple[list[str], list[str]]:
 
 
 def workflow_yaml_at(ref: str):
-    """``workflow -> text`` read from the sglang clone at *ref*."""
+    """``workflow -> text`` read at *ref* from the clone of the workflow's repo (sglang's, or
+    ``ensure_source_repo()``'s for another). A clone there is read as it is: the smoke test
+    keeps one that ends at an old commit."""
+    clones = {REPO: SGLANG_REPO_PATH}
+
     def read(workflow: str) -> str | None:
-        result = subprocess.run(["git", "show", f"{ref}:.github/workflows/{workflow}"], cwd=SGLANG_REPO_PATH,
+        repo, file = workflow_repo(workflow)
+        if repo not in clones:
+            path = source_repo_path(repo)
+            clones[repo] = path if (path / ".git").exists() else ensure_source_repo(repo)
+        result = subprocess.run(["git", "show", f"{ref}:.github/workflows/{file}"], cwd=clones[repo],
                                 capture_output=True, text=True, timeout=60)
         return result.stdout if result.returncode == 0 else None
     return read
@@ -533,7 +618,7 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
     out = {"done": False, "ok": False, "reasons": [], "results": [], "unrelated": [], "inconclusive": False,
            "run_id": run.get("id"), "run_url": run.get("html_url", "")}
     recipe = plan["recipe"]
-    if not run.get("path", "").endswith(recipe["workflow"]):
+    if not run.get("path", "").endswith("/" + workflow_repo(recipe["workflow"])[1]):
         out.update(done=True, inconclusive=True, reasons=[f"the run is {run.get('path')}, not {recipe['workflow']}"])
         return out
     # A run dispatched on main tests the branch in its `ref` input; its job log shows which commit.

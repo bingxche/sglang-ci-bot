@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""ci-autofix: fix AMD scheduled-CI failures on sglang ``main`` and open draft PRs.
+"""ci-autofix: fix AMD scheduled-CI failures on sglang ``main`` (and sgl-amd-mono's
+nightly) and open draft PRs.
 
 The feature is these modules, switched by one repository variable,
 ``AUTOFIX_MODE`` (``autofix_config.mode()``): ``off`` (the default) does
@@ -25,9 +26,9 @@ and hands its state and patches to the next job as an artifact.
 
 ``publish`` (``publish_phase()``) runs no agent and does every write, as the
 owner of ``AUTOFIX_TOKEN``: it commits each patch, pushes
-``bingxche/autofix-<id>-<slug>`` to sgl-project/sglang and dispatches the
-failed job there (``push_and_dispatch()``). On later ticks it reads the run
-(``autofix_ci.verify_run()``): every test of the problem must PASS, without a
+``bingxche/autofix-<id>-<slug>`` to sgl-project/sglang (sgl-amd-mono for its
+nightly) and dispatches the failed job there (``push_and_dispatch()``). On
+later ticks it reads the run (``autofix_ci.verify_run()``): every test of the problem must PASS, without a
 retry, on the same workflow, job, ROCm version and runner. Then it opens a
 draft PR; a failed run gives the agent a second attempt, and after
 ``MAX_ATTEMPTS`` the branch is deleted. It also writes the daily issue.
@@ -62,6 +63,7 @@ from autofix_ci import (  # noqa: E402
 from autofix_config import (  # noqa: E402
     AUTOFIX_WORKFLOWS,
     DISPATCH_TIMEOUT_HOURS,
+    FIX_REPOS,
     MAX_ATTEMPTS,
     MAX_UNAVAILABLE,
     MODES,
@@ -75,6 +77,7 @@ from autofix_github import (  # noqa: E402
     clean_checkout,
     clean_git_env,
     find_dispatched_run,
+    for_repo,
     git,
     push_branch,
 )
@@ -83,11 +86,14 @@ from autofix_select import (  # noqa: E402
     build_plan,
     find_fix_pr,
     load_problems,
+    mono_run_facts,
     plan_hour,
     plan_jobs,
     plan_recipes,
+    problem_repo,
     problem_tests,
     run_id_of,
+    suspect_in,
 )
 from autofix_state import (  # noqa: E402
     add_event,
@@ -101,10 +107,12 @@ from autofix_state import (  # noqa: E402
 from failure_tracker import deterministic_rows  # noqa: E402
 from utils import (  # noqa: E402
     REPO,
-    SGLANG_REPO_PATH,
     ensure_sglang_repo,
+    ensure_source_repo,
     post_comment,
+    source_repo_path,
     update_comment,
+    workflow_repo,
 )
 
 log = logging.getLogger("autofix")
@@ -123,9 +131,15 @@ def patch_path(handoff: Path, pid: str) -> Path:
     return handoff / "patches" / f"{pid}.patch"
 
 
+def repo_of(entry: dict) -> str:
+    """The repo a problem's branches and PR are in (kept on the entry: a finished one has no plan)."""
+    return entry.get("repo") or (entry.get("plan") or {}).get("repo") or REPO
+
+
 def poll_dispatched(pid: str, entry: dict, gh: GitHub, now: datetime) -> tuple[str, dict | None]:
     """``("waiting" | "verified" | "failed", verification)`` for a dispatched attempt."""
     rec, plan = entry["attempt"], entry["plan"]
+    gh = for_repo(gh, repo_of(entry))
     started = rec.get("dispatch_started")
     if not entry.get("run_id"):
         run = find_dispatched_run(gh, plan["recipe"], rec["branch"], rec["head_sha"],
@@ -156,10 +170,12 @@ def push_and_dispatch(plan: dict, rec: dict, patch: bytes, gh: GitHub) -> None:
     clone and the home directory are writable by code the fix job's agent ran.
     """
     check_branch(rec["branch"])
+    source = plan.get("repo") or REPO
+    gh = for_repo(gh, source)
     with tempfile.TemporaryDirectory() as tmp:
         env = clean_git_env(Path(tmp))
-        repo = Path(tmp) / "sglang"
-        clean_checkout(repo, rec["base_sha"], env)
+        repo = Path(tmp) / "checkout"
+        clean_checkout(repo, rec["base_sha"], env, source)
         git(repo, "-c", "core.hooksPath=/dev/null", "apply", "--binary", "--index", "-", input=patch,
             timeout=120, env=env)
         rec["head_sha"] = push_branch(repo, rec["branch"], rec["message"], gh, env=env)
@@ -198,6 +214,7 @@ def try_fallback(plan: dict, rec: dict, entry: dict, v: dict, gh: GitHub) -> boo
 
 def delete_pushed(entry: dict, gh: GitHub) -> None:
     """Delete every branch this problem pushed (the publish job holds the token for it)."""
+    gh = for_repo(gh, repo_of(entry))
     for branch in entry.get("pushed") or []:
         gh.delete_branch(branch)
     entry.pop("pushed", None)
@@ -230,13 +247,15 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
         return
     entry["updated"] = now.isoformat(timespec="seconds")
     plan, rec = entry["plan"], entry["attempt"]
+    repo = repo_of(entry)
+    rgh = for_repo(gh, repo)
     if result == "verified":
-        if not gh.pr_for_branch(rec["branch"], rec["head_sha"]):
+        if not rgh.pr_for_branch(rec["branch"], rec["head_sha"]):
             since = (plan.get("first_fail") or {}).get("at") or rec["dispatched_at"]
-            other = find_fix_pr(gh, [tuple(t) for t in plan["tests"]], since,
-                                exclude={(plan.get("suspect") or {}).get("pr")})
+            other = find_fix_pr(rgh, [tuple(t) for t in plan["tests"]], since,
+                                exclude=suspect_in(plan.get("suspect"), repo))
             # The stalled PRs autofix went ahead of: one may have merged since, or closed.
-            current = {n: gh.pull(n) for n in plan.get("stalled_fix_prs") or []}
+            current = {n: rgh.pull(n) for n in plan.get("stalled_fix_prs") or []}
             if any(pr is None for pr in current.values()):
                 return  # whether it merged cannot be read now: ask again next tick
             other = other or next((n for n, pr in current.items() if pr.get("merged_at")), None)
@@ -245,13 +264,13 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
                 delete_pushed(entry, gh)
                 return
             plan["stalled_fix_prs"] = [n for n, pr in current.items() if pr.get("state") == "open"]
-        pr = open_pr(plan, rec, v, gh, template)
+        pr = open_pr(plan, rec, v, rgh, template if repo == REPO else pr_template(repo))
         entry.pop("pushed", None)  # the PR's branch stays
         entry.update(status="opened", pr=pr["html_url"])
         add_event(state, now, pid, "fix passed on AMD GPUs; draft PR opened", pr["html_url"])
         _slim(entry)
         return
-    if try_fallback(plan, rec, entry, v, gh):
+    if try_fallback(plan, rec, entry, v, rgh):
         add_event(state, now, pid, "the Crusoe run could not tell; re-running the job on ARC",
                   "; ".join(v.get("reasons") or [])[:300])
         return
@@ -263,6 +282,8 @@ def mark_running(state: dict, plan: dict, n: int, now: datetime) -> None:
     """Count attempt *n* before it runs: a fix job that is killed mid-attempt has still used it."""
     entry = state["problems"].setdefault(plan["id"], {"attempts": 0})
     entry.update(status="running", attempts=n, name=plan["name"], plan=plan, updated=now.isoformat(timespec="seconds"))
+    if plan.get("repo"):
+        entry["repo"] = plan["repo"]
     entry.pop("skip", None)
 
 
@@ -283,6 +304,8 @@ def finish_interrupted(state: dict, now: datetime) -> None:
 def record_attempt(state: dict, pid: str, plan: dict, n: int, result: AttemptResult, now: datetime) -> None:
     entry = state["problems"].setdefault(pid, {"attempts": n})
     entry.update(name=plan["name"], plan=plan, attempts=n, updated=now.isoformat(timespec="seconds"))
+    if plan.get("repo"):
+        entry["repo"] = plan["repo"]
     entry.pop("skip", None)
     if result.status == "model-unavailable":
         # Not an attempt: the agent never ran. Back to where the problem was.
@@ -333,6 +356,9 @@ def fix_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, handof
     state = new_day_state(old, now.strftime("%Y-%m-%d"), now)
     finish_interrupted(state, now)
     ensure_sglang_repo()
+    for repo in FIX_REPOS:
+        if repo != REPO:
+            ensure_source_repo(repo)
     yaml = workflow_yaml_at("origin/main")
 
     eligible, retries = [], []
@@ -457,17 +483,17 @@ def _slim(entry: dict) -> None:
 
 
 def smoke_plan(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, base_sha: str,
-               job_filter: str = "") -> dict | None:
+               job_filter: str = "", problem=None) -> dict | None:
     """The plan for problem *pid* of *date_str*'s report, without the selection checks
     (the problem has long been fixed)."""
-    issue_num = find_issue(token, bot_repo, date_str)
-    problem = next((p for p in load_problems(token, bot_repo, issue_num) if p.id == pid), None) if issue_num else None
+    if problem is None:
+        problem = smoke_problem(token, bot_repo, date_str, pid)
     if not problem:
         log.error("No problem %s in the %s report", pid, date_str)
         return None
     yaml = workflow_yaml_at(base_sha)
-    jobs = [{**ja, "run": gh.run(run_id_of(ja["run_url"]))} for ja in problem.jobs
-            if ja["workflow"] in AUTOFIX_WORKFLOWS and job_filter in ja["job_name"]]
+    jobs = [{**ja, "run": for_repo(gh, workflow_repo(ja["workflow"])[0]).run(run_id_of(ja["run_url"]))}
+            for ja in problem.jobs if ja["workflow"] in AUTOFIX_WORKFLOWS and job_filter in ja["job_name"]]
     groups: dict[tuple, list[tuple[Recipe, dict]]] = {}
     for j in jobs:
         recipe, _ = recipe_for(j["workflow"], j["job_name"], yaml)
@@ -479,32 +505,44 @@ def smoke_plan(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, b
     group = max(groups.values(), key=len)
     group_jobs = [j for _, j in group]
     own = set(problem.tests)
+    repo = workflow_repo(group_jobs[0]["workflow"])[0]
+    gh = for_repo(gh, repo)
+    recipes = plan_recipes(group, yaml)
+    extra = {"repo": repo, **mono_run_facts(gh, group_jobs, recipes, yaml)} if repo != REPO else {}
     return {
         "id": pid, "name": problem.name, "tests": [list(t) for t in problem_tests(group_jobs) if t in own],
         "jobs": plan_jobs(gh, group_jobs, own), "other_jobs": [],
         "errors": [r["error"] for r in deterministic_rows("", group_jobs)][:10],
-        **plan_recipes(group, yaml),
+        **recipes,
         "first_fail": {"date": min(j["run"]["created_at"][:10] for j in group_jobs),
                        "run_url": group_jobs[0]["run_url"], "sha": group_jobs[0]["run"]["head_sha"]},
         "last_pass": None, "failing_runs": len({j["run_url"] for j in group_jobs}),
-        "failed_jobs": len(problem.jobs), "suspect": problem.suspect,
+        "failed_jobs": len(problem.jobs), "suspect": problem.suspect, **extra,
     }
 
 
-def clone_up_to(base_sha: str) -> None:
-    """Make the agents' sglang clone hold history only up to *base_sha*.
+def smoke_problem(token: str, bot_repo: str, date_str: str, pid: str):
+    issue_num = find_issue(token, bot_repo, date_str)
+    return next((p for p in load_problems(token, bot_repo, issue_num) if p.id == pid), None) if issue_num else None
+
+
+def clone_up_to(base_sha: str, repo: str = REPO) -> None:
+    """Make the agents' clone of *repo* hold history only up to *base_sha*.
 
     The smoke test fixes a problem that people have since fixed; a clone of
     today's main would show the agents that fix (``git log origin/main``).
+    For another repo's problem, sglang's clone stays as it is (the agent reads
+    SGLang at the failing image's commit).
     """
-    if SGLANG_REPO_PATH.exists():
-        shutil.rmtree(SGLANG_REPO_PATH)
-    SGLANG_REPO_PATH.mkdir(parents=True)
-    git(SGLANG_REPO_PATH, "init", "-q")
-    git(SGLANG_REPO_PATH, "remote", "add", "origin", f"https://github.com/{REPO}.git")
-    git(SGLANG_REPO_PATH, "fetch", "-q", "--depth", "500", "origin", base_sha, timeout=1800)
-    git(SGLANG_REPO_PATH, "update-ref", "refs/remotes/origin/main", base_sha)
-    git(SGLANG_REPO_PATH, "checkout", "-q", "--detach", base_sha)
+    path = source_repo_path(repo)
+    if path.exists():
+        shutil.rmtree(path)
+    path.mkdir(parents=True)
+    git(path, "init", "-q")
+    git(path, "remote", "add", "origin", f"https://github.com/{repo}.git")
+    git(path, "fetch", "-q", "--depth", "500", "origin", base_sha, timeout=1800)
+    git(path, "update-ref", "refs/remotes/origin/main", base_sha)
+    git(path, "checkout", "-q", "--detach", base_sha)
 
 
 def smoke_fix(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, base_sha: str,
@@ -515,11 +553,12 @@ def smoke_fix(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, ba
     plans it (``build_plan()``, with the failure's history and fix-PR checks)
     instead of ``smoke_plan()``, which skips those for problems already fixed.
     """
-    clone_up_to(base_sha)
+    problem = smoke_problem(token, bot_repo, date_str, pid)
+    repo = problem_repo(problem.jobs) if problem else REPO
+    if repo != REPO:
+        ensure_sglang_repo()
+    clone_up_to(base_sha, repo)
     if live:
-        issue_num = find_issue(token, bot_repo, date_str)
-        problem = next((p for p in load_problems(token, bot_repo, issue_num) if p.id == pid), None) \
-            if issue_num else None
         plan, why = build_plan(problem, gh, workflow_yaml_at(base_sha), datetime.now(timezone.utc)) \
             if problem else (None, f"no problem {pid} in the {date_str} report")
         if not plan:
@@ -531,7 +570,9 @@ def smoke_fix(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, ba
         # The base is today's main, so main's history hides no later fix: deepen as the hourly job does.
         deepen_clone([plan])
     else:
-        plan = smoke_plan(token, bot_repo, gh, date_str, pid, base_sha, job_filter)
+        plan = smoke_plan(token, bot_repo, gh, date_str, pid, base_sha, job_filter, problem)
+        if plan and repo != REPO:
+            deepen_clone([plan])  # back to the failing image's SGLang commit
     if not plan:
         return 1
     t0 = time.time()
@@ -577,13 +618,14 @@ def smoke_publish(gh: GitHub, handoff: Path, out_dir: Path) -> int:
                     break
                 time.sleep(300)
         finally:
-            gh.delete_branch(rec["branch"])
+            for_repo(gh, plan.get("repo") or REPO).delete_branch(rec["branch"])
         summary.update(run_url=entry.get("run_url"), verified=status == "verified",
                        reasons=(v or {}).get("reasons"), results=(v or {}).get("results"),
                        gpu_secs=round(time.time() - t0))
         if status == "verified":
             (out_dir / "pr.md").write_text(f"# {rec['title']}\n\n"
-                                           + render_pr_body(pr_template(), plan, rec["fix"], v, rec["checks"], rec["head_sha"]))
+                                           + render_pr_body(pr_template(plan.get("repo") or REPO), plan, rec["fix"], v,
+                                                            rec["checks"], rec["head_sha"]))
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=2))
     log.info("Smoke test of %s: %s", plan["id"], json.dumps(summary))
     return 0
@@ -600,7 +642,8 @@ def main() -> int:
     parser.add_argument("--max-per-hour", type=int, default=max_per_hour_from_env())
     parser.add_argument("--smoke-problem", help="smoke test: problem ID (R…) to fix end to end without opening a PR")
     parser.add_argument("--smoke-date", help="smoke test: date (YYYY-MM-DD) of the daily report holding the problem")
-    parser.add_argument("--smoke-base", help="smoke test: sglang commit to build the fix on (before the human fix)")
+    parser.add_argument("--smoke-base", help="smoke test: commit of the problem's repo (sglang or sgl-amd-mono) "
+                                             "to build the fix on, before the human fix")
     parser.add_argument("--smoke-job", default="",
                         help="smoke test: only the problem's jobs whose name contains this (e.g. a 1-GPU job of a problem "
                              "that also failed on 8 GPUs)")

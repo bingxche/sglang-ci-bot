@@ -15,6 +15,15 @@ What you do not have: no GitHub access (no token), no GPU, and file tools only i
 - `previous-attempt.md`: your earlier attempt and why it failed (the GPU run's log, or the reasons it was rejected). Read it first; do not repeat what failed.
 - `feedback.md`: why your change in this worktree was just rejected. Your change is still in the worktree (`git diff`); fix what it says and report again.
 
+### When the repository is sgl-amd-mono
+
+`problem.md` names the repository when it is not sglang. For `sgl-project/sgl-amd-mono` (AMD's monokernel plugin for SGLang), read "sglang" below as sgl-amd-mono:
+
+- The worktree is sgl-amd-mono `main`. Its nightly runs `main` on the newest SGLang ROCm image, so a test that breaks with no mono commit in the window usually broke because SGLang changed what the plugin reads (a file moved, a function renamed, a forward it reproduces changed). `problem.md` names the image and its SGLang commit; SGLang's source at that commit is in `.ci-context/sglang/` (read only; `git log` and `git show` work there). SGLang's change is intended, so adapting the plugin to it, as its `SGLANG_READS` declarations and the contract test expect, is a root-cause fix, not a workaround.
+- `pyproject.toml` (its SGLang pin) is off limits, like `python/pyproject*.toml` in sglang.
+- Other platforms: the plugin runs only on AMD GPUs; say so in `cuda_impact`.
+- Unit tests that import SGLang do not run here (no SGLang installed); `python -m py_compile` is enough for them.
+
 ### 1. Find the root cause before changing anything
 
 Write down, for yourself, which change made the test fail and why: a commit in `window-commits.md`, a new AITER or image version, a driver, a model on the Hub, or the test itself. Trace it in code: start from the stack trace in the log, read the failing code path at `main`, and `git log -p` / `git blame` the lines involved. A symptom (`Memory access fault`, an `ImportError`, a wrong number) is not a root cause; the change that produced it is. Give the root cause a confidence label from the Ground Rules, honestly.
