@@ -1128,7 +1128,7 @@ class TickTest(unittest.TestCase):
                   "diff": "d", "checks": {"pre_commit": True, "review": "PASS"}}
         gh = mock.Mock()
         common = dict(
-            find_issue=mock.Mock(return_value=5), ensure_sglang_repo=mock.Mock(),
+            find_issue=mock.Mock(return_value=5), ensure_sglang_repo=mock.Mock(), ensure_source_repo=mock.Mock(),
             find_log_comment=mock.Mock(return_value=None),
             workflow_yaml_at=mock.Mock(return_value=YAMLS.get), pr_template=mock.Mock(return_value=TEMPLATE),
             post_comment=mock.Mock(side_effect=lambda t, r, n, body: posted.append(body) or {"id": 1}),
@@ -1421,7 +1421,8 @@ class ReviewFixesTest(unittest.TestCase):
         good = problem()
         with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
                 autofix, find_issue=mock.Mock(return_value=5), read_state=mock.Mock(return_value=({}, None)),
-                ensure_sglang_repo=mock.Mock(), workflow_yaml_at=mock.Mock(return_value=YAMLS.get),
+                ensure_sglang_repo=mock.Mock(), ensure_source_repo=mock.Mock(),
+                workflow_yaml_at=mock.Mock(return_value=YAMLS.get),
                 load_problems=mock.Mock(return_value=[bad, good]),
                 start_attempt=mock.Mock(return_value=af_agents.AttemptResult("failed", "x")),
                 deepen_clone=mock.Mock()):
