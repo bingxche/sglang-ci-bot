@@ -86,6 +86,7 @@ from autofix_select import (  # noqa: E402
     build_plan,
     find_fix_pr,
     load_problems,
+    newest_failure,
     mono_run_facts,
     plan_hour,
     plan_jobs,
@@ -254,7 +255,8 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
             since = (plan.get("first_fail") or {}).get("at") or rec["dispatched_at"]
             other = find_fix_pr(rgh, [tuple(t) for t in plan["tests"]], since,
                                 exclude=suspect_in(plan.get("suspect"), repo),
-                                failed_at=(plan.get("last_fail") or {}).get("at"))
+                                failed_at=max(filter(None, [(plan.get("last_fail") or {}).get("at"),
+                                                            newest_failure(rgh, plan.get("jobs") or [])]), default=None))
             # The stalled PRs autofix went ahead of: one may have merged since, or closed.
             current = {n: rgh.pull(n) for n in plan.get("stalled_fix_prs") or []}
             if any(pr is None for pr in current.values()):

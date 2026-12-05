@@ -87,7 +87,8 @@ class AnalyzeUrlTests(unittest.TestCase):
 
 
 class DailySummaryTests(unittest.TestCase):
-    PREVIOUS = "# Daily Cross-Workflow Summary — 2026-10-27\n\nOLD CLUSTERS"
+    PREVIOUS = ("# Daily Cross-Workflow Summary — 2026-10-27\n\nOLD CLUSTERS\n"
+                "<!-- ci-monitor-job-clusters:v1 {\"clusters\":{}} -->")
 
     def setUp(self):
         self.body = (
@@ -143,6 +144,13 @@ class DailySummaryTests(unittest.TestCase):
         earlier = run.call_args.kwargs["earlier_block"]
         self.assertIn("OLD CLUSTERS", earlier)
         self.assertNotIn(summary.AGENT_FAILED_MARKER, earlier)
+
+    def test_the_new_issue_placeholder_is_no_earlier_summary(self):
+        self.body = (f"{monitor_ci.DAILY_SUMMARY_PLACEHOLDER_START}\n_The summary will appear here._\n"
+                     f"{monitor_ci.DAILY_SUMMARY_PLACEHOLDER_END}")
+        with patch.object(summary, "run_agent", return_value="NEW CLUSTERS") as run:
+            summary.build_and_publish_summary("token", "owner/bot", date_str="2026-10-27")
+        self.assertIsNone(run.call_args.kwargs["earlier_block"])
 
 
 class MonitorWithoutAgentTests(unittest.TestCase):

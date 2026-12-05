@@ -295,7 +295,8 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
         return None, "the report shows a fix in another repo"
     # A report fix PR that cannot be read is taken at the report's word.
     report_pr = gh.pull(p.fix_pr) if p.fix_pr else None
-    if p.fix_pr and (report_pr is None or blocks_now(report_pr, now)):
+    # A merged one is judged once the history is known: merged before the newest failure, it did not fix it.
+    if p.fix_pr and (report_pr is None or (blocks_now(report_pr, now) and not report_pr.get("merged_at"))):
         return None, f"the report shows a fix PR (#{p.fix_pr})"
     if p.report_fix and not p.fix_pr:
         return None, "the report shows a fix PR"
@@ -341,7 +342,12 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
                           + ("opened after the test last passed" if passed_at else "and no passing run is known"))
         stalled.append(p.fix_pr)
     since = (first_fail or {}).get("at") or (now - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    last_fail = history[0][1]
+    # The newest run that failed every test: the oldest of each test's newest failure.
+    last_fail = min((next(r for s, r in statuses if s == "failed" and t in job_tests)
+                     for t in tests for job_tests, statuses in histories
+                     if t in job_tests and any(s == "failed" for s, _ in statuses)), key=lambda r: r["at"])
+    if report_pr and (report_pr.get("merged_at") or "") >= last_fail["at"]:
+        return None, f"the report shows a fix PR (#{p.fix_pr})"
     fix = find_fix_pr(gh, tests, since, exclude=suspect_in(p.suspect, repo), failed_at=last_fail["at"])
     if fix:
         return None, f"fix PR #{fix} names the test file"
@@ -498,6 +504,22 @@ def blocks_now(pr: dict, now: datetime) -> bool:
         return True
     opened = datetime.fromisoformat(pr["created_at"].replace("Z", "+00:00"))
     return now - opened < timedelta(hours=FIX_PR_STALE_HOURS)
+
+
+def newest_failure(gh: GitHub, jobs: list[dict]) -> str | None:
+    """When the newest scheduled run that failed all of a plan's *jobs* started: the oldest of each
+    job's newest finished run, if that run failed it, by conclusion only. ``None`` when one passed."""
+    times = []
+    for j in jobs:
+        for run in gh.scheduled_runs(j["workflow"], running=True)[:HISTORY_SCAN]:
+            own = next((x for x in gh.jobs(run["id"]) if same_job(x["name"], j["job_name"])
+                        and x.get("conclusion") not in (None, "skipped", "cancelled")), None)
+            if own:
+                if own["conclusion"] == "success":
+                    return None
+                times.append(run["created_at"])
+                break
+    return min(times, default=None)
 
 
 def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=frozenset(),
