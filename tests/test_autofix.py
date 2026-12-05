@@ -1310,6 +1310,16 @@ class ReviewFixesTest(unittest.TestCase):
         # Commits are looked up from the failing run's start time, not from midnight.
         self.assertEqual(gh.commits_touching.call_args.args[1], "2026-11-06T13:10:00Z")
 
+    def test_a_pr_merged_before_the_newest_failure_is_not_a_fix(self):
+        gh = FakeGitHub(["failed", "failed"])
+        gh.commits_touching = mock.Mock(return_value=[])
+        gh.search_prs = mock.Mock(return_value=[
+            {"number": 52944, "state": "closed", "pull_request": {"merged_at": "2026-12-04T23:03:00Z"}}])
+        tests = [(TEST_FILE, TEST_FUNC)]
+        self.assertIsNone(af_select.find_fix_pr(gh, tests, "2026-12-04T13:10:00Z", failed_at="2026-12-05T01:10:00Z"))
+        self.assertEqual(gh.commits_touching.call_args.args[1], "2026-12-05T01:10:00Z")
+        self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-04T13:10:00Z", failed_at="2026-12-04T13:10:00Z"), 52944)
+
     def test_a_later_stage_not_listed_yet_is_waited_for(self):
         plan = {**VerifyRunTest.PLAN, "recipe": {"workflow": "pr-test-amd.yml", "families": [
             af_ci.job_family(SMALL), af_ci.job_family("stage-c-test-4-gpu-amd (rocm10, linux-mi300-4gpu-sglang, 0)")]}}

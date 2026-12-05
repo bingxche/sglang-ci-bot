@@ -341,7 +341,8 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
                           + ("opened after the test last passed" if passed_at else "and no passing run is known"))
         stalled.append(p.fix_pr)
     since = (first_fail or {}).get("at") or (now - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    fix = find_fix_pr(gh, tests, since, exclude=suspect_in(p.suspect, repo))
+    last_fail = history[0][1]
+    fix = find_fix_pr(gh, tests, since, exclude=suspect_in(p.suspect, repo), failed_at=last_fail["at"])
     if fix:
         return None, f"fix PR #{fix} names the test file"
 
@@ -361,6 +362,7 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
         "errors": list(dict.fromkeys(errors))[:10],
         **recipes,
         "first_fail": first_fail,
+        "last_fail": last_fail,
         "last_pass": last_pass,
         "failing_runs": streak,
         "failing_since": (first_fail or {}).get("date"),
@@ -498,9 +500,12 @@ def blocks_now(pr: dict, now: datetime) -> bool:
     return now - opened < timedelta(hours=FIX_PR_STALE_HOURS)
 
 
-def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=frozenset()) -> int | None:
+def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=frozenset(),
+                failed_at: str | None = None) -> int | None:
     """An open or merged sglang PR since the first failure (*since*, the failing run's ISO start time)
-    whose title, body or diff names a test file. PRs in *exclude* (the suspect PR) do not count.
+    whose title, body or diff names a test file. PRs in *exclude* (the suspect PR) do not count, nor
+    a PR merged before *failed_at* (the newest failing run's start): that run had it and still
+    failed (#52944 for R604).
 
     Cheapest first: the commits on main that touched the test file after the
     failing run started (the commit that broke it came before), then the
@@ -509,14 +514,16 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
     names = sorted({Path(f).name for f, _ in tests})
     day = since[:10]
     for f, _ in tests:
-        for c in gh.commits_touching(f, since):
+        for c in gh.commits_touching(f, max(since, failed_at or since)):
             m = re.search(r"\(#(\d+)\)\s*$", c["commit"]["message"].split("\n", 1)[0])
             if m and int(m.group(1)) not in exclude:
                 return int(m.group(1))
     for name in names:
         for item in gh.search_prs(f'"{Path(name).stem}" created:>={day}'):
             pr = item.get("pull_request") or {}
-            if item["number"] not in exclude and (item.get("state") == "open" or pr.get("merged_at")):
+            merged = pr.get("merged_at")
+            if item["number"] not in exclude and (
+                    item.get("state") == "open" or (merged and merged >= (failed_at or ""))):
                 return item["number"]
     for pr in gh.open_prs(day):
         if pr["number"] in exclude:

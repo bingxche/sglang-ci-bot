@@ -253,7 +253,8 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
         if not rgh.pr_for_branch(rec["branch"], rec["head_sha"]):
             since = (plan.get("first_fail") or {}).get("at") or rec["dispatched_at"]
             other = find_fix_pr(rgh, [tuple(t) for t in plan["tests"]], since,
-                                exclude=suspect_in(plan.get("suspect"), repo))
+                                exclude=suspect_in(plan.get("suspect"), repo),
+                                failed_at=(plan.get("last_fail") or {}).get("at"))
             # The stalled PRs autofix went ahead of: one may have merged since, or closed.
             current = {n: rgh.pull(n) for n in plan.get("stalled_fix_prs") or []}
             if any(pr is None for pr in current.values()):

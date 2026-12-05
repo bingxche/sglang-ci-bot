@@ -136,6 +136,14 @@ class DailySummaryTests(unittest.TestCase):
         self.assertNotIn(summary.AGENT_FAILED_MARKER, self.body)
         self.assertIn("NEW CLUSTERS", self.body)
 
+    def test_the_agent_gets_the_summary_it_replaces_for_its_ids(self):
+        self._fail_once(TimeoutError("timed out"))
+        with patch.object(summary, "run_agent", return_value="NEW CLUSTERS") as run:
+            summary.build_and_publish_summary("token", "owner/bot", date_str="2026-10-27")
+        earlier = run.call_args.kwargs["earlier_block"]
+        self.assertIn("OLD CLUSTERS", earlier)
+        self.assertNotIn(summary.AGENT_FAILED_MARKER, earlier)
+
 
 class MonitorWithoutAgentTests(unittest.TestCase):
     @patch.object(monitor_ci, "monitor_workflow", side_effect=AssertionError("must not analyse"))
