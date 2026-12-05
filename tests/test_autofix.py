@@ -670,6 +670,9 @@ class SelectionTest(unittest.TestCase):
         self.assertIn("fix PR (#48978)", self.build(problem(fix_pr=48978), FakeGitHub(["failed", "failed"], pulls=fresh))[1])
         merged = {48978: {**open_pr(48978, NOW - timedelta(days=9)), "state": "closed", "merged_at": "2026-11-09T01:00:00Z"}}
         self.assertIn("fix PR (#48978)", self.build(problem(fix_pr=48978), FakeGitHub(["failed", "failed"], pulls=merged))[1])
+        # Merged before the newest failing run (Nov 9 01:00): that run had it and still failed.
+        before = {48978: {**merged[48978], "merged_at": "2026-11-08T12:00:00Z"}}
+        self.assertIsNotNone(self.build(problem(fix_pr=48978), FakeGitHub(["failed", "failed"], pulls=before))[0])
         self.assertIn("fix PR #48999", self.build(problem(), FakeGitHub(["failed", "failed"], fix_prs=[48999]))[1])
 
     def test_a_stalled_fix_pr_does_not_hold_autofix_back(self):
@@ -1166,7 +1169,8 @@ class TickTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.multiple(autofix, read_state=mock.Mock(return_value=(state, {"id": 1})),
                                     poll_dispatched=mock.Mock(return_value=("verified", verified)),
-                                    find_fix_pr=mock.Mock(return_value=None), **common):
+                                    find_fix_pr=mock.Mock(return_value=None),
+                                    newest_failure=mock.Mock(return_value=None), **common):
             autofix.publish_phase("t", "o/r", "live", 3, gh, Path(tmp), NOW + timedelta(hours=1))
         state = af_state.load_state(updated[-1])
         self.assertEqual(state["problems"]["R386"]["status"], "opened")
@@ -1309,6 +1313,23 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertIsNone(af_select.find_fix_pr(gh, [(TEST_FILE, TEST_FUNC)], "2026-11-06T13:10:00Z", exclude={48547}))
         # Commits are looked up from the failing run's start time, not from midnight.
         self.assertEqual(gh.commits_touching.call_args.args[1], "2026-11-06T13:10:00Z")
+
+    def test_a_pr_merged_before_the_newest_failure_is_not_a_fix(self):
+        gh = FakeGitHub(["failed", "failed"])
+        gh.commits_touching = mock.Mock(return_value=[])
+        gh.search_prs = mock.Mock(return_value=[
+            {"number": 52944, "state": "closed", "pull_request": {"merged_at": "2026-12-04T23:03:00Z"}}])
+        tests = [(TEST_FILE, TEST_FUNC)]
+        self.assertIsNone(af_select.find_fix_pr(gh, tests, "2026-12-04T13:10:00Z", failed_at="2026-12-05T01:10:00Z"))
+        self.assertEqual(gh.commits_touching.call_args.args[1], "2026-12-05T01:10:00Z")
+        self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-04T13:10:00Z", failed_at="2026-12-04T13:10:00Z"), 52944)
+
+    def test_verification_takes_the_newest_failure_since_the_plan(self):
+        job = {"workflow": "pr-test-amd.yml", "job_name": SMALL}
+        gh = TimelineGitHub([("2026-12-05T13:10:00Z", {SMALL: False}), ("2026-12-05T01:10:00Z", {SMALL: False})])
+        self.assertEqual(af_select.newest_failure(gh, [job]), "2026-12-05T13:10:00Z")
+        gh = TimelineGitHub([("2026-12-05T13:10:00Z", {SMALL: True}), ("2026-12-05T01:10:00Z", {SMALL: False})])
+        self.assertIsNone(af_select.newest_failure(gh, [job]))
 
     def test_a_later_stage_not_listed_yet_is_waited_for(self):
         plan = {**VerifyRunTest.PLAN, "recipe": {"workflow": "pr-test-amd.yml", "families": [

@@ -73,6 +73,7 @@ def daily():
     text = s.run_agent(
         s.build_workflows_block(analyses), s.fetch_yesterday_summary(TOKEN, BOT_REPO, DATE),
         DATE, snapshot, issue, s.MONITORED_WORKFLOWS,
+        earlier_block=s.fetch_earlier_summary(TOKEN, BOT_REPO, issue),
     )
     print(s.render_summary_body(snapshot, text, True, analyses))
     print("SUSPECTS:", s.parse_suspect_prs_comment(s.render_summary_body(snapshot, text, True, analyses)))

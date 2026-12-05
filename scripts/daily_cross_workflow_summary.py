@@ -246,6 +246,18 @@ def fetch_yesterday_summary(
         return None
 
 
+def fetch_earlier_summary(token: str, bot_repo: str, issue_num: int) -> str | None:
+    """The summary this run replaces, whose problem IDs it must keep: autofix and the suspect-PR
+    comments are keyed by them. Best effort, like yesterday's; the new issue's placeholder has none."""
+    try:
+        body = get_issue(token, bot_repo, issue_num).get("body", "")
+    except Exception as exc:
+        log.warning("Could not read today's earlier summary (%s); continuing without", exc)
+        return None
+    earlier = _AGENT_FAILED_RE.sub("", extract_summary_from_body(body) or "").strip()
+    return earlier if JOB_CLUSTERS_COMMENT_PREFIX in earlier else None
+
+
 # ---------------------------------------------------------------------------
 # Agent invocation
 # ---------------------------------------------------------------------------
@@ -256,6 +268,7 @@ def build_agent_prompt(
     issue_num: int,
     monitored_workflows: list[str],
     has_yesterday_context: bool,
+    has_earlier_today: bool = False,
 ) -> str:
     """Compose the data-only prompt for ``Task: Daily Cross-Workflow Summary``.
 
@@ -268,6 +281,8 @@ def build_agent_prompt(
         if has_yesterday_context
         else "Yesterday's summary: not available (treat all clusters as carry-over baseline)\n"
     )
+    if has_earlier_today:
+        yesterday_line += "Earlier today's summary: .ci-context/earlier-today-summary.md (for problem IDs)\n"
     return (
         f"Task: Daily Cross-Workflow Summary\n"
         f"Date: {date_str}\n"
@@ -288,6 +303,7 @@ def run_agent(
     snapshot_utc: str,
     issue_num: int,
     monitored_workflows: list[str],
+    earlier_block: str | None = None,
 ) -> str:
     """Invoke the Claude Code agent in the sglang repo to produce the summary.
 
@@ -302,11 +318,14 @@ def run_agent(
     }
     if yesterday_block:
         context_files["yesterday-summary.md"] = yesterday_block
+    if earlier_block:
+        context_files["earlier-today-summary.md"] = earlier_block
 
     prompt = build_agent_prompt(
         date_str, snapshot_utc, issue_num,
         monitored_workflows,
         has_yesterday_context=bool(yesterday_block),
+        has_earlier_today=bool(earlier_block),
     )
     text = claude_code_analyze(
         prompt=prompt,
@@ -954,13 +973,14 @@ def build_and_publish_summary(
 
     workflows_block = build_workflows_block(wf_analyses)
     yesterday_block = fetch_yesterday_summary(token, bot_repo, date_str)
+    earlier = fetch_earlier_summary(token, bot_repo, issue_num)
 
     if use_agent:
         try:
             agent_text = run_agent(
                 workflows_block, yesterday_block,
                 date_str, snapshot_utc, issue_num,
-                MONITORED_WORKFLOWS,
+                MONITORED_WORKFLOWS, earlier_block=earlier,
             )
         except Exception as exc:
             # No API fallback: keep the last good summary and say why it
