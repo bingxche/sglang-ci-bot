@@ -23,7 +23,7 @@ Design — content (agent) vs state (code), and why they are decoupled
 
 - **State (first_seen / days seen / dedup)** is owned by deterministic code
   here. Per normalized ``(test_file, test_function)`` within each workflow's
-  issue we keep ``first_seen`` verbatim in a hidden JSON blob in the issue
+  issue we keep ``first_seen`` verbatim in a hidden (compressed) JSON blob in the issue
   body for as long as the failure keeps recurring; one quiet for 30 days
   moves to a one-line archive. An LLM is never asked to remember dates.
 

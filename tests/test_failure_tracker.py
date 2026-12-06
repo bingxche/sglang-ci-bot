@@ -1,3 +1,4 @@
+import base64
 import json
 import sys
 import unittest
@@ -406,8 +407,31 @@ class StateBlobTest(unittest.TestCase):
         self.assertEqual(ft.load_state(body), state)
 
     def test_a_corrupt_compressed_state_starts_empty(self):
-        body = f"{ft.STATE_PREFIX}\nz:not-base64-zlib\n{ft.STATE_SUFFIX}"
-        self.assertEqual(ft.load_state(body)["active"], {})
+        for blob in ("z:not-base64-zlib", "z:" + base64.b64encode(b"not zlib").decode()):
+            body = f"{ft.STATE_PREFIX}\n{blob}\n{ft.STATE_SUFFIX}"
+            self.assertEqual(ft.load_state(body)["active"], {})
+
+    def test_a_day_of_220_failures_fits(self):
+        # sgl-project/sglang#45847 on 2026-12-06: 293,415 bytes with the state as plain JSON.
+        state = _state(*[
+            _entry(f"registered/suite_{i % 40:02d}/test_case_{i:03d}", TODAY, TODAY,
+                   f"RuntimeError: step {i * 7919 % 1000} failed in kernel {i * 104729 % 9973} " + "x" * 60,
+                   test_function=f"TestCase{i:03d}.test_path_{i * 31 % 997}",
+                   cluster=f"cluster {i % 25}: the server did not start on image {i % 4}",
+                   job_name=f"stage-b-test-{i % 9}-gpu-amd (rocm{i % 3}, linux-mi35x, {i % 12})",
+                   job_url=f"https://github.com/sgl-project/sglang/actions/runs/47{i * 7919:09d}/job/14{i * 104729:010d}",
+                   job_id=14_000_000_000 + i * 104729,
+                   detail_url=f"{DAILY}#job-14{i * 104729:010d}",
+                   fail_runs=[str(47_000_000_000 + (i + k) * 7919) for k in range(4)],
+                   fix_pr=f"[#{55000 + i}](https://github.com/sgl-project/sglang/pull/{55000 + i})")
+            for i in range(220)
+        ])
+        plain = len(json.dumps(state, ensure_ascii=False).encode("utf-8"))
+        body, dropped = ft.render_bounded_body(WF, "PR Test (AMD)", state, SNAPSHOT, DAILY)
+        self.assertEqual((dropped, len(state["active"])), (0, 220))
+        self.assertLessEqual(len(body.encode("utf-8")), ft.MAX_BODY_BYTES)
+        # The same day did not fit while the state was plain JSON.
+        self.assertGreater(len(body.encode("utf-8")) - len(ft._state_blob(state)) + plain, ft.MAX_BODY_BYTES)
 
 
 class RunListTest(unittest.TestCase):
