@@ -1324,6 +1324,14 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertEqual(gh.commits_touching.call_args.args[1], "2026-12-05T01:10:00Z")
         self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-04T13:10:00Z", failed_at="2026-12-04T13:10:00Z"), 52944)
 
+    def test_a_pr_whose_comment_names_the_test_is_not_a_fix(self):
+        # sgl-amd-mono's CI comments every PR with the unit tests main fails too (R632, mono#277).
+        gh = FakeGitHub(["failed", "failed"])
+        gh.commits_touching = mock.Mock(return_value=[])
+        gh.search_prs = mock.Mock(return_value=[])
+        self.assertIsNone(af_select.find_fix_pr(gh, [(TEST_FILE, TEST_FUNC)], "2026-12-05T13:10:00Z"))
+        self.assertIn("in:title,body", gh.search_prs.call_args.args[0])
+
     def test_verification_takes_the_newest_failure_since_the_plan(self):
         job = {"workflow": "pr-test-amd.yml", "job_name": SMALL}
         gh = TimelineGitHub([("2026-12-05T13:10:00Z", {SMALL: False}), ("2026-12-05T01:10:00Z", {SMALL: False})])
