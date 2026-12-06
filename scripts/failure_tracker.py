@@ -43,12 +43,14 @@ issue. The engine is fully generic over the workflow; nothing else changes.
 """
 
 import argparse
+import base64
 import json
 import logging
 import os
 import re
 import sys
 import time
+import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -124,6 +126,8 @@ BODY_START = "<!-- ci-failure-tracker:start -->"
 BODY_END = "<!-- ci-failure-tracker:end -->"
 STATE_PREFIX = "<!-- ci-failure-tracker-state:"
 STATE_SUFFIX = "-->"
+# A blob that starts with this is zlib + base64; plain JSON (older bodies) is still read.
+STATE_ZLIB = "z:"
 
 # Legacy marker from the first single-workflow prototype (issue #27937 was
 # created with it). Read-compat only, so that issue migrates seamlessly to
@@ -395,10 +399,13 @@ def _load_raw_state(body: str) -> dict:
         if not m:
             continue
         try:
-            state = json.loads(m.group(1).strip())
+            text = m.group(1).strip()
+            if text.startswith(STATE_ZLIB):
+                text = zlib.decompress(base64.b64decode(text[len(STATE_ZLIB):])).decode("utf-8")
+            state = json.loads(text)
             if isinstance(state, dict):
                 return state
-        except json.JSONDecodeError as exc:
+        except (ValueError, zlib.error) as exc:
             log.warning("State blob (%s) corrupt (%s); ignoring", prefix, exc)
     return {}
 
@@ -748,9 +755,11 @@ NIGHTLY_DASHBOARD_URL = "https://amdsgl.github.io/sglang-ci/nightly-ci/"
 
 
 def _state_blob(state: dict) -> str:
-    blob = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
-    # Text inside the blob must not close the HTML comment that holds it.
-    blob = blob.replace("-->", "--\\u003e")
+    # zlib + base64 is about a sixth of the JSON, which with one row per failure filled the
+    # body on a day of 200 failures (sgl-project/sglang#45847, 2026-12-06). base64 cannot
+    # close the HTML comment that holds it.
+    raw = json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    blob = STATE_ZLIB + base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
     return f"{STATE_PREFIX}\n{blob}\n{STATE_SUFFIX}"
 
 

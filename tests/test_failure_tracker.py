@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -386,6 +387,27 @@ class RenderBoundedBodyTest(unittest.TestCase):
         state = _state(_entry("failing", "2026-11-01", TODAY))
         with self.assertRaises(ValueError):
             ft.render_bounded_body(WF, "PR Test (AMD)", state, SNAPSHOT, DAILY, max_bytes=100)
+
+
+class StateBlobTest(unittest.TestCase):
+    def test_the_state_is_stored_compressed_and_read_back(self):
+        state = _state(*[_entry(f"t{i:03d}", TODAY, TODAY, "E --> " * 20) for i in range(200)])
+        body = ft.render_body(WF, "PR Test (AMD)", state, SNAPSHOT, DAILY)
+        self.assertEqual(ft.load_state(body), state)
+        # The text after the marker is base64: nothing in it can close the comment early.
+        blob = body.split(ft.STATE_PREFIX, 1)[1].split(ft.STATE_SUFFIX, 1)[0].strip()
+        self.assertRegex(blob, r"^z:[A-Za-z0-9+/=]+$")
+        plain = len(json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        self.assertLess(len(blob), plain // 3)
+
+    def test_a_body_with_plain_json_state_is_still_read(self):
+        state = _state(_entry("old", "2026-11-01", TODAY))
+        body = f"{ft.STATE_PREFIX}\n{json.dumps(state)}\n{ft.STATE_SUFFIX}"
+        self.assertEqual(ft.load_state(body), state)
+
+    def test_a_corrupt_compressed_state_starts_empty(self):
+        body = f"{ft.STATE_PREFIX}\nz:not-base64-zlib\n{ft.STATE_SUFFIX}"
+        self.assertEqual(ft.load_state(body)["active"], {})
 
 
 class RunListTest(unittest.TestCase):
