@@ -1323,6 +1323,9 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertIsNone(af_select.find_fix_pr(gh, tests, "2026-12-04T13:10:00Z", failed_at="2026-12-05T01:10:00Z"))
         self.assertEqual(gh.commits_touching.call_args.args[1], "2026-12-05T01:10:00Z")
         self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-04T13:10:00Z", failed_at="2026-12-04T13:10:00Z"), 52944)
+        # With no failing run known, one merged before the first failure is no fix either.
+        self.assertIsNone(af_select.find_fix_pr(gh, tests, "2026-12-05T01:10:00Z"))
+        self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-04T13:10:00Z"), 52944)
 
     def test_a_pr_whose_comment_names_the_test_is_not_a_fix(self):
         # sgl-amd-mono's CI comments every PR with the unit tests main fails too (R632, mono#277).

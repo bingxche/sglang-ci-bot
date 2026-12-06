@@ -545,7 +545,7 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
             pr = item.get("pull_request") or {}
             merged = pr.get("merged_at")
             if item["number"] not in exclude and (
-                    item.get("state") == "open" or (merged and merged >= (failed_at or ""))):
+                    item.get("state") == "open" or (merged and merged >= (failed_at or since))):
                 return item["number"]
     for pr in gh.open_prs(day):
         if pr["number"] in exclude:
