@@ -750,6 +750,18 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual((plan["first_fail"]["at"], plan["last_pass"]["at"], plan["failing_runs"]),
                          ("2026-11-11T13:10:00Z", "2026-11-11T01:10:00Z", 2))
 
+    def test_a_weekly_rocm_version_reaches_the_week_before(self):
+        # The rocm720 leg runs once a week, between 2–3 rocm10 runs a day.
+        r720 = SMALL.replace("rocm10", "rocm720")
+        p = problem()
+        p.jobs[0]["job_name"] = r720
+        rocm10 = [((datetime(2026, 12, 6, 1, 10) - timedelta(hours=12 * i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                   {SMALL: True}) for i in range(14)]
+        gh = TimelineGitHub([("2026-12-06T04:09:00Z", {r720: False}), *rocm10, ("2026-11-29T04:09:00Z", {r720: False})])
+        plan, why = self.build(p, gh)
+        self.assertEqual(why, "")
+        self.assertEqual(plan["failing_runs"], 2)
+
     def test_a_later_pass_in_the_other_rocm_version_is_not_sure(self):
         r10, r720 = SMALL, SMALL.replace("rocm10", "rocm720")
         gh = TimelineGitHub([("2026-11-12T01:10:00Z", {r10: True}), ("2026-11-11T19:05:00Z", {r720: False}),
@@ -1162,9 +1174,9 @@ class TickTest(unittest.TestCase):
             self.assertEqual(state["problems"]["R386"]["status"], "dispatched")
             self.assertEqual([e["id"] for e in state["entered"]], ["R386"])
 
-        # An hour later the run passed: the next publish job opens the draft PR.
+        # An hour later the run passed: the next publish job opens the PR.
         gh.pr_for_branch.return_value = None
-        gh.create_draft_pr.return_value = {"number": 49001, "html_url": "https://github.com/sgl-project/sglang/pull/49001"}
+        gh.create_pr.return_value = {"number": 49001, "html_url": "https://github.com/sgl-project/sglang/pull/49001"}
         verified = {"done": True, "ok": True, "reasons": [], "results": [], "run_url": "r", "run_id": 9}
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.multiple(autofix, read_state=mock.Mock(return_value=(state, {"id": 1})),
@@ -1174,7 +1186,7 @@ class TickTest(unittest.TestCase):
             autofix.publish_phase("t", "o/r", "live", 3, gh, Path(tmp), NOW + timedelta(hours=1))
         state = af_state.load_state(updated[-1])
         self.assertEqual(state["problems"]["R386"]["status"], "opened")
-        title, body, branch = gh.create_draft_pr.call_args.args
+        title, body, branch = gh.create_pr.call_args.args
         self.assertEqual(branch, "bingxche/autofix-r386-x")
         self.assertIn("## Test plan", body)
         self.assertEqual(start.call_count, 1)
@@ -1733,7 +1745,7 @@ class BranchGuardTest(unittest.TestCase):
     def test_only_autofix_branches(self):
         gh = autofix.GitHub("t", "w")
         for call in (lambda: gh.delete_branch("main"), lambda: gh.dispatch("feature/x", SHA, {"workflow": "x.yml", "inputs": {}}),
-                     lambda: gh.create_draft_pr("t", "b", "michael/fix")):
+                     lambda: gh.create_pr("t", "b", "michael/fix")):
             with self.assertRaises(RuntimeError):
                 call()
 

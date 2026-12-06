@@ -1,5 +1,5 @@
 """ci-autofix's GitHub and git access: reads with any token, writes (push,
-dispatch, draft PR, branch deletion) only with ``AUTOFIX_TOKEN`` and only on
+dispatch, PR, branch deletion) only with ``AUTOFIX_TOKEN`` and only on
 ``BRANCH_PREFIX`` branches (``check_branch()``). A ``GitHub`` is one repo's;
 ``for_repo()`` gives another's (sgl-amd-mono's nightly is fixed there)."""
 
@@ -21,6 +21,7 @@ from autofix_config import (
     ARTIFACT_NAME_RE,
     AUTOFIX_LOGIN,
     BRANCH_PREFIX,
+    HISTORY_SCAN,
     MAX_ARTIFACT_BYTES,
     MAX_ARTIFACT_FILE_CHARS,
     MAX_ARTIFACT_FILES,
@@ -105,7 +106,7 @@ class GitHub:
         if key not in self._scheduled:
             status = {} if running else {"status": "completed"}
             data = self._get(f"actions/workflows/{workflow_repo(workflow)[1]}/runs", event="schedule", branch="main",
-                             per_page=30, **status) or {}
+                             per_page=HISTORY_SCAN, **status) or {}
             self._scheduled[key] = data.get("workflow_runs") or []
         return self._scheduled[key]
 
@@ -243,10 +244,10 @@ class GitHub:
         if ref != branch:
             self._dispatched.add(recipe["workflow"])
 
-    def create_draft_pr(self, title: str, body: str, branch: str) -> dict:
+    def create_pr(self, title: str, body: str, branch: str) -> dict:
         check_branch(branch)
         return self._write("POST", "pulls", json={"title": title, "body": body, "head": branch,
-                                                  "base": "main", "draft": True}).json()
+                                                  "base": "main"}).json()
 
     def add_label_if_exists(self, number: int, label: str) -> bool:
         if self._get(f"labels/{label}") is None:

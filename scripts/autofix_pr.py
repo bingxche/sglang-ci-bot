@@ -1,5 +1,5 @@
 """What ci-autofix publishes, and the code checks on it: the patch
-(``gate_patch()``), the agents' reports, and the draft PR's title and body,
+(``gate_patch()``), the agents' reports, and the PR's title and body,
 in sglang's PR template (``render_pr_body()``)."""
 
 import json
@@ -301,12 +301,12 @@ def render_test_plan(plan: dict, verification: dict) -> str:
 
 
 def open_pr(plan: dict, rec: dict, verification: dict, gh: GitHub, template: str) -> dict:
-    """Open the draft PR, unless an earlier tick already did (R8)."""
+    """Open the PR, ready for review since the fix passed on AMD GPUs, unless an earlier tick already did (R8)."""
     existing = gh.pr_for_branch(rec["branch"], rec["head_sha"])
     if existing:
         return existing
     body = render_pr_body(template, plan, rec["fix"], verification, rec["checks"], rec["head_sha"])
-    pr = gh.create_draft_pr(rec["title"], body, rec["branch"])
+    pr = gh.create_pr(rec["title"], body, rec["branch"])
     if rec["fix"]["fix_kind"] == "workaround":
         try:
             gh.add_label_if_exists(pr["number"], "workaround")
