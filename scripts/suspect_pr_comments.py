@@ -248,7 +248,7 @@ _AUTOFIX_DATA_RE = re.compile(r'<!-- amd-bot-autofix-data:v1 \{.*?"fix_kind":"([
 
 
 def is_autofix_workaround(pull: dict) -> bool:
-    """A draft PR from ci-autofix (``autofix.py``) that works around the failure instead of fixing its cause.
+    """A PR from ci-autofix (``autofix.py``) that works around the failure instead of fixing its cause.
     Its hidden data block says so (``fix_kind``); edited prose or labels do not change it."""
     m = _AUTOFIX_DATA_RE.search(pull.get("body") or "")
     return bool(m) and m.group(1) == "workaround"

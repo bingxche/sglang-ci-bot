@@ -48,7 +48,7 @@ Three more things the picture does not show:
 | [PR CI status](#56-pr-ci-status-check) | `@amd-bot ci-status` | [`ci-status-check.yml`](.github/workflows/ci-status-check.yml) → [`check_ci_for_pr.py`](scripts/check_ci_for_pr.py), [`ci_evidence.py`](scripts/ci_evidence.py), [`ci_verdicts.py`](scripts/ci_verdicts.py), [`suggested_tests.py`](scripts/suggested_tests.py) | PR CI Status Check | One comment on the sglang PR |
 | [On-demand analysis](#57-on-demand-analysis) | Actions tab, paste a run/job URL | [`analyze-ci.yml`](.github/workflows/analyze-ci.yml) → [`analyze_url.py`](scripts/analyze_url.py) | Job Failure Analysis, Cross-Job Summary | An `[Analyze]` issue in this repo |
 | [Coverage audit](#58-coverage-exclusion-audit) | Mondays 16:07 UTC | [`coverage-audit.yml`](.github/workflows/coverage-audit.yml) (code lives in ROCm/sglang-ci) | its own prompt, in ROCm/sglang-ci | A PR merged into ROCm/sglang-ci |
-| [CI autofix](#59-ci-autofix) | after each CI-monitor tick | [`ci-autofix.yml`](.github/workflows/ci-autofix.yml) → [`autofix.py`](scripts/autofix.py) and its `autofix_*.py` modules | CI Autofix, CI Autofix Review | `bingxche/autofix-*` branches and draft PRs on sgl-project/sglang, as bingxche; a log comment on the daily issue |
+| [CI autofix](#59-ci-autofix) | after each CI-monitor tick | [`ci-autofix.yml`](.github/workflows/ci-autofix.yml) → [`autofix.py`](scripts/autofix.py) and its `autofix_*.py` modules | CI Autofix, CI Autofix Review | `bingxche/autofix-*` branches and PRs on sgl-project/sglang, as bingxche; a log comment on the daily issue |
 
 Supporting code:
 - [`utils.py`](scripts/utils.py): GitHub helpers, the agent harness, worktrees, log parsing.
@@ -75,7 +75,7 @@ The decisions everything else follows, grouped by what they protect. Each has a 
 *Why:* agents read text anyone can write (PR diffs, logs, a PR's own `.claude/settings.json`, whose hooks once could run on our runners). *Kept by:* [`tests/test_agent_tasks.py`](tests/test_agent_tasks.py) (CLI flags), [`tests/test_ci_verdicts.py`](tests/test_ci_verdicts.py) (agent environment), [`tests/test_autofix.py`](tests/test_autofix.py) (autofix tools and environment).
 
 <a id="r2"></a>**R2. Every write outside this repo passes a code gate.**
-- New writers start in dry-run behind a repository variable. **CI autofix is the exception**: the repo owner chose to run it live from the start (2026-11-09). In its place: `AUTOFIX_MODE=off` stops it at once; at most `AUTOFIX_MAX_PER_HOUR` problems start per hour; it opens only drafts, and only after the failing job passed on AMD GPUs; hidden markers keep it from repeating itself.
+- New writers start in dry-run behind a repository variable. **CI autofix is the exception**: the repo owner chose to run it live from the start (2026-11-09). In its place: `AUTOFIX_MODE=off` stops it at once; at most `AUTOFIX_MAX_PER_HOUR` problems start per hour; it opens a PR only after the failing job passed on AMD GPUs; hidden markers keep it from repeating itself.
 - Posts are capped per tick and made at most once per PR (hidden markers).
 - The bot @-mentions only the person who ran a command, and on a suspect PR comment the people who made that PR: its author, plus a cc to whoever merged it, its co-authors and its reviewers (bots dropped, at most [`MAX_CC`](scripts/suspect_pr_comments.py)), so a break reaches someone even when the author is away. One more: CI autofix's queue notice on the daily issue mentions the owner of its switch ([`NOTIFY_USER`](scripts/autofix_config.py)).
 
@@ -85,7 +85,7 @@ The decisions everything else follows, grouped by what they protect. Each has a 
 
 <a id="r3"></a>**R3. People decide.** The bot reports, attributes and suggests triage steps. It never approves, merges, prioritizes or reruns sglang work. Three automated writes go further:
 - the coverage audit merges, into ROCm/sglang-ci, exclusion entries that code validated and tested;
-- CI autofix opens **draft** PRs on sglang, and on sgl-amd-mono for its nightly. It never marks them ready, merges them or asks anyone to review them, and the jobs it re-runs are on its own branches.
+- CI autofix opens PRs on sglang, and on sgl-amd-mono for its nightly, ready for review, since each fix already passed the failing job on AMD GPUs (repo owner's decision, 2026-12-06). It never merges them or requests reviewers, and the jobs it re-runs are on its own branches.
 - [auto-rerun](#auto-rerun) re-runs the failed jobs of a scheduled sglang run once, and only when code (log patterns, no agent) finds a transient network or infrastructure error. A run with any real failure among several transient ones is left alone.
 
 *Why:* priority and merging need context the bot does not have. *Kept by:* review only.
@@ -155,7 +155,7 @@ The decisions everything else follows, grouped by what they protect. Each has a 
 | 🚀 reaction by amd-bot | the `@amd-bot` comment | the command was claimed; no other watcher dispatches it |
 | `<!-- ci-autofix-log -->` with `<!-- ci-autofix-state:v1 … -->` | daily issue | CI autofix's log and state: per problem its attempts, branch, dispatched run and PR; the problems started each hour; who was notified. Carried over from the latest earlier day |
 | `<!-- ci-autofix-queue-notice -->` | daily issue | a notice that @-mentions the owner when problems first wait for their hour |
-| `<!-- amd-bot-autofix: R386 -->`, `<!-- amd-bot-autofix-data:v1 … -->` | the bot's draft PRs on sglang and sgl-amd-mono | the problem the PR fixes; the workflow, jobs, tests and GPU run that [`autofix_audit.py`](scripts/autofix_audit.py) re-checks |
+| `<!-- amd-bot-autofix: R386 -->`, `<!-- amd-bot-autofix-data:v1 … -->` | the bot's PRs on sglang and sgl-amd-mono | the problem the PR fixes; the workflow, jobs, tests and GPU run that [`autofix_audit.py`](scripts/autofix_audit.py) re-checks |
 
 ### Changing this repo
 
@@ -401,7 +401,7 @@ It acts as the owner of `SGLANG_CI_TOKEN` (or `GH_PAT`), who must be an admin on
 
 ### 5.9 CI autofix
 
-**Purpose.** When a scheduled AMD run on sglang `main` fails for sure and nobody has a fix, write the fix, prove on AMD GPUs that it works, and open a **draft** PR for people to review. The fix is the smallest change that fixes the root cause; a skip or a looser threshold is used only when the cause is outside sglang (AITER, the image, the driver, an upstream model) and is then labelled a workaround. It replaces what was done by hand: an agent fixes it, the failing job is re-run on a branch, and a PR is opened with the run linked. sgl-amd-mono's nightly (mono `main` on the newest SGLang image) is fixed the same way, with its branches, re-runs and draft PRs on sgl-amd-mono ([below](#autofix-sgl-amd-mono)).
+**Purpose.** When a scheduled AMD run on sglang `main` fails for sure and nobody has a fix, write the fix, prove on AMD GPUs that it works, and open a PR, ready for review. The fix is the smallest change that fixes the root cause; a skip or a looser threshold is used only when the cause is outside sglang (AITER, the image, the driver, an upstream model) and is then labelled a workaround. It replaces what was done by hand: an agent fixes it, the failing job is re-run on a branch, and a PR is opened with the run linked. sgl-amd-mono's nightly (mono `main` on the newest SGLang image) is fixed the same way, with its branches, re-runs and draft PRs on sgl-amd-mono ([below](#autofix-sgl-amd-mono)).
 
 **One module, one switch.** The feature is self-contained: [`autofix.py`](scripts/autofix.py) runs it, and each `autofix_*.py` module holds one part:
 
@@ -411,7 +411,7 @@ It acts as the owner of `SGLANG_CI_TOKEN` (or `GH_PAT`), who must be an admin on
 | [`autofix_select.py`](scripts/autofix_select.py) | which problems of the daily report to try, and when |
 | [`autofix_ci.py`](scripts/autofix_ci.py) | sglang CI and sgl-amd-mono's nightly: job names, dispatch recipes, test results in job logs |
 | [`autofix_agents.py`](scripts/autofix_agents.py) | one attempt: fix agent, code checks, review agent |
-| [`autofix_pr.py`](scripts/autofix_pr.py) | code gates on the patch; the draft PR's title and body |
+| [`autofix_pr.py`](scripts/autofix_pr.py) | code gates on the patch; the PR's title and body |
 | [`autofix_state.py`](scripts/autofix_state.py) | state on the daily issue; the queue notice |
 | [`autofix_github.py`](scripts/autofix_github.py) | GitHub reads and the guarded writes; git |
 
@@ -422,7 +422,7 @@ The switch is the repository variable `AUTOFIX_MODE`: unset or `off`, both jobs 
 1. **Pick** (code, [`build_plan()`](scripts/autofix_select.py)). A problem of today's daily report is tried only if:
    - it failed in a scheduled run on `main` of one of [`AUTOFIX_WORKFLOWS`](scripts/autofix_config.py); [`NOT_FIXED`](scripts/autofix_config.py) says why the other monitored workflows are left out, and jobs that only list the others' failures again ([`AGGREGATOR_JOBS`](scripts/autofix_config.py), sgl-amd-mono's `report`) are not counted;
    - the analyses name its failing test functions, and it fails for sure ([`job_history()`](scripts/autofix_select.py), [`run_history()`](scripts/autofix_ci.py), [`fails_for_sure()`](scripts/autofix_ci.py)):
-     - its jobs in the dispatch's workflow, one per family (each ROCm version), the dispatch's own first, are read back in the scheduled runs where they finished. A run still running counts for its finished jobs: PR Test (AMD) runs wait in the queue for hours after the job that matters ended;
+     - its jobs in the dispatch's workflow, one per family (each ROCm version), the dispatch's own first, are read back in the scheduled runs where they finished, among the workflow's latest `HISTORY_SCAN` (30): PR Test's rocm720 and rocm724 legs run once a week, so that reaches the week before. A run still running counts for its finished jobs: PR Test (AMD) runs wait in the queue for hours after the job that matters ended;
      - merged by run, the latest two runs failed, retries included, and every test failed in both. The two may be of different ROCm versions: PR Test runs rocm720 only once a day, so a failure in both is sure once each has failed, not after rocm720 fails twice. A later run of any of its jobs that did not fail, or two failing jobs of one run, is not enough;
      - in each run the tests are looked for in every partition and runner pool of the job (same GPU and GPU count, [`same_job()`](scripts/autofix_ci.py)), its own first ([`run_status()`](scripts/autofix_select.py)): suites that place tests by time move a file between partitions (R317's `test_nomas.py` on Nov 9). A run counts as passed only where a log shows the test pass; one where the test ran with no clear result (a timeout, a log that could not be read) stops the history; one where the logs show no partition ran it (or the one that would has not finished) says nothing and is skipped. Past `HISTORY_RUNS` only the job's own partition decides, by its conclusion;
      - the failure window (last pass, first failure) is each job's own, the earliest first failure winning. Past `HISTORY_RUNS` failures the history only looks for the last pass, without reading logs, since the stalled-PR rule below needs it;
@@ -437,7 +437,7 @@ The switch is the repository variable `AUTOFIX_MODE`: unset or `off`, both jobs 
    - **Crusoe first, for MI35x failures** ([`crusoe_recipe_for()`](scripts/autofix_ci.py)): an MI35x job whose suite [`SPUR_WORKFLOW`](scripts/autofix_config.py) offers is re-run on Crusoe's MI355X nodes, without ARC's queue (hours for `linux-mi35x-gpu-1`). That workflow is dispatched on `main` with the autofix branch's commit in its `ref` input, because its runners only accept runs from `main`; [`GitHub.dispatch()`](scripts/autofix_github.py) runs nothing but an autofix commit that way. A commit, not the branch name, so the checkout logs which commit it tested. The dispatch returns no run id, so [`find_dispatched_run()`](scripts/autofix_github.py) takes bingxche's run created while the dispatch was made (bingxche also dispatches it by hand). Its manual runs share one concurrency group that cancels the older run, so autofix dispatches there only when no hand-dispatched run is queued or running and it has not dispatched one this tick ([`GitHub.dispatch_busy()`](scripts/autofix_github.py)); otherwise, or when the Crusoe dispatch fails, it uses ARC and says why in the daily log. Keying that group on the `ref` input upstream would remove the busy check.
    - **ARC is the fallback**: when the Crusoe run cannot tell (the test did not run because the suite stopped at an earlier failure, the run was cancelled, never appeared, did not finish in `SPUR_TIMEOUT_HOURS`, or tested another commit), the same branch is dispatched on the failed job's own workflow ([`try_fallback()`](scripts/autofix.py)), within the same attempt.
 6. **Verify** (a later tick, [`verify_run()`](scripts/autofix_ci.py), from the job logs, not an agent): same suite, ROCm version and GPU as the failure (on ARC alone also the same workflow and a runner of the failed job's GPU, with the GPU count checked only when both labels name one, as in [`same_job()`](scripts/autofix_ci.py): a scheduled job that failed on Crusoe re-runs on ARC when dispatched on a branch, R551 on Nov 28; on Crusoe and its ARC fallback a runner of the same GPU, and on Crusoe the commit is read from the job log's checkout line), and every test of the problem PASSED with no retry. A skip counts only for a workaround. A failure gives the agent a second attempt with the run's log; after the second, the branch is deleted.
-7. **Open the draft PR** ([`render_pr_body()`](scripts/autofix_pr.py)), unless a fix PR came first ([`find_fix_pr()`](scripts/autofix_select.py) again, whatever the PR's age) or the stalled one from step 1 merged; one closed meanwhile is no longer named, and one that cannot be read is asked again next tick. Title: `[Fix|Test|CI] [AMD] <scope>: <title>`, checked against sglang's `pr-title.yml` regex ([`TITLE_RE`](scripts/autofix_pr.py)); a workaround's title starts with "Skip … when …" or "Work around …", and it gets a `### Workaround` section and the `workaround` label if sglang has one. The body is sglang's PR template with every section kept, plus `## Test plan` with the GPU run and each test's result. Dates, counts and job links are written by code.
+7. **Open the PR**, ready for review ([`render_pr_body()`](scripts/autofix_pr.py)), unless a fix PR came first ([`find_fix_pr()`](scripts/autofix_select.py) again, whatever the PR's age) or the stalled one from step 1 merged; one closed meanwhile is no longer named, and one that cannot be read is asked again next tick. Title: `[Fix|Test|CI] [AMD] <scope>: <title>`, checked against sglang's `pr-title.yml` regex ([`TITLE_RE`](scripts/autofix_pr.py)); a workaround's title starts with "Skip … when …" or "Work around …", and it gets a `### Workaround` section and the `workaround` label if sglang has one. The body is sglang's PR template with every section kept, plus `## Test plan` with the GPU run and each test's result. Dates, counts and job links are written by code.
 
 **Things to know**
 - **Switch:** the repository variable `AUTOFIX_MODE`, `off` (default: no reads, no writes) or `live`. There is no dry-run (R2).
@@ -461,7 +461,7 @@ The switch is the repository variable `AUTOFIX_MODE`: unset or `off`, both jobs 
 |---|---|
 | **bingxche** | Owns this repo; registers the self-hosted runners (needs admin) |
 | **amd-bot** | Posts every public comment, review and reaction on sglang |
-| **bingxche** | Also authors CI autofix's branches, GPU re-runs and draft PRs on sglang and sgl-amd-mono |
+| **bingxche** | Also authors CI autofix's branches, GPU re-runs and PRs on sglang and sgl-amd-mono |
 
 | Token | Used for |
 |---|---|
@@ -472,7 +472,7 @@ The switch is the repository variable `AUTOFIX_MODE`: unset or `off`, both jobs 
 | `secrets.SGLANG_CI_TOKEN` (optional) | Coverage audit, in place of `GH_PAT` |
 | `secrets.AUTO_RERUN_TOKEN` (optional) | [Auto-rerun](#auto-rerun)'s re-run calls only; needs Actions write on sgl-project/sglang |
 | `secrets.RUNNER_STATUS_TOKEN` (optional) | Runner health: listing the monitored repos' runners, which amd-bot's read access cannot |
-| `GH_PAT` in the runner containers (bingxche's, from `setup.sh --pat`), or `secrets.AUTOFIX_TOKEN` if set | CI autofix's publish job: pushing `bingxche/autofix-*`, dispatching on it, opening draft PRs, on sglang and sgl-amd-mono (bingxche has write on both). Code refuses any other branch or account. Pushing a change under `.github/workflows/` needs the `workflow` scope |
+| `GH_PAT` in the runner containers (bingxche's, from `setup.sh --pat`), or `secrets.AUTOFIX_TOKEN` if set | CI autofix's publish job: pushing `bingxche/autofix-*`, dispatching on it, opening PRs, on sglang and sgl-amd-mono (bingxche has write on both). Code refuses any other branch or account. Pushing a change under `.github/workflows/` needs the `workflow` scope |
 
 ### Repository secrets and variables
 
@@ -631,7 +631,7 @@ Agent mode is the default everywhere; `--no-use-agent` (or `USE_AGENT=false`) se
 | `TRACKER_AGENT_TIMEOUT_SECS` / `TRACKER_AGENT_MAX_TURNS` | `failure_tracker.py` | Tracker extraction budget (1800 s, 80 turns) |
 | `SUSPECT_PR_COMMENTS` / `SUSPECT_PR_COMMENTS_MILES` | `suspect_pr_comments.py` | Mode: `dry-run`, `post` or `off`; the second for radixark/miles PRs |
 | `AUTOFIX_MODE` / `AUTOFIX_MAX_PER_HOUR` | `autofix_config.py` | The switch, `off` (default) or `live`; problems started per hour (3) |
-| `AUTOFIX_TOKEN` | `autofix.py` (publish job) | bingxche's PAT for branches, dispatches and draft PRs on sglang and sgl-amd-mono; the workflow passes the runners' `GH_PAT` |
+| `AUTOFIX_TOKEN` | `autofix.py` (publish job) | bingxche's PAT for branches, dispatches and PRs on sglang and sgl-amd-mono; the workflow passes the runners' `GH_PAT` |
 | `AUTOFIX_AGENT_TIMEOUT_SECS` / `AUTOFIX_AGENT_MAX_TURNS` | `autofix_config.py` | Fix agent budget (7200 s, 400 turns; effort max is slow) |
 | `AUTOFIX_REVIEW_TIMEOUT_SECS` / `AUTOFIX_REVIEW_MAX_TURNS` | `autofix_config.py` | Review agent budget (3600 s, 150 turns) |
 | `CI_STATUS_AGENT_TIMEOUT` / `CI_STATUS_OUT_DIR` | `check_ci_for_pr.py` | Agent timeout (2400 s); where to save the evidence pack and verdicts |

@@ -16,7 +16,7 @@ DEFAULT_MODE = "off"
 DEFAULT_MAX_PER_HOUR = 3
 MAX_ATTEMPTS = 2
 
-# The account whose token pushes, dispatches and opens the draft PRs. It is the
+# The account whose token pushes, dispatches and opens the PRs. It is the
 # only person the queue notice @-mentions, as the owner of the switch (R2), and
 # every branch the bot pushes, dispatches on or deletes starts with its name.
 AUTOFIX_LOGIN = "bingxche"
@@ -33,9 +33,10 @@ DISPATCH_TIMEOUT_HOURS = 24
 # Crusoe has no queue to wait in: a run not done by then goes to the ARC fallback.
 SPUR_TIMEOUT_HOURS = 6
 # Scheduled runs read back per job when checking that a failure is not flaky, and how
-# many of the workflow's latest scheduled runs are looked through to find them.
+# many of the workflow's latest scheduled runs are looked through to find them: PR Test runs
+# 2–3 times a day and its rocm720 and rocm724 legs once a week, so 30 reach the week before.
 HISTORY_RUNS = 6
-HISTORY_SCAN = 15
+HISTORY_SCAN = 30
 # Open PRs whose files are scanned for the test file, newest first.
 MAX_OPEN_PRS_SCANNED = 300
 # A fix PR that was already open while the test still passed, and has stayed open this long,
@@ -70,7 +71,7 @@ DISAGG_WORKFLOW = "nightly-amd-mi355x-disagg.yml"
 SPUR_WORKFLOW = "test-amd-mi35x-spur.yml"
 SPUR_GPU = "mi35x"
 # Workflows whose scheduled failures the bot fixes. sgl-amd-mono's nightly tests mono `main`
-# on the newest SGLang image; its fixes are branches and draft PRs on sgl-amd-mono.
+# on the newest SGLang image; its fixes are branches and PRs on sgl-amd-mono.
 AUTOFIX_WORKFLOWS = (PR_TEST_WORKFLOW, NIGHTLY_WORKFLOW, DISAGG_WORKFLOW, MONO_NIGHTLY_WORKFLOW)
 # Jobs that only list again what the workflow's other jobs failed: sgl-amd-mono's `report`
 # fails with every model job, and its analysis names their tests.
@@ -78,7 +79,7 @@ AGGREGATOR_JOBS = {MONO_NIGHTLY_WORKFLOW: ("report",)}
 # Dispatch targets preferred when several cover a problem's tests: sgl-amd-mono's `common` runs only
 # the unit and common kernel tests.
 CHEAPEST_TARGETS = ("common",)
-# The repos autofix pushes to and opens draft PRs on.
+# The repos autofix pushes to and opens PRs on.
 FIX_REPOS = tuple(dict.fromkeys(workflow_repo(w)[0] for w in AUTOFIX_WORKFLOWS))
 # Per repo: the package its own imports start with, and the directory that holds it in a
 # checkout (``pytest --collect-only`` runs with it on PYTHONPATH). Another package missing on

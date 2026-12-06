@@ -67,7 +67,7 @@ def add_event(state: dict, now: datetime, pid: str, event: str, detail: str = ""
 _STATUS_TEXT = {
     "ready": "🧪 fix passed the checks; pushing it",
     "dispatched": "🔄 fix on a branch, re-running the job",
-    "opened": "✅ draft PR opened",
+    "opened": "✅ PR opened",
     "gave-up": "❌ gave up",
     "retry": "🔁 will try again",
     "waiting": "⏳ waiting for its hour",
@@ -103,7 +103,7 @@ def _render_log_comment(state: dict, mode: str, cap: int, now: datetime) -> str:
         "## AMD CI autofix",
         "",
         f"Mode `{mode}`: at most {cap} problems start per hour; each gets {MAX_ATTEMPTS} attempts. "
-        f"A draft PR is opened only after the failing job passes on AMD GPUs. "
+        f"A PR is opened only after the failing job passes on AMD GPUs. "
         f"Last updated {now.strftime('%Y-%m-%d %H:%M UTC')}.",
         "",
     ]

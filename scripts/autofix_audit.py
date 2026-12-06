@@ -5,7 +5,7 @@
 of the last N days, how many have a dispatch recipe (``autofix_ci.recipe_for()``),
 and which do not.
 
-``prs`` (D0–D4): every draft PR the bot opened on sgl-project/sglang (and
+``prs`` (D0–D4): every PR the bot opened on sgl-project/sglang (and
 sgl-amd-mono, ``FIX_REPOS``), and the autofix state on the daily issues:
   - D0: no hour started more than ``AUTOFIX_MAX_PER_HOUR`` problems, and
     every waiting problem got a queue notice;

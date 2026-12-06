@@ -498,7 +498,7 @@ def blocks_now(pr: dict, now: datetime) -> bool:
         return True
     if pr.get("state") != "open":
         return False
-    # The bot's drafts stay open until people act on them: never a reason to try again.
+    # The bot's PRs stay open until people act on them: never a reason to try again.
     if PR_MARKER.split("{")[0] in (pr.get("body") or "") \
             or ((pr.get("head") or {}).get("ref") or "").startswith(BRANCH_PREFIX):
         return True

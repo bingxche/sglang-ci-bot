@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ci-autofix: fix AMD scheduled-CI failures on sglang ``main`` (and sgl-amd-mono's
-nightly) and open draft PRs.
+nightly) and open PRs.
 
 The feature is these modules, switched by one repository variable,
 ``AUTOFIX_MODE`` (``autofix_config.mode()``): ``off`` (the default) does
@@ -11,7 +11,7 @@ nothing at all, ``live`` runs.
   autofix_select.py  which problems of the daily report to try, and when
   autofix_ci.py      sglang CI: job names, dispatch recipes, test results in logs
   autofix_agents.py  one attempt: fix agent, code checks, review agent
-  autofix_pr.py      code gates on the patch, the draft PR's title and body
+  autofix_pr.py      code gates on the patch, the PR's title and body
   autofix_state.py   state on the daily issue, the queue notice
   autofix_github.py  GitHub reads and the guarded writes, git
 
@@ -30,7 +30,7 @@ owner of ``AUTOFIX_TOKEN``: it commits each patch, pushes
 nightly) and dispatches the failed job there (``push_and_dispatch()``). On
 later ticks it reads the run (``autofix_ci.verify_run()``): every test of the problem must PASS, without a
 retry, on the same workflow, job, ROCm version and runner. Then it opens a
-draft PR; a failed run gives the agent a second attempt, and after
+PR, ready for review; a failed run gives the agent a second attempt, and after
 ``MAX_ATTEMPTS`` the branch is deleted. It also writes the daily issue.
 
 ``--smoke-*`` runs the chain for one past problem without opening a PR or
@@ -270,7 +270,7 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
         pr = open_pr(plan, rec, v, rgh, template if repo == REPO else pr_template(repo))
         entry.pop("pushed", None)  # the PR's branch stays
         entry.update(status="opened", pr=pr["html_url"])
-        add_event(state, now, pid, "fix passed on AMD GPUs; draft PR opened", pr["html_url"])
+        add_event(state, now, pid, "fix passed on AMD GPUs; PR opened", pr["html_url"])
         _slim(entry)
         return
     if try_fallback(plan, rec, entry, v, rgh):
