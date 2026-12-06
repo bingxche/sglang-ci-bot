@@ -755,8 +755,9 @@ class SelectionTest(unittest.TestCase):
         r720 = SMALL.replace("rocm10", "rocm720")
         p = problem()
         p.jobs[0]["job_name"] = r720
-        other = [(f"2026-12-0{6 - i // 3}T{(1, 13, 19)[i % 3]:02d}:10:00Z", {"other-job": True}) for i in range(18)]
-        gh = TimelineGitHub([("2026-12-06T04:09:00Z", {r720: False}), *other, ("2026-11-29T04:09:00Z", {r720: False})])
+        rocm10 = [((datetime(2026, 12, 6, 1, 10) - timedelta(hours=12 * i)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                   {SMALL: True}) for i in range(14)]
+        gh = TimelineGitHub([("2026-12-06T04:09:00Z", {r720: False}), *rocm10, ("2026-11-29T04:09:00Z", {r720: False})])
         plan, why = self.build(p, gh)
         self.assertEqual(why, "")
         self.assertEqual(plan["failing_runs"], 2)
@@ -1173,7 +1174,7 @@ class TickTest(unittest.TestCase):
             self.assertEqual(state["problems"]["R386"]["status"], "dispatched")
             self.assertEqual([e["id"] for e in state["entered"]], ["R386"])
 
-        # An hour later the run passed: the next publish job opens the draft PR.
+        # An hour later the run passed: the next publish job opens the PR.
         gh.pr_for_branch.return_value = None
         gh.create_pr.return_value = {"number": 49001, "html_url": "https://github.com/sgl-project/sglang/pull/49001"}
         verified = {"done": True, "ok": True, "reasons": [], "results": [], "run_url": "r", "run_id": 9}

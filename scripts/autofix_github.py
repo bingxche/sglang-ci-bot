@@ -21,6 +21,7 @@ from autofix_config import (
     ARTIFACT_NAME_RE,
     AUTOFIX_LOGIN,
     BRANCH_PREFIX,
+    HISTORY_SCAN,
     MAX_ARTIFACT_BYTES,
     MAX_ARTIFACT_FILE_CHARS,
     MAX_ARTIFACT_FILES,
@@ -105,7 +106,7 @@ class GitHub:
         if key not in self._scheduled:
             status = {} if running else {"status": "completed"}
             data = self._get(f"actions/workflows/{workflow_repo(workflow)[1]}/runs", event="schedule", branch="main",
-                             per_page=30, **status) or {}
+                             per_page=HISTORY_SCAN, **status) or {}
             self._scheduled[key] = data.get("workflow_runs") or []
         return self._scheduled[key]
 

@@ -85,7 +85,7 @@ The decisions everything else follows, grouped by what they protect. Each has a 
 
 <a id="r3"></a>**R3. People decide.** The bot reports, attributes and suggests triage steps. It never approves, merges, prioritizes or reruns sglang work. Three automated writes go further:
 - the coverage audit merges, into ROCm/sglang-ci, exclusion entries that code validated and tested;
-- CI autofix opens PRs on sglang, and on sgl-amd-mono for its nightly, ready for review, since each fix already passed the failing job on AMD GPUs (repo owner's decision, 2026-12-06). It never merges them or requests reviewers, and the jobs it re-runs are on its own branches.
+- CI autofix opens PRs on sglang, and on sgl-amd-mono for its nightly, ready for review, since each fix already passed the failing job on AMD GPUs (repo owner's decision, 2026-12-06). It never merges them or requests reviewers itself; GitHub requests the CODEOWNERS of the changed files, as for any ready PR. The jobs it re-runs are on its own branches.
 - [auto-rerun](#auto-rerun) re-runs the failed jobs of a scheduled sglang run once, and only when code (log patterns, no agent) finds a transient network or infrastructure error. A run with any real failure among several transient ones is left alone.
 
 *Why:* priority and merging need context the bot does not have. *Kept by:* review only.
@@ -401,7 +401,7 @@ It acts as the owner of `SGLANG_CI_TOKEN` (or `GH_PAT`), who must be an admin on
 
 ### 5.9 CI autofix
 
-**Purpose.** When a scheduled AMD run on sglang `main` fails for sure and nobody has a fix, write the fix, prove on AMD GPUs that it works, and open a PR, ready for review. The fix is the smallest change that fixes the root cause; a skip or a looser threshold is used only when the cause is outside sglang (AITER, the image, the driver, an upstream model) and is then labelled a workaround. It replaces what was done by hand: an agent fixes it, the failing job is re-run on a branch, and a PR is opened with the run linked. sgl-amd-mono's nightly (mono `main` on the newest SGLang image) is fixed the same way, with its branches, re-runs and draft PRs on sgl-amd-mono ([below](#autofix-sgl-amd-mono)).
+**Purpose.** When a scheduled AMD run on sglang `main` fails for sure and nobody has a fix, write the fix, prove on AMD GPUs that it works, and open a PR, ready for review. The fix is the smallest change that fixes the root cause; a skip or a looser threshold is used only when the cause is outside sglang (AITER, the image, the driver, an upstream model) and is then labelled a workaround. It replaces what was done by hand: an agent fixes it, the failing job is re-run on a branch, and a PR is opened with the run linked. sgl-amd-mono's nightly (mono `main` on the newest SGLang image) is fixed the same way, with its branches, re-runs and PRs on sgl-amd-mono ([below](#autofix-sgl-amd-mono)).
 
 **One module, one switch.** The feature is self-contained: [`autofix.py`](scripts/autofix.py) runs it, and each `autofix_*.py` module holds one part:
 
@@ -442,7 +442,7 @@ The switch is the repository variable `AUTOFIX_MODE`: unset or `off`, both jobs 
 **Things to know**
 - **Switch:** the repository variable `AUTOFIX_MODE`, `off` (default: no reads, no writes) or `live`. There is no dry-run (R2).
 - **Fix-review requests:** once the bot's PR is open, the report's In-flight Fix Check finds it. The suspect-PR comment asks the suspect PR's author to review it only when it fixes the root cause ([`is_autofix_workaround()`](scripts/suspect_pr_comments.py)).
-- **Not done:** marking ready, merging, @-mentioning reviewers, following up on review comments, rebasing, closing a PR whose problem went away.
+- **Not done:** marking ready the drafts it opened before Dec 6, merging, @-mentioning reviewers, following up on review comments, rebasing, closing a PR whose problem went away.
 - **Why these thresholds** (2026-11-12): in its first three days live, autofix opened no PR. It worked on 6 problems that were infrastructure or had no clear cause, and gave all of them up. R427, a one-line test fix, was skipped: the report counted #48701 (open 6 days, blocked on AITER) as its fix, and each ROCm version had failed only once. A person opened the fix first. The stalled-PR rule, the merged history, the runs still running, the runner-pool match and the two infrastructure patterns come from that. A fix made for the failure still holds autofix back, so the bot does not duplicate one waiting for review (R332's #46945).
 - **Smoke test**: Actions → CI Autofix with `smoke_problem`, `smoke_date` and `smoke_base` runs the chain for a past problem on a commit before its human fix, in a clone that ends at that commit so the agents cannot see the fix: the first attempt, the GPU run (the publish job waits for it), the check, and the PR it would open, written to the `autofix-smoke-<run>` artifact. Then it deletes the branch. It opens no PR and does not touch the daily issue, whatever `AUTOFIX_MODE` is.
 - **Attempts are counted when they start**, so a fix job that is killed mid-attempt has still used one ([`finish_interrupted()`](scripts/autofix.py)). If it dies before handing over its state at all, the hour's starts are lost with it and the next tick may start more than the cap allows; the publish job still checks the runs already dispatched.
