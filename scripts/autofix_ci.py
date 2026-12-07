@@ -84,7 +84,10 @@ def same_job(a: str, b: str, any_partition: bool = False) -> bool:
     """Two names of one job that may have run on different pools of one GPU: ``x (rocm10, linux-mi35x-gpu-1)``
     is ``x (rocm10, linux-sglang-mi35x-spur)``. GPUs, GPU counts (when both labels name one) and
     ROCm versions still differ; partitions (``…, 3)``) and parts (``part 2``) too, unless *any_partition*:
-    suites that place tests by time move a file from one partition to another between runs."""
+    suites that place tests by time move a file from one partition to another between runs.
+    sgl-amd-mono's Saturday ``weekly (<model>)`` is its ``nightly (<model>)`` with more checks: one job
+    in the history, though only the nightly one is re-run (``mono_recipe()``)."""
+    a, b = (re.sub(r"^weekly \((?=[\w.-]+\)$)", "nightly (", n or "") for n in (a, b))
     if any_partition:
         def rest(name: str) -> tuple:
             # The caller as written (with its own parameters), and the job's last parameter

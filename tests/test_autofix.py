@@ -1944,6 +1944,17 @@ class MonoTest(unittest.TestCase):
                "2026-12-07T05:42:30Z [mono-ci 05:42:21]   SGLang: 6c383e7e85 2026-12-06 [Fix] x (#1)")
         self.assertEqual(af_ci.log_value(log, "sglang"), "6c383e7e85 2026-12-06")
 
+    def test_saturdays_weekly_run_counts_in_the_history(self):
+        # R632: first failed in the Dec 5 weekly run, then in the Dec 6 nightly; sure on Dec 6.
+        weekly = "weekly (deepseek_v41)"
+        self.assertTrue(af_ci.same_job(weekly, MONO_JOB))
+        self.assertFalse(af_ci.same_job(weekly, "nightly (glm53)"))
+        self.assertFalse(af_ci.same_job("weekly (rocm10, linux-mi35x-gpu-1)", "nightly (rocm10, linux-mi35x-gpu-1)"))
+        gh = MonoGitHub([("2026-12-06T05:24:00Z", {MONO_JOB: False}), ("2026-12-05T05:20:00Z", {weekly: False}),
+                         ("2026-12-04T05:21:00Z", {MONO_JOB: True})])
+        plan, why = autofix.build_plan(mono_problem(), gh, self.yaml, NOW)
+        self.assertEqual((why, plan["failing_runs"], plan["first_fail"]["date"]), ("", 2, "2026-12-05"))
+
     def test_the_pinned_release_step_is_not_the_tested_commit(self):
         # 11-30: the image's pinned mono release fails the contract test whatever main does.
         self.assertEqual(af_ci.test_outcome(mono_log("PASSED"), MONO_FILE, MONO_FUNC).status, "passed")
