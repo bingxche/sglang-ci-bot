@@ -1709,13 +1709,19 @@ def load_prompt_template(section_name: str) -> str | None:
     return None
 
 
-# Failed tests as a job log reports them: pytest's verbose line and short summary, and
-# run_suite's per-file verdict (`✗ FAILED: /sglang-checkout/test/.../test_x.py returned exit code 1`).
+# Failed tests as a job log reports them: pytest's verbose line (status last, or first under
+# xdist: `[gw1] [ 66%] PASSED path::name`) and short summary, and run_suite's per-file verdict
+# (`✗ FAILED: /sglang-checkout/test/.../test_x.py returned exit code 1`, `✗ TIMEOUT: <file> after N seconds`).
 _PYTEST_VERBOSE_RE = re.compile(r"(?:^|\s)(\S+\.py)::(\S+) (PASSED|FAILED|ERROR)(?=\s|$)")
+_PYTEST_XDIST_RE = re.compile(r"\[gw\d+\] (?:\[\s*\d+%\] )?(PASSED|FAILED|ERROR) (\S+\.py)::(\S+)")
 _PYTEST_SUMMARY_RE = re.compile(r"(?:^|\s)(FAILED|ERROR) (\S+\.py)::(\S+)")
-_SUITE_FAILED_RE = re.compile(r"✗ FAILED: (\S+\.py)\b")
-_FAILED_TESTS_RE = re.compile(r"^###\s+Failed Tests\s*$(.*?)(?=^###|\Z)", re.MULTILINE | re.DOTALL)
+_SUITE_FAILED_RE = re.compile(r"✗ (?:FAILED|TIMEOUT): (\S+\.py)\b")
+# run_suite's list of the files a partition will run (`  - /sglang-checkout/test/... (est_time=20.0)`):
+# a sibling job of the same suite prints the same list, so it says nothing about what ran here.
+_SUITE_LIST_RE = re.compile(r"^\S*\s*- \S+\.py \(est_time=")
+_FAILED_TESTS_RE = re.compile(r"^#{2,4}\s+Failed Tests\b[^\n]*$(.*?)(?=^#{2,4}\s|\Z)", re.MULTILINE | re.DOTALL)
 _TABLE_FILE_RE = re.compile(r"^\|\s*`?([^`|]+?\.py)`?\s*\|")
+MAX_ADDED_ROWS = 20
 
 
 def failed_tests_in_log(log: str) -> list[tuple[str, str]]:
@@ -1727,8 +1733,11 @@ def failed_tests_in_log(log: str) -> list[tuple[str, str]]:
         m = _PYTEST_VERBOSE_RE.search(line)
         if m:
             last[(m.group(1), m.group(2))] = m.group(3) != "PASSED"
-        m = _PYTEST_SUMMARY_RE.search(line)
+        m = _PYTEST_XDIST_RE.search(line)
         if m:
+            last[(m.group(2), m.group(3))] = m.group(1) != "PASSED"
+        m = _PYTEST_SUMMARY_RE.search(line)
+        if m and not _PYTEST_XDIST_RE.search(line):
             last[(m.group(2), m.group(3))] = True
         m = _SUITE_FAILED_RE.search(line)
         if m:
@@ -1748,38 +1757,55 @@ def _table_files(analysis: str) -> list[str]:
 
 
 def foreign_failed_tests(analysis: str, log: str) -> list[str]:
-    """Test files the analysis's Failed Tests table names that the job's log never mentions."""
-    return [f for f in _table_files(analysis) if Path(f).name not in log]
+    """Test files the analysis's Failed Tests table names that the job's log never mentions, other
+    than in run_suite's list of what the partition will run. A name in the report's shorthand
+    (`…_fp8_tbo.py`) is not judged."""
+    ran = "\n".join(line for line in log.splitlines() if not _SUITE_LIST_RE.match(line))
+    names = {f: Path(f).name for f in _table_files(analysis) if "…" not in f and not Path(f).name.startswith("_")}
+    return [f for f, name in names.items()
+            if not re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w.-])", ran)]
 
 
 def reconcile_failed_tests(analysis: str, log: str, job_url: str, repo_files: set[str] | None = None) -> str:
     """Make the Failed Tests table match the job's log: drop the rows for files the log never
-    mentions (another job's), and add a row for each failed test the log reports and the table
-    leaves out, so the report and autofix see every failure of the job. With *repo_files* (the
-    file names in the run's checkout), only tests of those files are added: tests that pytest's
-    own plugin tests write to a temporary directory are not the job's."""
+    mentions (another job's), and, given *repo_files* (the file names in the run's checkout), add
+    a row for each failed test of those files that the log reports and the table leaves out, so the
+    report and autofix see every failure of the job. Tests of other files are not the job's: pytest's
+    own plugin tests write theirs to a temporary directory."""
     foreign = {Path(f).name for f in foreign_failed_tests(analysis, log)}
     listed = {Path(f).name for f in _table_files(analysis)} - foreign
     missing = [(f, fn) for f, fn in failed_tests_in_log(log)
-               if Path(f).name not in listed and (repo_files is None or Path(f).name in repo_files)]
+               if repo_files and Path(f).name not in listed and Path(f).name in repo_files]
     if not foreign and not missing:
         return analysis
     sect = _FAILED_TESTS_RE.search(analysis)
     rows = sect.group(1).splitlines() if sect else []
     rows = [r for r in rows
             if not ((m := _TABLE_FILE_RE.match(r.strip())) and Path(m.group(1).strip()).name in foreign)]
-    if not any(_TABLE_FILE_RE.match(r.strip()) for r in rows) and not any("---" in r for r in rows):
-        rows = ["", "| Test File | Test Function | Error | Log |", "|-----------|--------------|-------|-----|"]
-    last = max(i for i, r in enumerate(rows) if r.strip().startswith("|"))
-    rows[last + 1:last + 1] = [
-        f"| `{f}` | `{fn or '—'}` | Not in the analysis: this job's log "
-        f"reports it failed | [Log]({job_url}) |" for f, fn in missing]
+    added = [f"| `{f}` | `{fn or '—'}` | Not in the analysis: this job's log reports it failed | [Log]({job_url}) |"
+             for f, fn in missing[:MAX_ADDED_ROWS]]
+    if len(missing) > MAX_ADDED_ROWS:
+        added.append(f"| … | … | {len(missing) - MAX_ADDED_ROWS} more failed tests in this job's log | [Log]({job_url}) |")
+    if added and not any(r.strip().startswith("|") for r in rows):
+        rows = [*rows, "", "| Test File | Test Function | Error | Log |", "|-----------|--------------|-------|-----|"]
+    last = max((i for i, r in enumerate(rows) if r.strip().startswith("|")), default=len(rows) - 1)
+    rows[last + 1:last + 1] = added
     if foreign:
-        rows.insert(1, f"> Removed the rows for {', '.join(sorted(foreign))}: this job's log never mentions them.\n")
+        rows.insert(1 if rows else 0, f"> Removed the rows for {', '.join(sorted(foreign))}: this job's log "
+                                      "never mentions them.\n")
     body = "\n".join(rows).rstrip("\n") + "\n\n"
     if sect:
         return analysis[:sect.start(1)] + body + analysis[sect.end(1):].lstrip("\n")
     return f"{analysis.rstrip()}\n\n### Failed Tests{body}"
+
+
+def checkout_file_names(path: Path) -> set[str] | None:
+    """The names of the Python files in the git checkout at *path*; ``None`` when there is none."""
+    try:
+        out = subprocess.run(["git", "ls-files", "*.py"], cwd=path, capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {Path(f).name for f in out.split()} or None
 
 
 def analyze_job_with_agent(
@@ -1888,11 +1914,18 @@ def analyze_job_with_agent(
     )
 
     _log = logging.getLogger("ci-monitor")
-    job_log = download_job_logs(github_token or os.environ.get("GH_PAT") or os.environ.get("GITHUB_TOKEN"),
-                                job_id, repo)
+    try:
+        job_log = download_job_logs(github_token or os.environ.get("GH_PAT") or os.environ.get("GITHUB_TOKEN"),
+                                    job_id, repo)
+    except Exception as exc:  # the agent can still download it itself
+        _log.warning("  [%s] Could not download the job log (%s)", job_name, exc)
+        job_log = "[Failed to fetch logs]"
     context = {} if job_log.startswith("[Failed to fetch logs") else {"job.log": job_log}
     if context:
         prompt = prompt.replace("Source: current directory\n", "Job log: .ci-context/job.log\nSource: current directory\n")
+    # Workflows whose tests are named in artifacts, not the job log (sgl-amd-mono, the disagg
+    # nightly), and Miles' tests: the job log cannot check their tables.
+    check = bool(context) and workflow_file not in RUN_ARTIFACT_PREFIXES and not is_miles_workflow(workflow_file)
 
     def run() -> str:
         _log.info("  [%s] Running Claude Code agent...", job_name)
@@ -1904,13 +1937,12 @@ def analyze_job_with_agent(
             timeout_secs=int(os.environ.get("AGENT_TIMEOUT_SECS", "2400")),
         )
     analysis = run()
-    if context and foreign_failed_tests(analysis, job_log):
+    if check and foreign_failed_tests(analysis, job_log):
         _log.warning("  [%s] The analysis names tests this job's log does not; analysing again", job_name)
         analysis = run()
-    if context:
-        files = subprocess.run(["git", "ls-files", "*.py"], cwd=repo_path, capture_output=True, text=True).stdout
+    if check:
         analysis = reconcile_failed_tests(analysis, job_log, f"{run_url.rstrip('/')}/job/{job_id}",
-                                          {Path(f).name for f in files.split()} or None)
+                                          checkout_file_names(repo_path))
     _log.info("  [%s] Agent analysis done.", job_name)
 
     return {
@@ -1990,8 +2022,10 @@ def analyze_job_api(
     analysis = focused_job_analysis(
         client, job_name, run_url, error_lines, filtered_log,
     )
-    if not raw_log.startswith("[Failed to fetch logs"):
-        analysis = reconcile_failed_tests(analysis, raw_log, f"{run_url.rstrip('/')}/job/{job_id}")
+    if (not raw_log.startswith("[Failed to fetch logs") and workflow_file not in RUN_ARTIFACT_PREFIXES
+            and not is_miles_workflow(workflow_file)):
+        analysis = reconcile_failed_tests(analysis, raw_log, f"{run_url.rstrip('/')}/job/{job_id}",
+                                          checkout_file_names(SGLANG_REPO_PATH) if repo == REPO else None)
 
     _log.info("  [%s] Done.", job_name)
     return {
@@ -2767,8 +2801,8 @@ def claude_code_analyze(
         env.pop(name, None)
     # Agents run in parallel on one runner: a fixed /tmp path one writes, another reads (Dec 6: a
     # job's analysis described another job's log). Each gets its own scratch directory.
-    scratch = context_dir / "tmp"
-    scratch.mkdir(exist_ok=True)
+    # Outside the working directory, so the agent's searches there do not hit other runs' logs.
+    scratch = Path(tempfile.mkdtemp(prefix="agent-tmp-"))
     env["TMPDIR"] = str(scratch)
 
     started_at = time.time()
