@@ -749,7 +749,8 @@ def _render_file_row(entries: list[dict], today: str) -> str:
     One cause often fails every test of a file, and a row per test filled the body
     (sgl-project/sglang#45847, 2026-12-06). The row is the worst test's (broken before flaky
     before new, then the most failed runs), with the oldest Broken since, how many tests are
-    in each state, and every fix PR. The daily report (Detail) lists the tests.
+    in each state, and every fix PR. A failure is a test, or a file that failed as a whole.
+    Files are grouped by the name the row shows.
     """
     if len(entries) == 1:
         return _render_row(entries[0], today)
@@ -757,13 +758,13 @@ def _render_file_row(entries: list[dict], today: str) -> str:
                                         -(e.get("failed") or len(e.get("fail_runs", [])))))
     kinds = [classify(e, today) for e in entries]
     states = ", ".join(f"{kinds.count(k)} {k}" for k in _KIND_ORDER if k in kinds)
-    others = len({e.get("error") for e in entries}) - 1
-    error = (worst.get("error") or "—") + (f" (+{others} other errors)" if others else "")
+    error = (worst.get("error") or "—") + (
+        " (the others' errors differ)" if len({e.get("error") for e in entries}) > 1 else "")
     fixes = list(dict.fromkeys(e["fix_pr"] for e in entries if e.get("fix_pr")))
     detail = f"[Detail]({worst['detail_url']})" if worst.get("detail_url") else "—"
     return (
-        f"| {min(e.get('first_seen', '?') for e in entries)} "
-        f"| {_test_cell(worst.get('test_file', ''), '')} ({len(entries)} tests: {states}) "
+        f"| {min(e.get('first_seen') or '?' for e in entries)} "
+        f"| {_test_cell(worst.get('test_file', ''), '')} ({len(entries)} failures: {states}) "
         f"| {_job_cell(worst)} | {error} "
         f"| worst: {_notes_cell(worst, today)} | {', '.join(fixes) or '-'} | {detail} |"
     )
@@ -852,9 +853,9 @@ def render_body(
         "",
     ]
     if failing:
-        rows = _by_file(failing, lambda e: e.get("test_file", ""))
+        rows = _by_file(failing, lambda e: _test_cell(e.get("test_file", ""), ""))
         # Newest first, by the Broken since each row shows.
-        rows.sort(key=lambda g: min(e.get("first_seen", "") for e in g), reverse=True)
+        rows.sort(key=lambda g: min(e.get("first_seen") or "?" for e in g), reverse=True)
         lines += [_TABLE_HEADER] + [_render_file_row(g, today) for g in rows] + [""]
     else:
         lines += [f"_No `{workflow}` failures in the latest scan._", ""]
@@ -866,8 +867,9 @@ def render_body(
         "the ROCm images it failed on (each "
         "scheduled run tests one image). A test can fail in a different job each time "
         "(suites are re-partitioned), so runs, not jobs, are counted. A file with several "
-        "failing tests has one row: its worst test's, with the oldest date and the number "
-        "of tests in each state; **Detail** lists them.",
+        "failures has one row: its worst one's (job, error, run counts and **Detail**), "
+        "with the oldest date and the number of failures in each state; the daily report "
+        "has the others. The counts above and below are failures, not rows.",
         "",
         "---",
         "",
@@ -883,7 +885,7 @@ def render_body(
             _FIXED_HEADER,
         ]
         # One line per file: its tests' newest failure (the list is newest first).
-        for group in _by_file(fixed, lambda f: f[1]):
+        for group in _by_file(fixed, lambda f: _test_cell(f[1], "")):
             last, tf, fn, first, failed, observed, err, fix = group[0]
             err = _truncate(err, 70) if len(err) > 70 else err
             if len(group) == 1:
@@ -891,7 +893,7 @@ def render_body(
                 lines.append(f"| {last} | {_test_cell(tf, fn)} — {err} ({runs}) | {fix} |")
                 continue
             fixes = list(dict.fromkeys(f[7] for f in group if f[7] != "-"))
-            lines.append(f"| {last} | {_test_cell(tf, '')} ({len(group)} tests) — {err} "
+            lines.append(f"| {last} | {_test_cell(tf, '')} ({len(group)} failures) — {err} "
                          f"(since {min(f[3] for f in group)}) | {', '.join(fixes) or '-'} |")
         lines += ["", "</details>", ""]
 
