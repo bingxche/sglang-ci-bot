@@ -541,11 +541,11 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
             if m and int(m.group(1)) not in exclude:
                 return int(m.group(1))
     for name in names:
-        for item in gh.search_prs(f'"{Path(name).stem}" created:>={day}'):
+        for item in gh.search_prs(f'"{Path(name).stem}" in:title,body created:>={day}'):
             pr = item.get("pull_request") or {}
             merged = pr.get("merged_at")
             if item["number"] not in exclude and (
-                    item.get("state") == "open" or (merged and merged >= (failed_at or ""))):
+                    item.get("state") == "open" or (merged and merged >= (failed_at or since))):
                 return item["number"]
     for pr in gh.open_prs(day):
         if pr["number"] in exclude:

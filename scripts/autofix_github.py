@@ -5,6 +5,7 @@ dispatch, PR, branch deletion) only with ``AUTOFIX_TOKEN`` and only on
 
 import base64
 import collections
+import logging
 import os
 import re
 import subprocess
@@ -114,6 +115,7 @@ class GitHub:
         resp = gh_get("https://api.github.com/search/issues", headers=gh_headers(self.token),
                       params={"q": f"repo:{self.repo} is:pr {query}", "per_page": 50}, timeout=TIMEOUT)
         if resp.status_code == 422:
+            logging.getLogger("autofix").warning("PR search rejected (422): %s", query)
             return []
         resp.raise_for_status()
         return resp.json().get("items") or []
