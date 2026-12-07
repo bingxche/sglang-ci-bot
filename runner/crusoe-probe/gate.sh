@@ -51,7 +51,7 @@ sweep() {
 gpus_in_use() {  # GPUs held on $NODE by running jobs: "gpu:8/node" (exclusive) or "gpu:N"
     local out
     out=$(squeue -w "$NODE" -t R -h -o "%b") || return 1
-    awk '{ if (split($1, a, "gpu:") > 1) s += a[2] + 0; else s += 8 } END { print s + 0 }' <<< "$out"
+    awk 'NF { if (split($1, a, "gpu:") > 1) s += a[2] + 0; else s += 8 } END { print s + 0 }' <<< "$out"
 }
 
 in_ci_window() {  # PR Test (AMD) starts at 01:00 and 13:00 UTC, its weekly legs Sat/Sun 04:00
