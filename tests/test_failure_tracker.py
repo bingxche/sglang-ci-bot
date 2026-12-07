@@ -339,6 +339,49 @@ class RenderTest(unittest.TestCase):
         failing = self._body().split("## Currently failing")[1].split("**Notes:**")[0]
         self.assertLess(failing.index("new.py"), failing.index("old_broken.py"))
 
+    def _many(self, last):
+        pr = "[#9](https://github.com/sgl-project/sglang/pull/9)"
+        return _state(
+            _entry("big", "2026-11-03", last, "E1", test_function="test_a", fail_runs=["1", "2"],
+                   failed=2, observed=2, streak=2, variants=["rocm10"], job_name="job-a"),
+            _entry("big", "2026-11-01", last, "E2", test_function="test_b", fail_runs=["1", "2", "3"],
+                   failed=3, observed=3, streak=3, variants=["rocm10"], job_name="job-b", fix_pr=pr),
+            _entry("big", last, last, "E1", test_function="test_c", fix_pr=pr),
+            _entry("other", "2026-11-02", last),
+        )
+
+    def test_a_file_with_several_failing_tests_is_one_row(self):
+        body = ft.render_body(WF, "PR Test (AMD)", self._many(TODAY), SNAPSHOT, DAILY)
+        failing = body.split("## Currently failing")[1].split("**Notes:**")[0]
+        # The worst test's row (broken, most failed runs), the oldest date, every fix PR once.
+        self.assertIn("| 2026-11-01 | `big.py` (3 failures: 2 broken, 1 new) | job-b "
+                      "| E2 (the others' errors differ) | worst: broken · failed 3 of 3 runs on rocm10 "
+                      "| [#9](https://github.com/sgl-project/sglang/pull/9) | — |", failing)
+        self.assertEqual(failing.count("big.py"), 1)
+        self.assertIn("`other.py::test_x`", failing)
+        # Sorted by the date each row shows; the counts stay per test.
+        self.assertLess(failing.index("other.py"), failing.index("big.py"))
+        self.assertIn("2 broken, 0 flaky, 2 new, 0 no longer failing", body)
+
+    def test_a_file_is_grouped_by_the_name_its_row_shows(self):
+        # One file under two spellings of its path, and failing as a whole: one row, three failures.
+        state = _state(
+            _entry("x", TODAY, TODAY, test_file="python/sglang/m/test_v.py", test_function="test_a"),
+            _entry("x", TODAY, TODAY, test_file="m/test_v.py", test_function="test_b"),
+            _entry("x", TODAY, TODAY, test_file="m/test_v.py", test_function=""),
+        )
+        failing = ft.render_body(WF, "PR Test (AMD)", state, SNAPSHOT, DAILY).split("**Notes:**")[0]
+        self.assertIn("| `test_v.py` (3 failures: 3 new) |", failing)
+        self.assertEqual(failing.count("test_v.py"), 1)
+
+    def test_a_file_with_several_fixed_tests_is_one_line(self):
+        body = ft.render_body(WF, "PR Test (AMD)", self._many("2026-11-05"), SNAPSHOT, DAILY)
+        fixed = body.split("No longer failing")[1]
+        self.assertIn("| 2026-11-05 | `big.py` (3 failures) — E1 (since 2026-11-01) "
+                      "| [#9](https://github.com/sgl-project/sglang/pull/9) |", fixed)
+        self.assertEqual(fixed.count("big.py"), 1)
+        self.assertIn("`other.py::test_x` — AssertionError", fixed)
+
 
 class RenderBoundedBodyTest(unittest.TestCase):
     def _state(self, n_quiet, n_archive=0):
