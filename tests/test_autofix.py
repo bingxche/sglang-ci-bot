@@ -901,6 +901,19 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(why, "")
         self.assertEqual((plan["last_pass"]["date"], plan["stalled_fix_prs"]), ("2026-11-02", [48701]))
 
+    def test_a_perf_job_among_others_does_not_make_a_performance_regression(self):
+        # R636 (Dec 6): an ImportError at server start failed 120 jobs, perf jobs among them.
+        p = problem()
+        perf = {**p.jobs[0], "job_id": 9, "job_name": "nightly-perf-2-gpu-text (rocm10)"}
+        both = af_select.Problem(p.id, p.name, [p.jobs[0], perf], tests=p.tests)
+        plan, why = self.build(both, FakeGitHub(["failed", "failed", "passed"]))
+        self.assertEqual((why, [j["job_id"] for j in plan["jobs"]]), ("", [7]))
+        only = af_select.Problem(p.id, p.name, [perf], tests=p.tests)
+        self.assertEqual(self.build(only, FakeGitHub(["failed", "failed", "passed"]))[1], "performance regression")
+        slow = problem(job={"analysis": p.jobs[0]["analysis"].replace(
+            "AttributeError: no attribute 'layer_router'", "AssertionError: output throughput 812 tok/s < 900")})
+        self.assertEqual(self.build(slow, FakeGitHub(["failed", "failed", "passed"]))[1], "performance regression")
+
     def test_gpu_memory_is_infrastructure_only_for_the_jobs_first_file(self):
         busy = problem(job={"analysis": problem().jobs[0]["analysis"].replace(
             "AttributeError: no attribute 'layer_router'", "RuntimeError: The memory capacity is unbalanced.")})
