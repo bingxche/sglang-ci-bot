@@ -608,7 +608,7 @@ def edits_for_something_else(gh: GitHub, number: int, title: str, tests: list[tu
 
 
 def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=frozenset(),
-                failed_at: str | None = None) -> int | None:
+                failed_at: str | None = None, scan_open: bool = True) -> int | None:
     """An open or merged sglang PR since the first failure (*since*, the failing run's ISO start time)
     whose title, body or diff names a test file. PRs in *exclude* (the suspect PR) do not count, nor
     a PR merged before *failed_at* (the newest failing run's start): that run had it and still
@@ -617,7 +617,7 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
 
     Cheapest first: the commits on main that touched the test file after the
     failing run started (the commit that broke it came before), then the
-    search API for titles and bodies, then the files of open PRs.
+    search API for titles and bodies, then (with *scan_open*) the files of open PRs.
     """
     names = sorted({Path(f).name for f, _ in tests})
     day = since[:10]
@@ -638,6 +638,8 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
             live = item.get("state") == "open" or (merged and merged >= (failed_at or since))
             if live and counts(item["number"], item.get("title") or ""):
                 return item["number"]
+    if not scan_open:
+        return None
     for pr in gh.open_prs(day):
         if pr["number"] in exclude:
             continue

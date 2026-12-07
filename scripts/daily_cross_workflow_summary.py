@@ -772,11 +772,116 @@ def parse_suspect_prs_comment(body: str) -> list[dict]:
 # Publishing
 # ---------------------------------------------------------------------------
 
+# A problem's hidden ID, at the start of its row (`| <!-- R606 --> Sparse-MLA LSE | …`) or heading.
+_ROW_ID_RE = re.compile(r"^\|\s*<!--\s*(R\d+)\s*-->")
+_SGLANG_RUN_RE = re.compile(r"github\.com/sgl-project/sglang/actions/runs/(\d+)")
+_IN_FLIGHT_RE = re.compile(r"^\s*[-*]?\s*\*\*In-flight fix\*\*:")
+_FIX_PR_LOOKBACK_DAYS = 14
+
+
+def _row_cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def _report_problems(lines: list[str]) -> dict[str, dict]:
+    """Per problem ID, from the report's tables: its name, test files, sglang run IDs, and the
+    index of its section's In-flight fix line (``None`` without one). A section for one problem
+    puts the ID only in its heading; a section for several, at the start of each row."""
+    problems: dict[str, dict] = {}
+    header: list[str] = []
+    ids: list[str] = []
+    heading = ""
+    flight = None
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if s.startswith("#"):
+            header, flight = [], None
+            ids = re.findall(r"R\d+", m.group(1)) if (m := re.search(r"<!--\s*(R\d+(?:\s*·\s*R\d+)*)\s*-->", s)) else []
+            heading = re.sub(r"^(?:🆕|↩️)\s*", "", re.sub(r"<!--.*?-->", "", s.lstrip("#")).split(" — ")[0].strip())
+            continue
+        if _IN_FLIGHT_RE.match(s):
+            flight = i
+        if not s.startswith("|"):
+            header = []
+            continue
+        cells = _row_cells(s)
+        m = _ROW_ID_RE.match(s)
+        if not m and not header and "Test File" in cells:
+            header = cells
+            continue
+        pid = m.group(1) if m else ids[0] if len(ids) == 1 and header else None
+        if not pid:
+            continue
+        row = dict(zip(header, cells))
+        p = problems.setdefault(pid, {"name": re.sub(r"<!--.*?-->", "", cells[0]).strip() if m else heading,
+                                      "files": [], "runs": [], "flight": None})
+        p["flight"] = flight if flight is not None else p["flight"]
+        f = re.search(r"([\w./-]*test[\w./-]*\.py)", row.get("Test File", ""))
+        if f and Path(f.group(1)).name.startswith("test") and f.group(1) not in p["files"]:
+            p["files"].append(f.group(1))
+        p["runs"] += [int(r) for r in _SGLANG_RUN_RE.findall(row.get("Workflow", "") + row.get("Job", ""))]
+    return problems
+
+
+def _shows_no_fix(line: str, name: str, siblings: list[str]) -> bool:
+    """Whether the In-flight fix *line* shows ❌ for the problem *name*. A section for several
+    problems (*siblings*, the names of all of them) lists each one's ❌ by a short name:
+    `· ❌ LingBot-VLA` for "LingBot-VLA step count"; a ❌ that names none of them (`❌ none
+    found`) is for all of them."""
+    if len(siblings) < 2:
+        return "❌" in line
+
+    def names(short: str, n: str) -> bool:
+        return bool(short) and (short in n.lower() or n.lower() in short)
+    shorts = [x.strip(" .").lower() for x in re.findall(r"❌([^·✅❌]*)", line)]
+    return any(names(s, name) or not any(names(s, n) for n in siblings) for s in shorts)
+
+
+def add_test_file_fix_prs(report: str, suspects: list[dict] | None, gh) -> str:
+    """Add the fix PRs the agent missed to the report. For each sglang problem whose In-flight
+    fix line shows ❌, and whose suspect entry names no fix, a PR that names its test file
+    (``find_fix_pr()``, without scanning every open PR's diff) is appended to that line. The
+    suspect entries are not changed: the suspect-PR comments act on them, and a PR that only
+    names the file is a lead, not a checked fix. The agent searches by the per-job analyses'
+    keywords, and an analysis can leave out one of two tests that failed in the same job: on
+    Dec 6 the sparse-MLA LSE test beside LingBot-VLA, so #55520, which names it, was never looked for."""
+    from autofix_select import find_fix_pr  # autofix_select imports this module
+
+    lines = report.split("\n")
+    by_id = {x["cluster"]: x for x in suspects or []}
+    problems = _report_problems(lines)
+    for pid, p in problems.items():
+        suspect = by_id.get(pid)
+        flight = p["flight"]
+        siblings = [q["name"] for q in problems.values() if q["flight"] == flight]
+        if (not p["files"] or not p["runs"] or flight is None or (suspect or {}).get("fix_pr")
+                or not _shows_no_fix(lines[flight], p["name"], siblings)):
+            continue
+        exclude = {suspect["pr"]} if suspect and suspect["repo"] == REPO else set()
+        try:
+            # The newest failing run: a PR merged before it was in it (``find_fix_pr()``).
+            failed_at = max(gh.run(r).get("created_at") or "" for r in set(p["runs"]))
+            if not failed_at:
+                continue
+            since = (datetime.strptime(failed_at, "%Y-%m-%dT%H:%M:%SZ")
+                     - timedelta(days=_FIX_PR_LOOKBACK_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            number = find_fix_pr(gh, [(f, "") for f in p["files"]], since, exclude=exclude,
+                                 failed_at=failed_at, scan_open=False)
+        except Exception as exc:  # most likely the search API's rate limit: later lookups would fail too
+            log.warning("Looking up fix PRs by test file stopped at %s (%s)", pid, exc)
+            break
+        if number and not re.search(rf"#{number}(?!\d)", lines[flight]):
+            lines[flight] = (f"{lines[flight].rstrip().rstrip('.')} · ✅ [#{number}](https://github.com/{REPO}/pull/"
+                             f"{number}) names the {p['name']} test file")
+    return "\n".join(lines)
+
+
 def render_summary_body(
     snapshot_utc: str,
     agent_text: str,
     used_agent: bool,
     wf_analyses: dict[str, list[dict]] | None = None,
+    gh=None,
 ) -> str:
     """Wrap the agent output with the marker + footer.
 
@@ -794,6 +899,7 @@ def render_summary_body(
     With *wf_analyses*, the agent's ``job-clusters`` block is replaced by
     the hidden job -> cluster map (see ``attach_job_cluster_map``). The
     agent's ``suspect-prs`` block is always replaced by its hidden copy.
+    With *gh*, fix PRs the agent missed are added (``add_test_file_fix_prs()``).
     """
     method = "Claude Code CLI" if used_agent else "Claude API"
     body = agent_text.strip()
@@ -801,6 +907,11 @@ def render_summary_body(
         body = body[len(SUMMARY_CONTENT_MARKER):].lstrip()
     body = _extract_report(body, _DAILY_SUMMARY_ANCHOR_RE)
     body, suspects = split_suspect_prs_block(body)
+    if gh is not None:
+        try:
+            body = add_test_file_fix_prs(body, suspects, gh)
+        except Exception as exc:  # the report goes out without them
+            log.warning("Adding fix PRs by test file failed (%s)", exc)
     if wf_analyses is not None:
         body = attach_job_cluster_map(body, wf_analyses)
     if suspects:
@@ -997,7 +1108,8 @@ def build_and_publish_summary(
             log.error("API call failed; cannot publish summary")
             return None
 
-    body = render_summary_body(snapshot_utc, agent_text, use_agent, wf_analyses)
+    from autofix_github import GitHub
+    body = render_summary_body(snapshot_utc, agent_text, use_agent, wf_analyses, GitHub(token))
     try:
         return publish_summary(token, bot_repo, issue_num, body, date_str)
     except Exception as exc:
