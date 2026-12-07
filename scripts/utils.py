@@ -1709,6 +1709,105 @@ def load_prompt_template(section_name: str) -> str | None:
     return None
 
 
+# Failed tests as a job log reports them: pytest's verbose line (status last, or first under
+# xdist: `[gw1] [ 66%] PASSED path::name`) and short summary, and run_suite's per-file verdict
+# (`✗ FAILED: /sglang-checkout/test/.../test_x.py returned exit code 1`, `✗ TIMEOUT: <file> after N seconds`).
+_PYTEST_VERBOSE_RE = re.compile(r"(?:^|\s)(\S+\.py)::(\S+) (PASSED|FAILED|ERROR)(?=\s|$)")
+_PYTEST_XDIST_RE = re.compile(r"\[gw\d+\] (?:\[\s*\d+%\] )?(PASSED|FAILED|ERROR) (\S+\.py)::(\S+)")
+_PYTEST_SUMMARY_RE = re.compile(r"(?:^|\s)(FAILED|ERROR) (\S+\.py)::(\S+)")
+_SUITE_FAILED_RE = re.compile(r"✗ (?:FAILED|TIMEOUT): (\S+\.py)\b")
+# run_suite's list of the files a partition will run (`  - /sglang-checkout/test/... (est_time=20.0)`):
+# a sibling job of the same suite prints the same list, so it says nothing about what ran here.
+_SUITE_LIST_RE = re.compile(r"^\S*\s*- \S+\.py \(est_time=")
+_FAILED_TESTS_RE = re.compile(r"^#{2,4}\s+Failed Tests\b[^\n]*$(.*?)(?=^#{2,4}\s|\Z)", re.MULTILINE | re.DOTALL)
+_TABLE_FILE_RE = re.compile(r"^\|\s*`?([^`|]+?\.py)`?\s*\|")
+MAX_ADDED_ROWS = 20
+
+
+def failed_tests_in_log(log: str) -> list[tuple[str, str]]:
+    """(test file, function) for each test the log reports failed; function "" when only the file is
+    known. A test counts by its last result, so one that passed on a retry does not; tests that
+    pytest's own plugin tests generate (``/tmp/pytest-of-root/...``) are not the job's."""
+    last: dict[tuple[str, str], bool] = {}  # test -> failed
+    for line in log.splitlines():
+        m = _PYTEST_VERBOSE_RE.search(line)
+        if m:
+            last[(m.group(1), m.group(2))] = m.group(3) != "PASSED"
+        m = _PYTEST_XDIST_RE.search(line)
+        if m:
+            last[(m.group(2), m.group(3))] = m.group(1) != "PASSED"
+        m = _PYTEST_SUMMARY_RE.search(line)
+        if m and not _PYTEST_XDIST_RE.search(line):
+            last[(m.group(2), m.group(3))] = True
+        m = _SUITE_FAILED_RE.search(line)
+        if m:
+            last[(m.group(1), "")] = True
+    found = [t for t, failed in last.items() if failed and "pytest-of-" not in t[0]]
+    with_fn = {Path(f).name for f, fn in found if fn}
+    # Paths as the repo has them: CI runs from /sglang-checkout/test.
+    repo_path = lambda f: re.sub(r"^registered/", "test/registered/", f.removeprefix("/sglang-checkout/"))  # noqa: E731
+    return [(repo_path(f), fn) for f, fn in found if fn or Path(f).name not in with_fn]
+
+
+def _table_files(analysis: str) -> list[str]:
+    """The test files in the analysis's Failed Tests table, as written."""
+    sect = _FAILED_TESTS_RE.search(analysis)
+    lines = sect.group(1).splitlines() if sect else []
+    return [m.group(1).strip() for line in lines if (m := _TABLE_FILE_RE.match(line.strip()))]
+
+
+def foreign_failed_tests(analysis: str, log: str) -> list[str]:
+    """Test files the analysis's Failed Tests table names that the job's log never mentions, other
+    than in run_suite's list of what the partition will run. A name in the report's shorthand
+    (`…_fp8_tbo.py`) is not judged."""
+    ran = "\n".join(line for line in log.splitlines() if not _SUITE_LIST_RE.match(line))
+    names = {f: Path(f).name for f in _table_files(analysis) if "…" not in f and not Path(f).name.startswith("_")}
+    return [f for f, name in names.items()
+            if not re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w.-])", ran)]
+
+
+def reconcile_failed_tests(analysis: str, log: str, job_url: str, repo_files: set[str] | None = None) -> str:
+    """Make the Failed Tests table match the job's log: drop the rows for files the log never
+    mentions (another job's), and, given *repo_files* (the file names in the run's checkout), add
+    a row for each failed test of those files that the log reports and the table leaves out, so the
+    report and autofix see every failure of the job. Tests of other files are not the job's: pytest's
+    own plugin tests write theirs to a temporary directory."""
+    foreign = {Path(f).name for f in foreign_failed_tests(analysis, log)}
+    listed = {Path(f).name for f in _table_files(analysis)} - foreign
+    missing = [(f, fn) for f, fn in failed_tests_in_log(log)
+               if repo_files and Path(f).name not in listed and Path(f).name in repo_files]
+    if not foreign and not missing:
+        return analysis
+    sect = _FAILED_TESTS_RE.search(analysis)
+    rows = sect.group(1).splitlines() if sect else []
+    rows = [r for r in rows
+            if not ((m := _TABLE_FILE_RE.match(r.strip())) and Path(m.group(1).strip()).name in foreign)]
+    added = [f"| `{f}` | `{fn or '—'}` | Not in the analysis: this job's log reports it failed | [Log]({job_url}) |"
+             for f, fn in missing[:MAX_ADDED_ROWS]]
+    if len(missing) > MAX_ADDED_ROWS:
+        added.append(f"| … | … | {len(missing) - MAX_ADDED_ROWS} more failed tests in this job's log | [Log]({job_url}) |")
+    if added and not any(r.strip().startswith("|") for r in rows):
+        rows = [*rows, "", "| Test File | Test Function | Error | Log |", "|-----------|--------------|-------|-----|"]
+    last = max((i for i, r in enumerate(rows) if r.strip().startswith("|")), default=len(rows) - 1)
+    rows[last + 1:last + 1] = added
+    if foreign:
+        rows.insert(1 if rows else 0, f"> Removed the rows for {', '.join(sorted(foreign))}: this job's log "
+                                      "never mentions them.\n")
+    body = "\n".join(rows).rstrip("\n") + "\n\n"
+    if sect:
+        return analysis[:sect.start(1)] + body + analysis[sect.end(1):].lstrip("\n")
+    return f"{analysis.rstrip()}\n\n### Failed Tests{body}"
+
+
+def checkout_file_names(path: Path) -> set[str] | None:
+    """The names of the Python files in the git checkout at *path*; ``None`` when there is none."""
+    try:
+        out = subprocess.run(["git", "ls-files", "*.py"], cwd=path, capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {Path(f).name for f in out.split()} or None
+
+
 def analyze_job_with_agent(
     job: dict, run_url: str, repo_path: Path,
     workflow_file: str = "", head_sha: str = "",
@@ -1815,13 +1914,35 @@ def analyze_job_with_agent(
     )
 
     _log = logging.getLogger("ci-monitor")
-    _log.info("  [%s] Running Claude Code agent...", job_name)
-    analysis = claude_code_analyze(
-        prompt=prompt,
-        work_dir=repo_path,
-        max_turns=int(os.environ.get("AGENT_MAX_TURNS", "1000")),
-        timeout_secs=int(os.environ.get("AGENT_TIMEOUT_SECS", "2400")),
-    )
+    try:
+        job_log = download_job_logs(github_token or os.environ.get("GH_PAT") or os.environ.get("GITHUB_TOKEN"),
+                                    job_id, repo)
+    except Exception as exc:  # the agent can still download it itself
+        _log.warning("  [%s] Could not download the job log (%s)", job_name, exc)
+        job_log = "[Failed to fetch logs]"
+    context = {} if job_log.startswith("[Failed to fetch logs") else {"job.log": job_log}
+    if context:
+        prompt = prompt.replace("Source: current directory\n", "Job log: .ci-context/job.log\nSource: current directory\n")
+    # Workflows whose tests are named in artifacts, not the job log (sgl-amd-mono, the disagg
+    # nightly), and Miles' tests: the job log cannot check their tables.
+    check = bool(context) and workflow_file not in RUN_ARTIFACT_PREFIXES and not is_miles_workflow(workflow_file)
+
+    def run() -> str:
+        _log.info("  [%s] Running Claude Code agent...", job_name)
+        return claude_code_analyze(
+            prompt=prompt,
+            work_dir=repo_path,
+            context_files=context,
+            max_turns=int(os.environ.get("AGENT_MAX_TURNS", "1000")),
+            timeout_secs=int(os.environ.get("AGENT_TIMEOUT_SECS", "2400")),
+        )
+    analysis = run()
+    if check and foreign_failed_tests(analysis, job_log):
+        _log.warning("  [%s] The analysis names tests this job's log does not; analysing again", job_name)
+        analysis = run()
+    if check:
+        analysis = reconcile_failed_tests(analysis, job_log, f"{run_url.rstrip('/')}/job/{job_id}",
+                                          checkout_file_names(repo_path))
     _log.info("  [%s] Agent analysis done.", job_name)
 
     return {
@@ -1901,6 +2022,10 @@ def analyze_job_api(
     analysis = focused_job_analysis(
         client, job_name, run_url, error_lines, filtered_log,
     )
+    if (not raw_log.startswith("[Failed to fetch logs") and workflow_file not in RUN_ARTIFACT_PREFIXES
+            and not is_miles_workflow(workflow_file)):
+        analysis = reconcile_failed_tests(analysis, raw_log, f"{run_url.rstrip('/')}/job/{job_id}",
+                                          checkout_file_names(SGLANG_REPO_PATH) if repo == REPO else None)
 
     _log.info("  [%s] Done.", job_name)
     return {
@@ -2674,6 +2799,11 @@ def claude_code_analyze(
         env.pop("GITHUB_TOKEN", None)
     for name in ("BOT_PAT", "LLM_GATEWAY_KEY", "AUTOFIX_TOKEN"):
         env.pop(name, None)
+    # Agents run in parallel on one runner: a fixed /tmp path one writes, another reads (Dec 6: a
+    # job's analysis described another job's log). Each gets its own scratch directory.
+    # Outside the working directory, so the agent's searches there do not hit other runs' logs.
+    scratch = Path(tempfile.mkdtemp(prefix="agent-tmp-"))
+    env["TMPDIR"] = str(scratch)
 
     started_at = time.time()
     written: list[Path] = []
@@ -2813,6 +2943,7 @@ def claude_code_analyze(
                 d.rmdir()
             except OSError:
                 pass
+        shutil.rmtree(scratch, ignore_errors=True)
         try:
             context_dir.rmdir()
         except OSError:
