@@ -270,6 +270,9 @@ _UNIT_STATUS = {"ok": "passed", "FAIL": "failed", "ERROR": "failed", "skipped": 
 _PYTEST_RE = re.compile(r"^(?:(PASSED|FAILED|ERROR|SKIPPED) )?(\S+\.py)::(\S+?)(?: (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS))?(?: |$)")
 _PYTEST_STATUS = {"PASSED": "passed", "FAILED": "failed", "ERROR": "failed", "SKIPPED": "skipped",
                   "XFAIL": "skipped", "XPASS": "failed"}
+# pytest's subtests: "path.py::Cls::test SUBFAILED(dtype=torch.float32)", "SUBFAILED[msg] path.py::Cls::test - …",
+# or the word on a line of its own; the test's own line can still say PASSED.
+_SUBFAILED_ID_RE = re.compile(r"(\S+\.py)::(\S+)")
 _STANDALONE_STATUS_RE = re.compile(r"^(ok|FAIL|ERROR|skipped\b.*|PASSED|FAILED|SKIPPED)\s*$")
 
 
@@ -387,6 +390,16 @@ def func_status(lines: list[str], want: str, test_file: str = "") -> str | None:
         m = _UNIT_FAIL_RE.match(line)
         if m:
             if _func_matches(want, _unittest_ids(m.group(3), m.group(2)), m.group(2)):
+                statuses.append("failed")
+            continue
+        if "SUBFAILED" in line:
+            m = _SUBFAILED_ID_RE.search(line)
+            if m and not (test_file and not same_file(m.group(1), test_file)):
+                cls_name = m.group(2).split("::")
+                pm = re.match(r"^(.*?)(\[.*\])?$", cls_name[-1])
+                if _func_matches(want, cls_name[-2] if len(cls_name) > 1 else "", pm.group(1), pm.group(2) or ""):
+                    statuses.append("failed")
+            elif not m and pending and line.startswith("SUBFAILED") and _func_matches(want, *pending):
                 statuses.append("failed")
             continue
         m = _UNIT_VERBOSE_RE.match(line)

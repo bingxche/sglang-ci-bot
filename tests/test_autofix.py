@@ -251,6 +251,24 @@ class LogParsingTest(unittest.TestCase):
         o = af_ci.test_outcome(FAILED_LOG, TEST_FILE, TEST_FUNC)
         self.assertEqual((o.status, o.retried), ("failed", False))
 
+    def test_a_failed_subtest_fails_the_test(self):
+        # R646 (Dec 6, job 145947139819): pytest prints each failed subtest, then PASSED for the test.
+        t = "sglang/multimodal_gen/test/unit/test_host_sync.py::TestHeliosHostSync::test_unipc_never_reads"
+        log = f"{t} SUBFAILED(dtype=torch.float32)\n{t} SUBFAILED(dtype=torch.bfloat16)\n{t} PASSED\n"
+        o = af_ci.test_outcome(log, "python/sglang/multimodal_gen/test/unit/test_host_sync.py",
+                               "TestHeliosHostSync.test_unipc_never_reads")
+        self.assertEqual(o.status, "failed")
+        summary = f"SUBFAILED(dtype=torch.float32) {t} - AssertionError\n"
+        self.assertEqual(af_ci.test_outcome(summary, "test_host_sync.py", "test_unipc_never_reads").status, "failed")
+        for lines in (f"{t} SUBFAILED(size=(70, 90))\n{t} PASSED", f"{t} SUBFAILED[single_blocks.0 x]\n{t} PASSED",
+                      f"SUBFAILED[my msg] (a=1) {t} - AssertionError",
+                      f"{t} WARNING something logged\nSUBFAILED(a=1)\n{t} PASSED"):
+            self.assertEqual(af_ci.test_outcome(lines, "test_host_sync.py", "test_unipc_never_reads").status, "failed", lines)
+        self.assertEqual(af_ci.test_outcome(f"{t} SUBFAILED(a=1)\n{t} PASSED", "test_host_sync.py", "test_other").status,
+                         "unknown")
+        passed = f"{t} SUBPASSED(dtype=torch.float32)\n{t} PASSED\n"
+        self.assertEqual(af_ci.test_outcome(passed, "test_host_sync.py", "test_unipc_never_reads").status, "passed")
+
     def test_passed_file_with_no_named_function(self):
         o = af_ci.test_outcome(PASSED_LOG, TEST_FILE, TEST_FUNC)
         self.assertEqual((o.status, o.retried), ("passed", False))
