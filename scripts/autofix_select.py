@@ -617,8 +617,9 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
             m = re.search(r"\(#(\d+)\)\s*$", title)
             if m and counts(int(m.group(1)), title):
                 return int(m.group(1))
-    for name in names:
-        for item in gh.search_prs(f'"{Path(name).stem}" in:title,body created:>={day}'):
+    # Both spellings: GitHub's search does not find `test_x` inside `test_x.py` (sgl-amd-mono#287 for R632).
+    for name in [n for name in names for n in (name, Path(name).stem)]:
+        for item in gh.search_prs(f'"{name}" in:title,body created:>={day}'):
             pr = item.get("pull_request") or {}
             merged = pr.get("merged_at")
             live = item.get("state") == "open" or (merged and merged >= (failed_at or since))

@@ -1441,6 +1441,9 @@ class ReviewFixesTest(unittest.TestCase):
         gh.search_prs = mock.Mock(return_value=[])
         self.assertIsNone(af_select.find_fix_pr(gh, [(TEST_FILE, TEST_FUNC)], "2026-12-05T13:10:00Z"))
         self.assertIn("in:title,body", gh.search_prs.call_args.args[0])
+        # The file name with and without `.py`: the search does not find `test_x` inside `test_x.py`.
+        name = Path(TEST_FILE).name
+        self.assertEqual([c.args[0].split('"')[1] for c in gh.search_prs.call_args_list], [name, Path(name).stem])
 
     def test_a_pr_that_changes_the_test_file_for_something_else_is_not_a_fix(self):
         # #55146 (a LoRA feature) edited another test of R563's file; #55845 updated est_time values.
