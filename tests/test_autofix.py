@@ -355,6 +355,26 @@ class HourlyCapTest(unittest.TestCase):
     def state(self):
         return autofix.new_day_state({}, "2026-11-09", NOW)
 
+    def test_one_failure_under_several_ids_is_tried_once(self):
+        # Dec 4: R620, R621 and R622 were one failure; each got an attempt and a GPU run.
+        def plan(pid, jobs, tests):
+            return {"id": pid, "name": f"name of {pid}", "failed_jobs": jobs, "tests": tests}
+        t1, t2 = ["test/a.py", "test_x"], ["test/b.py", "test_y"]
+        state = autofix.new_day_state({}, "2026-12-07", NOW)
+        state["problems"]["R621"] = {"status": "opened", "name": "stub lacks boundary_red", "attempts": 1,
+                                     "plan": plan("R621", 5, [t1])}
+        autofix._slim(state["problems"]["R621"])  # as a finished problem is kept
+        self.assertNotIn("plan", state["problems"]["R621"])
+        state["problems"]["R9"] = {"skip": "not failing for sure", "plan": plan("R9", 1, [t2])}
+        kept = autofix.drop_same_tests(state, [plan("R620", 3, [t1]), plan("R1", 1, [t2]), plan("R2", 4, [t2, t1[:1] + ["z"]])],
+                                       NOW)
+        # R620 has R621's test; R1 has the test of R2, which failed more jobs; a skipped problem holds nothing.
+        self.assertEqual([p["id"] for p in kept], ["R2"])
+        self.assertIn("stub lacks boundary_red", state["problems"]["R620"]["skip"])
+        self.assertIn("name of R2", state["problems"]["R1"]["skip"])
+        # A problem's own earlier attempt does not hold its tests against it.
+        self.assertEqual(len(autofix.drop_same_tests(state, [plan("R621", 5, [t1])], NOW)), 1)
+
     def test_five_problems_cap_three(self):
         state = self.state()
         eligible = [plan("R1", 1, "2026-11-01"), plan("R2", 5, "2026-11-05"), plan("R3", 3, "2026-11-02"),

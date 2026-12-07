@@ -344,6 +344,29 @@ def write_log(token: str, bot_repo: str, issue_num: int, comment: dict | None, s
     return post_comment(token, bot_repo, issue_num, body)
 
 
+def drop_same_tests(state: dict, eligible: list[dict], now: datetime) -> list[dict]:
+    """*eligible* without the plans whose tests another problem already has: one failure can
+    carry several problem IDs (R620, R621 and R622 on Dec 4 were one, fixed three times). The
+    other problem is one the state holds an attempt of, whatever came of it, or a plan of this
+    hour with more failed jobs."""
+    taken = {tuple(t): (pid, entry.get("name") or pid) for pid, entry in state["problems"].items()
+             if entry.get("status") for t in entry.get("tests") or (entry.get("plan") or {}).get("tests") or []}
+    kept = []
+    for plan in sorted(eligible, key=lambda p: -p["failed_jobs"]):
+        other = next((taken[t][1] for t in map(tuple, plan["tests"]) if t in taken and taken[t][0] != plan["id"]),
+                     None)
+        if other is None:
+            kept.append(plan)
+            taken.update({tuple(t): (plan["id"], plan["name"]) for t in plan["tests"]})
+            continue
+        why = f"its tests are those of another problem ({other})"
+        entry = state["problems"].setdefault(plan["id"], {"attempts": 0})
+        if entry.get("skip") != why:
+            add_event(state, now, plan["id"], "not fixed", why)
+        entry.update(skip=why, name=plan["name"], updated=now.isoformat(timespec="seconds"))
+    return kept
+
+
 def fix_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, handoff: Path,
               now: datetime | None = None) -> int:
     """The fix job: pick problems, run the agents, gate the patches. Writes only *handoff*."""
@@ -385,6 +408,7 @@ def fix_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, handof
         entry.update(skip=why, name=p.name)
         if not entry.get("status"):  # a waiting retry keeps its time, so a stale one ends after 3 days
             entry["updated"] = now.isoformat(timespec="seconds")
+    eligible = drop_same_tests(state, eligible, now)
     start, new_waiting = plan_hour(state, eligible, now, cap)
     state["pending_notices"] = new_waiting
     # Saved before the long attempts, so a crash cannot forget who started this hour.
@@ -480,7 +504,10 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
 
 
 def _slim(entry: dict) -> None:
-    """A finished problem keeps only what the log and the audit read (and `pushed`, for clean-up)."""
+    """A finished problem keeps only what the log and the audit read (and `pushed`, for clean-up),
+    and its tests, which no other problem is then tried for (``drop_same_tests()``)."""
+    if (entry.get("plan") or {}).get("tests"):
+        entry["tests"] = entry["plan"]["tests"]
     for key in ("plan", "attempt", "previous"):
         entry.pop(key, None)
 
