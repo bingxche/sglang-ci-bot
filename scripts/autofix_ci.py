@@ -469,6 +469,8 @@ class Outcome:
     retried: bool = False
     note: str = ""
     ran_file: bool = True  # False: the log has no run_suite segment for the file (read as a whole)
+    # unittest's ``Ran N tests`` and ``skipped=N`` of the file's last attempt, when it is the file's own
+    counts: tuple[int, int] | None = None
 
 
 def test_outcome(raw_log: str, test_file: str, test_func: str) -> Outcome:
@@ -498,8 +500,12 @@ def test_outcome(raw_log: str, test_file: str, test_func: str) -> Outcome:
     last = mine[-1]
     ran = not whole_log
     status = func_status(last.lines, test_func, test_file)
+    ran_n = [int(m.group(1)) for line in last.lines if (m := re.match(r"^Ran (\d+) tests? in ", line.strip()))]
+    skipped = [int(m.group(1)) for line in last.lines
+               if (m := re.match(r"^(?:OK|FAILED) \(.*\bskipped=(\d+)", line.strip()))]
+    counts = (ran_n[-1], skipped[-1]) if ran and ran_n and skipped else None
     if status:
-        return Outcome(status, retried, ran_file=ran)
+        return Outcome(status, retried, ran_file=ran, counts=counts)
     _, name, _ = _split_func(test_func)
     passed = _segment_passed(last)
     if passed and name in ("setUpClass", "setUpModule"):
@@ -508,7 +514,7 @@ def test_outcome(raw_log: str, test_file: str, test_func: str) -> Outcome:
         return Outcome("passed", retried, note="file passed; the function is not named in the log", ran_file=ran)
     if passed:
         return Outcome("unknown", retried, note="file passed with skipped tests; this one may be among them",
-                       ran_file=ran)
+                       ran_file=ran, counts=counts)
     return Outcome("unknown", retried, note=f"no result for {test_func} in the log", ran_file=ran)
 
 
@@ -681,9 +687,13 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
             out["reasons"].append(f"`{fam.split('|')[0]}` ran on {got[0].get('labels')}, not {want_labels[fam]}")
     fix_kind = rec["fix"]["fix_kind"]
     before: dict[tuple, str] = {}
+    failed_in: dict[tuple, int] = {}
     for j in plan["jobs"]:
         for t in j.get("tests") or []:
             before.setdefault(tuple(t), f"{j['run_url']}/job/{j['job_id']}")
+            failed_in.setdefault(tuple(t), j["job_id"])
+    for f, fn, job_id in plan.get("failed_in") or []:  # the audit's plan has no jobs
+        failed_in.setdefault((f, fn), job_id)
     accuracy, speed = [], []
     for f, fn in plan["tests"]:
         # The job that ran the file and says how the test ended; a job that died before running
@@ -693,6 +703,12 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
             out["reasons"].append(f"`{f}` did not run")
             continue
         o, j = best
+        # The file passed with tests skipped and no line names this one. It failed before, so it
+        # ran then: with as many tests run and skipped now as then, it ran again, and passed.
+        if o.status == "unknown" and o.counts and (f, fn) in failed_in:
+            was = test_outcome(job_log(failed_in[f, fn]), f, fn)
+            if was.status == "failed" and was.counts == o.counts:
+                o = Outcome("passed", o.retried, ran_file=o.ran_file, counts=o.counts)
         ok = (o.status == "passed" or (o.status == "skipped" and fix_kind == "workaround")) and not o.retried
         out["results"].append({"file": f, "func": fn, "status": o.status + (" after a retry" if o.retried else ""),
                                "job_url": j["html_url"], "before_url": before.get((f, fn))})

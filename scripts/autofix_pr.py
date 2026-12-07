@@ -266,6 +266,8 @@ def render_pr_body(template: str, plan: dict, fix: dict, verification: dict, che
             "families": recipe["families"], "ref_input": recipe.get("ref_input", ""),
             "gpu": recipe.get("gpu", ""), "tests": plan["tests"], "run_id": verification.get("run_id"),
             "head_sha": head_sha, "review": checks.get("review", ""),
+            # A job each test failed in: the check compares its log with the re-run's (`verify_run()`).
+            "failed_in": [[*t, j["job_id"]] for j in plan.get("jobs") or [] for t in j.get("tests") or []],
             # Where the failure was: the post-merge check reads that workflow's scheduled runs.
             "failed": {"workflow": next((j["workflow"] for j in plan.get("jobs") or [] if j.get("workflow")),
                                         recipe["workflow"]),
