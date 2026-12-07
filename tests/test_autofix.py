@@ -999,6 +999,26 @@ class OwnTestsTest(unittest.TestCase):
         self.assertEqual(af_select.own_tests([self.JOB], "", exclusive=False), [])
         self.assertEqual(len(af_select.own_tests([self.JOB], "", exclusive=True)), 4)
 
+    def test_a_test_no_text_names_goes_to_the_problem_whose_jobs_it_failed_in(self):
+        def job(job_id, rows):
+            return {**self.JOB, "job_id": job_id, "analysis": "\n".join(
+                ["### Failed Tests", "| Test File | Test Function | Error |", "|---|---|---|", *rows])}
+        draft = "| `test/unit/test_glm53_draft.py` | `test_step_tables` | InterpreterError |"
+        server = "| `test/test_qwen38_server.py` | `test_gsm8k` | 4 h limit |"
+        a, b, c = job(1, [draft]), job(2, [draft, server]), job(3, [draft])
+        # One report row holds all three problems and names no file.
+        everywhere = af_select.Problem("R632", "draft tests", [a, b, c])
+        one_job = af_select.Problem("R616", "4 h limit", [b])
+        named = af_select.Problem("R600", "named", [c], tests=[("test/other.py", "test_x")])
+        af_select.claim_unnamed_tests([everywhere, one_job, named], [everywhere, one_job])
+        self.assertEqual(everywhere.tests, [("test/unit/test_glm53_draft.py", "test_step_tables")])
+        self.assertEqual(one_job.tests, [("test/test_qwen38_server.py", "test_gsm8k")])
+        self.assertEqual(named.tests, [("test/other.py", "test_x")])
+        # Two problems with the same jobs: the test is neither's.
+        twins = [af_select.Problem("R1", "x", [a]), af_select.Problem("R2", "y", [a])]
+        af_select.claim_unnamed_tests(twins, twins)
+        self.assertEqual([p.tests for p in twins], [[], []])
+
     def test_report_shorthand_for_file_names(self):
         text = "`test/registered/amd/test_deepseek_v4_pro_fp4_mtp.py` · `_fp4_tbo_mtp.py`"
         self.assertTrue(af_select.file_named("test/registered/amd/test_deepseek_v4_pro_fp4_tbo_mtp.py", text))
