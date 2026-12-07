@@ -506,7 +506,7 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
 def _slim(entry: dict) -> None:
     """A finished problem keeps only what the log and the audit read (and `pushed`, for clean-up),
     and its tests, which no other problem is then tried for (``drop_same_tests()``)."""
-    if entry.get("plan"):
+    if (entry.get("plan") or {}).get("tests"):
         entry["tests"] = entry["plan"]["tests"]
     for key in ("plan", "attempt", "previous"):
         entry.pop(key, None)
