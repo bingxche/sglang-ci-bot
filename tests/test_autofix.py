@@ -1153,6 +1153,23 @@ class VerifyRunTest(unittest.TestCase):
         self.assertTrue(v["ok"], v["reasons"])
         self.assertEqual(v["results"][0]["job_url"], "https://j/10")
 
+    def test_a_passing_file_that_skips_as_many_tests_as_before_ran_the_test(self):
+        # R566 (Dec 6): the fixed file ended `OK (skipped=N)` and named no test; two fixes were dropped.
+        failed = ci_log("FAILED (errors=1, skipped=2)", "ERROR: test_first_chunk_reads_fp8_pool "
+                        "(__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool)")
+        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), {7: failed, 10: ci_log("OK (skipped=2)", "")}.get)
+        self.assertEqual((v["ok"], v["results"][0]["status"]), (True, "passed"))
+        # The audit re-checks from the PR's data, which names the failing job, not the plan's jobs.
+        audit = {**self.PLAN, "jobs": [], "failed_in": [[TEST_FILE, TEST_FUNC, 7]]}
+        self.assertTrue(autofix.verify_run(audit, self.REC, self.RUN, self.jobs(),
+                                           {7: failed, 10: ci_log("OK (skipped=2)", "")}.get)["ok"])
+        # A fix that deleted the test: one fewer ran.
+        fewer = ci_log("OK (skipped=2)", "").replace("Ran 1 test in", "Ran 0 tests in")
+        self.assertFalse(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), {7: failed, 10: fewer}.get)["ok"])
+        # One more skipped than before: the test may be the one.
+        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), {7: failed, 10: ci_log("OK (skipped=3)", "")}.get)
+        self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
+
     def test_skip_passes_only_for_a_workaround(self):
         line = "test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... skipped 'x'"
         log = ci_log("OK (skipped=1)", line)
