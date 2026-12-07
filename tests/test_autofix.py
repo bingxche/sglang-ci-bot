@@ -2070,6 +2070,17 @@ class MonoTest(unittest.TestCase):
         self.assertEqual((sections["R1"].get("elsewhere"), sections["R1"]["fix_pr"]), (True, None))
         self.assertEqual(sections["R2"]["fix_ref"], (af_config.REPO, 53137))
         self.assertEqual((sections["R3"]["fix_ref"], sections["R3"].get("elsewhere")), (("", 12), True))
+
+    def test_a_fix_pr_in_a_problems_own_table_row_is_read(self):
+        # The "Continuing from earlier days" block: one row per problem, the fix PR in its last cell.
+        sections = af_select.problem_sections("\n".join([
+            "| Problem | Test File | Workflows × Jobs | In-flight fix |", "|---|---|---|---|",
+            "| <!-- R457 --> QSA does not compile | `test_qsa.py` | pr-test-amd ×1 | ✅ [#54081](https://github.com/sgl-project/sglang/pull/54081) |",
+            "| <!-- R613 --> GEMM kernel not found | `test_glm53.py` | Scout ×1 | ❌ |",
+            "| <!-- R1 · R2 --> two problems | — | Scout ×1 | ✅ [#7](https://github.com/sgl-project/sglang/pull/7) |"]))
+        self.assertEqual(sections["R457"]["fix_pr"], 54081)
+        self.assertIsNone(sections["R613"].get("fix_ref"))
+        self.assertIsNone(sections["R1"].get("fix_ref"))
         # For a mono problem, an SGLang fix is a fix elsewhere; a mono fix PR is its own.
         gh = MonoGitHub([("2026-11-30T05:24:00Z", {MONO_JOB: False}), ("2026-11-29T05:20:00Z", {MONO_JOB: False})])
         self.assertEqual(autofix.build_plan(mono_problem(fix_elsewhere=True), gh, self.yaml, NOW)[1],

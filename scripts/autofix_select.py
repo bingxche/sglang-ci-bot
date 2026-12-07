@@ -73,6 +73,8 @@ def take_for_this_hour(
 _HEADING_ID_RE = re.compile(r"<!--\s*(R\d+(?:\s*·\s*R\d+)*)\s*-->")
 # `✅ [#50036](…/sgl-project/sglang/pull/50036)`, or `✅ [sgl-project/sgl-amd-mono#223](…)` for another repo.
 _FIX_LINK_RE = re.compile(r"\*\*In-flight fix\*\*:\s*✅\s*\[(?:([\w.-]+/[\w.-]+))?#(\d+)\](?:\(([^)\s]*)\))?")
+# The same in the last cell of a problem's own table row ("Continuing from earlier days").
+_ROW_FIX_RE = re.compile(r"\|\s*✅\s*\[(?:([\w.-]+/[\w.-]+))?#(\d+)\](?:\(([^)\s]*)\))?[^|]*\|$")
 
 
 def problem_sections(summary: str) -> dict[str, dict]:
@@ -109,6 +111,9 @@ def problem_sections(summary: str) -> dict[str, dict]:
                 entry["fix"] = entry["fix"] or (fix and own_name)
                 if own_name or not s.startswith("### "):
                     entry["text"].append(s)
+            m = _ROW_FIX_RE.search(s) if own_name and s.startswith("|") else None
+            if m:
+                _set_fix_ref(out[ids[0]], m)
             continue
         if s.startswith("## "):
             current = []
@@ -116,18 +121,21 @@ def problem_sections(summary: str) -> dict[str, dict]:
             out[current[0]]["text"].append(s)
         m = _FIX_LINK_RE.search(s)
         if m and len(current) == 1:
-            entry = out.setdefault(current[0], {"name": current[0], "fix": False, "fix_pr": None, "named": False,
-                                                "text": []})
-            # A link that is no PR's names no repo ("").
-            url = re.search(r"github\.com/([\w.-]+/[\w.-]+)/pull/", m.group(3) or "")
-            repo = url.group(1) if url else "" if m.group(3) else m.group(1) or REPO
-            entry["fix_ref"] = (repo, int(m.group(2)))
-            # A fix in another repo (AITER, Miles) is a fix, but its number is not an sglang PR.
-            if repo != REPO:
-                entry["elsewhere"] = True
-            else:
-                entry["fix_pr"] = int(m.group(2))
+            _set_fix_ref(out.setdefault(current[0], {"name": current[0], "fix": False, "fix_pr": None,
+                                                     "named": False, "text": []}), m)
     return out
+
+
+def _set_fix_ref(entry: dict, m: re.Match) -> None:
+    # A link that is no PR's names no repo ("").
+    url = re.search(r"github\.com/([\w.-]+/[\w.-]+)/pull/", m.group(3) or "")
+    repo = url.group(1) if url else "" if m.group(3) else m.group(1) or REPO
+    entry["fix_ref"] = (repo, int(m.group(2)))
+    # A fix in another repo (AITER, Miles) is a fix, but its number is not an sglang PR.
+    if repo != REPO:
+        entry["elsewhere"] = True
+    else:
+        entry["fix_pr"] = int(m.group(2))
 
 
 @dataclass

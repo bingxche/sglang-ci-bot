@@ -78,14 +78,27 @@ Several small problems of one workflow may share a section. Then the heading's h
 |---|---|---|---|---|
 | <!-- R332 --> Qwen3.8-Flash-Next FP8 crashes on MI300 | … | … | … | … |
 
+Problems continuing from earlier days with nothing new to say today may go in one collapsed block instead of a section. It still has one row per problem, and the row names the problem's test files:
+
+<details><summary>Continuing from earlier days</summary>
+
+| Problem | Test File | Workflows × Jobs | In-flight fix |
+|---|---|---|---|
+| <!-- R457 --> QSA fused KV prepare does not compile on ROCm 7.2 | `test_qsa_fused_kv_prepare.py` | pr-test-amd ×1 · Scout ×1, newest [Dec 6 04:09](https://github.com/sgl-project/sglang/actions/runs/<run_id>/job/<job_id>) | ❌ |
+| <!-- R554 --> HiCache shim test times out on ROCm 7.2 | `test_hicache_shim.py`<br>`test_hicache_storage.py` | pr-test-amd ×1, newest [Dec 6 04:09](https://github.com/sgl-project/sglang/actions/runs/<run_id>/job/<job_id>) | ✅ [#54081](url) |
+</details>
+
+In this block the Test File cell holds the file name of every test file the problem fails, without directories, `<br>` between several (`no test ran` when none did). Keep the rows short: the problem in a few words, one job link, and the fix PR as `✅ [#<num>](url)` at the start of the last cell (code reads it there). The rules below about Test Function, job lists and "ALL rows" are for the tables of the sections, not for this block.
+
 Rules for these problem tables:
+- **One problem per row.** A table row's hidden comment holds exactly one ID. Never put several IDs in one row (`<!-- R207 · R272 · R347 -->`), and never write a row that sums up a group of problems ("ROCm 7.2.x image failures: ZImage-Turbo, Wan VAE, …"). CI autofix finds a problem's failing tests by the test files its own section or rows name, so a merged row hides them and the problem is never fixed. Only a `###` heading, and a quiet row as described below, may list several IDs.
 - **Test File + Test Function granularity is REQUIRED.** Same problem across workflows lives in ONE table.
 - **One row per (run, test file, test function, error).** Jobs of one run that fail the same way share a row; a different run or a different failure gets its own row, so every job in a row belongs to the run in its Workflow cell. A job that fails several different tests gets one row per test (repeat the job link); never join test files, test functions or problem names with ` · ` in one cell. Keep the rows of one run next to each other.
 - **One job per line.** In the Job cell, put each job on its own line, separated by `<br>`, never by ` · ` or `;`. Several legs of one job stay on that job's line (`` `nightly-test-1-gpu-lora` [rocm10](…) · [rocm724](…) ``).
 - **Every cell reads on its own.** Never write `same`, `same run`, `as above` or `〃`: repeat the run link and the short error instead.
 - **Job links, no Log column.** Each job MUST be a clickable link to the actual sglang job page — `https://github.com/sgl-project/sglang/actions/runs/<run_id>/job/<job_id>` — never an in-issue `#job-<id>` anchor. Name jobs per **Job names** in the Ground Rules. The job links are the way to the logs, so the table has no separate Log column.
 
-After all new and active problems, render the problems with no failure today in a single collapsed `<details>` block:
+After all new and active problems, render the problems with no failure today in a single collapsed `<details>` block. A problem with a job ID in today's `job-clusters` block is not quiet: it has a section, or a row of its own in the "Continuing from earlier days" block. A quiet row may list several problems only when none of them has a job in that block:
 
 <details><summary><b>Quiet problems (no action today)</b> · click to expand</summary>
 
@@ -124,7 +137,7 @@ After all new and active problems, render the problems with no failure today in 
 
 ### Constraints
 
-- Length budget: 200 lines max for the rendered summary. Use `<details>` aggressively for quiet problems and per-workflow drill-down.
+- Length budget: 200 lines max for the rendered summary, not counting the rows of the "Continuing from earlier days" block. Use `<details>` aggressively for quiet problems and per-workflow drill-down. When short of room, shorten the drill-down, then the quiet rows, then the prose of the sections; never merge problems into one row and never leave out a test file.
 - The TL;DR + Workflow status table + active problems MUST fit "above the fold" (visible without scrolling).
 - Every workflow listed in the prompt MUST appear in the Workflow status table, even if 0 failures (show ✅ row to confirm coverage).
 - Every problem MUST list ALL `(workflow, job, test_file, test_function)` rows — full granularity, no rolling-up at this layer.
@@ -144,7 +157,7 @@ End your output with one fenced block, after the footer, that maps every cluster
 
 - Keys are cluster IDs; values are the numeric GitHub job IDs (the `**Job ID:**` of each per-job analysis, the same number as in `/job/<job_id>` links).
 - **Every job ID in `.ci-context/per-workflow-analyses.md` MUST appear under at least one cluster.** A failure that fits no known problem gets a fresh ID, as above. Also include the job IDs you link from earlier runs (late legs of yesterday's run, Scout runs).
-- The harness strips this block from the rendered summary, so it does not count toward the length budget. It is the complete record of which job is in which cluster: when listing every leg in the tables would break the 200-line budget, the tables may summarise legs per cluster, but this block may not.
+- The harness strips this block from the rendered summary, so it does not count toward the length budget. It is the complete record of which job is in which cluster: when listing every leg in the tables would break the 200-line budget, the tables may summarise legs per cluster (each problem still has its own row and test files), but this block may not.
 - Any analysed job missing from the block (and from the report's own tables) is listed by the harness in a "⚠️ Not yet in a cluster" section, so an omission is visible rather than silent.
 
 ### Suspect PRs (REQUIRED)
