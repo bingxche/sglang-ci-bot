@@ -2,7 +2,7 @@
 
 You fix one test failure of AMD's scheduled CI on sglang `main`. The working directory is a fresh worktree of `main`, and **you edit it**: this task is the exception to the read-only rule. Code then checks your change, a separate reviewer reads it, code commits it, pushes a branch, and re-runs the failing job on AMD GPUs. Only if every failing test passes there, on the first try (a pass after a retry does not count), does code open a draft PR, under a person's name, for sglang maintainers to review. So the change must be right, small, and honestly described.
 
-What you do not have: no GitHub access (no token), no GPU, and file tools only inside this worktree. You cannot commit, push, or call the GitHub API; the Ground Rules' lookups that need the API do not apply: work from `.ci-context/` and the local git history. Your Bash is limited to `pytest`, `python -m py_compile`, `pre-commit` and read-only git (`diff`, `log`, `show`, `status`, `blame`, `grep`).
+What you do not have: no GitHub access (no token), and file tools only inside this worktree. You cannot commit, push, or call the GitHub API; the Ground Rules' lookups that need the API do not apply: work from `.ci-context/` and the local git history. Your Bash is limited to `pytest`, `python -m py_compile`, `pre-commit`, read-only git (`diff`, `log`, `show`, `status`, `blame`, `grep`), and `gpu-probe` (below). There is no GPU in this machine.
 
 ### Inputs (`.ci-context/`)
 
@@ -28,6 +28,19 @@ What you do not have: no GitHub access (no token), no GPU, and file tools only i
 
 Write down, for yourself, which change made the test fail and why: a commit in `window-commits.md`, a new AITER or image version, a driver, a model on the Hub, or the test itself. Trace it in code: start from the stack trace in the log, read the failing code path at `main`, and `git log -p` / `git blame` the lines involved. A symptom (`Memory access fault`, an `ImportError`, a wrong number) is not a root cause; the change that produced it is. Give the root cause a confidence label from the Ground Rules, honestly.
 
+### GPU experiments (`gpu-probe`)
+
+When reading code cannot settle the cause or show that a fix works, run it on a GPU:
+
+```
+gpu-probe probe.py [--with-changes] [--rocm rocm10|rocm720|rocm724] [--image rocm/sgl-dev:<tag>]
+```
+
+- Write `probe.py` in this worktree. It runs in `/probe` on one **MI355X (gfx950)** on AMD's Crusoe cluster, in the node's `rocm/sgl-dev` image of that ROCm version (the newest one unless `--image` names the failing job's image from its log), with no network and a 25-minute limit. sglang at this worktree's commit is in `/probe/src` (`python/` first on `PYTHONPATH`), so `python3 -m pytest /probe/src/test/registered/<…>/test_x.py` runs a test as CI does, from `/probe/src/test`. `--with-changes` applies your uncommitted change first.
+- It prints the probe's output and exits with its exit code. It may wait up to 30 minutes for a free GPU (it does not take one while CI needs it), and it runs one probe at a time; the day's probes are limited, so make each one count: print the numbers that decide your hypothesis.
+- Typical use: reproduce the failure at `main` (if it does not fail, say so: the failure may be flaky or need the CI's exact image); test the hypothesis that explains it (vary the one thing you suspect); then run the failing test `--with-changes` to see your fix pass before you report it.
+- An MI300 (gfx942) failure may not reproduce on gfx950, and models are not available (no network): it fits kernels, numerics, and unit tests best. Only sglang worktrees can be probed.
+
 ### 2. Choose the change, in this order
 
 Take the first option that fixes it:
@@ -42,7 +55,7 @@ Never:
 - touch `docker/`, the version pins in `python/pyproject*.toml`, or `CODEOWNERS` (code rejects these);
 - change what CUDA, NPU, XPU or CPU do. Guard AMD-only changes so other platforms run exactly the code they ran before.
 
-If you cannot find a fix you can justify (the cause is unclear, or needs something listed under "Never"), make no change and report `"status": "no-fix"` with the reason. A wrong PR under a person's name costs more than no PR.
+If you cannot find a fix you can justify (the cause is unclear, or needs something listed under "Never"), make no change and report `"status": "no-fix"` with the reason. A wrong PR under a person's name costs more than no PR. But when the cause is unclear and a GPU run could settle it, run `gpu-probe` first; a `no-fix` that suggests experiments you could have run yourself is not done. Say in the reason what you ran and what it showed.
 
 ### 3. Check it
 

@@ -48,6 +48,22 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt pre-commit pytest
 
+      # The fix agent's `gpu-probe` (scripts/autofix_probe.py): the key may only run
+      # runner/crusoe-probe/gate.sh on Crusoe, from the runner host (authorized_keys), which
+      # refuses probes that would get in CI's way. Without the secret there is no gpu-probe.
+      - name: GPU probe access
+        env:
+          CRUSOE_PROBE_KEY: ${{ secrets.CRUSOE_PROBE_KEY }}
+        run: |
+          [ -n "$CRUSOE_PROBE_KEY" ] || { echo "No CRUSOE_PROBE_KEY: the fix agent has no gpu-probe"; exit 0; }
+          dir="$RUNNER_TEMP/gpu-probe"
+          mkdir -p "$dir/bin" && chmod 700 "$dir"
+          ( umask 077; printf '%s\n' "$CRUSOE_PROBE_KEY" > "$dir/key" )
+          printf '#!/bin/sh\nexec python3 %s/scripts/autofix_probe.py "$@"\n' "$GITHUB_WORKSPACE" > "$dir/bin/gpu-probe"
+          chmod 755 "$dir/bin/gpu-probe"
+          echo "AUTOFIX_PROBE_KEY_FILE=$dir/key" >> "$GITHUB_ENV"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+
       - name: Fix
         env:
           # Read-only when AGENT_GH_TOKEN is set; never AUTOFIX_TOKEN (autofix.py refuses it here).
@@ -66,6 +82,10 @@ jobs:
             ARGS+=(--smoke-problem "$SMOKE_PROBLEM" --smoke-date "$SMOKE_DATE" --smoke-base "$SMOKE_BASE")
           fi
           python scripts/autofix.py "${ARGS[@]}"
+
+      - name: Remove the GPU probe key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/gpu-probe"
 
       - name: Hand over to publish
         if: always()

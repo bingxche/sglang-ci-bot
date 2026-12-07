@@ -1584,6 +1584,8 @@ AUTOFIX_TOOLS = (
     "Bash(python -m py_compile:*)", "Bash(pre-commit:*)",
     "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)",
     "Bash(git blame:*)", "Bash(git grep:*)",
+    # A probe on a Crusoe MI355X (scripts/autofix_probe.py), where the workflow provides it.
+    "Bash(gpu-probe:*)",
 )
 AUTOFIX_REVIEW_TOOLS = (
     "Read", "Grep", "Glob",
