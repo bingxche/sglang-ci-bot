@@ -88,7 +88,7 @@ Problems continuing from earlier days with nothing new to say today may go in on
 | <!-- R554 --> HiCache shim test times out on ROCm 7.2 | `test_hicache_shim.py`<br>`test_hicache_storage.py` | pr-test-amd ×1, newest [Dec 6 04:09](https://github.com/sgl-project/sglang/actions/runs/<run_id>/job/<job_id>) | ✅ [#54081](url) |
 </details>
 
-In this block the Test File cell holds the file name of every test file the problem fails, without directories, `<br>` between several (`no test ran` when none did). Keep the rows short: the problem in a few words, one job link, the fix PR.
+In this block the Test File cell holds the file name of every test file the problem fails, without directories, `<br>` between several (`no test ran` when none did). Keep the rows short: the problem in a few words, one job link, and the fix PR as `✅ [#<num>](url)` at the start of the last cell (code reads it there). The rules below about Test Function, job lists and "ALL rows" are for the tables of the sections, not for this block.
 
 Rules for these problem tables:
 - **One problem per row.** A table row's hidden comment holds exactly one ID. Never put several IDs in one row (`<!-- R207 · R272 · R347 -->`), and never write a row that sums up a group of problems ("ROCm 7.2.x image failures: ZImage-Turbo, Wan VAE, …"). CI autofix finds a problem's failing tests by the test files its own section or rows name, so a merged row hides them and the problem is never fixed. Only a `###` heading, and a quiet row as described below, may list several IDs.
@@ -137,7 +137,7 @@ After all new and active problems, render the problems with no failure today in 
 
 ### Constraints
 
-- Length budget: 200 lines max for the rendered summary, not counting the rows of the "Continuing from earlier days" block, and 42,000 characters for the report without the two JSON blocks (GitHub caps the issue body). Use `<details>` aggressively for quiet problems and per-workflow drill-down. When short of room, shorten the drill-down, then the quiet rows, then the prose of the sections; never merge problems into one row and never leave out a test file.
+- Length budget: 200 lines max for the rendered summary, not counting the rows of the "Continuing from earlier days" block. Use `<details>` aggressively for quiet problems and per-workflow drill-down. When short of room, shorten the drill-down, then the quiet rows, then the prose of the sections; never merge problems into one row and never leave out a test file.
 - The TL;DR + Workflow status table + active problems MUST fit "above the fold" (visible without scrolling).
 - Every workflow listed in the prompt MUST appear in the Workflow status table, even if 0 failures (show ✅ row to confirm coverage).
 - Every problem MUST list ALL `(workflow, job, test_file, test_function)` rows — full granularity, no rolling-up at this layer.
