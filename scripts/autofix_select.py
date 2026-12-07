@@ -353,10 +353,11 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
         return None, "the report shows a fix PR"
 
     # History: one job per family (each ROCm version) of the dispatch's workflow, the dispatch
-    # group's first, newest scheduled runs first.
+    # group's first, newest scheduled runs first. Only jobs that failed one of the tests have a history to read.
     workflow = group_jobs[0]["workflow"]
     dispatched = {job_family(j["job_name"]) for j in group_jobs}
-    newest = sorted((j for j in jobs if j["workflow"] == workflow), key=lambda j: j["run"]["created_at"], reverse=True)
+    newest = sorted((j for j in jobs if j["workflow"] == workflow and own & set(problem_tests([j]))),
+                    key=lambda j: j["run"]["created_at"], reverse=True)
     by_family: dict[str, dict] = {}
     for j in sorted(newest, key=lambda j: job_family(j["job_name"]) not in dispatched):
         by_family.setdefault(job_family(j["job_name"]), j)

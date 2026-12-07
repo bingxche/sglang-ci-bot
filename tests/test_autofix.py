@@ -824,6 +824,14 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(plan["tests"], [[TEST_FILE, TEST_FUNC]])
         self.assertEqual([j["job_name"] for j in plan["other_jobs"]], [r720])
 
+    def test_the_history_is_read_from_a_job_that_failed_the_test(self):
+        # R636: the newest job of the family failed only a test left out of the attempt.
+        p = problem()
+        other = {**p.jobs[0], "job_id": 8, "analysis": p.jobs[0]["analysis"].replace(TEST_FUNC, "test_other")}
+        p = af_select.Problem(p.id, p.name, [other, p.jobs[0]], tests=p.tests)
+        plan, why = self.build(p, FakeGitHub(["failed", "failed", "passed"]))
+        self.assertEqual(why, "")
+
     def test_runs_still_running_count_for_their_finished_jobs(self):
         # R427's 19:05 run was still queued at 08:00 the next day; its job had failed at 19:57.
         gh = af_github.GitHub("t")
