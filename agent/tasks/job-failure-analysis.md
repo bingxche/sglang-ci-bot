@@ -17,6 +17,8 @@ When the prompt asks you to analyze a single CI job failure, answer three questi
 
 Include all evidence with hyperlinks.
 
+**This job's log.** The prompt's `Job log:` line names a file holding this job's full log, downloaded for you; read it instead of downloading it again. Report every test it shows failed, even when the job failed several unrelated tests; logs of other jobs and runs (history, baselines) go under `$TMPDIR`.
+
 ### Test-file level analysis (REQUIRED)
 
 CI jobs often run multiple test files. You MUST identify failures at the **test file + test function** level, not just the job level. From the log, extract:
