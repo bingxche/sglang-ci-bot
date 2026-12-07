@@ -559,12 +559,38 @@ def newest_failure(gh: GitHub, jobs: list[dict]) -> str | None:
     return min(times, default=None)
 
 
+# A PR whose title says it fixes something: `[Fix] …`, `[Test] …`, `[CI] …`.
+_FIX_TITLE_RE = re.compile(r"^\s*\[(?:fix|test|ci)\]", re.I)
+
+
+def edits_for_something_else(gh: GitHub, number: int, title: str, tests: list[tuple[str, str]]) -> bool:
+    """Whether PR *number* changes the tests' files for something else: its title names another
+    kind of change (`[Feat]`, `[Chore]`, …) and no changed hunk of those files names a failing
+    function. A feature's own test in the same file (#55146 for R563) and the est_time update
+    (#55845 for R554) are such. A PR titled as a fix, one that leaves the files alone, and one
+    whose patch GitHub does not give are not."""
+    if _FIX_TITLE_RE.match(title or "") or not re.match(r"\s*\[", title or ""):
+        return False
+    by_name = {Path(f.get("filename", "")).name: f for f in gh.pr_files(number)}
+    changed = False
+    for path, fn in tests:
+        f = by_name.get(Path(path).name)
+        if not f:
+            continue
+        name = re.split(r"\.|::", fn.split("[", 1)[0])[-1]
+        if not f.get("patch") or not name.startswith("test") or name in f["patch"]:
+            return False
+        changed = True
+    return changed
+
+
 def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=frozenset(),
                 failed_at: str | None = None) -> int | None:
     """An open or merged sglang PR since the first failure (*since*, the failing run's ISO start time)
     whose title, body or diff names a test file. PRs in *exclude* (the suspect PR) do not count, nor
     a PR merged before *failed_at* (the newest failing run's start): that run had it and still
-    failed (#52944 for R604).
+    failed (#52944 for R604), nor one that changes the test file for something else
+    (``edits_for_something_else()``).
 
     Cheapest first: the commits on main that touched the test file after the
     failing run started (the commit that broke it came before), then the
@@ -572,24 +598,30 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
     """
     names = sorted({Path(f).name for f, _ in tests})
     day = since[:10]
+
+    def counts(number: int, title: str) -> bool:
+        return number not in exclude and not edits_for_something_else(gh, number, title, tests)
     for f, _ in tests:
         for c in gh.commits_touching(f, max(since, failed_at or since)):
-            m = re.search(r"\(#(\d+)\)\s*$", c["commit"]["message"].split("\n", 1)[0])
-            if m and int(m.group(1)) not in exclude:
+            title = c["commit"]["message"].split("\n", 1)[0]
+            m = re.search(r"\(#(\d+)\)\s*$", title)
+            if m and counts(int(m.group(1)), title):
                 return int(m.group(1))
     for name in names:
         for item in gh.search_prs(f'"{Path(name).stem}" in:title,body created:>={day}'):
             pr = item.get("pull_request") or {}
             merged = pr.get("merged_at")
-            if item["number"] not in exclude and (
-                    item.get("state") == "open" or (merged and merged >= (failed_at or since))):
+            live = item.get("state") == "open" or (merged and merged >= (failed_at or since))
+            if live and counts(item["number"], item.get("title") or ""):
                 return item["number"]
     for pr in gh.open_prs(day):
         if pr["number"] in exclude:
             continue
-        for f in gh.pr_files(pr["number"]):
-            if Path(f.get("filename", "")).name in names or any(n in (f.get("patch") or "") for n in names):
-                return pr["number"]
+        files = gh.pr_files(pr["number"])
+        if any(n in (f.get("patch") or "") for f in files for n in names) or (
+                any(Path(f.get("filename", "")).name in names for f in files)
+                and counts(pr["number"], pr.get("title") or "")):
+            return pr["number"]
     return None
 
 

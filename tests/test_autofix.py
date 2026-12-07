@@ -594,6 +594,9 @@ class FakeGitHub:
     def open_prs(self, since):
         return []
 
+    def pr_files(self, number):
+        return []
+
     def commits_touching(self, path, since):
         return []
 
@@ -1366,6 +1369,34 @@ class ReviewFixesTest(unittest.TestCase):
         gh.search_prs = mock.Mock(return_value=[])
         self.assertIsNone(af_select.find_fix_pr(gh, [(TEST_FILE, TEST_FUNC)], "2026-12-05T13:10:00Z"))
         self.assertIn("in:title,body", gh.search_prs.call_args.args[0])
+
+    def test_a_pr_that_changes_the_test_file_for_something_else_is_not_a_fix(self):
+        # #55146 (a LoRA feature) edited another test of R563's file; #55845 updated est_time values.
+        tests = [(TEST_FILE, "TestX." + TEST_FUNC + "[fp8]")]
+        name = Path(TEST_FILE).name
+        other = {"filename": TEST_FILE, "patch": "@@ -297,7 +297,7 @@ def test_another(monkeypatch):\n-    a\n+    b"}
+        own = {"filename": TEST_FILE, "patch": f"@@ -10,7 +10,7 @@ def {TEST_FUNC}(self):\n-    a\n+    b"}
+        gh = FakeGitHub(["failed", "failed"])
+        gh.commits_touching = mock.Mock(return_value=[{"commit": {"message": "[Feat] lora (#55146)"}}])
+        gh.search_prs = mock.Mock(return_value=[{"number": 55845, "state": "open", "pull_request": {},
+                                                 "title": "[Chore] ci: Update test est_time values"}])
+        gh.open_prs = mock.Mock(return_value=[{"number": 55678, "title": "[Feat] qsa: Size the ring"}])
+        for files, fix in (([other], None), ([own], 55146), ([{"filename": TEST_FILE}], 55146)):
+            gh.pr_files = mock.Mock(return_value=files)
+            self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-05T13:10:00Z"), fix)
+        # A PR titled as a fix counts whatever it changes in the file: the fix can be in setUpClass.
+        gh.pr_files = mock.Mock(return_value=[other])
+        gh.commits_touching = mock.Mock(return_value=[{"commit": {"message": "[Fix] lora: server args (#55147)"}}])
+        self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-05T13:10:00Z"), 55147)
+        # A PR that leaves the file alone and names it in its title or body may be the fix.
+        gh.commits_touching = mock.Mock(return_value=[])
+        gh.pr_files = mock.Mock(return_value=[{"filename": "python/sglang/x.py", "patch": "+fix"}])
+        self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-05T13:10:00Z"), 55845)
+        # So may an open PR whose diff of another file names the test file.
+        gh.search_prs = mock.Mock(return_value=[])
+        self.assertIsNone(af_select.find_fix_pr(gh, tests, "2026-12-05T13:10:00Z"))
+        gh.pr_files = mock.Mock(return_value=[{"filename": "ci.yml", "patch": f"+  - {name}"}])
+        self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-05T13:10:00Z"), 55678)
 
     def test_verification_takes_the_newest_failure_since_the_plan(self):
         job = {"workflow": "pr-test-amd.yml", "job_name": SMALL}
