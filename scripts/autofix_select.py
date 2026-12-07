@@ -177,7 +177,43 @@ def load_problems(token: str, bot_repo: str, issue_num: int) -> list[Problem]:
             tests=own_tests(jobs, "\n".join(section.get("text") or []),
                             exclusive=all(membership[j["job_id"]] == 1 for j in jobs)),
         ))
+    claim_unnamed_tests(problems, [p for p in problems if not p.tests and ".py" not in "\n".join(
+        sections.get(p.id, {}).get("text") or [])])
     return problems
+
+
+def claim_unnamed_tests(problems: list[Problem], bare: list[Problem]) -> None:
+    """Give the failing tests no problem's text names to the problem they fit best.
+
+    The report can put several problems in one row that names no test file, and their jobs
+    overlap, so ``own_tests()`` leaves each of them without tests. Such a test goes to the one
+    of *bare* (the problems whose text names no file) whose jobs are closest to the jobs it
+    failed in: shared jobs over all jobs of both, at least half. A tie gives it to none. Only
+    jobs autofix can re-run count.
+    """
+    def key(t: tuple[str, str]) -> tuple[str, str]:  # `test_x` and `TestX.test_x` are one test
+        return t[0], re.split(r"\.|::", t[1])[-1]
+
+    def fixable(p: Problem) -> list[dict]:
+        return [j for j in p.jobs if j["workflow"] in AUTOFIX_WORKFLOWS
+                and j["job_name"] not in AGGREGATOR_JOBS.get(j["workflow"], ())]
+    claimed = {key(t) for p in problems for t in p.tests}
+    failed_in: dict[tuple[str, str], set] = {}
+    job_tests: dict[int, list] = {}
+    for p in problems:
+        for j in fixable(p):
+            if j["job_id"] not in job_tests:
+                job_tests[j["job_id"]] = problem_tests([j])
+            for t in job_tests[j["job_id"]]:
+                failed_in.setdefault(t, set()).add(j["job_id"])
+    job_ids = [(p, ids) for p in bare if (ids := {j["job_id"] for j in fixable(p)})]
+    for t, jobs in failed_in.items():
+        if key(t) in claimed:
+            continue
+        fits = sorted(((len(ids & jobs) / len(ids | jobs), p) for p, ids in job_ids), key=lambda x: -x[0])
+        if fits and fits[0][0] >= 0.5 and (len(fits) == 1 or fits[0][0] > fits[1][0]):
+            fits[0][1].tests.append(t)
+            claimed.add(key(t))
 
 
 def split_functions(cell: str) -> list[str]:
@@ -211,7 +247,8 @@ def file_named(path: str, text: str) -> bool:
 def own_tests(jobs: list[dict], text: str, exclusive: bool) -> list[tuple[str, str]]:
     """The failing tests that are this problem's. A job can be in several problems, and its
     analysis lists all its failures, so only files the problem's own report text names count.
-    Without such text, all of them count only when no other problem shares the jobs."""
+    Without such text, all of them count only when no other problem shares the jobs;
+    ``claim_unnamed_tests()`` hands out what is left."""
     candidates = problem_tests(jobs)
     named = [t for t in candidates if file_named(t[0], text)] if text else []
     return named or (candidates if exclusive else [])
