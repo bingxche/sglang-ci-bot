@@ -160,15 +160,18 @@ def mono_recipe(j: JobName, text: str) -> tuple[Recipe | None, str]:
     Each model is its own dispatch: two models would hold both CI nodes. The Saturday
     ``weekly (<model>)`` job runs every benchmark (up to a day) and is left to people.
 
-    The workflow must take ``tier``: the change that added it (sgl-amd-mono#232) also gave a run
-    from a branch its own concurrency group. Before it, a dispatch shared the nightly's group,
-    whose one pending slot a newer run takes: it would cancel a scheduled nightly waiting there,
+    The workflow must take ``tier``, or, since sgl-amd-mono#233, the ``speed`` and ``accuracy``
+    switches a dispatch leaves off (it then runs the tests only): the change that added ``tier``
+    (sgl-amd-mono#232) also gave a run from a branch its own concurrency group. Before it, a
+    dispatch shared the nightly's group, whose one pending slot a newer run takes: it would cancel a scheduled nightly waiting there,
     or be cancelled."""
     if j.base != "nightly" or len(j.params) != 1:
         return None, f"`{j.base}` is not a nightly model job"
     if "workflow_dispatch:" not in text or not re.search(r"^\s+models:\s*$", text, re.M):
         return None, "the mono nightly cannot run one model by hand"
-    if not re.search(r"^\s+tier:\s*$", text, re.M):
+    # Without `tier`, the benchmarks must be inputs a dispatch leaves off (`speed`, `accuracy`).
+    if not any(all(re.search(rf"^\s+{name}:\s*$", text, re.M) for name in names)
+               for names in (("tier",), ("speed", "accuracy"))):
         return None, "the mono nightly takes no `tier` input (a dispatch would run every benchmark)"
     return Recipe(MONO_NIGHTLY_WORKFLOW, (MONO_NIGHTLY_WORKFLOW, j.params[0]), j.params[0], "models", ()), ""
 
@@ -311,9 +314,9 @@ def tested_lines(lines: list[str]) -> list[str]:
 def log_value(raw_log: str, what: str) -> str:
     """A value an sgl-amd-mono job log states, or "": ``image`` (``CI_IMAGE``), ``tier`` (the
     launcher's second argument), ``sglang`` (the image's SGLang commit and date, from the report
-    line ``SGLang `332d662a9a 2026-11-29 …```)."""
+    line ``SGLang `332d662a9a 2026-11-29 …```, or the job's ``SGLang: 332d662a9a 2026-11-29 …``)."""
     patterns = {"image": r"^\s*CI_IMAGE: (\S+)", "tier": r'slurm_launch\.sh "[^"]+" "([^"]+)"',
-                "sglang": r"SGLang `([0-9a-f]{7,40} \d{4}-\d{2}-\d{2})"}
+                "sglang": r"SGLang(?: `|: )([0-9a-f]{7,40} \d{4}-\d{2}-\d{2})"}
     for line in clean_log(raw_log):
         m = re.search(patterns[what], line)
         if m:

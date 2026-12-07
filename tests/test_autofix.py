@@ -1912,6 +1912,19 @@ class MonoTest(unittest.TestCase):
         # Without `tier` the workflow is the one whose branch dispatches share the nightly's group.
         old = {MONO_WF: MONO_YAML.replace("      tier:\n", "")}.get
         self.assertIn("no `tier` input", af_ci.recipe_for(MONO_WF, MONO_JOB, old)[1])
+        # sgl-amd-mono#233: no `tier`; a dispatch runs the tests only unless `speed` or `accuracy` is set.
+        new = {MONO_WF: MONO_YAML.replace("      tier:\n", "      speed:\n      accuracy:\n")}.get
+        recipe, why = af_ci.recipe_for(MONO_WF, MONO_JOB, new)
+        self.assertEqual((why, af_ci.dispatch_inputs([recipe])), ("", {"models": "deepseek_v41"}))
+        gh = MonoGitHub([("2026-11-30T05:24:00Z", {MONO_JOB: False}), ("2026-11-29T05:20:00Z", {MONO_JOB: False}),
+                         ("2026-11-26T05:21:00Z", {MONO_JOB: True})])
+        plan, why = autofix.build_plan(mono_problem(), gh, new, NOW)
+        self.assertEqual((why, plan["recipe"]["inputs"]), ("", {"models": "deepseek_v41",
+                                                                "image": "rocm/sgl-dev:v0.5.23-rocm10-mi35x-20261129"}))
+        # Its job log states the image's SGLang commit as `SGLang: <sha> <date> <title>`.
+        log = ("2026-12-07T05:42:30Z [mono-ci 05:42:21]   SGLang image: rocm/sgl-dev:x\n"
+               "2026-12-07T05:42:30Z [mono-ci 05:42:21]   SGLang: 6c383e7e85 2026-12-06 [Fix] x (#1)")
+        self.assertEqual(af_ci.log_value(log, "sglang"), "6c383e7e85 2026-12-06")
 
     def test_the_pinned_release_step_is_not_the_tested_commit(self):
         # 11-30: the image's pinned mono release fails the contract test whatever main does.
