@@ -33,11 +33,11 @@ Write down, for yourself, which change made the test fail and why: a commit in `
 When reading code cannot settle the cause or show that a fix works, run it on a GPU:
 
 ```
-gpu-probe probe.py [--with-changes] [--rocm rocm10|rocm720|rocm724] [--image rocm/sgl-dev:<tag>]
+gpu-probe .ci-context/probes/<name>.py [--with-changes] [--rocm rocm10|rocm720|rocm724] [--image rocm/sgl-dev:<tag>]
 ```
 
-- Write `probe.py` in this worktree. It runs in `/probe` on one **MI355X (gfx950)** on AMD's Crusoe cluster, in the node's `rocm/sgl-dev` image of that ROCm version (the newest one unless `--image` names the failing job's image from its log), with no network and a 25-minute limit. sglang at this worktree's commit is in `/probe/src` (`python/` first on `PYTHONPATH`), so `python3 -m pytest /probe/src/test/registered/<…>/test_x.py` runs a test as CI does, from `/probe/src/test`. `--with-changes` applies your uncommitted change first.
-- It prints the probe's output and exits with its exit code. It may wait up to 30 minutes for a free GPU (it does not take one while CI needs it), and it runs one probe at a time; the day's probes are limited, so make each one count: print the numbers that decide your hypothesis.
+- Write the script under `.ci-context/probes/` (anywhere else in the worktree it would become part of your fix; `gpu-probe` refuses it). It runs as `/probe/probe.py` on one **MI355X (gfx950)** on AMD's Crusoe cluster, in the node's `rocm/sgl-dev` image of that ROCm version (the newest one unless `--image` names the failing job's image from its log), with no network and a 25-minute limit. sglang at this worktree's commit is in `/probe/src` (`python/` first on `PYTHONPATH`), so `python3 -m pytest /probe/src/test/registered/<…>/test_x.py` runs a test as CI does, from `/probe/src/test`. `--with-changes` applies your uncommitted change (new files included) first. A call can take over an hour, so run it on its own, not in parallel with other commands.
+- It prints the probe's output and exits with its exit code. It may wait up to 25 minutes for a free GPU (it does not take one while CI needs it), and it runs one probe at a time; the day's probes are limited, so make each one count: print the numbers that decide your hypothesis.
 - Typical use: reproduce the failure at `main` (if it does not fail, say so: the failure may be flaky or need the CI's exact image); test the hypothesis that explains it (vary the one thing you suspect); then run the failing test `--with-changes` to see your fix pass before you report it.
 - An MI300 (gfx942) failure may not reproduce on gfx950, and models are not available (no network): it fits kernels, numerics, and unit tests best. Only sglang worktrees can be probed.
 

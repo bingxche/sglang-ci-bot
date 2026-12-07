@@ -49,7 +49,8 @@ class ProbeClientTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.wt = _git_worktree(self.tmp)
-        self.script = self.wt / "probe.py"
+        (self.wt / ".ci-context" / "probes").mkdir(parents=True)
+        self.script = self.wt / ".ci-context" / "probes" / "probe.py"
         self.script.write_text("print('hi')\n")
         sleep = mock.patch.object(autofix_probe.time, "sleep")
         sleep.start()
@@ -57,11 +58,17 @@ class ProbeClientTest(unittest.TestCase):
 
     def test_the_bundle_holds_the_script_and_with_changes_the_diff(self):
         (self.wt / "python" / "k.py").write_text("STAGES = 2\n")
+        (self.wt / "python" / "new_mod.py").write_text("X = 1\n")
         with tarfile.open(fileobj=io.BytesIO(autofix_probe.bundle(self.script, self.wt, True))) as tar:
             names = tar.getnames()
             diff = tar.extractfile("patch.diff").read().decode()
         self.assertEqual(sorted(names), ["patch.diff", "probe.py"])
         self.assertIn("+STAGES = 2", diff)
+        self.assertIn("new_mod.py", diff)      # new files too
+        self.assertNotIn(".ci-context", diff)  # not the probe itself
+        staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=self.wt, capture_output=True,
+                                text=True).stdout
+        self.assertEqual(staged, "")           # the worktree's own index is untouched
         with tarfile.open(fileobj=io.BytesIO(autofix_probe.bundle(self.script, self.wt, False))) as tar:
             self.assertEqual(tar.getnames(), ["probe.py"])
 
@@ -89,6 +96,29 @@ class ProbeClientTest(unittest.TestCase):
                 mock.patch.object(autofix_probe.time, "time", side_effect=lambda: next(clock)):
             self.assertEqual(autofix_probe.run(self.script, self.wt, False, "rocm10", "auto"), 2)
         self.assertTrue(gate.calls[-1][0].startswith("cancel"))
+
+    def test_a_failure_after_submitting_cancels_the_probe(self):
+        gate = Gate(["SUBMITTED 1"], [])
+
+        def flaky(command, stdin=b""):
+            if command.startswith("status"):
+                raise OSError("connection reset")
+            return gate(command, stdin)
+        with mock.patch.object(autofix_probe, "gate", side_effect=flaky), mock.patch("builtins.print"):
+            with self.assertRaises(OSError):
+                autofix_probe.run(self.script, self.wt, False, "rocm10", "auto")
+        self.assertTrue(gate.calls[-1][0].startswith("cancel"))
+
+    def test_a_script_in_the_worktree_outside_ci_context_is_refused(self):
+        inside = self.wt / "probe.py"
+        inside.write_text("print(1)\n")
+        with mock.patch.dict(autofix_probe.os.environ, {"AUTOFIX_PROBE_KEY_FILE": "k"}), \
+                mock.patch.object(sys, "argv", ["gpu-probe", str(inside)]), \
+                mock.patch.object(autofix_probe.Path, "cwd", return_value=self.wt), \
+                mock.patch("builtins.print") as out, mock.patch.object(autofix_probe, "run") as run:
+            self.assertEqual(autofix_probe.main(), 2)
+        run.assert_not_called()
+        self.assertIn(".ci-context/probes", str(out.call_args))
 
     def test_without_the_key_there_is_no_probe(self):
         with mock.patch.dict(autofix_probe.os.environ, {}, clear=True), \
