@@ -1711,23 +1711,29 @@ def load_prompt_template(section_name: str) -> str | None:
 
 # Failed tests as a job log reports them: pytest's verbose line and short summary, and
 # run_suite's per-file verdict (`✗ FAILED: /sglang-checkout/test/.../test_x.py returned exit code 1`).
-_PYTEST_VERBOSE_RE = re.compile(r"(?:^|\s)(\S+\.py)::(\S+) (?:FAILED|ERROR)\b")
-_PYTEST_SUMMARY_RE = re.compile(r"(?:^|\s)(?:FAILED|ERROR) (\S+\.py)::(\S+)")
+_PYTEST_VERBOSE_RE = re.compile(r"(?:^|\s)(\S+\.py)::(\S+) (PASSED|FAILED|ERROR)(?=\s|$)")
+_PYTEST_SUMMARY_RE = re.compile(r"(?:^|\s)(FAILED|ERROR) (\S+\.py)::(\S+)")
 _SUITE_FAILED_RE = re.compile(r"✗ FAILED: (\S+\.py)\b")
 _FAILED_TESTS_RE = re.compile(r"^###\s+Failed Tests\s*$(.*?)(?=^###|\Z)", re.MULTILINE | re.DOTALL)
 _TABLE_FILE_RE = re.compile(r"^\|\s*`?([^`|]+?\.py)`?\s*\|")
 
 
 def failed_tests_in_log(log: str) -> list[tuple[str, str]]:
-    """(test file, function) for each test the log reports failed; function "" when only the file is known."""
-    found: dict[tuple[str, str], None] = {}
+    """(test file, function) for each test the log reports failed; function "" when only the file is
+    known. A test counts by its last result, so one that passed on a retry does not; tests that
+    pytest's own plugin tests generate (``/tmp/pytest-of-root/...``) are not the job's."""
+    last: dict[tuple[str, str], bool] = {}  # test -> failed
     for line in log.splitlines():
-        for m in (_PYTEST_VERBOSE_RE.search(line), _PYTEST_SUMMARY_RE.search(line)):
-            if m:
-                found[(m.group(1), m.group(2))] = None
+        m = _PYTEST_VERBOSE_RE.search(line)
+        if m:
+            last[(m.group(1), m.group(2))] = m.group(3) != "PASSED"
+        m = _PYTEST_SUMMARY_RE.search(line)
+        if m:
+            last[(m.group(2), m.group(3))] = True
         m = _SUITE_FAILED_RE.search(line)
         if m:
-            found[(m.group(1), "")] = None
+            last[(m.group(1), "")] = True
+    found = [t for t, failed in last.items() if failed and "pytest-of-" not in t[0]]
     with_fn = {Path(f).name for f, fn in found if fn}
     # Paths as the repo has them: CI runs from /sglang-checkout/test.
     repo_path = lambda f: re.sub(r"^registered/", "test/registered/", f.removeprefix("/sglang-checkout/"))  # noqa: E731
@@ -1746,13 +1752,16 @@ def foreign_failed_tests(analysis: str, log: str) -> list[str]:
     return [f for f in _table_files(analysis) if Path(f).name not in log]
 
 
-def reconcile_failed_tests(analysis: str, log: str, job_url: str) -> str:
+def reconcile_failed_tests(analysis: str, log: str, job_url: str, repo_files: set[str] | None = None) -> str:
     """Make the Failed Tests table match the job's log: drop the rows for files the log never
     mentions (another job's), and add a row for each failed test the log reports and the table
-    leaves out, so the report and autofix see every failure of the job."""
+    leaves out, so the report and autofix see every failure of the job. With *repo_files* (the
+    file names in the run's checkout), only tests of those files are added: tests that pytest's
+    own plugin tests write to a temporary directory are not the job's."""
     foreign = {Path(f).name for f in foreign_failed_tests(analysis, log)}
     listed = {Path(f).name for f in _table_files(analysis)} - foreign
-    missing = [(f, fn) for f, fn in failed_tests_in_log(log) if Path(f).name not in listed]
+    missing = [(f, fn) for f, fn in failed_tests_in_log(log)
+               if Path(f).name not in listed and (repo_files is None or Path(f).name in repo_files)]
     if not foreign and not missing:
         return analysis
     sect = _FAILED_TESTS_RE.search(analysis)
@@ -1899,7 +1908,9 @@ def analyze_job_with_agent(
         _log.warning("  [%s] The analysis names tests this job's log does not; analysing again", job_name)
         analysis = run()
     if context:
-        analysis = reconcile_failed_tests(analysis, job_log, f"{run_url.rstrip('/')}/job/{job_id}")
+        files = subprocess.run(["git", "ls-files", "*.py"], cwd=repo_path, capture_output=True, text=True).stdout
+        analysis = reconcile_failed_tests(analysis, job_log, f"{run_url.rstrip('/')}/job/{job_id}",
+                                          {Path(f).name for f in files.split()} or None)
     _log.info("  [%s] Agent analysis done.", job_name)
 
     return {

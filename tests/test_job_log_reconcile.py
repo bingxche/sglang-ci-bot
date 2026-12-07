@@ -68,6 +68,21 @@ class ReconcileTest(unittest.TestCase):
         self.assertIn("### Failed Tests\n| Test File | Test Function | Error | Log |", out)
         self.assertIn(f"| `{DCP[0]}`", out)
 
+    def test_retried_passes_logger_lines_and_pytester_files_are_not_failures(self):
+        log = (
+            "2026-12-06T02:22:11Z sglang/test/unit/test_comfyui_options.py::test_warmup ERROR:sglang.registry:no config\n"
+            "2026-12-06T02:26:18Z ../../tmp/pytest-of-root/pytest-0/x0/test_retry.py::test_slow FAILED\n"
+            "2026-12-06T02:26:18Z test_perf_fixture.py::TestRequests::test_gen[failed] FAILED\n"
+            "2026-12-06T02:26:19Z test/registered/a/test_flaky.py::test_once FAILED [ 50%]\n"
+            "2026-12-06T02:26:20Z test/registered/a/test_flaky.py::test_once PASSED [ 50%]\n"
+            "2026-12-06T02:26:21Z FAILED test/registered/a/test_real.py::test_x - AssertionError\n"
+        )
+        self.assertEqual(utils.failed_tests_in_log(log), [("test_perf_fixture.py", "TestRequests::test_gen[failed]"),
+                                                          ("test/registered/a/test_real.py", "test_x")])
+        out = utils.reconcile_failed_tests("### Commit Info\n", log, JOB_URL, repo_files={"test_real.py"})
+        self.assertIn("test_real.py", out)
+        self.assertNotIn("test_perf_fixture.py", out)
+
 
 class AnalyzeJobWithAgentTest(unittest.TestCase):
     def test_the_job_log_is_handed_over_and_a_foreign_table_is_analysed_again(self):
