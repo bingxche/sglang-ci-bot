@@ -218,22 +218,27 @@ def claim_unnamed_tests(problems: list[Problem], bare: list[Problem]) -> None:
 
 def split_functions(cell: str) -> list[str]:
     """Test function names in an analysis's Failed Tests cell, which can hold several and prose:
-    ``test_a`, `test_b_many_rows[32/96/128]` (4 failed, 1 passed)`` → test_a, test_b_many_rows."""
+    ``test_a`, `test_b_many_rows[32/96/128]` (4 failed, 1 passed)`` → test_a, test_b_many_rows;
+    ``all 105 cases (`test_rmsnorm[*]`, …)`` → test_rmsnorm."""
     # The table parser strips a cell's outer backticks ("a`, `b"); put them back before pairing.
-    tokens = re.findall(r"`([^`]+)`", f"`{cell.strip()}`")
-    names = []
-    for tok in tokens:
-        m = re.match(r"^\s*([A-Za-z_]\w*(?:(?:\.|::)[A-Za-z_]\w*)*)(\[[^\]]*\])?", tok)
-        if not m:
-            continue
-        name, param = m.group(1), m.group(2) or ""
-        last = re.split(r"\.|::", name)[-1]
-        if not (last.startswith("test") or last in ("setUpClass", "setUpModule", "tearDownClass")):
-            continue
-        if "/" in param or " " in param:  # "[32/96/128]" stands for several cases: match them all
-            param = ""
-        names.append(name + param)
-    return names
+    # A cell that starts with prose kept its backticks: pair them as written.
+    for text in (f"`{cell.strip()}`", cell):
+        names = []
+        for tok in re.findall(r"`([^`]+)`", text):
+            m = re.match(r"^\s*([A-Za-z_]\w*(?:(?:\.|::)[A-Za-z_]\w*)*)(\[[^\]]*\])?", tok)
+            if not m:
+                continue
+            name, param = m.group(1), m.group(2) or ""
+            last = re.split(r"\.|::", name)[-1]
+            if not (last.startswith("test") or last in ("setUpClass", "setUpModule", "tearDownClass")):
+                continue
+            # "[32/96/128]" and "[*]" stand for several cases: match them all
+            if re.search(r"[/ *…]|\.\.\.", param):
+                param = ""
+            names.append(name + param)
+        if names:
+            return names
+    return []
 
 
 def file_named(path: str, text: str) -> bool:

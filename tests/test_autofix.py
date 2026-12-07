@@ -1033,6 +1033,10 @@ class OwnTestsTest(unittest.TestCase):
             "test_blend_matches_per_slice_loop[100--2-dtype1]` (blend_extent=100 → clamped to 70)"),
             ["test_blend_matches_per_slice_loop[100--2-dtype1]"])
         self.assertEqual(af_select.split_functions("`TestX.setUpClass`"), ["TestX.setUpClass"])
+        # R605 (Dec 4): the cell starts with prose and names the cases with a wildcard.
+        self.assertEqual(af_select.split_functions("all 105 cases (`test_rmsnorm[*]`, `test_fused_add_rmsnorm[…]`)"),
+                         ["test_rmsnorm", "test_fused_add_rmsnorm"])
+        self.assertEqual(af_select.split_functions("test_a[seed-*]`, `test_b[1-2]"), ["test_a", "test_b[1-2]"])
         self.assertEqual(af_select.split_functions("— (server crashed before any test)"), [])
 
     def test_a_qualified_name_absorbs_the_bare_one(self):
