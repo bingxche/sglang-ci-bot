@@ -250,9 +250,14 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
         return None, "not a scheduled failure on main of an autofix workflow" + (f" ({why})" if why else "")
 
     own = set(p.tests)
+    if not [t for t in problem_tests(jobs) if t in own]:
+        return None, "no failing test function of this problem named in the analyses"
+    # A perf job among others (R636's ImportError broke 120 jobs) does not make the problem a
+    # performance regression: its other jobs are the ones read and re-run.
+    jobs = [j for j in jobs if not is_perf([j["job_name"]], [])]
     tests = [t for t in problem_tests(jobs) if t in own]
     if not tests:
-        return None, "no failing test function of this problem named in the analyses"
+        return None, "performance regression"
     files = {f for f, _ in tests}
     errors = [r["error"] for r in deterministic_rows("", jobs) if r["test_file"].strip("` ") in files]
     infra = classify_infra(errors)
@@ -263,7 +268,7 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
         infra = None
     if infra:
         return None, f"infrastructure ({infra})"
-    if is_perf([j["job_name"] for j in jobs], errors):
+    if is_perf([], errors):
         return None, "performance regression"
 
     groups: dict[tuple, list[tuple[Recipe, dict]]] = {}
