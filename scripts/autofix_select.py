@@ -323,7 +323,7 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
             reasons.append(why)
     if not groups:
         return None, "no dispatch recipe: " + "; ".join(dict.fromkeys(reasons))
-    # One dispatch per attempt, and it must cover every test: the group whose jobs failed the most of
+    # One dispatch per attempt, for the tests it can re-run: the group whose jobs failed the most of
     # them, then the cheapest, then the one with the most failed jobs. sgl-amd-mono's model jobs all
     # run the unit tests, each its own dispatch, and some analyses name fewer of the failures than
     # others; its `common` job runs little else (minutes, where a model's runs for hours).
@@ -331,9 +331,13 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
         return {t for t in problem_tests([j for _, j in g]) if t in own}
     group = max(groups.values(), key=lambda g: (len(covers(g)), g[0][0].target in CHEAPEST_TARGETS, len(g)))
     group_jobs = [j for _, j in group]
-    covered = covers(group)
-    if set(tests) - covered:
-        return None, "its tests failed in jobs no single dispatch can re-run"
+    # Tests no job of the group failed are left out (R636: one ImportError, 120 jobs); someone's
+    # fix for any of them still counts.
+    all_tests, own = tests, covers(group)
+    tests = [t for t in tests if t in own]
+    if not tests:
+        return None, "its tests failed in jobs no dispatch can re-run"
+    errors = [r["error"] for r in deterministic_rows("", jobs) if r["test_file"].strip("` ") in {f for f, _ in tests}]
     # From here on, the repo of the dispatch: where the history, the fix PRs and the fix are.
     repo = workflow_repo(group_jobs[0]["workflow"])[0]
     gh = for_repo(gh, repo)
@@ -395,7 +399,7 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
                      if t in job_tests and any(s == "failed" for s, _ in statuses)), key=lambda r: r["at"])
     if report_pr and (report_pr.get("merged_at") or "") >= last_fail["at"]:
         return None, f"the report shows a fix PR (#{p.fix_pr})"
-    fix = find_fix_pr(gh, tests, since, exclude=suspect_in(p.suspect, repo), failed_at=last_fail["at"])
+    fix = find_fix_pr(gh, all_tests, since, exclude=suspect_in(p.suspect, repo), failed_at=last_fail["at"])
     if fix:
         return None, f"fix PR #{fix} names the test file"
 

@@ -811,6 +811,19 @@ class SelectionTest(unittest.TestCase):
         self.assertIsNone(plan)
         self.assertIn("not failing for sure: its latest scheduled runs were passed", why)
 
+    def test_tests_of_another_dispatch_are_left_out(self):
+        # R636: one problem's tests failed in jobs of several dispatches; the attempt takes one dispatch's.
+        p = two_rocm_problem()
+        p.jobs[1]["analysis"] = p.jobs[1]["analysis"].replace(TEST_FUNC, "test_other")
+        p.tests = p.tests + [(TEST_FILE, "test_other")]
+        r10, r720 = SMALL, SMALL.replace("rocm10", "rocm720")
+        gh = TimelineGitHub([("2026-11-11T19:05:00Z", {r10: False, r720: False}), ("2026-11-11T13:10:00Z", {r10: False}),
+                             ("2026-11-11T01:10:00Z", {r10: True, r720: True})])
+        plan, why = self.build(p, gh)
+        self.assertEqual(why, "")
+        self.assertEqual(plan["tests"], [[TEST_FILE, TEST_FUNC]])
+        self.assertEqual([j["job_name"] for j in plan["other_jobs"]], [r720])
+
     def test_runs_still_running_count_for_their_finished_jobs(self):
         # R427's 19:05 run was still queued at 08:00 the next day; its job had failed at 19:57.
         gh = af_github.GitHub("t")
