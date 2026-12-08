@@ -1669,6 +1669,26 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertIn("could not plan it", state["problems"]["R9"]["skip"])
         self.assertEqual(state["problems"]["R386"]["attempts"], 1)
 
+    def test_a_fix_dropped_for_another_fix_pr_is_tried_again_when_that_pr_no_longer_counts(self):
+        # R563's fix passed on GPUs and was dropped for #53923, which was for another test of the file.
+        # Not one that used both attempts, one the other PR merged for, or one the agent gave up.
+        for reason, attempts, merged, after in (("#53923 came first", 1, None, 2), ("#53923 came first", 2, None, 2),
+                                                ("#53923 came first", 1, "2026-12-07T01:00:00Z", 1),
+                                                ("no fix: upstream came first", 1, None, 1)):
+            gave_up = {"status": "gave-up", "reason": reason, "attempts": attempts, "name": "x",
+                       "updated": NOW.isoformat()}
+            start = mock.Mock(return_value=af_agents.AttemptResult("failed", "x"))
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
+                    autofix, find_issue=mock.Mock(return_value=5),
+                    read_state=mock.Mock(return_value=({"problems": {"R386": gave_up}}, None)),
+                    ensure_sglang_repo=mock.Mock(), ensure_source_repo=mock.Mock(),
+                    workflow_yaml_at=mock.Mock(return_value=YAMLS.get),
+                    load_problems=mock.Mock(return_value=[problem()]), start_attempt=start, deepen_clone=mock.Mock()):
+                gh = FakeGitHub(["failed", "failed", "passed"], pulls={53923: {"state": "closed", "merged_at": merged}})
+                autofix.fix_phase("t", "o/r", "live", 3, gh, Path(tmp), NOW)
+                state = json.loads((Path(tmp) / autofix.STATE_FILE).read_text())["state"]
+            self.assertEqual((state["problems"]["R386"]["attempts"], start.call_count), (after, after - attempts))
+
 
 SPUR_YAML = """
 on:

@@ -42,6 +42,7 @@ import concurrent.futures
 import json
 import logging
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -390,7 +391,13 @@ def fix_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, handof
     eligible, retries = [], []
     for p in load_problems(token, bot_repo, issue_num):
         entry = state["problems"].get(p.id, {})
-        if entry.get("status") in ("ready", "dispatched", "opened", "gave-up"):
+        # A fix dropped for another fix PR was not the bot's failure: when that PR did not merge,
+        # no longer counts (closed, or made for something else) and the test still fails, it is
+        # tried again.
+        other = re.fullmatch(r"#(\d+) came first", entry.get("reason") or "")
+        waited = (entry.get("status") == "gave-up" and other and entry.get("attempts", 0) < MAX_ATTEMPTS
+                  and not (for_repo(gh, repo_of(entry)).pull(int(other.group(1))) or {}).get("merged_at"))
+        if entry.get("status") in ("ready", "dispatched", "opened", "gave-up") and not waited:
             continue
         try:
             plan, why = build_plan(p, gh, yaml, now)
