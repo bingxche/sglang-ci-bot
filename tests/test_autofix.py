@@ -1669,6 +1669,23 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertIn("could not plan it", state["problems"]["R9"]["skip"])
         self.assertEqual(state["problems"]["R386"]["attempts"], 1)
 
+    def test_a_fix_dropped_for_another_fix_pr_is_tried_again_when_that_pr_no_longer_counts(self):
+        # R563's fix passed on GPUs and was dropped for #53923, which was for another test of the file.
+        for reason, attempts, after in (("#53923 came first", 1, 2), ("#53923 came first", 2, 2),
+                                        ("agent gave up: no fix", 1, 1)):
+            gave_up = {"status": "gave-up", "reason": reason, "attempts": attempts, "name": "x",
+                       "updated": NOW.isoformat()}
+            start = mock.Mock(return_value=af_agents.AttemptResult("failed", "x"))
+            with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
+                    autofix, find_issue=mock.Mock(return_value=5),
+                    read_state=mock.Mock(return_value=({"problems": {"R386": gave_up}}, None)),
+                    ensure_sglang_repo=mock.Mock(), ensure_source_repo=mock.Mock(),
+                    workflow_yaml_at=mock.Mock(return_value=YAMLS.get),
+                    load_problems=mock.Mock(return_value=[problem()]), start_attempt=start, deepen_clone=mock.Mock()):
+                autofix.fix_phase("t", "o/r", "live", 3, FakeGitHub(["failed", "failed", "passed"]), Path(tmp), NOW)
+                state = json.loads((Path(tmp) / autofix.STATE_FILE).read_text())["state"]
+            self.assertEqual((state["problems"]["R386"]["attempts"], start.call_count), (after, after - attempts))
+
 
 SPUR_YAML = """
 on:

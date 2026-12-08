@@ -390,7 +390,11 @@ def fix_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, handof
     eligible, retries = [], []
     for p in load_problems(token, bot_repo, issue_num):
         entry = state["problems"].get(p.id, {})
-        if entry.get("status") in ("ready", "dispatched", "opened", "gave-up"):
+        # A fix dropped for another fix PR was not the bot's failure: when that PR no longer
+        # counts (closed, or made for something else) and the test still fails, it is tried again.
+        waited = (entry.get("status") == "gave-up" and (entry.get("reason") or "").endswith("came first")
+                  and entry.get("attempts", 0) < MAX_ATTEMPTS)
+        if entry.get("status") in ("ready", "dispatched", "opened", "gave-up") and not waited:
             continue
         try:
             plan, why = build_plan(p, gh, yaml, now)
