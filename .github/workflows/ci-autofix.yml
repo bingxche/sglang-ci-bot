@@ -50,19 +50,20 @@ jobs:
 
       # The fix agent's `gpu-probe` (scripts/autofix_probe.py): the key may only run
       # runner/crusoe-probe/gate.sh on Crusoe, from the runner host (authorized_keys), which
-      # refuses probes that would get in CI's way. Without the secret there is no gpu-probe.
+      # refuses probes that would get in CI's way. Without the secret `gpu-probe` only says it
+      # has no GPU access: the agent's instructions name the command either way.
       - name: GPU probe access
         env:
           CRUSOE_PROBE_KEY: ${{ secrets.CRUSOE_PROBE_KEY }}
         run: |
-          [ -n "$CRUSOE_PROBE_KEY" ] || { echo "No CRUSOE_PROBE_KEY: the fix agent has no gpu-probe"; exit 0; }
           dir="$RUNNER_TEMP/gpu-probe"
           mkdir -p "$dir/bin" && chmod 700 "$dir"
-          ( umask 077; printf '%s\n' "$CRUSOE_PROBE_KEY" > "$dir/key" )
           printf '#!/bin/sh\nexec python3 %s/scripts/autofix_probe.py "$@"\n' "$GITHUB_WORKSPACE" > "$dir/bin/gpu-probe"
           chmod 755 "$dir/bin/gpu-probe"
-          echo "AUTOFIX_PROBE_KEY_FILE=$dir/key" >> "$GITHUB_ENV"
           echo "$dir/bin" >> "$GITHUB_PATH"
+          [ -n "$CRUSOE_PROBE_KEY" ] || { echo "No CRUSOE_PROBE_KEY: gpu-probe will say it has no GPU access"; exit 0; }
+          ( umask 077; printf '%s\n' "$CRUSOE_PROBE_KEY" > "$dir/key" )
+          echo "AUTOFIX_PROBE_KEY_FILE=$dir/key" >> "$GITHUB_ENV"
           # A probe can wait 25 minutes for a GPU and run 40: the agents' Bash must not cut it off.
           echo "BASH_DEFAULT_TIMEOUT_MS=4500000" >> "$GITHUB_ENV"
           echo "BASH_MAX_TIMEOUT_MS=4500000" >> "$GITHUB_ENV"
