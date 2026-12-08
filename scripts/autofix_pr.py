@@ -21,6 +21,20 @@ log = logging.getLogger("autofix")
 PR_MARKER = "<!-- amd-bot-autofix: {problem} -->"
 PR_DATA_PREFIX = "<!-- amd-bot-autofix-data:v1 "
 PR_MARKER_RE = re.compile(r"<!-- amd-bot-autofix: (R\d+) -->")
+
+
+def pr_data(body: str) -> dict:
+    """What a bot PR's hidden data marker says it fixes (workflow, jobs, tests, GPU run), or {}."""
+    start = (body or "").rfind(PR_DATA_PREFIX)
+    if start < 0:
+        return {}
+    end = body.find(" -->", start)
+    try:
+        data = json.loads(body[start + len(PR_DATA_PREFIX):end])
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
 # sglang's version pins are in python/pyproject*.toml, sgl-amd-mono's SGLang pin in pyproject.toml.
 FORBIDDEN_PATHS = (re.compile(r"^docker/"), re.compile(r"^(?:python/)?pyproject[^/]*\.toml$"),
                    re.compile(r"(^|/)CODEOWNERS$"))
