@@ -42,7 +42,7 @@ from autofix_config import (
     SPUR_GPU,
 )
 from autofix_github import GitHub, for_repo
-from autofix_pr import PR_MARKER
+from autofix_pr import PR_MARKER, TEST_PATH_RE, pr_data
 from daily_cross_workflow_summary import (
     _cluster_ids,
     collect_workflow_analyses,
@@ -583,28 +583,61 @@ def newest_failure(gh: GitHub, jobs: list[dict]) -> str | None:
 
 
 # A PR whose title says it fixes something: `[Fix] …`, `[Test] …`, `[CI] …`.
-_FIX_TITLE_RE = re.compile(r"^\s*\[(?:fix|test|ci)\]", re.I)
+_FIX_TITLE_RE = re.compile(r"\[(?:bug|hot)?fix[^\]]*\]|\[(?:test|ci|revert)\]|\bfix(?:e[sd])?\b", re.I)
+
+
+def _short(fn: str) -> str:
+    """``TestX::test_y[p]`` → ``test_y``."""
+    return re.split(r"\.|::", fn.split("[", 1)[0])[-1]
+
+
+# The code a test file's tests share: a fix there can be for any of them.
+_SETUP_RE = re.compile(r"^(?:[+-]|@@).*(?:setup|teardown|fixture)", re.I | re.M)
 
 
 def edits_for_something_else(gh: GitHub, number: int, title: str, tests: list[tuple[str, str]]) -> bool:
-    """Whether PR *number* changes the tests' files for something else: its title names another
-    kind of change (`[Feat]`, `[Chore]`, …) and no changed hunk of those files names a failing
-    function. A feature's own test in the same file (#55146 for R563) and the est_time update
-    (#55845 for R554) are such. A PR titled as a fix, one that leaves the files alone, and one
-    whose patch GitHub does not give are not."""
-    if _FIX_TITLE_RE.match(title or "") or not re.match(r"\s*\[", title or ""):
-        return False
+    """Whether PR *number* is for something else than the failing tests.
+
+    - One that changes their files, with no changed hunk naming a failing function: a feature's
+      own test in the same file (#55146 for R563), the est_time update (#55845 for R554), a fix
+      that adds its own test (#53230 for R317) or changes a helper class (#55964 for R317). A PR
+      titled as a fix (`[Fix]`, `[Test]`, `[CI]`, `[Revert]`, any title with "fix" or without a
+      tag) still counts when a changed line or its hunk's header is setup code (`setUpClass`, a fixture), or when it
+      changes nothing but tests (#55663 for R643): the fix can be there.
+    - One of the bot's own PRs made for other tests (#53923, R557's, for R563).
+    - One that leaves the files alone and is not titled as a fix: it names the file in its test
+      plan (#54299 for R554).
+
+    A PR whose patch GitHub does not give, and a fix that leaves the files alone, are not."""
+    fix_titled = bool(_FIX_TITLE_RE.search(title or "") or not re.match(r"\s*\[", title or ""))
+    if fix_titled:
+        theirs = pr_data((gh.pull(number) or {}).get("body") or "").get("tests")
+        fixed = [(Path(str(t[0])).name, _short(str(t[1] or ""))) for t in (theirs if isinstance(theirs, list) else []) if isinstance(t, list) and len(t) == 2]
+        if fixed:
+            # A side that knows only the file (the daily report, a file-level failure) matches any of its tests.
+            return not any(Path(f).name == x and (not fn or not y or _short(fn) == y)
+                           for f, fn in tests for x, y in fixed)
     by_name = {Path(f.get("filename", "")).name: f for f in gh.pr_files(number)}
+    if fix_titled and all(TEST_PATH_RE.search(f.get("filename", "")) for f in gh.pr_files(number)):
+        return False
     changed = False
     for path, fn in tests:
         f = by_name.get(Path(path).name)
         if not f:
             continue
-        name = re.split(r"\.|::", fn.split("[", 1)[0])[-1]
-        if not f.get("patch") or not name.startswith("test") or name in f["patch"]:
+        name = _short(fn)
+        if not f.get("patch") or not name.startswith("test") or re.search(rf"\b{re.escape(name)}\b", f["patch"]):
+            return False
+        if fix_titled and _SETUP_RE.search(f["patch"]):
             return False
         changed = True
-    return changed
+    return changed or not fix_titled
+
+
+def names_file(text: str, name: str) -> bool:
+    """Whether *text* names test file *name* (with or without `.py`) as a whole word:
+    `test_x_runs.py` does not name `test_x.py` (#54299 for R554)."""
+    return re.search(rf"(?<![\w-]){re.escape(Path(name).stem)}(?![\w-])", text) is not None
 
 
 def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=frozenset(),
@@ -613,7 +646,8 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
     whose title, body or diff names a test file. PRs in *exclude* (the suspect PR) do not count, nor
     a PR merged before *failed_at* (the newest failing run's start): that run had it and still
     failed (#52944 for R604), nor one that changes the test file for something else
-    (``edits_for_something_else()``).
+    (``edits_for_something_else()``), nor one whose title and body name another file that only
+    starts with this one's name (``names_file()``).
 
     Cheapest first: the commits on main that touched the test file after the
     failing run started (the commit that broke it came before), then the
@@ -636,7 +670,9 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
             pr = item.get("pull_request") or {}
             merged = pr.get("merged_at")
             live = item.get("state") == "open" or (merged and merged >= (failed_at or since))
-            if live and counts(item["number"], item.get("title") or ""):
+            # The search matches word parts: only a title or body that names this very file counts.
+            named = "body" not in item or names_file(f"{item.get('title')} {item['body']}", name)
+            if live and named and counts(item["number"], item.get("title") or ""):
                 return item["number"]
     if not scan_open:
         return None

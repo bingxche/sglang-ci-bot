@@ -22,7 +22,6 @@ Exit status 1 when anything is violated.
 """
 
 import argparse
-import json
 import logging
 import os
 import re
@@ -199,17 +198,6 @@ def audit_pr_text(pr: dict, files: list[dict], template: str, label_exists: bool
     return v
 
 
-def pr_data(body: str) -> dict:
-    start = (body or "").rfind(af_pr.PR_DATA_PREFIX)
-    if start < 0:
-        return {}
-    end = body.find(" -->", start)
-    try:
-        return json.loads(body[start + len(af_pr.PR_DATA_PREFIX):end])
-    except ValueError:
-        return {}
-
-
 def audit_pr_runs(pr: dict, data: dict, gh: af_github.GitHub) -> list[str]:
     """D1 and D4 for one PR, from its hidden data block."""
     n = pr["number"]
@@ -280,7 +268,7 @@ def cmd_prs(args, token: str) -> int:
             if not pr or not af_pr.PR_MARKER_RE.search(pr.get("body") or ""):
                 continue
             files = rgh.pr_files(pr["number"])
-            data = pr_data(pr.get("body") or "")
+            data = af_pr.pr_data(pr.get("body") or "")
             violations += audit_pr_text(pr, files, template, label_exists, data.get("fix_kind") or "root-cause")
             violations += audit_pr_runs(pr, data, rgh)
 

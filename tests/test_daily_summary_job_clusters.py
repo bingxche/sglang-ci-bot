@@ -227,6 +227,9 @@ class _FixSearchGitHub:
     def pr_files(self, number):
         return []
 
+    def pull(self, number):
+        return None
+
     def search_prs(self, query):
         self.queries.append(query)
         return next((v for k, v in self.hits.items() if k in query), [])
