@@ -1486,6 +1486,7 @@ class AttemptTest(unittest.TestCase):
         self.assertEqual(review.call_args_list[1].args[6], first)
         self.assertEqual(result.record["checks"]["review"], "PASS")
         self.assertTrue(result.record["branch"].startswith("bingxche/autofix-r386-"))
+        self.assertNotIn("Co-Authored-By", result.record["message"])  # commits carry no AI attribution
 
     def test_two_failed_reviews_end_the_attempt_before_any_push(self):
         fail = {"verdict": "FAIL", "reasons": ["root cause not shown"]}

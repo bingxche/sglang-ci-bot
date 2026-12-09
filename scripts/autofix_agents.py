@@ -287,7 +287,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
         late = gate_patch(final, fix)
         if late:
             return AttemptResult("failed", "; ".join(late)[:500])
-        message = f"{title}\n\n{_first_sentence(fix['pr']['motivation'])}\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n"
+        message = f"{title}\n\n{_first_sentence(fix['pr']['motivation'])}\n"
         return AttemptResult("ready", record={
             "branch": f"{BRANCH_PREFIX}{branch_tag}{plan['id'].lower()}-{_slug(plan['name'])}",
             "base_sha": base_sha, "fix": fix, "title": title, "message": message,
