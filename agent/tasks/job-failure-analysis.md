@@ -79,19 +79,26 @@ result, and is often the only failed job: its log has nothing but the exit code.
 Read `.ci-context/mono-ci-artifacts/MANIFEST.md` (the prompt's
 `Artifact context:`) first. Each `mono-ci-<model>` artifact holds:
 
-- `result.json` — the verdict input: `tests` (unit, kernels, e2e: passed /
-  failed / rc), `accuracy`, `perf`, `pinned`, plus `image`, `pr_sha` and
-  `sglang` (the image's SGLang commit, `<sha> <date> <title>`).
-- `job.log` and `logs/<step>.log` (`setup`, `install-pr`, `unit`, `kernels`,
-  `pinned-contract`, `e2e`, `server-*`, `eval-*`, `bench-*`), with JUnit
+- `result.json` — the verdict input: `checks` (each check's `state` and
+  `detail`), `tests` (`unit-tests`, `kernel-tests`, `server-tests`,
+  `image-baked-mono-unit-tests`: passed /
+  failed / rc), `accuracy`, `perf`, plus `image`, `pr_sha` and `versions`
+  (`SGLang` is the image's SGLang commit, `<sha> <date> <title>`). Runs before
+  sgl-amd-mono#233 name these `stages`, `tests.unit` / `kernels` / `e2e`,
+  `pinned` and `sglang`.
+- `job.log` and `logs/<step>.log` (`setup`, `install-pr`, `unit-tests`,
+  `kernel-tests`, `image-baked-mono-unit-tests`, `server-tests`,
+  `server-accuracy-*`, `server-speed-*`, `kernel-speed-*`; before #233 `unit`,
+  `kernels`, `pinned-contract`, `e2e`, `eval-*`, `bench-*`), with JUnit
   `*.xml` for the test steps. Name the failing tests from these.
 
-`pinned-contract` tests the sgl-amd-mono **pinned in the image** against the
+`image-baked-mono-unit-tests` (before #233, `pinned-contract`) tests the
+sgl-amd-mono **baked into the image** against the
 image's SGLang, before the run's own commit is installed. A failure there is a
 mismatch between the image's SGLang and its pinned sgl-amd-mono, not caused by
 the commit under test. For other failures, check both sides: sgl-amd-mono
 commits since the last passing run (`git log` here), and SGLang commits between
-the last passing and the failing run's image (`sglang` in `result.json`),
+the last passing and the failing run's image (`versions.SGLang`, or `sglang`, in `result.json`),
 through the sglang compare API. Look up in-flight fixes in both repos.
 
 **PR test (`pr-test-amd.yml`).** One run per PR, started by the `run-ci` /

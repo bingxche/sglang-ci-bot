@@ -159,12 +159,12 @@ def recipe_for(workflow: str, job_name: str, workflow_yaml) -> tuple[Recipe | No
 
 def mono_recipe(j: JobName, text: str) -> tuple[Recipe | None, str]:
     """sgl-amd-mono's nightly: ``nightly (<model>)`` is re-run by dispatching the workflow on the
-    branch with that one model in ``models``, at the job's own ``tier`` (``mono_run_facts()``).
+    branch with that one model in ``models``, at the job's own ``tier`` where the workflow still takes one (``mono_run_facts()``).
     Each model is its own dispatch: two models would hold both CI nodes. The Saturday
     ``weekly (<model>)`` job runs every benchmark (up to a day) and is left to people.
 
-    The workflow must take ``tier``, or, since sgl-amd-mono#233, the ``speed`` and ``accuracy``
-    switches a dispatch leaves off (it then runs the tests only): the change that added ``tier``
+    The workflow must take ``tier``, or, since sgl-amd-mono#233, the ``speed`` switch a dispatch
+    leaves off (it then runs the tests and GSM8K, as the nightly does): the change that added ``tier``
     (sgl-amd-mono#232) also gave a run from a branch its own concurrency group. Before it, a
     dispatch shared the nightly's group, whose one pending slot a newer run takes: it would cancel a scheduled nightly waiting there,
     or be cancelled."""
@@ -172,9 +172,8 @@ def mono_recipe(j: JobName, text: str) -> tuple[Recipe | None, str]:
         return None, f"`{j.base}` is not a nightly model job"
     if "workflow_dispatch:" not in text or not re.search(r"^\s+models:\s*$", text, re.M):
         return None, "the mono nightly cannot run one model by hand"
-    # Without `tier`, the benchmarks must be inputs a dispatch leaves off (`speed`, `accuracy`).
-    if not any(all(re.search(rf"^\s+{name}:\s*$", text, re.M) for name in names)
-               for names in (("tier",), ("speed", "accuracy"))):
+    # Without `tier`, the speed test must be an input a dispatch leaves off (`speed`).
+    if not any(re.search(rf"^\s+{name}:\s*$", text, re.M) for name in ("tier", "speed")):
         return None, "the mono nightly takes no `tier` input (a dispatch would run every benchmark)"
     return Recipe(MONO_NIGHTLY_WORKFLOW, (MONO_NIGHTLY_WORKFLOW, j.params[0]), j.params[0], "models", ()), ""
 
@@ -289,7 +288,8 @@ def clean_log(raw: str) -> list[str]:
 # sgl-amd-mono's CI runs each step as `[mono-ci 05:49:30] $ <command>  (cwd=/ci/pr, log=unit.log)`.
 _MONO_STEP_RE = re.compile(r"^\[mono-ci [\d:]+\] \$ .*\(cwd=(\S+), log=([^)]+)\)\s*$")
 # The steps that run the tested commit; the others run the mono release pinned in the image
-# (`pinned-contract`, from /sgl-workspace) or, in a PR test, the base branch.
+# (`image-baked-mono-*`, before sgl-amd-mono#233 `pinned-contract`, from /sgl-workspace) or, in
+# a PR test, the base branch.
 MONO_TESTED_CWD = "/ci/pr"
 
 
