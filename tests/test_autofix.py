@@ -1396,6 +1396,33 @@ class TickTest(unittest.TestCase):
         self.assertNotIn("plan", entry)
 
 
+class AskForCiTest(unittest.TestCase):
+    """open_pr() asks for sglang's PR tests until the PR has run-ci (#55822 and #56200 never ran them)."""
+
+    REC = {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "title": "t", "fix": {"fix_kind": "root_cause"},
+           "checks": {}}
+
+    def open(self, existing, repo="sgl-project/sglang"):
+        gh = mock.Mock(repo=repo)
+        gh.pr_for_branch.return_value = existing
+        gh.create_pr.return_value = {"number": 49001}
+        with mock.patch.object(af_pr, "render_pr_body", return_value="body"):
+            af_pr.open_pr({}, self.REC, {}, gh, TEMPLATE)
+        return gh
+
+    def test_a_new_pr_gets_the_command(self):
+        self.open(None).comment.assert_called_once_with(49001, "/tag-and-rerun-ci")
+
+    def test_a_pr_a_dead_tick_left_without_run_ci_gets_it_next_tick(self):
+        gh = self.open({"number": 49001, "state": "open", "labels": [{"name": "diffusion"}]})
+        gh.create_pr.assert_not_called()
+        gh.comment.assert_called_once_with(49001, "/tag-and-rerun-ci")
+
+    def test_not_again_once_labelled_nor_on_sgl_amd_mono(self):
+        self.open({"number": 49001, "state": "open", "labels": [{"name": "run-ci"}]}).comment.assert_not_called()
+        self.open(None, repo="sgl-project/sgl-amd-mono").comment.assert_not_called()
+
+
 class AttemptTest(unittest.TestCase):
     """start_attempt() with git, the worktree and both agents faked."""
 

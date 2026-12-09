@@ -251,6 +251,9 @@ class GitHub:
         return self._write("POST", "pulls", json={"title": title, "body": body, "head": branch,
                                                   "base": "main"}).json()
 
+    def comment(self, number: int, body: str) -> None:
+        self._write("POST", f"issues/{number}/comments", json={"body": body})
+
     def add_label_if_exists(self, number: int, label: str) -> bool:
         if self._get(f"labels/{label}") is None:
             return False
