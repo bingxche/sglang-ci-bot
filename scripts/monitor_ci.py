@@ -65,8 +65,8 @@ log = logging.getLogger("ci-monitor")
 
 # Listed in priority order, which is also the order the reports appear in the
 # daily issue (see order_workflow_comments): Docker image builds, PR test,
-# nightly, disagg, Miles, AITER Scout, then other repos' workflows, named
-# ``owner/repo/<file>`` (see utils.workflow_repo).
+# nightly, disagg, Nightly Benchmark, Miles, AITER Scout, then other repos'
+# workflows, named ``owner/repo/<file>`` (see utils.workflow_repo).
 MONITORED_WORKFLOWS = [
     "release-docker-amd-rocm10.yml",
     "release-docker-amd-rocm720-nightly.yml",
@@ -76,6 +76,9 @@ MONITORED_WORKFLOWS = [
     "pr-test-amd.yml",
     "nightly-test-amd.yml",
     "nightly-amd-mi355x-disagg.yml",
+    # InferenceX AgentX curves and fixed-length throughput benches on MI35x
+    # perf-bench nodes: reported, not gated.
+    "nightly-benchmark-amd.yml",
     # Miles: analysed against the image's radixark/miles and sglang commits
     # (utils.prepare_miles_context), not the run's.
     "nightly-test-amd-miles-rocm10.yml",
