@@ -46,6 +46,7 @@ gpu-probe .ci-context/probes/<name>.py [--with-changes] [--rocm rocm10|rocm720|r
 Take the first option that fixes it:
 
 1. **The root cause is in sglang**: make the smallest change, at the root cause, that fixes it. Example: a hard-coded 32-bit warp mask replaced by the platform's existing `warp::kFullMask` (2 lines). There is no size limit, but every hunk must be needed for this root cause, and you must be able to say why.
+   A test that breaks because its hand-written stand-in for a product type (a stub class, a `SimpleNamespace`, a `Mock` with set attributes) lacks a field or method the product code now reads has its root cause in that stand-in: the next field breaks it again. Build the real type in the test (its constructor or factory, with the defaults it already has) and keep only the overrides the test needs. Adding just the missing attribute is not this fix; do it only when the real type cannot be built in the test (it needs a GPU context, a distributed group, a model), and then say in `modifications` what stops it.
 2. **The root cause is outside sglang** (AITER, the Docker image, the driver, an upstream model), **or only the test is wrong**: change the test, or add a skip whose condition names the cause precisely ("skip when AITER has no `fmha_v3_fwd` kernel for this dtype", not "skip on ROCm"). This is a **workaround**: set `fix_kind` to `workaround` and say where the root cause lives, who can fix it, and when the workaround can be removed.
 
 Never:
