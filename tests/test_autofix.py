@@ -638,6 +638,9 @@ class FakeGitHub:
     def commits_touching(self, path, since):
         return []
 
+    def compare(self, base, head):
+        return [{"sha": sha} for sha in getattr(self, "landed", {}).get((base, head), [])]
+
 
 def open_pr(number: int, opened: datetime) -> dict:
     return {"number": number, "state": "open", "merged_at": None, "created_at": opened.strftime("%Y-%m-%dT%H:%M:%SZ")}
@@ -700,6 +703,39 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(plan["recipe"]["inputs"]["target_stage"], "stage-b-test-1-gpu-small-amd")
         self.assertEqual((plan["first_fail"]["date"], plan["last_pass"]["date"], plan["failing_runs"]),
                          ("2026-11-08", "2026-11-07", 2))
+
+    def test_a_deterministic_break_is_planned_after_one_run(self):
+        # R670: a stub missing a new attribute failed once, right after a HIGH suspect PR landed.
+        # The report may give a short sha; the compare API gives full ones.
+        suspect = {"repo": "sgl-project/sglang", "pr": 54346, "sha": "abc1234", "confidence": "HIGH"}
+        gh = FakeGitHub(["failed", "passed"])
+        gh.landed = {("s1", "s0"): ["x", "abc1234ff"]}
+        plan, why = self.build(problem(suspect=suspect), gh)
+        self.assertEqual(why, "")
+        self.assertEqual(plan["failing_runs"], 1)
+        self.assertEqual(self.build(problem(suspect={**suspect, "confidence": "FACT"}), gh)[1], "")
+        # Not without a FACT/HIGH suspect that landed between the two runs, nor for an error a re-run
+        # may not give, nor when the test failed before the run that passed.
+        analysis = problem().jobs[0]["analysis"]
+        runtime = analysis.replace("AttributeError", "RuntimeError")
+        none = analysis.replace("no attribute 'layer_router'", "'NoneType' object has no attribute 'json'")
+        for p, history, landed in (
+                (problem(suspect={**suspect, "confidence": "MEDIUM"}), ["failed", "passed"], ["abc1234ff"]),
+                (problem(suspect=suspect), ["failed", "passed"], ["x"]),
+                (problem(), ["failed", "passed"], ["abc1234ff"]),
+                (problem(suspect=suspect, job={"analysis": runtime}), ["failed", "passed"], ["abc1234ff"]),
+                (problem(suspect=suspect, job={"analysis": none}), ["failed", "passed"], ["abc1234ff"])):
+            gh = FakeGitHub(history)
+            gh.landed = {("s1", "s0"): landed}
+            self.assertIn("not failing for sure", self.build(p, gh)[1])
+        # rocm10 broke in the newest run, but rocm720 failed already in the run before.
+        r10, r720 = SMALL, SMALL.replace("rocm10", "rocm720")
+        gh = TimelineGitHub([("2026-11-11T13:10:00Z", {r10: False}), ("2026-11-11T01:10:00Z", {r10: True, r720: False}),
+                             ("2026-11-10T19:05:00Z", {r720: True})])
+        gh.landed = {("s1", "s0"): ["abc1234ff"]}
+        p = two_rocm_problem()
+        p.suspect = suspect
+        self.assertIn("not failing for sure", self.build(p, gh)[1])
 
     def test_flaky_is_skipped(self):
         plan, why = self.build(problem(), FakeGitHub(["failed", "passed", "failed"]))
