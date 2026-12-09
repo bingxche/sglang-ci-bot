@@ -251,7 +251,7 @@ Each agent works in an isolated worktree of a shared sglang clone ([`ensure_sgla
    4. [Failure Trackers](#53-failure-trackers).
 
 **Things to know**
-- **Report order** follows [`MONITORED_WORKFLOWS`](scripts/monitor_ci.py): Docker builds, PR test, nightly, disagg, Miles, AITER Scout, then other repos' workflows. Inside `pr-test-amd.yml`, jobs are grouped by ROCm version (`ROCM_REPORT_ORDER`), PRs' default first, then by stage (`JOB_REPORT_ORDER`).
+- **Report order** follows [`MONITORED_WORKFLOWS`](scripts/monitor_ci.py): Docker builds, PR test, nightly, disagg, Nightly Benchmark, Miles, AITER Scout, then other repos' workflows. Inside `pr-test-amd.yml`, jobs are grouped by ROCm version (`ROCM_REPORT_ORDER`), PRs' default first, then by stage (`JOB_REPORT_ORDER`).
 - **The summary is written in plain language.** It names each problem in words and each run by workflow, start time and ROCm version. The problem IDs (`R386`) that tie a problem to its jobs, to suspect PRs and to tomorrow's report sit only in hidden comments ([`job_clusters_from_markdown()`](scripts/daily_cross_workflow_summary.py) reads them there), and runs get no short labels. The rules are under **Plain language** in [`daily-cross-workflow-summary.md`](agent/tasks/daily-cross-workflow-summary.md); the run-name rule is in the Ground Rules.
 - **Every problem has a row of its own.** A table row holds one problem ID and names the problem's test files, also in the collapsed "Continuing from earlier days" block; only quiet problems with no job today may share a row. CI autofix finds a problem's failing tests by the files its own rows name ([`own_tests()`](scripts/autofix_select.py)), so a row that sums up several problems hides them from it. It reads the report's fix PR from the section's **In-flight fix** line or from the last cell of the problem's own row ([`problem_sections()`](scripts/autofix_select.py)).
 - **Problem tables list one job per line.** A row covers one run and one test file, test function and error, so every job in it belongs to that run; its Job cell puts each job on its own line, and no cell says `same` or `same run`. There is no Log column: each job link opens that job's log. The harness's "Not yet in a cluster" table ([`render_unclustered_section()`](scripts/daily_cross_workflow_summary.py)) lists its jobs one per line too. The rules are under the problem tables in [`daily-cross-workflow-summary.md`](agent/tasks/daily-cross-workflow-summary.md).
@@ -588,6 +588,7 @@ release-docker-amd-miles-rocm724-nightly.yml
 pr-test-amd.yml
 nightly-test-amd.yml
 nightly-amd-mi355x-disagg.yml
+nightly-benchmark-amd.yml
 nightly-test-amd-miles-rocm10.yml
 nightly-test-amd-miles-rocm10-mi30x.yml
 amd-aiter-scout.yml

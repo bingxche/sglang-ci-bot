@@ -418,6 +418,7 @@ class WorkflowConfigurationTests(unittest.TestCase):
             "pr-test-amd.yml",
             "nightly-test-amd.yml",
             "nightly-amd-mi355x-disagg.yml",
+            "nightly-benchmark-amd.yml",
             "nightly-test-amd-miles-rocm10.yml",
             "nightly-test-amd-miles-rocm10-mi30x.yml",
             "amd-aiter-scout.yml",

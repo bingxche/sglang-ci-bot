@@ -65,6 +65,31 @@ prefill/decode/router failure signal at the artifact-log level. Do not mark a
 historical run "passed for this failure" merely because its GitHub job page log
 does not contain the server-side error.
 
+### Nightly Benchmark (REQUIRED for `nightly-benchmark-amd.yml`)
+
+InferenceX AgentX curves and fixed-length throughput benches on MI35x, against
+sglang main; reported, not gated. Each `<curve>-agentx-mi35x <point>` job holds
+one whole `linux-sglang-mi35x-perf-bench` node through
+`scripts/ci/slurm/launch_amd_ci_mi35x.sh` (Slurm), and runs that curve's test
+under `test/registered/amd/perf/mi35x/` (harness in `sglang.test.agentx_common`).
+The fixed-length bench jobs run random ISL/OSL throughput for fixed server
+configs.
+
+- Two schedules: one set of models runs on odd days of the month, the other on
+  even days. For regression history compare with the same job name (same curve
+  and point) in earlier runs, not with the previous run, which ran other models.
+- A failure can be the server, the benchmark harness, the InferenceX checkout
+  (the commit is pinned by the harness's `INFERENCEX_COMMIT` or the test), or
+  the time limit: the Slurm `TIME_LIMIT` bounds the run, while the step timeout
+  also counts up to 6 h of queueing for a node. Say which, from the log.
+  A job that timed out waiting for a node is a capacity problem, not a code
+  regression.
+- The point's result is uploaded as the `agentx-<curve without dashes>-<point>`
+  artifact (`ci_artifacts/*.json`); a missing artifact means no number was
+  recorded for that point.
+
+Do not name the cluster node (hostnames in the logs); write "the perf-bench node".
+
 ### sgl-amd-mono nightly and PR test (REQUIRED for `sgl-project/sgl-amd-mono/nightly-amd.yml` and `.../pr-test-amd.yml`)
 
 This workflow runs in [sgl-project/sgl-amd-mono](https://github.com/sgl-project/sgl-amd-mono)
