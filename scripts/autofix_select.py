@@ -375,7 +375,10 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
         if job_tests:
             histories.append((job_tests, job_history(gh, workflow, j, job_tests)))
     history = run_history([statuses for _, statuses in histories])
-    if not fails_for_sure([s for s, _ in history]):
+    problem_errors = [r["error"] for r in deterministic_rows("", jobs)
+                      if r["test_file"].strip("` ") in {f for f, _ in all_tests}]
+    first_run = broke_in_newest_run(gh, p.suspect, repo, history, histories, problem_errors)
+    if not first_run and not fails_for_sure([s for s, _ in history]):
         seen = ", ".join(f"{s} (`{r['job']}`)" for s, r in history[:3]) or "none"
         return None, f"not failing for sure: its latest scheduled runs were {seen}"
     # The runs failing in a row; every test must have failed in two of them, not one each.
@@ -383,7 +386,7 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
     for t in tests:
         runs = {r["run_id"] for job_tests, statuses in histories if t in job_tests
                 for s, r in statuses if s == "failed" and r["run_id"] in failing}
-        if len(runs) < 2:
+        if len(runs) < (1 if first_run else 2):
             return None, f"not failing for sure: `{t[1]}` failed in {len(runs)} of its latest runs"
     # The failure window is each job's own: the earliest first failure is where it broke.
     first_fail = last_pass = None
@@ -437,6 +440,29 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
         "stalled_fix_prs": stalled,
         **extra,
     }, ""
+
+
+_DETERMINISTIC_ERROR_RE = re.compile(r"[`\s]*(?:[\w.]+\.)?(AttributeError|ImportError|ModuleNotFoundError|NameError|TypeError)\b")
+# A dead server or a half-built JIT library raises these too, and a re-run may not.
+_FLAKY_ERROR_RE = re.compile(r"NoneType|undefined symbol|\.so\b")
+
+
+def broke_in_newest_run(gh: GitHub, suspect: dict | None, repo: str, history: list, histories: list,
+                        errors: list[str]) -> bool:
+    """One failure is enough when it cannot be a flake: no job failed before the newest run, the run
+    before passed, every error of the problem is one a re-run gives again (R670: a test stub missing
+    a new attribute), and a FACT or HIGH suspect PR landed between the two runs."""
+    if len(history) < 2 or history[0][0] != "failed" or history[1][0] != "passed":
+        return False
+    newest = history[0][1]["run_id"]
+    if any(s == "failed" and r["run_id"] != newest for _, statuses in histories for s, r in statuses):
+        return False
+    if not errors or not all(_DETERMINISTIC_ERROR_RE.match(e) and not _FLAKY_ERROR_RE.search(e) for e in errors):
+        return False
+    if (not suspect or str(suspect.get("confidence")).strip("[]` ").upper() not in ("FACT", "HIGH")
+            or suspect.get("repo", REPO) != repo or not suspect.get("sha")):
+        return False
+    return any(c["sha"].startswith(suspect["sha"]) for c in gh.compare(history[1][1]["sha"], history[0][1]["sha"]))
 
 
 def suspect_in(suspect: dict | None, repo: str) -> set:
