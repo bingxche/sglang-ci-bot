@@ -318,16 +318,21 @@ def render_test_plan(plan: dict, verification: dict) -> str:
 
 def open_pr(plan: dict, rec: dict, verification: dict, gh: GitHub, template: str) -> dict:
     """Open the PR, ready for review since the fix passed on AMD GPUs, unless an earlier tick already did (R8)."""
-    existing = gh.pr_for_branch(rec["branch"], rec["head_sha"])
-    if existing:
-        return existing
-    body = render_pr_body(template, plan, rec["fix"], verification, rec["checks"], rec["head_sha"])
-    pr = gh.create_pr(rec["title"], body, rec["branch"])
-    if rec["fix"]["fix_kind"] == "workaround":
-        try:
-            gh.add_label_if_exists(pr["number"], "workaround")
-        except requests.RequestException as exc:
-            log.warning("Could not label #%s workaround (%s)", pr["number"], exc)
+    pr = gh.pr_for_branch(rec["branch"], rec["head_sha"])
+    if not pr:
+        body = render_pr_body(template, plan, rec["fix"], verification, rec["checks"], rec["head_sha"])
+        pr = gh.create_pr(rec["title"], body, rec["branch"])
+        if rec["fix"]["fix_kind"] == "workaround":
+            try:
+                gh.add_label_if_exists(pr["number"], "workaround")
+            except requests.RequestException as exc:
+                log.warning("Could not label #%s workaround (%s)", pr["number"], exc)
+    # sglang runs no PR tests without run-ci and an approval of the head commit; the PR's author
+    # (bingxche, with write access) gives both with this command. A failure raises, so the next
+    # tick finds the PR without run-ci and asks again.
+    labels = {label["name"] for label in pr.get("labels") or []}
+    if gh.repo == REPO and pr.get("state", "open") == "open" and "run-ci" not in labels:
+        gh.comment(pr["number"], "/tag-and-rerun-ci")
     return pr
 
 
