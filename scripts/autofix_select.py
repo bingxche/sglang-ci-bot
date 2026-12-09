@@ -474,8 +474,8 @@ def mono_run_facts(gh: GitHub, jobs: list[dict], recipes: dict, workflow_yaml) -
     """What an sgl-amd-mono job log says about the newest failing job, for the re-run and the agent.
 
     The dispatch pins that job's SGLang image (the nightly otherwise takes the newest), so the
-    re-run tests the fix where it failed, and its tier (a dispatched model runs every benchmark
-    otherwise). ``sglang_ref`` is the image's SGLang commit and date: the fix agent reads SGLang
+    re-run tests the fix where it failed, and its tier where the workflow takes one (before
+    sgl-amd-mono#233 a dispatched model otherwise ran every benchmark). ``sglang_ref`` is the image's SGLang commit and date: the fix agent reads SGLang
     there.
     """
     newest = max(jobs, key=lambda j: j["run"]["created_at"])

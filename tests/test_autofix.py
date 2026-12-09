@@ -2126,8 +2126,8 @@ class MonoTest(unittest.TestCase):
         # Without `tier` the workflow is the one whose branch dispatches share the nightly's group.
         old = {MONO_WF: MONO_YAML.replace("      tier:\n", "")}.get
         self.assertIn("no `tier` input", af_ci.recipe_for(MONO_WF, MONO_JOB, old)[1])
-        # sgl-amd-mono#233: no `tier`; a dispatch runs the tests only unless `speed` or `accuracy` is set.
-        new = {MONO_WF: MONO_YAML.replace("      tier:\n", "      speed:\n      accuracy:\n")}.get
+        # sgl-amd-mono#233: no `tier`; a dispatch runs the tests and GSM8K, and the speed test only with `speed`.
+        new = {MONO_WF: MONO_YAML.replace("      tier:\n", "      speed:\n")}.get
         recipe, why = af_ci.recipe_for(MONO_WF, MONO_JOB, new)
         self.assertEqual((why, af_ci.dispatch_inputs([recipe])), ("", {"models": "deepseek_v41"}))
         gh = MonoGitHub([("2026-11-30T05:24:00Z", {MONO_JOB: False}), ("2026-11-29T05:20:00Z", {MONO_JOB: False}),
