@@ -114,7 +114,7 @@ def ci_log(file_result: str, func_line: str, retried: bool = False) -> str:
 
 FAILED_LOG = ci_log("FAILED (errors=1)",
                     "ERROR: test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool)")
-PASSED_LOG = ci_log("OK", "")
+PASSED_LOG = ci_log("OK", "test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... ok")
 
 
 SHA = "abcdef1234567890abcdef1234567890abcdef12"
@@ -1214,21 +1214,58 @@ class VerifyRunTest(unittest.TestCase):
         self.assertTrue(v["ok"], v["reasons"])
         self.assertEqual(v["results"][0]["job_url"], "https://j/10")
 
-    def test_a_passing_file_that_skips_as_many_tests_as_before_ran_the_test(self):
-        # R566 (Dec 6): the fixed file ended `OK (skipped=N)` and named no test; two fixes were dropped.
+    def test_a_passing_file_that_names_no_test_is_unknown(self):
         failed = ci_log("FAILED (errors=1, skipped=2)", "ERROR: test_first_chunk_reads_fp8_pool "
                         "(__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool)")
-        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), {7: failed, 10: ci_log("OK (skipped=2)", "")}.get)
-        self.assertEqual((v["ok"], v["results"][0]["status"]), (True, "passed"))
-        # The audit re-checks from the PR's data, which names the failing job, not the plan's jobs.
-        audit = {**self.PLAN, "jobs": [], "failed_in": [[TEST_FILE, TEST_FUNC, 7]]}
-        self.assertTrue(autofix.verify_run(audit, self.REC, self.RUN, self.jobs(),
-                                           {7: failed, 10: ci_log("OK (skipped=2)", "")}.get)["ok"])
-        # A fix that deleted the test: one fewer ran.
-        fewer = ci_log("OK (skipped=2)", "").replace("Ran 1 test in", "Ran 0 tests in")
-        self.assertFalse(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), {7: failed, 10: fewer}.get)["ok"])
-        # One more skipped than before: the test may be the one.
-        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), {7: failed, 10: ci_log("OK (skipped=3)", "")}.get)
+        # As many skipped as before is no proof: the test may have gone FAILED -> SKIPPED while another
+        # went SKIPPED -> PASSED. Nor is a clean `OK`: the fix may have deleted or renamed the test.
+        for log in (ci_log("OK (skipped=2)", ""), ci_log("OK", "")):
+            v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), {7: failed, 10: log}.get)
+            self.assertEqual((v["ok"], v["inconclusive"], v["results"][0]["status"]), (False, True, "unknown"))
+        # sglang's unittest logs name no test but mark each one CustomTestCase starts: started, in a
+        # file that passed with nothing skipped, it passed. With skips, it may have skipped itself.
+        marker = "[CI Test Method] TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool"
+        for result, ok in (("OK", True), ("OK (skipped=2)", False)):
+            v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), {7: failed, 10: ci_log(result, marker)}.get)
+            self.assertEqual(v["ok"], ok, v["reasons"])
+
+    def test_a_pass_after_an_in_process_retry_is_not_a_pass(self):
+        # sglang's CustomTestCase re-runs a failed method in the same process; its line still says `ok`.
+        line = ("test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... "
+                "[CI Test Method] TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool\n"
+                "retry() failed once (0th try, maximum 1 retries). Will delay 2.00s and retry. Error: x\nok")
+        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: ci_log("OK", line))
+        self.assertFalse(v["ok"])
+        self.assertEqual(v["results"][0]["status"], "passed after a retry")
+        # Another test's retry is not this one's.
+        other = ("test_other (__main__.TestMiniMaxHD128AsmPrefill.test_other) ... \n"
+                 "retry() failed once (0th try, maximum 1 retries).\nok\n"
+                 "test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... ok")
+        log = ci_log("OK", other)
+        self.assertTrue(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
+
+    def test_another_job_that_failed_the_test_outweighs_a_pass(self):
+        jobs = self.jobs() + [{**self.jobs()[0], "id": 11, "html_url": "https://j/11"}]
+        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, jobs, {10: PASSED_LOG, 11: FAILED_LOG}.get)
+        self.assertEqual((v["ok"], v["inconclusive"], v["results"][0]["status"]), (False, False, "failed"))
+
+    def test_each_case_that_failed_must_pass(self):
+        f, fn = "test/registered/unit/test_p.py", "test_x"
+        plan = {**self.PLAN, "tests": [[f, fn]], "jobs": [{**self.PLAN["jobs"][0], "tests": [[f, fn]]}]}
+
+        def log(*lines):
+            return "\n".join(["Begin (1/2):", f"python3 /sglang-checkout/{f}", *lines,
+                              "=== 2 passed in 1.0s ===", "End (1/2):"])
+        failed = log(f"{f}::test_x[a] FAILED", f"{f}::test_x[b] FAILED", f"{f}::test_x[c] SKIPPED")
+        for now, status in ((log(f"{f}::test_x[a] PASSED", f"{f}::test_x[b] PASSED", f"{f}::test_x[c] SKIPPED"), "passed"),
+                            (log(f"{f}::test_x[a] PASSED", f"{f}::test_x[b] SKIPPED"), "skipped"),
+                            (log(f"{f}::test_x[a] PASSED"), "unknown")):
+            v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(), {7: failed, 10: now}.get)
+            self.assertEqual(v["results"][0]["status"], status, v["reasons"])
+            self.assertEqual(v["ok"], status == "passed")
+        # With no failing log to compare, a skipped case leaves it unknown.
+        v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(),
+                               {10: log(f"{f}::test_x[a] PASSED", f"{f}::test_x[b] SKIPPED")}.get)
         self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
 
     def test_skip_passes_only_for_a_workaround(self):
@@ -1874,6 +1911,10 @@ class CrusoeTest(unittest.TestCase):
         ours = "2026-11-09T01:00:00Z HEAD is now at abcdef1 fix\n" + PASSED_LOG
         self.assertTrue(af_ci.verify_run(self.plan(), rec, run, jobs, lambda _: ours)["ok"])
         v = af_ci.verify_run(self.plan(), rec, run, jobs, lambda _: "HEAD is now at 0000000 main\n" + PASSED_LOG)
+        self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
+        # The pushed commit, then another: the tests ran on the other.
+        moved = "HEAD is now at abcdef1 fix\nHEAD is now at 0000000 main\n" + PASSED_LOG
+        v = af_ci.verify_run(self.plan(), rec, run, jobs, lambda _: moved)
         self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
         # A test that did not run (the suite stopped at an earlier failure) cannot tell either.
         other = "HEAD is now at abcdef1 fix\n" + PASSED_LOG.replace(TEST_FILE, "test/registered/a/test_z.py")
