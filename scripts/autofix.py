@@ -97,6 +97,7 @@ from autofix_select import (  # noqa: E402
     run_id_of,
     suspect_in,
 )
+from autofix_shadow import summary as shadow_summary  # noqa: E402
 from autofix_state import (  # noqa: E402
     add_event,
     find_issue,
@@ -335,6 +336,10 @@ def record_attempt(state: dict, pid: str, plan: dict, n: int, result: AttemptRes
         entry.update(status="retry", reason=result.reason,
                      previous=f"# Previous attempt: rejected before the GPU re-run\n\n{result.reason}\n")
         add_event(state, now, pid, f"attempt {n}: rejected before the GPU run", result.reason)
+    if result.shadow:  # shadow mode: recorded, never acted on
+        entry.setdefault("shadow", {})[str(n)] = result.shadow
+        event, detail = shadow_summary(result.shadow)
+        add_event(state, now, pid, f"attempt {n}: {event}", detail)
 
 
 def write_log(token: str, bot_repo: str, issue_num: int, comment: dict | None, state: dict,
@@ -620,7 +625,7 @@ def smoke_fix(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, ba
         patch_path(handoff, pid).write_bytes(result.record["patch"])
     (handoff / SMOKE_FILE).write_text(json.dumps({
         "plan": plan, "status": result.status, "reason": result.reason, "agent_secs": round(time.time() - t0),
-        "record": {k: v for k, v in result.record.items() if k != "patch"},
+        "record": {k: v for k, v in result.record.items() if k != "patch"}, "shadow": result.shadow,
     }))
     log.info("Smoke test of %s, fix job: %s %s", pid, result.status, result.reason)
     return 0
@@ -637,7 +642,7 @@ def smoke_publish(gh: GitHub, handoff: Path, out_dir: Path) -> int:
     data = json.loads((handoff / SMOKE_FILE).read_text())
     plan, rec = data["plan"], data["record"]
     summary = {"problem": plan["id"], "status": data["status"], "reason": data["reason"],
-               "agent_secs": data["agent_secs"]}
+               "agent_secs": data["agent_secs"], "shadow": data.get("shadow")}
     (out_dir / "plan.json").write_text(json.dumps(plan, indent=2))
     if data["status"] == "ready":
         ensure_sglang_repo()

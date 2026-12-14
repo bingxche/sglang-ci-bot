@@ -89,6 +89,9 @@ def render_log_comment(state: dict, mode: str, cap: int, now: datetime) -> str:
         # Second attempts lose their notes and diffs (only shown to the agent), never their state.
         for p in state["problems"].values():
             p.pop("previous", None)
+            for s in (p.get("shadow") or {}).values():  # the daily events keep the gist
+                s.pop("objections", None)
+                s.pop("disagreement", None)
             if p.get("attempt", {}).get("diff"):
                 p["attempt"]["diff"] = p["attempt"]["diff"][-1_000:]
         body = _render_log_comment(state, mode, cap, now)

@@ -33,6 +33,7 @@ from autofix_pr import (
     parse_review,
 )
 from autofix_select import run_id_of
+from autofix_shadow import ShadowReview
 from utils import (
     REPO,
     SGLANG_REPO_PATH,
@@ -180,6 +181,7 @@ class AttemptResult:
     status: str                  # ready / failed / model-unavailable / no-fix
     reason: str = ""
     record: dict = field(default_factory=dict)
+    shadow: dict = field(default_factory=dict)  # the GPT shadow review's verdict (autofix_shadow.py)
 
 
 def deepen_clone(plans: list[dict]) -> None:
@@ -210,6 +212,13 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
     source = source_repo_path(repo)
     gh = for_repo(gh, repo)
     sglang_dir = ""
+    shadow: ShadowReview | None = None
+
+    def done(result: AttemptResult) -> AttemptResult:
+        if shadow:
+            result.shadow = shadow.finish()
+        return result
+
     with REPO_LOCK:  # `git worktree add` on the shared clone is not safe to run concurrently
         base_sha = git(source, "rev-parse", base_ref).strip()
         wt = create_agent_worktree(f"autofix-{plan['id']}-{attempt}{branch_tag}", base_sha, source=source)
@@ -247,6 +256,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                 f"- {c['sha'][:10]} {c['commit']['message'].splitlines()[0]}" for c in commits[-250:]) or "(none)"
         if previous:
             context["previous-attempt.md"] = previous
+        shadow = ShadowReview(plan, wt, base_sha, context)  # stage 1 runs while the fixer works
 
         feedback = ""
         last_review: dict | None = None
@@ -258,7 +268,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                 problems = [f"report: {exc}"]
             else:
                 if fix.get("status") == "no-fix":
-                    return AttemptResult("no-fix", fix.get("reason") or "the agent found no fix it could verify")
+                    return done(AttemptResult("no-fix", fix.get("reason") or "the agent found no fix it could verify"))
                 diff = staged_diff(wt)
                 files = list(diff_files(diff))
                 title = build_title(fix, files) if files else ""
@@ -274,30 +284,31 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                         last_review = review
                     except ValueError as exc:
                         review = {"verdict": "FAIL", "reasons": [f"the review agent's report: {exc}"]}
+                    shadow.saw(diff, fix, title, review)
                     if review["verdict"] != "PASS":
                         problems = [f"review: {r}" for r in review.get("reasons") or ["FAIL"]]
             if not problems:
                 break
             log.info("%s attempt %d, turn %d rejected: %s", plan["id"], attempt, turn, problems)
             if turn == 2:
-                return AttemptResult("failed", "; ".join(problems)[:500])
+                return done(AttemptResult("failed", "; ".join(problems)[:500]))
             feedback = "# Rejected\n\n" + "\n".join(f"- {p}" for p in problems) + "\n"
 
         final = staged_diff(wt)  # what is pushed is gated too, after pre-commit and pytest ran
         late = gate_patch(final, fix)
         if late:
-            return AttemptResult("failed", "; ".join(late)[:500])
+            return done(AttemptResult("failed", "; ".join(late)[:500]))
         message = f"{title}\n\n{_first_sentence(fix['pr']['motivation'])}\n"
-        return AttemptResult("ready", record={
+        return done(AttemptResult("ready", record={
             "branch": f"{BRANCH_PREFIX}{branch_tag}{plan['id'].lower()}-{_slug(plan['name'])}",
             "base_sha": base_sha, "fix": fix, "title": title, "message": message,
             "patch": staged_patch(wt), "diff": final[-MAX_STATE_DIFF:],
             "checks": {**checks, "review": review.get("verdict", "")},
-        })
+        }))
     except ModelUnavailable as exc:
         return AttemptResult("model-unavailable", str(exc)[:300])
     except RuntimeError as exc:  # the agent failed or timed out, or git did
-        return AttemptResult("failed", f"agent or git failed: {exc}"[:300])
+        return done(AttemptResult("failed", f"agent or git failed: {exc}"[:300]))
     finally:
         with REPO_LOCK:
             if sglang_dir:
