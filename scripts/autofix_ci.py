@@ -5,7 +5,7 @@ their dispatch recipes (``recipe_for()``), the errors it leaves to people
 
 import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from autofix_config import (
     AUTOFIX_WORKFLOWS,
@@ -279,6 +279,12 @@ _PYTEST_STATUS = {"PASSED": "passed", "FAILED": "failed", "ERROR": "failed", "SK
 # or the word on a line of its own; the test's own line can still say PASSED.
 _SUBFAILED_ID_RE = re.compile(r"(\S+\.py)::(\S+)")
 _STANDALONE_STATUS_RE = re.compile(r"^(ok|FAIL|ERROR|skipped\b.*|PASSED|FAILED|SKIPPED)\s*$")
+# sglang's CustomTestCase re-runs a failed test method in-process (``retry()``), marking each method it starts.
+_IN_PROCESS_RETRY_RE = re.compile(r"retry\(\) failed once")
+_CASE_MARKER_RE = re.compile(r"\[CI Test Method\] (\w+)\.(\w+)")
+# A file result that is not a clean pass of every test: a skip, an expected failure, a deselected test.
+_NOT_CLEAN_RE = re.compile(r"^(?:OK|FAILED) \(.*\b(?:skipped|expected failures|unexpected successes)="
+                           r"|^=+ .*\b[1-9]\d* (?:skipped|xfailed|xpassed|deselected)\b.*=+$")
 
 
 def clean_log(raw: str) -> list[str]:
@@ -389,14 +395,24 @@ def _unittest_ids(inner: str, name: str) -> str:
 def func_status(lines: list[str], want: str, test_file: str = "") -> str | None:
     """``passed`` / ``failed`` / ``skipped`` for test function *want*, or None when the lines never name it.
     With *test_file*, a pytest line of another file does not count (a log read whole, not per file)."""
-    statuses: list[str] = []
+    statuses = [status for _, status in func_results(lines, want, test_file)]
+    if not statuses:
+        return None
+    if "failed" in statuses:
+        return "failed"
+    return "skipped" if all(s == "skipped" for s in statuses) else "passed"
+
+
+def func_results(lines: list[str], want: str, test_file: str = "") -> list[tuple[str, str]]:
+    """Every ``(param, status)`` the lines give test function *want*, in order (param ``[p]`` or "")."""
+    statuses: list[tuple[str, str]] = []
     pending: tuple[str, str, str] | None = None
     for raw in lines:
         line = raw.strip()
         m = _UNIT_FAIL_RE.match(line)
         if m:
             if _func_matches(want, _unittest_ids(m.group(3), m.group(2)), m.group(2)):
-                statuses.append("failed")
+                statuses.append(("", "failed"))
             continue
         if "SUBFAILED" in line:
             m = _SUBFAILED_ID_RE.search(line)
@@ -404,9 +420,9 @@ def func_status(lines: list[str], want: str, test_file: str = "") -> str | None:
                 cls_name = m.group(2).split("::")
                 pm = re.match(r"^(.*?)(\[.*\])?$", cls_name[-1])
                 if _func_matches(want, cls_name[-2] if len(cls_name) > 1 else "", pm.group(1), pm.group(2) or ""):
-                    statuses.append("failed")
+                    statuses.append((pm.group(2) or "", "failed"))
             elif not m and pending and line.startswith("SUBFAILED") and _func_matches(want, *pending):
-                statuses.append("failed")
+                statuses.append((pending[2], "failed"))
             continue
         m = _UNIT_VERBOSE_RE.match(line)
         if m:
@@ -415,7 +431,7 @@ def func_status(lines: list[str], want: str, test_file: str = "") -> str | None:
             key = next((k for k in _UNIT_STATUS if status.startswith(k)), None) if status else None
             if key:
                 if _func_matches(want, cls, m.group(1)):
-                    statuses.append(_UNIT_STATUS[key])
+                    statuses.append(("", _UNIT_STATUS[key]))
                 pending = None
             else:
                 pending = (cls, m.group(1), "")
@@ -431,7 +447,7 @@ def func_status(lines: list[str], want: str, test_file: str = "") -> str | None:
             status = m.group(1) or m.group(4)
             if status:
                 if _func_matches(want, cls, pm.group(1), pm.group(2) or ""):
-                    statuses.append(_PYTEST_STATUS[status])
+                    statuses.append((pm.group(2) or "", _PYTEST_STATUS[status]))
                 pending = None
             else:
                 pending = (cls, pm.group(1), pm.group(2) or "")
@@ -441,13 +457,9 @@ def func_status(lines: list[str], want: str, test_file: str = "") -> str | None:
             word = m.group(1).split()[0]
             status = _UNIT_STATUS.get(word) or _PYTEST_STATUS.get(word)
             if status and _func_matches(want, *pending):
-                statuses.append(status)
+                statuses.append((pending[2], status))
             pending = None
-    if not statuses:
-        return None
-    if "failed" in statuses:
-        return "failed"
-    return "skipped" if all(s == "skipped" for s in statuses) else "passed"
+    return statuses
 
 
 def _segment_passed(seg: Segment) -> bool | None:
@@ -469,17 +481,19 @@ class Outcome:
     retried: bool = False
     note: str = ""
     ran_file: bool = True  # False: the log has no run_suite segment for the file (read as a whole)
-    # unittest's ``Ran N tests`` and ``skipped=N`` of the file's last attempt, when it is the file's own
-    counts: tuple[int, int] | None = None
+    named: bool = True     # False: "passed" says only that the file passed, no line names the test
+    cases: dict[str, str] = field(default_factory=dict)  # param ("[p]" or "") -> status, from lines naming it
 
 
 def test_outcome(raw_log: str, test_file: str, test_func: str) -> Outcome:
     """How *test_func* of *test_file* ended in one job log.
 
     The last attempt of the file decides; more than one attempt (a run_suite
-    retry, or the workflow running the suite twice) sets ``retried``. A file
-    that passed with no line naming the function counts as passed only when
-    nothing in it was skipped.
+    retry, or the workflow running the suite twice, or an in-process ``retry()``
+    of the test) sets ``retried``. A file that passed with no line naming the
+    function counts as passed only when nothing in it was skipped, and is
+    ``named`` (a pass ``verify_run()`` accepts) only when sglang's
+    ``[CI Test Method]`` marker shows the test started.
     """
     lines = tested_lines(clean_log(raw_log))
     segments = file_segments(lines)
@@ -498,24 +512,63 @@ def test_outcome(raw_log: str, test_file: str, test_func: str) -> Outcome:
         for line in lines
     )
     last = mine[-1]
+    retried = retried or _retried_in(last.lines, test_func, test_file)
     ran = not whole_log
     status = func_status(last.lines, test_func, test_file)
-    ran_n = [int(m.group(1)) for line in last.lines if (m := re.match(r"^Ran (\d+) tests? in ", line.strip()))]
-    skipped = [int(m.group(1)) for line in last.lines
-               if (m := re.match(r"^(?:OK|FAILED) \(.*\bskipped=(\d+)", line.strip()))]
-    counts = (ran_n[-1], skipped[-1]) if ran and ran_n and skipped else None
+    cases: dict[str, str] = {}
+    for param, st in func_results(last.lines, test_func, test_file):
+        # A unittest subtest's skip shares the test's key: the test's own line decides over it.
+        cases[param] = min(cases.get(param, st), st, key=("failed", "passed", "skipped").index)
     if status:
-        return Outcome(status, retried, ran_file=ran, counts=counts)
-    _, name, _ = _split_func(test_func)
+        return Outcome(status, retried, ran_file=ran, cases=cases)
+    wcls, name, _ = _split_func(test_func)
     passed = _segment_passed(last)
-    if passed and name in ("setUpClass", "setUpModule"):
-        return Outcome("passed", retried, ran_file=ran)
-    if passed and not any("skipped=" in line for line in last.lines):
-        return Outcome("passed", retried, note="file passed; the function is not named in the log", ran_file=ran)
+    fixture = name in ("setUpClass", "setUpModule")
+    if passed and (fixture or not any("skipped=" in line for line in last.lines)):
+        # sglang's CustomTestCase marks each test it starts (in setUp, after setUpClass): one started in
+        # a run_suite file that passed every test passed; one of the class started, its setUpClass passed.
+        clean = not any(_NOT_CLEAN_RE.search(line.strip()) for line in last.lines)
+        named = ran and any((m := _CASE_MARKER_RE.search(line)) and (
+            (not wcls or m.group(1) == wcls) if fixture else clean and _func_matches(test_func, m.group(1), m.group(2)))
+            for line in last.lines)
+        return Outcome("passed", retried, note="" if named else "file passed; the function is not named in the log",
+                       ran_file=ran, named=named)
     if passed:
         return Outcome("unknown", retried, note="file passed with skipped tests; this one may be among them",
-                       ran_file=ran, counts=counts)
+                       ran_file=ran)
     return Outcome("unknown", retried, note=f"no result for {test_func} in the log", ran_file=ran)
+
+
+def _retried_in(lines: list[str], want: str, test_file: str = "") -> bool:
+    """Whether a ``retry() failed once`` in *lines* (one file attempt) may belong to test *want* of
+    *test_file*: it re-runs a test method (its traceback passes through ``_callTestMethod``) and follows
+    a line starting *want*, before a line ends it. ``retry()``'s other use, a server launch's Hub lookup,
+    retried no test."""
+    current, ended, in_test = None, False, False
+    for raw in lines:
+        line = raw.strip()
+        if "Traceback (most recent call last)" in line:
+            in_test = False
+        elif "in _callTestMethod" in line:
+            in_test = True
+        if m := _PYTEST_RE.match(line):
+            cls_name = m.group(3).split("::")
+            pm = re.match(r"^(.*?)(\[.*\])?$", cls_name[-1])
+            current = ((cls_name[-2] if len(cls_name) > 1 else "", pm.group(1), pm.group(2) or "")
+                       if not test_file or same_file(m.group(2), test_file) else ("", "", ""))
+            ended = bool(m.group(1) or m.group(4))
+        elif m := _UNIT_VERBOSE_RE.match(line):
+            current = (_unittest_ids(m.group(2), m.group(1)), m.group(1), "")
+            ended = any(m.group(3).strip().startswith(k) for k in _UNIT_STATUS) if m.group(3).strip() else False
+        elif (m := _CASE_MARKER_RE.search(line)) and (not current or current[:2] != (m.group(1), m.group(2))):
+            current, ended = (m.group(1), m.group(2), ""), False
+        elif _STANDALONE_STATUS_RE.match(line):
+            ended = True
+        if _IN_PROCESS_RETRY_RE.search(line) and in_test and current and _func_matches(want, *current):
+            return True
+        if ended:
+            current, ended = None, False
+    return False
 
 
 def find_outcome(jobs: list[dict], job_log, test_file: str, test_func: str,
@@ -534,6 +587,23 @@ def find_outcome(jobs: list[dict], job_log, test_file: str, test_func: str,
         if best is None or (o.status == "unknown", not o.ran_file) < (best[0].status == "unknown", not best[0].ran_file):
             best = (o, j)
     return best
+
+
+def shown_passed(now: Outcome, known: list[str]) -> Outcome:
+    """*now*, a pass or a skip, kept only when lines name the test and, for a parametrized test, each
+    case in *known* (those that failed in the failing run) is named now: a missing one makes it
+    ``unknown``; a pass with one skipped, ``skipped``. With no failed case known, every case named
+    now must pass, or it is ``unknown``."""
+    if now.status == "passed" and not now.named:
+        return replace(now, status="unknown", note="the file passed, but no line names this test")
+    failed = [p for p in known if p] or list(now.cases)
+    missing = [p for p in failed if p and p not in now.cases]
+    if missing:
+        return replace(now, status="unknown", note=f"{', '.join(missing)} failed before and is not named now")
+    skipped = [p or "the test" for p in failed if now.cases.get(p) == "skipped"]
+    if now.status == "passed" and skipped:
+        return replace(now, status="skipped" if any(known) else "unknown", note=f"{', '.join(skipped)} skipped")
+    return now
 
 
 def ran_first(raw_log: str, files) -> bool:
@@ -656,6 +726,14 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
     all_listed = families <= {job_family(j["name"]) for j in mine}
     if any(j.get("status") != "completed" for j in mine) or (not all_listed and run.get("status") != "completed"):
         return out
+    before: dict[tuple, str] = {}
+    failed_in: dict[tuple, list[int]] = {}
+    for j in plan["jobs"]:
+        for t in j.get("tests") or []:
+            before.setdefault(tuple(t), f"{j['run_url']}/job/{j['job_id']}")
+            failed_in.setdefault(tuple(t), []).append(j["job_id"])
+    for f, fn, job_id in plan.get("failed_in") or []:  # the audit's plan has no jobs
+        failed_in.setdefault((f, fn), []).append(job_id)
     # A log GitHub could not serve yet (it often 404s just after a job ends): ask again next tick.
     if any(job_log(j["id"]).startswith("[Failed to fetch logs") for j in mine):
         return out
@@ -663,8 +741,11 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
     # Reasons that say the fix failed; the rest only say this run cannot tell.
     definite: list[str] = []
     if recipe.get("ref_input"):
-        sha7 = rec["head_sha"][:7]
-        if not mine or any(f"HEAD is now at {sha7}" not in job_log(j["id"]) for j in mine):
+        # actions/checkout's checkout is the pushed commit: an earlier line resets a reused workspace to
+        # the last job's commit, later ones check out dependencies (aiter, mori) the install script pins.
+        heads = [re.search(r"^HEAD is now at (\S+)", "\n".join(clean_log(job_log(j["id"]))).split(
+            "Checking out the ref")[-1], re.M) for j in mine]
+        if not mine or any(not h or len(h.group(1)) < 7 or not rec["head_sha"].startswith(h.group(1)) for h in heads):
             out.update(inconclusive=True, reasons=["the run did not test the pushed commit"])
             return out
     # Where it ran: the failed job's GPU (a scheduled job on Crusoe re-runs on ARC when dispatched
@@ -686,29 +767,30 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
         elif want_labels.get(fam) and any(not same_runner(j.get("labels") or [], want_labels[fam]) for j in got):
             out["reasons"].append(f"`{fam.split('|')[0]}` ran on {got[0].get('labels')}, not {want_labels[fam]}")
     fix_kind = rec["fix"]["fix_kind"]
-    before: dict[tuple, str] = {}
-    failed_in: dict[tuple, int] = {}
-    for j in plan["jobs"]:
-        for t in j.get("tests") or []:
-            before.setdefault(tuple(t), f"{j['run_url']}/job/{j['job_id']}")
-            failed_in.setdefault(tuple(t), j["job_id"])
-    for f, fn, job_id in plan.get("failed_in") or []:  # the audit's plan has no jobs
-        failed_in.setdefault((f, fn), job_id)
     accuracy, speed = [], []
     for f, fn in plan["tests"]:
         # The job that ran the file and says how the test ended; a job that died before running
         # any file, or does not name the test, says nothing.
-        best = find_outcome(mine, job_log, f, fn)
-        if not best:
+        # Every attempt of every failing job: a case that failed only in the first attempt failed too.
+        logs = [job_log(i) for i in dict.fromkeys(failed_in.get((f, fn), []))]
+        known = list(dict.fromkeys(p for text in logs for p, st in func_results(tested_lines(clean_log(text)), fn, f)
+                                   if st == "failed"))
+        # Without a failing log (expired), the cases that failed are not known: a parametrized pass cannot tell.
+        lost = any(text.startswith("[Failed to fetch logs") for text in logs)
+        found = [(o if o.status not in ("passed", "skipped") else
+                  replace(o, status="unknown", note="the failing run's log is unavailable; its cases are not known")
+                  if lost and any(o.cases) else shown_passed(o, known), k)
+                 for k in mine if (o := test_outcome(job_log(k["id"]), f, fn)).status != "not-run"]
+        if not found:
             out["reasons"].append(f"`{f}` did not run")
             continue
-        o, j = best
-        # The file passed with tests skipped and no line names this one. It failed before, so it
-        # ran then: with as many tests run and skipped now as then, it ran again, and passed.
-        if o.status == "unknown" and o.counts and (f, fn) in failed_in:
-            was = test_outcome(job_log(failed_in[f, fn]), f, fn)
-            if was.status == "failed" and was.counts == o.counts:
-                o = Outcome("passed", o.retried, ran_file=o.ran_file, counts=o.counts)
+        # A log read whole (no run_suite files) may name another file's test: a job that ran the file decides.
+        found = [x for x in found if x[0].ran_file] or found
+        # A job of the run that failed the test, or passed it only on a retry, outweighs another's pass;
+        # then a shown pass beats a skip, and any known result one that cannot tell.
+        rank = {"failed": 0, "passed": 1, "skipped": 2}
+        o, j = min(found, key=lambda x: (not (x[0].status == "failed" or x[0].retried), rank.get(x[0].status, 3),
+                                         not x[0].ran_file))
         ok = (o.status == "passed" or (o.status == "skipped" and fix_kind == "workaround")) and not o.retried
         out["results"].append({"file": f, "func": fn, "status": o.status + (" after a retry" if o.retried else ""),
                                "job_url": j["html_url"], "before_url": before.get((f, fn))})
