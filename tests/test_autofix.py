@@ -114,7 +114,8 @@ def ci_log(file_result: str, func_line: str, retried: bool = False) -> str:
 
 FAILED_LOG = ci_log("FAILED (errors=1)",
                     "ERROR: test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool)")
-PASSED_LOG = ci_log("OK", "test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... ok")
+PASSED_LINE = "test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... ok"
+PASSED_LOG = ci_log("OK", PASSED_LINE)
 
 
 SHA = "abcdef1234567890abcdef1234567890abcdef12"
@@ -1209,7 +1210,7 @@ class VerifyRunTest(unittest.TestCase):
     def test_a_partition_that_died_early_does_not_hide_the_pass(self):
         jobs = [{"id": 11, "name": SMALL.replace(", 3)", ", 0)"), "status": "completed",
                  "labels": ["linux-mi300-1gpu-sglang"], "html_url": "https://j/11"}] + self.jobs()
-        logs = {11: "2026-11-07T01:00:00Z docker: container exited\n", 10: PASSED_LOG}
+        logs = {7: FAILED_LOG, 11: "2026-11-07T01:00:00Z docker: container exited\n", 10: PASSED_LOG}
         v = autofix.verify_run(self.PLAN, self.REC, self.RUN, jobs, logs.get)
         self.assertTrue(v["ok"], v["reasons"])
         self.assertEqual(v["results"][0]["job_url"], "https://j/10")
@@ -1243,11 +1244,38 @@ class VerifyRunTest(unittest.TestCase):
                  "test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... ok")
         log = ci_log("OK", other)
         self.assertTrue(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
+        # Nor is one before any test started: the server launch in setUpClass retried a Hub lookup.
+        log = ci_log("OK", "retry() failed once (0th try, maximum 2 retries).\n" + PASSED_LINE)
+        self.assertTrue(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
+
+    def test_a_marker_proves_a_pass_only_in_a_clean_file(self):
+        marker = "[CI Test Method] TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool"
+        log = ci_log("OK (expected failures=1)", marker)
+        self.assertFalse(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
+        # setUpClass passed when a test of its class started; a file's OK alone does not say the class ran.
+        plan = {**self.PLAN, "tests": [[TEST_FILE, "TestMiniMaxHD128AsmPrefill.setUpClass"]]}
+        for line, ok in ((marker, True), ("[CI Test Method] TestOther.test_y", False)):
+            v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(), lambda _: ci_log("OK (skipped=1)", line))
+            self.assertEqual(v["ok"], ok, v["reasons"])
+
+    def test_a_retry_on_the_tests_own_line_counts(self):
+        line = PASSED_LINE.replace("... ok", "... retry() failed once (0th try, maximum 1 retries).\nok")
+        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: ci_log("OK", line))
+        self.assertEqual(v["results"][0]["status"], "passed after a retry")
+
+    def test_a_shown_pass_beats_an_unnamed_one_whatever_the_job_order(self):
+        jobs = self.jobs() + [{**self.jobs()[0], "id": 11, "html_url": "https://j/11"}]
+        for logs in ({7: FAILED_LOG, 10: ci_log("OK", ""), 11: PASSED_LOG},
+                     {7: FAILED_LOG, 10: PASSED_LOG, 11: ci_log("OK", "")}):
+            self.assertTrue(autofix.verify_run(self.PLAN, self.REC, self.RUN, jobs, logs.get)["ok"])
 
     def test_another_job_that_failed_the_test_outweighs_a_pass(self):
         jobs = self.jobs() + [{**self.jobs()[0], "id": 11, "html_url": "https://j/11"}]
-        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, jobs, {10: PASSED_LOG, 11: FAILED_LOG}.get)
+        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, jobs, {7: FAILED_LOG, 10: PASSED_LOG, 11: FAILED_LOG}.get)
         self.assertEqual((v["ok"], v["inconclusive"], v["results"][0]["status"]), (False, False, "failed"))
+        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, jobs,
+                               {7: FAILED_LOG, 10: PASSED_LOG, 11: ci_log("OK", PASSED_LINE, retried=True)}.get)
+        self.assertEqual((v["ok"], v["results"][0]["status"]), (False, "passed after a retry"))
 
     def test_each_case_that_failed_must_pass(self):
         f, fn = "test/registered/unit/test_p.py", "test_x"
@@ -1263,9 +1291,22 @@ class VerifyRunTest(unittest.TestCase):
             v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(), {7: failed, 10: now}.get)
             self.assertEqual(v["results"][0]["status"], status, v["reasons"])
             self.assertEqual(v["ok"], status == "passed")
-        # With no failing log to compare, a skipped case leaves it unknown.
+        # A workaround's skip still needs every case that failed: one missing leaves it unknown.
+        rec = {**self.REC, "fix": {"fix_kind": "workaround"}}
+        v = autofix.verify_run(plan, rec, self.RUN, self.jobs(), {7: failed, 10: log(f"{f}::test_x[a] SKIPPED")}.get)
+        self.assertEqual((v["ok"], v["results"][0]["status"]), (False, "unknown"))
+        # Cases that failed in different jobs of the failing run all count.
+        plan2 = {**plan, "jobs": plan["jobs"] + [{**plan["jobs"][0], "job_id": 8}]}
+        logs = {7: log(f"{f}::test_x[a] FAILED"), 8: log(f"{f}::test_x[b] FAILED"),
+                10: log(f"{f}::test_x[a] PASSED", f"{f}::test_x[b] SKIPPED")}
+        self.assertFalse(autofix.verify_run(plan2, self.REC, self.RUN, self.jobs(), logs.get)["ok"])
+        # A failing log GitHub cannot serve yet: ask again next tick.
+        logs[8] = "[Failed to fetch logs for job 8]"
+        self.assertFalse(autofix.verify_run(plan2, self.REC, self.RUN, self.jobs(), logs.get)["done"])
+        # With no failing case known, a skipped case leaves it unknown.
+        plan["jobs"] = [{**plan["jobs"][0], "tests": []}]
         v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(),
-                               {10: log(f"{f}::test_x[a] PASSED", f"{f}::test_x[b] SKIPPED")}.get)
+                               lambda i: log(f"{f}::test_x[a] PASSED", f"{f}::test_x[b] SKIPPED") if i == 10 else "")
         self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
 
     def test_skip_passes_only_for_a_workaround(self):
@@ -1662,7 +1703,7 @@ class ReviewFixesTest(unittest.TestCase):
     def test_the_job_that_names_the_test_decides(self):
         jobs = [{"id": i, "name": SMALL.replace(", 3)", f", {i})"), "status": "completed",
                  "labels": ["linux-mi300-1gpu-sglang"], "html_url": f"https://j/{i}"} for i in (1, 2)]
-        logs = {1: "no suite markers here\nRan 3 tests\nOK (skipped=1)",
+        logs = {7: FAILED_LOG, 1: "no suite markers here\nRan 3 tests\nOK (skipped=1)",
                 2: "test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... ok"}
         v = af_ci.verify_run(VerifyRunTest.PLAN, VerifyRunTest.REC, VerifyRunTest.RUN, jobs, logs.get)
         self.assertTrue(v["ok"], v["reasons"])
@@ -1912,9 +1953,17 @@ class CrusoeTest(unittest.TestCase):
         self.assertTrue(af_ci.verify_run(self.plan(), rec, run, jobs, lambda _: ours)["ok"])
         v = af_ci.verify_run(self.plan(), rec, run, jobs, lambda _: "HEAD is now at 0000000 main\n" + PASSED_LOG)
         self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
-        # The pushed commit, then another: the tests ran on the other.
-        moved = "HEAD is now at abcdef1 fix\nHEAD is now at 0000000 main\n" + PASSED_LOG
-        v = af_ci.verify_run(self.plan(), rec, run, jobs, lambda _: moved)
+        # A reused workspace is reset to the last job's commit first, and the install script checks out
+        # dependencies after: only actions/checkout's own line counts, and it must be the pushed commit.
+        reused = ("HEAD is now at 0000000 last job\n##[group]Checking out the ref\nHEAD is now at abcdef1 fix\n"
+                  "HEAD is now at 1111111 aiter\n" + PASSED_LOG)
+        self.assertTrue(af_ci.verify_run(self.plan(), rec, run, jobs, lambda _: reused)["ok"])
+        # git prints a longer abbreviation when 7 characters are ambiguous: all of it must match.
+        for sha, ok in (("abcdef12", True), ("abcdef1f", False)):
+            log = f"HEAD is now at {sha} x\n" + PASSED_LOG
+            self.assertEqual(af_ci.verify_run(self.plan(), rec, run, jobs, lambda _: log)["ok"], ok)
+        other = "HEAD is now at abcdef1 fix\n##[group]Checking out the ref\nHEAD is now at abcdef9 other\n" + PASSED_LOG
+        v = af_ci.verify_run(self.plan(), rec, run, jobs, lambda _: other)
         self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
         # A test that did not run (the suite stopped at an earlier failure) cannot tell either.
         other = "HEAD is now at abcdef1 fix\n" + PASSED_LOG.replace(TEST_FILE, "test/registered/a/test_z.py")
