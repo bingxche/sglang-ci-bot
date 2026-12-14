@@ -1230,36 +1230,59 @@ class VerifyRunTest(unittest.TestCase):
             v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), {7: failed, 10: ci_log(result, marker)}.get)
             self.assertEqual(v["ok"], ok, v["reasons"])
 
+    # What sglang's retry() prints before `retry() failed once`: a test method's re-run, or a Hub lookup's.
+    TEST_RETRY = ("Traceback (most recent call last):\n  File \"/sglang-checkout/python/sglang/test/test_utils.py\", "
+                  "line 2534, in _callTestMethod\nAssertionError: x\n"
+                  "retry() failed once (0th try, maximum 1 retries). Will delay 2.00s and retry. Error: x")
+    HUB_RETRY = ("Traceback (most recent call last):\n  File \"/sglang-checkout/python/sglang/srt/configs/model_config.py\", "
+                 "line 2312, in <lambda>\nHTTPError: 429\nretry() failed once (0th try, maximum 2 retries).")
+
     def test_a_pass_after_an_in_process_retry_is_not_a_pass(self):
         # sglang's CustomTestCase re-runs a failed method in the same process; its line still says `ok`.
         line = ("test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... "
-                "[CI Test Method] TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool\n"
-                "retry() failed once (0th try, maximum 1 retries). Will delay 2.00s and retry. Error: x\nok")
+                f"[CI Test Method] TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool\n{self.TEST_RETRY}\nok")
         v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: ci_log("OK", line))
         self.assertFalse(v["ok"])
         self.assertEqual(v["results"][0]["status"], "passed after a retry")
         # Another test's retry is not this one's.
-        other = ("test_other (__main__.TestMiniMaxHD128AsmPrefill.test_other) ... \n"
-                 "retry() failed once (0th try, maximum 1 retries).\nok\n"
-                 "test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... ok")
+        other = f"test_other (__main__.TestMiniMaxHD128AsmPrefill.test_other) ... \n{self.TEST_RETRY}\nok\n{PASSED_LINE}"
         log = ci_log("OK", other)
         self.assertTrue(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
-        # Nor is one before any test started: the server launch in setUpClass retried a Hub lookup.
-        log = ci_log("OK", "retry() failed once (0th try, maximum 2 retries).\n" + PASSED_LINE)
-        self.assertTrue(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
+        # Nor is a Hub lookup's, in setUpClass or in the test's own server launch.
+        marker = "[CI Test Method] TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool"
+        for text in (f"{self.HUB_RETRY}\n{PASSED_LINE}", f"{marker}\n{self.HUB_RETRY}"):
+            log = ci_log("OK", text)
+            self.assertTrue(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
+        # A job that passed the test only on a retry, even with no line naming it, outweighs another's pass.
+        jobs = self.jobs() + [{**self.jobs()[0], "id": 11, "html_url": "https://j/11"}]
+        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, jobs,
+                               {7: FAILED_LOG, 10: PASSED_LOG, 11: ci_log("OK", "", retried=True)}.get)
+        self.assertFalse(v["ok"])
 
     def test_a_marker_proves_a_pass_only_in_a_clean_file(self):
         marker = "[CI Test Method] TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool"
         log = ci_log("OK (expected failures=1)", marker)
         self.assertFalse(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
+        # A test's own output that counts something skipped is not the file's result.
+        log = ci_log("OK", f"{marker}\n0 skipped (total 3)\n2 skipped (total 5)")
+        self.assertTrue(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
         # setUpClass passed when a test of its class started; a file's OK alone does not say the class ran.
         plan = {**self.PLAN, "tests": [[TEST_FILE, "TestMiniMaxHD128AsmPrefill.setUpClass"]]}
         for line, ok in ((marker, True), ("[CI Test Method] TestOther.test_y", False)):
             v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(), lambda _: ci_log("OK (skipped=1)", line))
             self.assertEqual(v["ok"], ok, v["reasons"])
 
+    def test_a_retry_after_the_test_ended_is_not_its_own(self):
+        # The next class's setUpClass launches a server and retries a Hub lookup after this test's `ok`.
+        log = ci_log("OK", f"{PASSED_LINE}\n{self.TEST_RETRY}")
+        self.assertTrue(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
+        # A marker naming the running test keeps its parameter.
+        f = "test/registered/unit/test_p.py"
+        lines = [f"{f}::TestX::test_x[p]", "[CI Test Method] TestX.test_x", *self.TEST_RETRY.splitlines(), "PASSED"]
+        self.assertTrue(af_ci._retried_in(lines, "TestX::test_x[p]", f))
+
     def test_a_retry_on_the_tests_own_line_counts(self):
-        line = PASSED_LINE.replace("... ok", "... retry() failed once (0th try, maximum 1 retries).\nok")
+        line = PASSED_LINE.replace("... ok", f"... {self.TEST_RETRY}\nok")
         v = autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: ci_log("OK", line))
         self.assertEqual(v["results"][0]["status"], "passed after a retry")
 
@@ -1300,9 +1323,18 @@ class VerifyRunTest(unittest.TestCase):
         logs = {7: log(f"{f}::test_x[a] FAILED"), 8: log(f"{f}::test_x[b] FAILED"),
                 10: log(f"{f}::test_x[a] PASSED", f"{f}::test_x[b] SKIPPED")}
         self.assertFalse(autofix.verify_run(plan2, self.REC, self.RUN, self.jobs(), logs.get)["ok"])
-        # A failing log GitHub cannot serve yet: ask again next tick.
-        logs[8] = "[Failed to fetch logs for job 8]"
-        self.assertFalse(autofix.verify_run(plan2, self.REC, self.RUN, self.jobs(), logs.get)["done"])
+        # A case that failed only in the failing job's first attempt failed too.
+        retried = log(f"{f}::test_x[a] FAILED") + "\n" + log(f"{f}::test_x[a] SKIPPED", f"{f}::test_x[b] FAILED")
+        v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(), {7: retried, 10: log(f"{f}::test_x[b] PASSED")}.get)
+        self.assertEqual(v["results"][0]["status"], "unknown")
+        # A test that failed whole and is parametrized now: every case named now must pass.
+        v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(), {7: log(f"{f}::test_x FAILED"),
+                               10: log(f"{f}::test_x[a] PASSED", f"{f}::test_x[b] SKIPPED")}.get)
+        self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
+        # A failing log that expired: the cases that failed are not known.
+        logs[8], logs[10] = "[Failed to fetch logs for job 8]", log(f"{f}::test_x[a] PASSED")
+        v = autofix.verify_run(plan2, self.REC, self.RUN, self.jobs(), logs.get)
+        self.assertEqual((v["done"], v["ok"], v["inconclusive"]), (True, False, True))
         # With no failing case known, a skipped case leaves it unknown.
         plan["jobs"] = [{**plan["jobs"][0], "tests": []}]
         v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(),
