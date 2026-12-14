@@ -100,15 +100,35 @@ class StagedReviewTest(unittest.TestCase):
         self.assertEqual((result["cost"], result["model"]), (4.5, "gpt-6.3-astra"))
 
     def test_an_error_is_recorded_and_never_raised(self):
-        result = self.review([ANSWERS[0], TimeoutError("no answer in 2700 s")])
-        self.assertIn("no answer in 2700 s", result["error"])
+        result = self.review([ANSWERS[0], TimeoutError("no answer in 1200 s")])
+        self.assertIn("no answer in 1200 s", result["error"])
         self.assertEqual(result["claude"], "PASS")
         self.sent = []
         result = self.review(["no block here"])
         self.assertIn("autofix-shadow-expect", result["error"])
+        # A block of an unexpected shape is a missing verdict, not a crashed attempt.
+        self.sent = []
+        odd = block("autofix-shadow-review", {"verdict": "FAIL", "objections": {"claim": "one"}, "agrees_with_reviewer": 1})
+        result = self.review([ANSWERS[0], ANSWERS[1], odd])
+        self.assertEqual(result["objections"], ["one — "])
+        with mock.patch.object(shadow, "compact", side_effect=TypeError("bad")):
+            self.sent = []
+            self.assertIn("verdict: TypeError", self.review(ANSWERS)["error"])
+
+    def test_a_verdict_must_be_pass_or_fail(self):
+        final = block("autofix-shadow-review", {"objections": []})
+        self.assertIn("no PASS/FAIL verdict", self.review([ANSWERS[0], ANSWERS[1], final])["error"])
 
     def test_no_patch_reviewed_means_no_verdict(self):
         self.assertEqual(self.review(ANSWERS, seen=False), {})
+        # A stage-1 failure is still recorded: a missing key must not go unnoticed.
+        with mock.patch.object(shadow, "render", side_effect=RuntimeError("no template")):
+            self.assertIn("no template", self.review(ANSWERS, seen=False)["error"])
+
+    def test_objections_withdrawn_in_stage_3_are_not_recorded(self):
+        final = block("autofix-shadow-review", {"verdict": "PASS", "changed": True, "objections": [],
+                                                "agrees_with_reviewer": True})
+        self.assertEqual(self.review([ANSWERS[0], ANSWERS[1], final])["objections"], [])
 
     def test_the_full_exchange_is_archived(self):
         with tempfile.TemporaryDirectory() as archive, mock.patch.dict(os.environ, {"AGENT_ARCHIVE_DIR": archive}):
@@ -138,6 +158,32 @@ class StateTest(unittest.TestCase):
         self.assertIn("GPT shadow review: FAIL", body)
         self.assertEqual(af_state.load_state(body)["problems"]["R671"]["shadow"]["1"]["agrees"], False)
 
+    def test_shadow_details_go_before_the_events(self):
+        state = {"date": "2026-12-14", "problems": {"R671": {"name": "x", "status": "opened", "updated": NOW.isoformat(),
+                                                             "shadow": {"1": dict(self.VERDICT)}}},
+                 "events": [{"at": NOW.isoformat(), "id": "R671", "event": "e", "detail": ""}]}
+        body = af_state.render_log_comment(state, "live", 3, NOW)
+        with mock.patch.object(af_state, "MAX_COMMENT_CHARS", len(body) - 10):
+            af_state.render_log_comment(state, "live", 3, NOW)
+        self.assertNotIn("objections", state["problems"]["R671"]["shadow"]["1"])
+        self.assertEqual(len(state["events"]), 1)
+
+    def test_paths_outside_the_checkout_are_not_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "wt" / "python" / "sglang").mkdir(parents=True)
+            (Path(tmp) / "secret" ).mkdir()
+            (Path(tmp) / "secret" / "x.py").write_text("")
+            self.assertEqual(shadow.resolve(Path(tmp) / "wt", "/a/../secret/x.py"), "")
+            # An empty component would make the rest an absolute path.
+            self.assertEqual(shadow.resolve(Path(tmp) / "wt", "build/" + (Path(tmp) / "secret" / "x.py").as_posix()), "")
+
+    def test_a_long_line_is_scanned_in_linear_time(self):
+        import time
+        t0 = time.monotonic()
+        with tempfile.TemporaryDirectory() as tmp:
+            shadow.evidence_sources(Path(tmp), [], ["A" * 60_000 + " x/y.py"])
+        self.assertLess(time.monotonic() - t0, 2)
+
     def test_an_error_event(self):
         event, _ = shadow.summary({"error": "no LLM gateway key"})
         self.assertEqual(event, "GPT shadow review: no verdict (no LLM gateway key)")
@@ -151,6 +197,23 @@ class GatewayTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {**env, "LLM_GATEWAY_KEY": "k2"}, clear=True):
             self.assertEqual(shadow.gateway()[1], "k2")
         with mock.patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(RuntimeError, "no LLM gateway key"):
+            shadow.ask([])
+
+    def test_the_stream_ends_at_the_terminal_event(self):
+        done = {"type": "response.completed", "response": {"status": "completed", "model": "gpt-6.3-astra",
+                                                            "usage": {"total_cost": 0.1}}}
+        lines = [b'data: {"type": "response.output_text.delta", "delta": "hi"}', b"data: " + json.dumps(done).encode(),
+                 b"data: [DONE]", b"data: not json"]
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.iter_lines.return_value = iter(lines)
+        with mock.patch.dict(os.environ, {"LLM_GATEWAY_KEY": "k"}), \
+                mock.patch.object(shadow.requests, "post", return_value=resp):
+            self.assertEqual(shadow.ask([{"role": "user", "content": "x"}])[0], "hi")
+        done["response"]["model"] = "gpt-4o"
+        resp.__enter__.return_value.iter_lines.return_value = iter([b"data: " + json.dumps(done).encode()])
+        with mock.patch.dict(os.environ, {"LLM_GATEWAY_KEY": "k"}), \
+                mock.patch.object(shadow.requests, "post", return_value=resp), \
+                self.assertRaisesRegex(RuntimeError, "answered by gpt-4o"):
             shadow.ask([])
 
     def test_the_task_and_its_stage_messages_exist(self):

@@ -82,6 +82,12 @@ def render_log_comment(state: dict, mode: str, cap: int, now: datetime) -> str:
         if p.get("attempt", {}).get("diff"):
             p["attempt"]["diff"] = p["attempt"]["diff"][-MAX_STATE_DIFF:]
     body = _render_log_comment(state, mode, cap, now)
+    if len(body) > MAX_COMMENT_CHARS:  # shadow details go before any event: the events keep the gist
+        for p in state["problems"].values():
+            for s in (p.get("shadow") or {}).values():
+                s.pop("objections", None)
+                s.pop("disagreement", None)
+        body = _render_log_comment(state, mode, cap, now)
     while len(body) > MAX_COMMENT_CHARS and state["events"]:
         del state["events"][: max(1, len(state["events"]) // 4)]
         body = _render_log_comment(state, mode, cap, now)
@@ -89,9 +95,6 @@ def render_log_comment(state: dict, mode: str, cap: int, now: datetime) -> str:
         # Second attempts lose their notes and diffs (only shown to the agent), never their state.
         for p in state["problems"].values():
             p.pop("previous", None)
-            for s in (p.get("shadow") or {}).values():  # the daily events keep the gist
-                s.pop("objections", None)
-                s.pop("disagreement", None)
             if p.get("attempt", {}).get("diff"):
                 p["attempt"]["diff"] = p["attempt"]["diff"][-1_000:]
         body = _render_log_comment(state, mode, cap, now)

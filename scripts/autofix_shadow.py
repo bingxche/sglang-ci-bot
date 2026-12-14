@@ -40,7 +40,8 @@ MAX_OBJECTIONS = 3
 
 log = logging.getLogger("autofix")
 
-_PY_PATH_RE = re.compile(r"[\w./-]*[\w-]+/[\w./-]*\.py\b")
+# One character class, so the scan is linear even on a long base64 line; paths are picked after.
+_TOKEN_RE = re.compile(r"[\w./-]+")
 _FRAME_RE = re.compile(r'File "([^"]+\.py)", line (\d+)')
 _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? ", re.MULTILINE)
 _DIFF_FILE_RE = re.compile(r"^diff --git a/(\S+) b/", re.MULTILINE)
@@ -74,15 +75,18 @@ def ask(messages: list[dict], timeout: int = SHADOW_TIMEOUT_SECS) -> tuple[str, 
         for line in r.iter_lines():
             if time.monotonic() > deadline:
                 raise TimeoutError(f"no answer in {timeout} s")
-            if not line.startswith(b"data:"):
+            if not line.startswith(b"data:") or line[5:].strip() == b"[DONE]":
                 continue
             ev = json.loads(line[5:])
             if ev.get("type") == "response.output_text.delta":
                 parts.append(ev["delta"])
             elif ev.get("type") in ("response.completed", "response.failed", "response.incomplete"):
                 resp = ev["response"]
+                break
             elif ev.get("type") == "error":
                 raise RuntimeError(f"gateway error: {json.dumps(ev)[:300]}")
+    if resp.get("model", spec.model).lower() != spec.model.lower():  # pinned: never another model
+        raise RuntimeError(f"answered by {resp.get('model')}, not {spec.model}")
     if resp.get("status") != "completed":
         raise RuntimeError(f"response {resp.get('status')}: "
                            f"{json.dumps(resp.get('error') or resp.get('incomplete_details'))[:300]}")
@@ -102,21 +106,32 @@ def parse_block(text: str, name: str) -> dict:
 def resolve(wt: Path, path: str) -> str:
     """*path* as a log prints it (``/sglang-checkout/python/sglang/x.py``, ``site-packages/sglang/x.py``)
     made relative to the worktree, or ""."""
-    parts = path.strip("/").split("/")
+    parts = [p for p in path.split("/") if p]
+    if ".." in parts:
+        return ""
     for i in range(len(parts) - 1):
         rel = "/".join(parts[i:])
         for cand in (rel, f"python/{rel}"):
-            if (wt / cand).is_file():
+            if inside(wt, cand):
                 return cand
     return ""
+
+
+def inside(wt: Path, rel: str) -> bool:
+    """*rel* is a file of the checkout itself (not a symlink out of it)."""
+    try:
+        return (wt / rel).is_file() and (wt / rel).resolve().is_relative_to(wt.resolve())
+    except (OSError, ValueError):
+        return False
 
 
 def numbered(text: str, lines: list[int]) -> tuple[str, str]:
     """(what is shown, which lines): the whole file when short, else windows around *lines*."""
     rows = text.splitlines()
-    if len(text) <= MAX_SOURCE_FILE_CHARS or not lines:
+    fits = len(text) + 8 * len(rows) <= MAX_SOURCE_FILE_CHARS  # with the line numbers
+    if fits or not lines:
         keep = range(len(rows))
-        if len(text) > MAX_SOURCE_FILE_CHARS:
+        if not fits:
             keep = range(min(len(rows), MAX_SOURCE_FILE_CHARS // 80))
     else:
         keep = sorted({i for n in lines for i in range(max(0, n - 1 - SOURCE_WINDOW_LINES),
@@ -153,11 +168,12 @@ def evidence_sources(wt: Path, tests: list, texts: list[str]) -> tuple[dict[str,
             if rel:
                 counts[rel] += 1
                 lines.setdefault(rel, []).append(int(n))
-        for path in _PY_PATH_RE.findall(text):
-            rel = resolve(wt, path)
+        for token in _TOKEN_RE.findall(text):
+            path = token[:token.find(".py") + 3] if ".py" in token else ""
+            rel = resolve(wt, path) if "/" in path and len(path) < 300 else ""
             if rel:
                 counts[rel] += 1
-    order = list(dict.fromkeys([f for f, _ in tests if (wt / f).is_file()] + [p for p, _ in counts.most_common()]))
+    order = list(dict.fromkeys([f for f, _ in tests if inside(wt, f)] + [p for p, _ in counts.most_common()]))
     files = {p: (wt / p).read_text(errors="replace") for p in order[:MAX_SOURCE_FILES]}
     return files, lines
 
@@ -191,19 +207,21 @@ def render(template: str, **values: str) -> str:
 
 def compact(expect: dict, patch: dict, final: dict, claude: dict, secs: int, usage: dict) -> dict:
     """What the state keeps of a review (the full exchange is archived)."""
-    objections = final.get("objections") or patch.get("objections") or []
+    objections = final.get("objections", patch.get("objections")) or []
+    if not isinstance(objections, list):
+        objections = [objections]
     return {
         "model": AGENT_TASKS[SHADOW_TASK].model,
         "verdict": final.get("verdict") or patch.get("verdict"),
         "patch_verdict": patch.get("verdict"),
         "claude": claude.get("verdict", ""),
-        "agrees": final.get("agrees_with_reviewer"),
+        "agrees": final.get("agrees_with_reviewer") if isinstance(final.get("agrees_with_reviewer"), bool) else None,
         "disagreement": str(final.get("disagreement") or "")[:300],
         "defect": str(expect.get("defect_location") or "")[:200],
         "objections": [(f"{o.get('claim', '')} — {o.get('evidence', '')}" if isinstance(o, dict) else str(o))[:250]
                        for o in objections[:MAX_OBJECTIONS]],
         "secs": secs,
-        "cost": round(sum(float(u.get("total_cost") or 0) for u in usage.values()), 2),
+        "cost": round(sum(float((u or {}).get("total_cost") or 0) for u in usage.values()), 2),
     }
 
 
@@ -213,7 +231,7 @@ def summary(shadow: dict) -> tuple[str, str]:
         return f"GPT shadow review: no verdict ({shadow['error'][:80]})", ""
     agree = {True: "agrees with", False: "disagrees with"}.get(shadow.get("agrees"), "did not compare with")
     event = f"GPT shadow review: {shadow.get('verdict')}, {agree} the Claude reviewer's {shadow.get('claude')}"
-    return event, shadow.get("disagreement") or "; ".join(shadow.get("objections") or [])
+    return event, str(shadow.get("disagreement") or "; ".join(map(str, shadow.get("objections") or [])))
 
 
 class ShadowReview:
@@ -237,16 +255,30 @@ class ShadowReview:
         self.stage1 = threading.Thread(target=self._stage, args=("expect", "autofix-shadow-expect"), daemon=True)
         self.results: dict[str, dict] = {}
         if not self.error:
-            self.stage1.start()
+            try:
+                self.stage1.start()
+            except RuntimeError as exc:  # no thread to spare: no review, the attempt goes on
+                self.error = f"stage expect: {exc}"
 
     def _stage(self, key: str, block: str) -> None:
         try:
             text, usage = ask(self.messages)
             self.messages.append({"role": "assistant", "content": text})
             self.usage[key] = usage
-            self.results[key] = parse_block(text, block)
+            result = parse_block(text, block)
+            if key != "expect" and result.get("verdict") not in ("PASS", "FAIL"):
+                raise ValueError(f"the {block} block has no PASS/FAIL verdict")
+            self.results[key] = result
         except Exception as exc:
-            self.error = self.error or f"stage {key}: {exc.__class__.__name__}: {exc}"
+            self.error = self.error or redact_secrets(f"stage {key}: {exc.__class__.__name__}: {exc}")
+
+    def _bounded(self, key: str, block: str) -> None:
+        """A stage with a wall-clock bound: a trickling stream cannot hold the attempt."""
+        t = threading.Thread(target=self._stage, args=(key, block), daemon=True)
+        t.start()
+        t.join(SHADOW_TIMEOUT_SECS)
+        if t.is_alive():
+            self.error = self.error or f"stage {key}: no answer in {SHADOW_TIMEOUT_SECS} s"
 
     def saw(self, diff: str, fix: dict, title: str, review: dict) -> None:
         """The patch the Claude reviewer just judged; the last one is the one reviewed."""
@@ -254,8 +286,8 @@ class ShadowReview:
 
     def finish(self) -> dict:
         """Stages 2 and 3 on the last patch seen; {} when the Claude reviewer saw none."""
-        if not self.seen:
-            return {}
+        if not self.seen:  # only a stage-1 failure is worth recording (a missing key, say)
+            return {"model": AGENT_TASKS[SHADOW_TASK].model, "error": self.error[:300]} if self.error else {}
         diff, fix, title, review = self.seen
         if self.stage1.is_alive():
             self.stage1.join(max(0, SHADOW_TIMEOUT_SECS - (time.monotonic() - self.t0)))
@@ -266,24 +298,28 @@ class ShadowReview:
                 files, lines = patch_sources(self.wt, self.base_sha, diff)
                 self.messages.append({"role": "user", "content": render(
                     "ci-autofix-shadow-patch", diff=diff, sources=source_section(files, lines))})
-                self._stage("patch", "autofix-shadow-patch")
+                self._bounded("patch", "autofix-shadow-patch")
                 if not self.error:
                     draft = f"# {title}\n\n" + "\n\n".join(f"## {k}\n\n{v}" for k, v in fix.get("pr", {}).items())
                     report = {k: v for k, v in fix.items() if k != "pr"}
                     self.messages.append({"role": "user", "content": render(
                         "ci-autofix-shadow-rationale", fix=json.dumps(report, indent=2), pr_draft=draft,
                         review=json.dumps(review, indent=2))})
-                    self._stage("final", "autofix-shadow-review")
+                    self._bounded("final", "autofix-shadow-review")
             except Exception as exc:
-                self.error = self.error or f"{exc.__class__.__name__}: {exc}"
+                self.error = self.error or redact_secrets(f"{exc.__class__.__name__}: {exc}")
         secs = round(time.monotonic() - self.t0)
         self._archive()
+        if not self.error:
+            try:
+                return compact(self.results["expect"], self.results["patch"], self.results["final"], review, secs,
+                               self.usage)
+            except Exception as exc:  # a block of an unexpected shape
+                self.error = f"verdict: {exc.__class__.__name__}: {exc}"
         if self.error:
             log.warning("%s: shadow review failed: %s", self.plan["id"], self.error)
             return {"model": AGENT_TASKS[SHADOW_TASK].model, "error": self.error[:300], "secs": secs,
                     "claude": review.get("verdict", "")}
-        return compact(self.results["expect"], self.results["patch"], self.results["final"], review, secs,
-                       self.usage)
 
     def _archive(self) -> None:
         root = os.environ.get("AGENT_ARCHIVE_DIR")
