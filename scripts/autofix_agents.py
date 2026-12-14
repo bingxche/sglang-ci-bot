@@ -231,8 +231,11 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
         if repo == REPO:  # the env sglang's AMD CI sets; sgl-amd-mono's runs come with the image
             context["ci-runtime-env.md"] = collect_ci_runtime_env(wt)
         for j in plan["jobs"][:3]:
-            text = "\n\n".join(segment_text(gh.job_log(j["job_id"]), f) for f, _ in plan["tests"]) or \
-                "\n".join(clean_log(gh.job_log(j["job_id"]))[-400:])
+            # Each file once, and only the segments found: two empty ones joined are "\n\n", which
+            # hid the log's tail from R641's agent (Dec 6).
+            raw = gh.job_log(j["job_id"])
+            text = "\n\n".join(filter(None, (segment_text(raw, f) for f in dict.fromkeys(f for f, _ in plan["tests"])))) \
+                or "\n".join(clean_log(raw)[-400:])
             context[f"logs/{j['job_id']}.txt"] = text[-60_000:]
         for j in plan["jobs"][:3]:  # server-side logs that only the run's artifacts hold
             name = parse_job_name(j["job_name"])
