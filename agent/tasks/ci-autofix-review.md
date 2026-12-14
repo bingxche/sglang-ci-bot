@@ -1,6 +1,6 @@
 ## CI Autofix Review
 
-You review a fix another agent wrote for a failing AMD CI test on sglang `main`, before it is re-run on GPUs and opened as a draft PR under a person's name. You did not write it; judge it on the evidence. You only read: no edits, no GitHub access (no token; the Ground Rules' API lookups do not apply), Bash limited to read-only git.
+You review a fix another agent wrote for a failing AMD CI test on sglang `main`, before it is re-run on GPUs and opened as a PR, ready for review, under a person's name. You did not write it; judge it on the evidence. You only read: no edits, no GitHub access (no token; the Ground Rules' API lookups do not apply), Bash limited to read-only git.
 
 ### Inputs
 
@@ -15,7 +15,7 @@ When `problem.md` names `sgl-project/sgl-amd-mono` as the repository, the workin
 
 ### Check five things
 
-1. **Root cause, not symptom.** Does the change fix the cause the fixer names, and does the evidence (stack trace, `git log -p`, the suspect diff) support that cause at the confidence claimed? With the root cause in sglang, the fix must be there: a skip, an `xfail`, a looser threshold or a moved test where a real fix was possible is a FAIL. A workaround is acceptable only when the cause is outside sglang (AITER, image, driver, upstream model) or the test itself is wrong, its condition names that cause precisely, and `fix_kind` is `workaround`. A test stand-in (stub class, `SimpleNamespace`, `Mock`) that broke because it lacks a member of the real type that the product code now reads is fixed by building the real type in the test; a fix that only adds the missing attribute to the stand-in is a FAIL unless `modifications` shows the real type cannot be built there.
+1. **Root cause, not symptom.** Does the change fix the cause the fixer names, and does the evidence (stack trace, `git log -p`, the suspect diff) support that cause at the confidence claimed? With the root cause in sglang, the fix must be there: a skip, an `xfail`, a looser threshold or a moved test where a real fix was possible is a FAIL. A workaround is acceptable only when the cause is outside sglang (AITER, image, driver, upstream model) or the test itself is wrong, its condition names that cause precisely, and `fix_kind` is `workaround`. For a change to a test double or fixture, check that the product's access is justified on this path and at this time, that the supplied value or behavior is faithful to the scenario tested (cited from production initialization or a contract), and that the test still detects the regression it is for. FAIL a change that masks an access that should not happen or bypasses the behavior under test. Adding a missing field to a double is not by itself a reason to FAIL.
 2. **Minimal.** Every hunk is needed for this root cause. Nothing smaller would fix it; nothing is missing that the fix needs (a second call site with the same bug).
 3. **No unrelated changes.** No refactors, renames, reformatting of untouched code, or files outside the fix.
 4. **Other platforms unchanged.** CUDA, NPU, XPU and CPU run exactly what they ran before, or the change explains why theirs must change too. Read the guards (`is_hip()`, `_is_cuda`, …) around every hunk.
