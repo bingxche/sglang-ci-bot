@@ -2148,6 +2148,27 @@ class ArtifactTest(unittest.TestCase):
         gh.log_artifacts.assert_called_once_with(42, "rocm720", prefer="stage-b-test-1-gpu-small-amd")
         self.assertEqual(seen["artifacts/42/diffusion-failures/worker.log"], "hipErrorCapturedEvent")
 
+    def test_a_log_without_the_tests_segments_gives_its_tail(self):
+        # R641 (Dec 6): two tests of a file the log has no segment for gave the agent "\n\n".
+        plan = {**AttemptTest.PLAN, "tests": [["test/x/test_vla.py", "test_http[base]"], ["test/x/test_vla.py", "test_http[robotwin]"]],
+                "jobs": [{"job_id": 7, "job_name": SMALL, "run_url": "https://github.com/sgl-project/sglang/actions/runs/42",
+                          "workflow": "pr-test-amd.yml", "sha": "s", "labels": [], "tests": []}]}
+        gh = mock.Mock()
+        gh.job_log.return_value = "2026-12-06T13:00:00.0000000Z E   AssertionError: assert 5 == 10\n"
+        gh.log_artifacts.return_value = {}
+        seen = {}
+
+        def fix_agent(wt, plan, attempt, base, context, feedback=""):
+            seen.update(context)
+            return {"status": "no-fix", "reason": "x"}
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
+                af_agents, git=mock.Mock(return_value="base\n"), create_agent_worktree=mock.Mock(return_value=Path(tmp)),
+                remove_agent_worktree=mock.Mock(), collect_ci_runtime_env=mock.Mock(return_value=""),
+                run_fix_agent=fix_agent, ShadowReview=mock.Mock()):
+            af_agents.start_attempt(plan, 1, gh, "base")
+        self.assertIn("assert 5 == 10", seen["logs/7.txt"])
+
 
 class PushGuardTest(unittest.TestCase):
     def test_push_refuses_a_token_of_another_account(self):
