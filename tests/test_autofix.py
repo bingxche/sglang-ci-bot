@@ -1469,7 +1469,10 @@ class AttemptTest(unittest.TestCase):
 
     def attempt(self, reviews):
         review = mock.Mock(side_effect=reviews)
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
+        self.shadow = mock.Mock()
+        self.shadow.return_value.finish.return_value = {"verdict": "FAIL", "claude": "PASS", "agrees": False}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(af_agents, "ShadowReview", self.shadow), \
+                mock.patch.multiple(
                 af_agents, git=mock.Mock(return_value="base\n"), create_agent_worktree=mock.Mock(return_value=Path(tmp)),
                 remove_agent_worktree=mock.Mock(), collect_ci_runtime_env=mock.Mock(return_value=""),
                 run_fix_agent=mock.Mock(return_value=fix_report()), staged_diff=mock.Mock(return_value=self.DIFF),
@@ -1487,6 +1490,9 @@ class AttemptTest(unittest.TestCase):
         self.assertEqual(result.record["checks"]["review"], "PASS")
         self.assertTrue(result.record["branch"].startswith("bingxche/autofix-r386-"))
         self.assertNotIn("Co-Authored-By", result.record["message"])  # commits carry no AI attribution
+        # The GPT shadow review judges the last reviewed patch; its FAIL does not stop the fix.
+        self.assertEqual(self.shadow.return_value.saw.call_args.args[3]["verdict"], "PASS")
+        self.assertEqual(result.shadow["verdict"], "FAIL")
 
     def test_two_failed_reviews_end_the_attempt_before_any_push(self):
         fail = {"verdict": "FAIL", "reasons": ["root cause not shown"]}
@@ -2015,7 +2021,7 @@ class ArtifactTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
                 af_agents, git=mock.Mock(return_value="base\n"), create_agent_worktree=mock.Mock(return_value=Path(tmp)),
                 remove_agent_worktree=mock.Mock(), collect_ci_runtime_env=mock.Mock(return_value=""),
-                run_fix_agent=fix_agent):
+                run_fix_agent=fix_agent, ShadowReview=mock.Mock()):
             af_agents.start_attempt(plan, 1, gh, "base")
         gh.log_artifacts.assert_called_once_with(42, "rocm720", prefer="stage-b-test-1-gpu-small-amd")
         self.assertEqual(seen["artifacts/42/diffusion-failures/worker.log"], "hipErrorCapturedEvent")
@@ -2268,7 +2274,8 @@ class MonoTest(unittest.TestCase):
             with mock.patch.multiple(
                     af_agents, git=mock.Mock(return_value="base\n"), create_agent_worktree=created,
                     remove_agent_worktree=mock.Mock(), collect_ci_runtime_env=mock.Mock(side_effect=AssertionError),
-                    attach_sglang=attached, run_fix_agent=mock.Mock(return_value={"status": "no-fix", "reason": "x"})):
+                    attach_sglang=attached, run_fix_agent=mock.Mock(return_value={"status": "no-fix", "reason": "x"}),
+                    ShadowReview=mock.Mock()):
                 result = af_agents.start_attempt(plan, 1, mock.Mock(), "origin/main")
         self.assertEqual(result.status, "no-fix")
         self.assertEqual(created.call_args.kwargs["source"], utils.source_repo_path(MONO))

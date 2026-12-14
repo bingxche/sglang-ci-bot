@@ -1593,6 +1593,8 @@ AUTOFIX_REVIEW_TOOLS = (
 )
 # Fixed by the user (2026-11-09) for both autofix tasks: never overridden, never downgraded.
 AUTOFIX_MODEL = "Claude-Opus-5.5[1m]"
+# A second model family for the autofix shadow review (user's decision, 2026-12-14).
+AUTOFIX_SHADOW_MODEL = "gpt-6.3-astra"
 
 # Every agent task, keyed by the prompt's ``Task:`` line. All use the runner's
 # default model (ANTHROPIC_MODEL); give one its own with ``model=`` here, or
@@ -1613,6 +1615,12 @@ AGENT_TASKS: dict[str, AgentTask] = {
     "CI Autofix Review": AgentTask(
         "ci-autofix-review.md", model=AUTOFIX_MODEL, effort="max", pinned=True,
         tools=AUTOFIX_REVIEW_TOOLS, github_token=False,
+    ),
+    # API mode only, through the gateway's Responses API (scripts/autofix_shadow.py): no
+    # tools, no checkout; the stage messages are agent/api-prompts.md's ci-autofix-shadow-*.
+    "CI Autofix Shadow Review": AgentTask(
+        "ci-autofix-shadow-review.md", model=AUTOFIX_SHADOW_MODEL, effort="max", pinned=True,
+        github_token=False,
     ),
 }
 
