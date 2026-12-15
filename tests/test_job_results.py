@@ -69,6 +69,46 @@ class TestSuiteLogs(unittest.TestCase):
         self.assertEqual(res.failures, [])
         self.assertEqual(res.passed_on_retry, ["test/registered/unit/test_y.py"])
 
+    def test_a_retry_that_passes_outweighs_the_first_verdict(self):
+        res = parse_job_log(log(
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/unit/test_y.py",
+            "FAIL: test_b (__main__.TestY.test_b)", "FAILED (failures=1)", "End (0/1):",
+            "✗ FAILED: /sglang-checkout/test/registered/unit/test_y.py returned exit code 1",
+            "[CI Retry] Attempt 2/2 for /sglang-checkout/test/registered/unit/test_y.py",
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/unit/test_y.py", "OK", "End (0/1):",
+            "Test Summary: 1/1 passed"))
+        self.assertEqual(res.failures, [])
+        self.assertEqual(res.passed_on_retry, ["test/registered/unit/test_y.py"])
+
+    def test_a_file_killed_mid_run_is_blamed(self):
+        res = parse_job_log(log(
+            "Begin (0/2):", "python3 /sglang-checkout/test/registered/unit/test_ok.py", "OK", "End (0/2):",
+            "Begin (1/2):", "python3 /sglang-checkout/test/registered/unit/test_hang.py",
+            "registered/unit/test_hang.py::TestX::test_y ",
+            "##[error]The action 'Run test' has timed out after 60 minutes."))
+        self.assertEqual(found(res), {("test/registered/unit/test_hang.py", "TestX.test_y", "")})
+        self.assertIn("timed out after 60 minutes", res.failures[0].error)
+
+    def test_each_unittest_failure_keeps_its_own_error(self):
+        res = parse_job_log(log(
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/unit/test_x.py",
+            "======================================================================",
+            "FAIL: test_a (__main__.TestX.test_a)", "AssertionError: A",
+            "======================================================================",
+            "ERROR: test_b (__main__.TestX.test_b)", "RuntimeError: B",
+            "----------------------------------------------------------------------",
+            "FAILED (failures=1, errors=1)", "End (0/1):",
+            "✗ FAILED: /sglang-checkout/test/registered/unit/test_x.py returned exit code 1"))
+        self.assertEqual({f.name: f.error for f in res.failures},
+                         {"TestX.test_a": "AssertionError: A", "TestX.test_b": "RuntimeError: B"})
+
+    def test_failures_named_before_a_cancel_count(self):
+        res = parse_job_log(log(
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/unit/test_x.py",
+            "FAILED registered/unit/test_x.py::test_a - AssertionError: no",
+            "##[error]The operation was canceled."))
+        self.assertEqual(found(res), {("test/registered/unit/test_x.py", "test_a", "")})
+
     def test_a_file_that_failed_with_no_test_named(self):
         res = parse_job_log(log(
             "Begin (0/1):", "python3 /sglang-checkout/test/registered/unit/test_z.py",
@@ -120,6 +160,42 @@ class TestPytestLogs(unittest.TestCase):
         self.assertEqual(found(res), {("sglang/multimodal_gen/test/server/test_server_2_gpu.py", "TestTwoGpu.test_gen[b]", "")})
         self.assertIn("code 134", res.failures[0].error)
 
+    def test_a_status_on_a_later_line_counts(self):
+        res = parse_job_log(log(
+            "test/unit/test_a.py::test_x ", "server log line", "PASSED",
+            "test/unit/test_a.py::test_z ", "more output", "FAILED",
+            "===== 1 failed, 1 passed in 9.0s =====",
+            "##[error]Process completed with exit code 137."))
+        self.assertEqual({(f, n) for f, n, _ in found(res)}, {("test/unit/test_a.py", "test_z")})
+
+    def test_a_job_timeout_blames_the_running_test(self):
+        res = parse_job_log(log(
+            "test/unit/test_a.py::test_x PASSED", "test/unit/test_a.py::test_slow ",
+            "##[error]The job running on runner r1 has exceeded the maximum execution time of 90 minutes."))
+        self.assertEqual({(f, n) for f, n, _ in found(res)}, {("test/unit/test_a.py", "test_slow")})
+
+    def test_a_normal_exit_code_blames_nothing_extra(self):
+        res = parse_job_log(log("test/unit/test_a.py::test_x ", "##[error]Process completed with exit code 1."))
+        self.assertEqual(res.failures, [])
+
+    def test_unittest_and_pytest_failures_are_both_kept(self):
+        res = parse_job_log(log(
+            "FAILED test/unit/test_a.py::test_x", "===== 1 failed in 1.0s =====",
+            "FAIL: test_b (__main__.TestB.test_b)", "FAILED (failures=1)"))
+        self.assertEqual({(f, n) for f, n, _ in found(res)}, {("test/unit/test_a.py", "test_x"), ("", "TestB.test_b")})
+
+    def test_a_subtest_failure_is_cleared_by_a_later_session(self):
+        res = parse_job_log(log(
+            "test/unit/test_a.py::TestA::test_x SUBFAILED(n=1) ", "===== 1 failed in 1.0s =====",
+            "test/unit/test_a.py::TestA::test_x PASSED", "===== 1 passed in 1.0s ====="))
+        self.assertEqual(res.failures, [])
+
+    def test_a_later_step_timeout_blames_no_finished_test(self):
+        res = parse_job_log(log(
+            "test/unit/test_a.py::test_a PASSED", "===== 1 passed in 1.0s =====",
+            "##[error]The action 'Upload artifacts' has timed out after 30 minutes."))
+        self.assertEqual(res.failures, [])
+
     def test_a_hang_is_added_to_other_failures(self):
         res = parse_job_log(log(
             "FAILED sglang/multimodal_gen/test/unit/test_a.py::test_x - AssertionError: no",
@@ -153,6 +229,12 @@ class TestOtherHarnesses(unittest.TestCase):
             "Test Summary: 17/18 passed"))
         self.assertEqual(found(res), {("tests/e2e/megatron/test_q/test_tp4.py", "", "")})
         self.assertEqual(res.extraction, "complete")
+
+    def test_miles_summary_counts_failed_files(self):
+        res = parse_job_log(log(
+            "FAILED: tests/e2e/megatron/test_q/test_tp4.py returned exit code 1",
+            "Test Summary: 16/18 passed"))
+        self.assertEqual((res.extraction, res.missing), ("partial", 1))
 
     def test_mono_steps_keep_the_image_baked_release_apart(self):
         res = parse_job_log(log(

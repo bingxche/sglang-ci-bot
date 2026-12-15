@@ -5,36 +5,38 @@ failing test is known from its log and never from an agent's prose.
 The log formats are the ones ``autofix_ci`` already reads: run_suite's per-file segments
 (``Begin (i/n):`` … ``✗ FAILED: <file>``, ``Test Summary: P/T passed``), pytest (verbose lines,
 the short summary, the final counts line), unittest (``FAIL: test_x (mod.TestX.test_x)``,
-``FAILED (failures=2)``), and sgl-amd-mono's ``[mono-ci]`` steps, of which only the steps that
-ran the tested commit count (``tested_lines()``).
+``FAILED (failures=2)``), and sgl-amd-mono's ``[mono-ci]`` steps, each read on its own.
 """
 
 import re
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
 
 from autofix_ci import _MONO_STEP_RE, MONO_TESTED_CWD, clean_log, file_segments, same_file
 
-# pytest: a verbose line (status last, or first under xdist), or a short-summary line.
-# A verbose status counts only at the end of its line: a test's own output can follow its id
-# on the same line (``…::test[True] ERROR:sglang.scheduler:…`` is a log line, not a result).
-_PY_VERBOSE_RE = re.compile(r"^(\S+\.py)::(\S+) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)(?:\s+\[\s*\d+%\])?$")
+_STATUS = r"(PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)"
+# pytest -v: "path::test STATUS [ 12%]". The status counts only at the end of its line: a test's
+# own output can follow its id on the same line (``…::test[True] ERROR:sglang.scheduler:…`` is a
+# log line); with output in between, the status comes alone on a later line.
+_PY_VERBOSE_RE = re.compile(rf"^(\S+\.py)::(\S+) {_STATUS}(?:\s+\[\s*\d+%\])?$")
 _PY_STARTED_RE = re.compile(r"^(\S+\.py)::(\S+)")
-_STEP_END_RE = re.compile(r"^##\[error\](?:The action '(.+)' has timed out after (\d+) minutes"
-                          r"|Process completed with exit code (1[2-9]\d|[2-9]\d\d))")
+_PY_LATE_STATUS_RE = re.compile(rf"^{_STATUS}(?:\s+\[\s*\d+%\])?$")
 _PY_XDIST_RE = re.compile(r"^\[gw\d+\] (?:\[\s*\d+%\] )?(PASSED|FAILED|ERROR|SKIPPED) (\S+\.py)::(\S+)")
 _PY_SUMMARY_RE = re.compile(r"^(FAILED|ERROR) (\S+\.py)::(\S+?)(?: - (.*))?$")
 _PY_SUBFAILED_RE = re.compile(r"(\S+\.py)::(\S+?) SUBFAILED\b|^SUBFAILED\S* (\S+\.py)::(\S+)")
 # pytest's last line: "==== 4 failed, 89 passed, 104 skipped, 2 errors in 12.86s ===="
 _PY_COUNTS_RE = re.compile(r"^=+ (.*\b(?:passed|failed|error|errors|skipped|deselected)\b.*) in [\d.]+s\b.*=+$")
-# unittest
 _UT_FAIL_RE = re.compile(r"^(FAIL|ERROR): (\w+) \(([\w.]+)\)")
 _UT_COUNTS_RE = re.compile(r"^FAILED \((.*)\)$")
-# run_suite
-_SUITE_VERDICT_RE = re.compile(r"^✗ (FAILED|TIMEOUT): (\S+\.py)\b")
-# A file verdict outside run_suite's segments: Miles' runner prints it without the mark.
+# A file verdict: run_suite's "✗ FAILED: <file> returned exit code 1"; Miles' runner prints it
+# without the mark.
 _FILE_VERDICT_RE = re.compile(r"^(?:✗ )?(FAILED|TIMEOUT): (\S+\.py)\b")
 _SUITE_SUMMARY_RE = re.compile(r"^Test Summary: (\d+)/(\d+) passed")
+# How a step or job ends when it is killed: a step timeout, the job's timeout, a cancel, or a
+# process killed by a signal (exit code 128 + signal: 134 abort, 137 kill, 139 segfault).
+_END_RE = re.compile(r"^##\[error\](?:The action '(?P<step>.+)' has timed out after (?P<min>\d+) minutes"
+                     r"|The job running on runner .* has exceeded the maximum execution time of (?P<jmin>\d+) minutes"
+                     r"|(?P<cancel>The operation was canceled)"
+                     r"|Process completed with exit code (?P<code>\d+))\.?$")
 _EXC_RE = re.compile(r"^(?:E\s+)?((?:[\w]+\.)*\w*(?:Error|Exception|Exit|Interrupt|Failure|Timeout)\b:?.*)$")
 _COMMIT_AFTER = "git log -1 --format=%H"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -43,11 +45,11 @@ _IMAGE_RE = re.compile(r"(?:Found available image:?|Downloaded newer image for|I
 
 @dataclass
 class TestFailure:
-    file: str          # repo path: test/registered/x/test_y.py
+    file: str          # repo path: test/registered/x/test_y.py ("" when unittest names no file)
     name: str          # "TestX.test_y[p]", "test_y[p]", or "" when only the file is known
     error: str = ""    # the error line the log gives it
     retried: bool = False  # it ran more than once in this job and failed the last time
-    # "" for the code under test; else where else it failed, e.g. sgl-amd-mono's
+    # "" for the code under test; else the sgl-amd-mono step that ran other code, e.g.
     # "image-baked-mono-unit-tests" (the mono release in the image, not the tested commit)
     context: str = ""
 
@@ -55,14 +57,14 @@ class TestFailure:
 @dataclass
 class JobResult:
     failures: list[TestFailure] = field(default_factory=list)
-    # Tests that failed and then passed on a retry in this job: a flake signal, not a failure.
+    # Files that failed and then passed on a retry in this job: a flake signal, not a failure.
     passed_on_retry: list[str] = field(default_factory=list)
     # complete: every failure the harness counted is named; partial: the counts say more failed
     # than were named; none: the log names no test result at all (a job-level failure, or a
     # harness this parser does not know).
     extraction: str = "none"
     missing: int = 0   # failures the harness counted that no line names
-    commit: str = ""   # the commit actions/checkout checked out
+    commit: str = ""   # the commit actions/checkout checked out first
     image: str = ""
 
     def to_dict(self) -> dict:
@@ -93,64 +95,115 @@ def _count(text: str, words: tuple[str, ...]) -> int:
 
 
 def _first_error(lines: list[str]) -> str:
-    """The error a failed segment ends on: its last exception line, else its run_suite verdict."""
+    """The error a failed segment ends on: its last exception line, else its verdict."""
     exc = [m.group(1) for line in lines if (m := _EXC_RE.match(line.strip()))
            and not line.strip().startswith(("Traceback", "During handling"))]
     if exc:
         return exc[-1]
-    verdict = [line.strip() for line in lines if _SUITE_VERDICT_RE.match(line.strip())]
+    verdict = [line.strip() for line in lines if _FILE_VERDICT_RE.match(line.strip())]
     return verdict[-1] if verdict else ""
 
 
-def _pytest_results(lines: list[str]) -> tuple[dict[tuple[str, str], str], dict[tuple[str, str], str], int]:
-    """(last status per test, error per failed test, failures pytest counted but no line names).
+@dataclass
+class _Pytest:
+    status: dict = field(default_factory=dict)   # (file, name) -> last status
+    errors: dict = field(default_factory=dict)   # (file, name) -> short-summary message
+    missing: int = 0                             # failures counted but not named
+    last_started: tuple | None = None            # the last test id pytest printed
+    open: bool = False                           # that test's session never printed its counts line
+
+
+def _pytest_results(lines: list[str]) -> _Pytest:
+    """Every test result pytest printed in *lines*.
 
     Each pytest session ends on its counts line; a session's failures are checked against its
-    own count, so a suite that pytest runs several times (multimodal's retries) is not counted
-    several times. A subtest failure sticks: the test's own line can still say PASSED after it.
+    own count, so a suite that runs several times (multimodal's retries) is not counted several
+    times. A subtest failure sticks: the test's own line can still say PASSED after it.
     """
-    status: dict[tuple[str, str], str] = {}
-    errors: dict[tuple[str, str], str] = {}
+    out = _Pytest()
     subfailed: set[tuple[str, str]] = set()
     session: set[tuple[str, str]] = set()
-    missing = 0
+    pending = None
+
+    def record(key, word):
+        out.status[key] = word
+        if word in ("FAILED", "ERROR"):
+            session.add(key)
+
     for raw in lines:
         line = raw.strip()
-        key = word = None
         if m := _PY_XDIST_RE.match(line):
-            key, word = (repo_path(m.group(2)), test_name(m.group(3))), m.group(1)
+            record((repo_path(m.group(2)), test_name(m.group(3))), m.group(1))
+            pending = None
         elif m := _PY_SUMMARY_RE.match(line):
-            key, word = (repo_path(m.group(2)), test_name(m.group(3))), m.group(1)
+            key = (repo_path(m.group(2)), test_name(m.group(3)))
+            record(key, m.group(1))
             if m.group(4):
-                errors[key] = m.group(4)
+                out.errors[key] = m.group(4)
+            pending = None
         elif m := _PY_VERBOSE_RE.match(line):
-            key, word = (repo_path(m.group(1)), test_name(m.group(2))), m.group(3)
-        if key:
-            status[key] = word
-            if word in ("FAILED", "ERROR"):
+            out.last_started = key = (repo_path(m.group(1)), test_name(m.group(2)))
+            out.open = True
+            record(key, m.group(3))
+            pending = None
+        elif m := _PY_STARTED_RE.match(line):
+            out.last_started = pending = (repo_path(m.group(1)), test_name(m.group(2)))
+            out.open = True
+        elif pending and (m := _PY_LATE_STATUS_RE.match(line)):
+            record(pending, m.group(1))
+            pending = None
+        if "SUBFAILED" in line:
+            m = _PY_SUBFAILED_RE.search(line)
+            key = (repo_path(m.group(1) or m.group(3)), test_name(m.group(2) or m.group(4))) if m else pending
+            if key:
+                subfailed.add(key)
                 session.add(key)
-        if "SUBFAILED" in line and (m := _PY_SUBFAILED_RE.search(line)):
-            f, n = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
-            subfailed.add((repo_path(f), test_name(n)))
-            session.add((repo_path(f), test_name(n)))
         if m := _PY_COUNTS_RE.match(line):
-            missing += max(0, _count(m.group(1), ("failed", "error", "errors")) - len(session))
-            session = set()
+            out.missing += max(0, _count(m.group(1), ("failed", "error", "errors")) - len(session))
+            for key in subfailed:  # within its session: a later session's pass can clear it
+                out.status[key] = "FAILED"
+            session, subfailed, out.open = set(), set(), False
     for key in subfailed:
-        status[key] = "FAILED"
-    return status, errors, missing
+        out.status[key] = "FAILED"
+    return out
 
 
-def _unittest_failures(lines: list[str]) -> tuple[list[str], int]:
-    """(failed test names, failures unittest counted) in one file's segment."""
-    names, counted = [], 0
+def _unittest_failures(lines: list[str]) -> tuple[list[str], int, dict[str, str]]:
+    """(failed test names, failures unittest counted, the error of each) in *lines*. A failure's
+    error is the last exception line of its own block, which runs to the next separator."""
+    names, counted, errors = [], 0, {}
+    current = None
     for raw in lines:
         line = raw.strip()
         if m := _UT_FAIL_RE.match(line):
-            names.append(_unittest_name(m.group(2), m.group(3)))
+            current = _unittest_name(m.group(2), m.group(3))
+            names.append(current)
         elif m := _UT_COUNTS_RE.match(line):
             counted += sum(int(n) for n in re.findall(r"(?:failures|errors|unexpected successes)=(\d+)", m.group(1)))
-    return list(dict.fromkeys(names)), counted
+            current = None
+        elif current and line.startswith(("=" * 20, "-" * 20)) and errors.get(current):
+            current = None
+        elif current and (m := _EXC_RE.match(line)) and not line.startswith(("Traceback", "During handling")):
+            errors[current] = m.group(1)
+    return list(dict.fromkeys(names)), counted, errors
+
+
+def _killed(lines: list[str]) -> str:
+    """How the step or job was killed, from its last end line, or "" when it was not."""
+    for line in reversed(lines):
+        m = _END_RE.match(line.strip())
+        if not m:
+            continue
+        if m.group("step"):
+            return f"step '{m.group('step')}' timed out after {m.group('min')} minutes"
+        if m.group("jmin"):
+            return f"the job timed out after {m.group('jmin')} minutes"
+        if m.group("cancel"):
+            return "the job was cancelled"
+        if int(m.group("code")) > 128:
+            return f"the process was killed (exit code {m.group('code')})"
+        return ""
+    return ""
 
 
 def parse_job_log(raw_log: str) -> JobResult:
@@ -168,6 +221,8 @@ def parse_job_log(raw_log: str) -> JobResult:
     seen = set()
     result.failures = [t for t in result.failures if (t.name or (t.file, t.context) not in named)
                        and not ((k := (t.file, t.name, t.context)) in seen or seen.add(k))]
+    if result.failures or result.missing:
+        result.extraction = "partial" if result.missing else "complete"
     return result
 
 
@@ -175,45 +230,46 @@ def _read_suite(lines: list[str], segments, result: JobResult) -> None:
     by_file: dict[str, list] = {}
     for seg in segments:
         by_file.setdefault(repo_path(seg.file), []).append(seg)
-    verdicts = {repo_path(m.group(2)) for line in lines if (m := _FILE_VERDICT_RE.match(line.strip()))}
     summary = next((m for line in lines if (m := _SUITE_SUMMARY_RE.match(line.strip()))), None)
+    killed = _killed(lines)
     failed_files = 0
-    named_any = False
     for f, segs in by_file.items():
         last = segs[-1]
-        failed = _segment_failed(last.lines) if f not in verdicts else True
-        if f in verdicts and len(segs) > 1 and _segment_failed(last.lines) is False:
-            failed = True  # the verdict line outweighs a segment we cannot read
+        # The last attempt decides; its verdict line falls inside its segment (after "End").
+        failed = _segment_failed(last.lines)
+        py = _pytest_results(last.lines)
+        if failed is None and (killed and last is segments[-1]
+                               or any(st in ("FAILED", "ERROR") for st in py.status.values())):
+            failed = True  # killed while this file ran, or cut off after naming failures
         if not failed:
             if len(segs) > 1 and any(_segment_failed(s.lines) for s in segs[:-1]):
                 result.passed_on_retry.append(f)
             continue
         failed_files += 1
-        status, errors, py_missing = _pytest_results(last.lines)
-        names = [n for (pf, n), st in status.items() if st in ("FAILED", "ERROR") and same_file(pf, f)]
-        ut_names, ut_counted = _unittest_failures(last.lines)
+        names = [n for (pf, n), st in py.status.items() if st in ("FAILED", "ERROR") and same_file(pf, f)]
+        ut_names, ut_counted, ut_errors = _unittest_failures(last.lines)
         names = list(dict.fromkeys(names + ut_names))
-        file_error = _first_error(last.lines)
-        if names:
-            named_any = True
-            for n in names:
-                err = next((e for (pf, pn), e in errors.items() if pn == n and same_file(pf, f)), file_error)
-                result.failures.append(TestFailure(f, n, err, retried=len(segs) > 1))
-            result.missing += max(py_missing, max(0, ut_counted - len(ut_names)))
-        else:
+        if failed is True and not _segment_failed(last.lines) and py.last_started and same_file(py.last_started[0], f) \
+                and py.last_started not in py.status:
+            names.append(py.last_started[1])  # the test that was running when it was killed
+        file_error = _first_error(last.lines) or killed
+        for n in names:
+            err = next((e for (pf, pn), e in py.errors.items() if pn == n and same_file(pf, f)),
+                       ut_errors.get(n, file_error))
+            result.failures.append(TestFailure(f, n, err, retried=len(segs) > 1))
+        if not names:
             # A file that failed with no test named (a timeout, a crash, an import error at
             # collection): the file is the failing test.
             result.failures.append(TestFailure(f, "", file_error, retried=len(segs) > 1))
-    for f in verdicts - set(by_file):
-        # A verdict for a file whose segment names no file (the runner printed it differently).
-        failed_files += 1
-        result.failures.append(TestFailure(f, "", next(
-            line.strip() for line in lines if (m := _FILE_VERDICT_RE.match(line.strip())) and repo_path(m.group(2)) == f)))
+        result.missing += py.missing + max(0, ut_counted - len(ut_names))
+    # A verdict for a file whose segments name no file (a runner that prints it differently).
+    for line in lines:
+        m = _FILE_VERDICT_RE.match(line.strip())
+        if m and repo_path(m.group(2)) not in by_file and not any(t.file == repo_path(m.group(2)) for t in result.failures):
+            failed_files += 1
+            result.failures.append(TestFailure(repo_path(m.group(2)), "", line.strip()))
     if summary:
-        expected = int(summary.group(2)) - int(summary.group(1))
-        result.missing += max(0, expected - failed_files)
-    if failed_files or named_any:
-        result.extraction = "partial" if result.missing else "complete"
+        result.missing += max(0, int(summary.group(2)) - int(summary.group(1)) - failed_files)
 
 
 def _segment_failed(seg_lines: list[str]) -> bool | None:
@@ -231,57 +287,41 @@ def _segment_failed(seg_lines: list[str]) -> bool | None:
 def _read_plain(lines: list[str], result: JobResult, context: str = "") -> None:
     """A log with no run_suite segments: pytest run directly (sgl-amd-mono, Miles), unittest, or a
     runner that prints only file verdicts (Miles' ``FAILED: tests/e2e/x.py returned exit code 1``)."""
-    status, errors, py_missing = _pytest_results(lines)
+    py = _pytest_results(lines)
     # A test file with no directory is one a test wrote and ran itself (pytester), not the repo's.
-    failed = [(f, n) for (f, n), st in status.items() if st in ("FAILED", "ERROR") and "/" in f and "pytest-of-" not in f]
-    found = [TestFailure(f, n, errors.get((f, n), ""), context=context) for f, n in failed]
-    ut_names, ut_counted = _unittest_failures(lines)
-    if ut_names and not failed:
-        # unittest gives no file; the test is only known by its class and name.
-        found += [TestFailure("", n, "", context=context) for n in ut_names]
-    missing = py_missing + max(0, ut_counted - len(ut_names))
+    failed = [(f, n) for (f, n), st in py.status.items() if st in ("FAILED", "ERROR") and "/" in f and "pytest-of-" not in f]
+    found = [TestFailure(f, n, py.errors.get((f, n), ""), context=context) for f, n in failed]
+    ut_names, ut_counted, ut_errors = _unittest_failures(lines)
+    # unittest gives no file; the test is only known by its class and name.
+    found += [TestFailure("", n, ut_errors.get(n, ""), context=context) for n in ut_names
+              if not any(t.name == n or t.name.endswith("." + n.split(".")[-1]) for t in found)]
     for line in lines:
         m = _FILE_VERDICT_RE.match(line.strip())
         if m and not any(same_file(t.file, m.group(2)) for t in found if t.file):
             found.append(TestFailure(repo_path(m.group(2)), "", line.strip(), context=context))
-    died = _died_in(lines)
-    if died and not any(same_file(t.file, died.file) and (not t.name or t.name == died.name) for t in found):
-        found.append(TestFailure(died.file, died.name, died.error, context=context))
+    killed = _killed(lines)
+    last = py.last_started
+    if killed and last and "/" in last[0] and last not in py.status \
+            and not any(same_file(t.file, last[0]) and t.name in ("", last[1]) for t in found):
+        found.append(TestFailure(last[0], last[1], f"{killed} while this test ran", context=context))
+    elif killed and killed.startswith("step") and py.open and last and "/" in last[0] and not found:
+        # The step was killed after its last printed test finished: the next test, which the
+        # log never names, hung; its file is all the log can blame.
+        found.append(TestFailure(last[0], "", killed, context=context))
     result.failures += found
-    result.missing += missing
-    if found or missing:
-        result.extraction = "partial" if result.missing else "complete"
-
-
-def _died_in(lines: list[str]) -> "TestFailure | None":
-    """The test a step was running when it was killed (a step timeout) or the process died (a
-    non-zero exit with no result for the last test pytest started): pytest printed the test's
-    id and never its result. After a timeout whose last started test did finish, the file is
-    all the log can blame."""
-    end = next((m for line in reversed(lines) if (m := _STEP_END_RE.match(line.strip()))), None)
-    if not end:
-        return None
-    last = None
-    for line in lines:
-        s = line.strip()
-        if m := _PY_STARTED_RE.match(s):
-            last = (repo_path(m.group(1)), test_name(m.group(2)), bool(_PY_VERBOSE_RE.match(s)))
-    if not last or "/" not in last[0]:
-        return None
-    file, name, finished = last
-    if end.group(1):
-        why = f"step '{end.group(1)}' timed out after {end.group(2)} minutes"
-        return TestFailure(file, "" if finished else name, why)
-    if finished:
-        return None
-    return TestFailure(file, name, f"the process exited with code {end.group(3)} while this test ran")
+    result.missing += py.missing + max(0, ut_counted - len(ut_names))
+    # A runner's file summary (Miles prints run_suite's) counts failed files.
+    summary = next((m for line in lines if (m := _SUITE_SUMMARY_RE.match(line.strip()))), None)
+    if summary:
+        files = {t.file for t in found if t.file}
+        result.missing += max(0, int(summary.group(2)) - int(summary.group(1)) - len(files))
 
 
 def _read_mono(all_lines: list[str], result: JobResult) -> bool:
     """An sgl-amd-mono log: each ``[mono-ci]`` step read on its own. Steps that ran the tested
     commit (cwd ``/ci/pr``) give its failures; the others (the mono release baked into the image,
-    ``image-baked-*``) fail whatever the tested commit does, so their failures carry the step's
-    log name as ``context``. False for any other log."""
+    ``image-baked-*``; the PR's base branch) fail whatever the tested commit does, so their
+    failures carry the step's log name as ``context``. False for any other log."""
     steps: list[tuple[str, list[str]]] = []
     for line in all_lines:
         m = _MONO_STEP_RE.match(line.strip())
@@ -311,12 +351,3 @@ def _image(lines: list[str]) -> str:
         if m := _IMAGE_RE.search(line):
             return m.group(1).removeprefix("docker.io/")
     return ""
-
-
-def failure_key(repo: str, f: TestFailure) -> str:
-    """The ledger's incident key for a failed test: repo, test file and test name."""
-    return f"{repo}::{f.file}::{f.name}" if f.name else f"{repo}::{f.file}"
-
-
-def file_of(path: str) -> str:
-    return Path(path).name

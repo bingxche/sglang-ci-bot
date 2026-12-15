@@ -27,7 +27,8 @@ from pathlib import Path
 import requests
 
 from autofix_ci import classify_infra, parse_job_name
-from job_results import parse_job_log, repo_path
+from autofix_ci import same_file
+from job_results import parse_job_log
 from monitor_ci import MONITORED_WORKFLOWS, workflow_branch_filter, workflow_event_filter
 from utils import (
     GH_TIMEOUT,
@@ -49,12 +50,14 @@ FAILED = ("failure", "timed_out", "cancelled")
 KEEP_DAYS = 45
 # An error that says nothing about the cause does not join two tests into one problem.
 _GENERIC_ERROR_RE = re.compile(
-    r"^(?:AssertionError(?::\s*(?:assert (?:False|True|0|1)|None|))?|✗ .*|FAILED: .*|.*returned exit code \d+|step '.*' timed out.*|)$")
+    r"^(?:AssertionError(?::\s*(?:assert (?:False|True|0|1)|None|))?|✗ .*|FAILED: .*|.*returned exit code \d+"
+    r"|step '.*' timed out.*|the job (?:timed out|was cancelled).*|the process was killed.*|)$")
 # Jobs that only list other jobs' failures again (sgl-amd-mono's `report`): recorded, but their
 # failures are the source jobs' incidents, not their own.
 AGGREGATOR_JOBS = {"sgl-project/sgl-amd-mono/nightly-amd.yml": ("report",),
                    "sgl-project/sgl-amd-mono/pr-test-amd.yml": ("report",)}
-_VOLATILE_RE = re.compile(r"0x[0-9a-f]+|\b\d+(?:\.\d+)?\b|'[^']*'|\"[^\"]*\"")
+# Values that change from run to run; quoted names (a module, an attribute) are the cause and stay.
+_VOLATILE_RE = re.compile(r"0x[0-9a-fA-F]+|\b\d+\.\d+\b|\b\d{3,}\b|(?:/[\w.-]+)+/|\bline \d+")
 
 
 # ---------------------------------------------------------------------------
@@ -71,52 +74,69 @@ class LocalStore:
         f = self.root / path
         return (json.loads(f.read_text(encoding="utf-8")), None) if f.exists() else (None, None)
 
-    def put(self, path: str, data: dict, version: str | None, message: str) -> None:
+    def put(self, path: str, data: dict, version: str | None, message: str) -> str:
         f = self.root / path
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
+        return ""
 
 
 class GitHubStore:
-    """The ledger on a branch of the bot repo, through the contents API. A write names the
-    blob it replaces, so a concurrent writer makes it fail instead of losing an update."""
+    """The ledger on a branch of the bot repo, through the contents API. A read takes the file's
+    content and blob sha from one commit of the branch; a write names that blob, so a concurrent
+    writer makes it fail instead of losing an update."""
 
     def __init__(self, token: str, repo: str, branch: str = LEDGER_BRANCH):
         self.token, self.repo, self.branch = token, repo, branch
-        self.api = f"https://api.github.com/repos/{repo}/contents"
+        self.base = f"https://api.github.com/repos/{repo}"
+
+    def _head(self) -> str:
+        resp = gh_get(f"{self.base}/git/ref/heads/{self.branch}", headers=gh_headers(self.token))
+        resp.raise_for_status()
+        return resp.json()["object"]["sha"]
 
     def get(self, path: str) -> tuple[dict | None, str | None]:
-        resp = gh_get(f"{self.api}/{path}", headers={**gh_headers(self.token), "Accept": "application/vnd.github.raw+json"},
-                      params={"ref": self.branch})
-        if resp.status_code == 404:
+        head = self._head()
+        # The object media type gives the blob sha for files up to 100 MB (content left out over
+        # 1 MB); the raw one gives the content. Both at the same commit, so they match.
+        meta = gh_get(f"{self.base}/contents/{path}", params={"ref": head},
+                      headers={**gh_headers(self.token), "Accept": "application/vnd.github.object+json"})
+        if meta.status_code == 404:
             return None, None
-        resp.raise_for_status()
-        meta = gh_get(f"{self.api}/{path}", headers=gh_headers(self.token), params={"ref": self.branch})
         meta.raise_for_status()
-        return json.loads(resp.text), meta.json()["sha"]
+        raw = gh_get(f"{self.base}/contents/{path}", params={"ref": head},
+                     headers={**gh_headers(self.token), "Accept": "application/vnd.github.raw+json"})
+        raw.raise_for_status()
+        return json.loads(raw.text), meta.json()["sha"]
 
-    def put(self, path: str, data: dict, version: str | None, message: str) -> None:
+    def put(self, path: str, data: dict, version: str | None, message: str) -> str:
+        """Write *data*, replacing blob *version* (None: the file must not exist yet). Returns
+        the new blob's sha, for the next write."""
         body = {"message": message, "branch": self.branch,
                 "content": base64.b64encode(json.dumps(data, indent=1, sort_keys=True).encode()).decode()}
         if version:
             body["sha"] = version
-        resp = requests.put(f"{self.api}/{path}", headers=gh_headers(self.token), json=body, timeout=GH_TIMEOUT)
+        resp = requests.put(f"{self.base}/contents/{path}", headers=gh_headers(self.token), json=body, timeout=GH_TIMEOUT)
         resp.raise_for_status()
+        return resp.json()["content"]["sha"]
 
     def ensure_branch(self) -> None:
-        """Create the ledger branch, with no files, from the default branch the first time."""
-        base = f"https://api.github.com/repos/{self.repo}"
-        if gh_get(f"{base}/branches/{self.branch}", headers=gh_headers(self.token)).status_code == 200:
+        """Create the ledger branch the first time: one commit with a README, on no parent, so
+        the branch carries no code or workflows."""
+        resp = gh_get(f"{self.base}/git/ref/heads/{self.branch}", headers=gh_headers(self.token))
+        if resp.status_code == 200:
             return
-        head = gh_get(f"{base}/git/ref/heads/main", headers=gh_headers(self.token)).json()["object"]["sha"]
-        tree = requests.post(f"{base}/git/trees", headers=gh_headers(self.token), timeout=GH_TIMEOUT,
+        if resp.status_code != 404:
+            resp.raise_for_status()
+        h = gh_headers(self.token)
+        tree = requests.post(f"{self.base}/git/trees", headers=h, timeout=GH_TIMEOUT,
                              json={"tree": [{"path": "README.md", "mode": "100644", "type": "blob",
                                              "content": "State of `scripts/ledger.py`. Written by code only.\n"}]})
         tree.raise_for_status()
-        commit = requests.post(f"{base}/git/commits", headers=gh_headers(self.token), timeout=GH_TIMEOUT,
-                               json={"message": "ledger: start", "tree": tree.json()["sha"], "parents": [head]})
+        commit = requests.post(f"{self.base}/git/commits", headers=h, timeout=GH_TIMEOUT,
+                               json={"message": "ledger: start", "tree": tree.json()["sha"], "parents": []})
         commit.raise_for_status()
-        requests.post(f"{base}/git/refs", headers=gh_headers(self.token), timeout=GH_TIMEOUT,
+        requests.post(f"{self.base}/git/refs", headers=h, timeout=GH_TIMEOUT,
                       json={"ref": f"refs/heads/{self.branch}", "sha": commit.json()["sha"]}).raise_for_status()
 
 
@@ -141,6 +161,10 @@ def list_runs(token: str, workflow: str, since: datetime, until: datetime) -> li
         batch = resp.json().get("workflow_runs", [])
         runs += batch
         if len(batch) < 100:
+            return runs
+        if len(runs) >= 1000:
+            # The API returns at most 1,000 runs for a filtered query; the oldest are cut.
+            log.warning("%s: 1,000 runs since %s, the API's limit; older runs are not read", workflow, since)
             return runs
         page += 1
 
@@ -174,8 +198,12 @@ def job_error(job: dict, result: dict | None) -> dict:
     return {"kind": kind, "steps": failed_steps}
 
 
-def record_job(token: str, workflow: str, run: dict, job: dict) -> dict:
-    """A failed job as the ledger keeps it."""
+LOG_UNAVAILABLE = "[Failed to fetch logs"  # what utils.download_job_logs returns on an HTTP error
+
+
+def record_job(token: str, workflow: str, run: dict, job: dict) -> dict | None:
+    """A failed job as the ledger keeps it, or None when its log could not be read now: the job
+    is left unrecorded, so a later tick reads it again."""
     repo = workflow_repo(workflow)[0]
     rec = {
         "job_id": job["id"], "run_id": run["id"], "attempt": job.get("run_attempt", 1),
@@ -196,11 +224,14 @@ def record_job(token: str, workflow: str, run: dict, job: dict) -> dict:
         # A cancelled job that got a runner may have run tests (and failed some) before the cancel.
         try:
             raw = download_job_logs(token, job["id"], repo)
-            if cache:
-                cache.write_text(raw, encoding="utf-8")
         except requests.RequestException as e:
-            rec["extraction"] = "no-log"
-            log.warning("no log for job %s: %s", job["id"], e)
+            raw = f"{LOG_UNAVAILABLE}: {e}]"
+        if raw.startswith(LOG_UNAVAILABLE):
+            log.warning("no log for job %s yet: %s", job["id"], raw[:200])
+            return None
+        if cache:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(raw, encoding="utf-8")
     if raw:
         res = parse_job_log(raw).to_dict()
         rec.update({k: res[k] for k in ("failures", "passed_on_retry", "extraction", "missing", "commit", "image")})
@@ -215,8 +246,9 @@ def record_job(token: str, workflow: str, run: dict, job: dict) -> dict:
 
 def collect(token: str, store, since: datetime, until: datetime, workflows=MONITORED_WORKFLOWS) -> int:
     """Record every failed job of *workflows* that finished in [since, until]. Returns how many
-    jobs were added."""
-    days: dict[str, tuple[dict, str | None]] = {}
+    jobs were added. Each workflow's jobs are written as soon as it is read, and a run or job
+    that cannot be read is skipped (and read again next tick), so one error loses nothing else."""
+    days: dict[str, list] = {}  # day -> [jobs, version]
     added = 0
     for workflow in workflows:
         repo = workflow_repo(workflow)[0]
@@ -225,10 +257,16 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
         except requests.RequestException as e:
             log.error("cannot list runs of %s: %s", workflow, e)
             continue
+        touched = set()
         for run in runs:
             if _time(run.get("updated_at")) < since:
                 continue  # nothing in it changed since the window opened
-            for job in run_jobs(token, repo, run["id"]):
+            try:
+                jobs = run_jobs(token, repo, run["id"])
+            except requests.RequestException as e:
+                log.error("cannot list the jobs of run %s: %s", run["id"], e)
+                continue
+            for job in jobs:
                 if job.get("status") != "completed" or job.get("conclusion") not in FAILED or is_gate_job(job):
                     continue
                 done = _time(job.get("completed_at"))
@@ -237,13 +275,21 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
                 day = f"{done:%Y-%m-%d}"
                 if day not in days:
                     data, version = store.get(f"jobs/{day}.json")
-                    days[day] = (data or {}, version)
+                    days[day] = [data or {}, version]
                 if str(job["id"]) in days[day][0]:
                     continue
-                days[day][0][str(job["id"])] = record_job(token, workflow, run, job)
-                added += 1
-    for day, (data, version) in days.items():
-        store.put(f"jobs/{day}.json", data, version, f"ledger: jobs of {day}")
+                try:
+                    rec = record_job(token, workflow, run, job)
+                except Exception as e:  # one unreadable job must not lose the others
+                    log.exception("cannot record job %s: %s", job["id"], e)
+                    continue
+                if rec:
+                    days[day][0][str(job["id"])] = rec
+                    touched.add(day)
+                    added += 1
+        for day in sorted(touched):
+            days[day][1] = store.put(f"jobs/{day}.json", days[day][0], days[day][1],
+                                     f"ledger: {workflow} jobs of {day}") or None
     return added
 
 
@@ -338,7 +384,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             anchors.append(("file", inc["repo"], inc["file"], inc.get("context", "")))
         sig = next((s for e in inc["errors"] if (s := signature(e))), "")
         if sig and inc.get("file"):
-            anchors.append(("error", inc["repo"], sig))
+            anchors.append(("error", inc["repo"], sig, inc.get("context", "")))
         for a in anchors:
             if a in by:
                 union(key, by[a])
@@ -348,19 +394,30 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     groups: dict[str, list[str]] = {}
     for key in incidents:
         groups.setdefault(find(key), []).append(key)
+    previous = previous or {}
+    # An old ID goes to the group that holds most of its incidents (the oldest ID when a group
+    # holds several); a group left without one gets a new ID. So a split keeps every incident,
+    # and a merge keeps the oldest ID and every old ID's links.
+    claims: dict[str, list] = {}
+    for gi, keys in enumerate(groups.values()):
+        for pid in {old[k] for k in keys if k in old}:
+            claims.setdefault(pid, []).append((sum(1 for k in keys if old.get(k) == pid), -gi, gi))
+    owner = {pid: max(c)[2] for pid, c in claims.items()}
     problems = {}
-    for keys in groups.values():
+    for gi, keys in enumerate(groups.values()):
         keys.sort()
-        ids = sorted({old[k] for k in keys if k in old}, key=lambda pid: (previous[pid]["first_seen"], pid))
-        pid = ids[0] if ids else "P" + hashlib.sha1(keys[0].encode()).hexdigest()[:6]
+        mine = sorted((pid for pid, g in owner.items() if g == gi), key=lambda pid: (previous[pid]["first_seen"], pid))
+        pid = mine[0] if mine else "P" + hashlib.sha1(keys[0].encode()).hexdigest()[:6]
+        olds = [previous[p] for p in mine]
         incs = [incidents[k] for k in keys]
+        fixes = [p["fix_pr"] for p in olds if p.get("fix_pr")]
         problems[pid] = {
-            "id": pid, "incidents": keys,
+            "id": pid, "incidents": keys, "merged_ids": mine[1:],
             "first_seen": min(i["first_seen"] for i in incs), "last_seen": max(i["last_seen"] for i in incs),
             "jobs": sorted({j for i in incs for j in i["jobs"]}),
-            "fix_pr": (previous or {}).get(pid, {}).get("fix_pr"),
-            "suspect": (previous or {}).get(pid, {}).get("suspect"),
-            "report_ids": (previous or {}).get(pid, {}).get("report_ids", []),
+            "fix_pr": next((f for f in fixes if f.get("source") == "code"), fixes[0] if fixes else None),
+            "suspect": next((p["suspect"] for p in olds if p.get("suspect")), None),
+            "report_ids": sorted({r for p in olds for r in p.get("report_ids") or []}),
         }
     return problems
 
@@ -376,11 +433,14 @@ def load_jobs(store, until: datetime, days: int = KEEP_DAYS) -> list[dict]:
 def update_problems(store, now: datetime) -> dict:
     """Rebuild problems.json from the jobs of the last ``KEEP_DAYS`` days."""
     state, version = store.get("problems.json")
+    if state and state.get("updated", "") > f"{now:%Y-%m-%dT%H:%M:%SZ}":
+        log.info("problems.json is newer than %s (a backfill): left as it is", now)
+        return {**state, "_version": version}
     previous = (state or {}).get("problems", {})
     incidents = build_incidents(load_jobs(store, now))
     state = {"updated": f"{now:%Y-%m-%dT%H:%M:%SZ}", "incidents": incidents,
              "problems": group_problems(incidents, previous)}
-    store.put("problems.json", state, version, "ledger: problems")
+    state["_version"] = store.put("problems.json", state, version, "ledger: problems") or None
     return state
 
 
@@ -394,14 +454,16 @@ def link_report(state: dict, report_problems) -> None:
     from the report: the agents' interpretation is not the ledger's own yet."""
     inc = state["incidents"]
     for p in state["problems"].values():
-        files = {Path(inc[k]["file"]).name for k in p["incidents"] if inc[k].get("file")}
+        files = {inc[k]["file"] for k in p["incidents"] if inc[k].get("file")}
         jobs = set(p["jobs"])
         hits = []
         for rp in report_problems:
             if not jobs & {j["job_id"] for j in rp.jobs}:
                 continue
-            named = {Path(f).name for f, _ in rp.tests}
-            if not files or not named or files & named:
+            named = {f for f, _ in rp.tests}
+            # A job-level problem matches only a report problem that names no test either.
+            if (not files and not named) or (files and not named) or any(
+                    same_file(a, b) for a in files for b in named):
                 hits.append(rp)
         if not hits:
             continue
@@ -436,15 +498,15 @@ def main() -> int:
     workflows = [w for w in args.workflows.split(",") if w] or MONITORED_WORKFLOWS
     added = collect(token, store, since, until, workflows)
     state = update_problems(store, until)
-    issue = args.report_issue or _daily_issue(token, bot_repo, until)
-    if issue:
-        from autofix_select import load_problems
-        try:
+    try:  # the link is for comparison only; it must not stop the ledger
+        issue = args.report_issue or _daily_issue(token, bot_repo, until)
+        if issue:
+            from autofix_select import load_problems
             link_report(state, load_problems(token, bot_repo, issue))
-            _, version = store.get("problems.json")
+            version = state.pop("_version", None)
             store.put("problems.json", state, version, f"ledger: link daily issue #{issue}")
-        except Exception as e:  # the link is for comparison only; it must not stop the ledger
-            log.warning("could not link daily issue #%s: %s", issue, e)
+    except Exception as e:
+        log.warning("could not link the daily issue: %s", e)
     log.info("added %d jobs; %d incidents, %d problems", added, len(state["incidents"]), len(state["problems"]))
     return 0
 

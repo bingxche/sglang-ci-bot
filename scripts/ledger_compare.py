@@ -33,7 +33,7 @@ def covers(tests: set, t: tuple[str, str]) -> bool:
 
 def compare(analyses: dict[int, dict], problems, ledger_jobs: dict[int, dict], day: str) -> dict:
     out = {"jobs_report_only": [], "jobs_ledger_only": [], "tests": [], "commit": [], "image": [],
-           "problems": [], "counts": {}}
+           "problems": [], "incomplete": [], "counts": {}}
     day_jobs = {j for j, rec in ledger_jobs.items() if (rec.get("completed_at") or "").startswith(day)}
     for jid, ja in analyses.items():
         if jid not in ledger_jobs:
@@ -46,6 +46,12 @@ def compare(analyses: dict[int, dict], problems, ledger_jobs: dict[int, dict], d
         rec = ledger_jobs.get(jid)
         if not rec or rec.get("aggregator"):
             continue  # an aggregator's failures are its source jobs', compared there
+        if rec["extraction"] == "partial" or any(not f["name"] for f in rec["failures"]):
+            # A ledger that knows only the file, or fewer failures than the harness counted,
+            # can agree with the report by file alone; list it whatever the sets say.
+            out["incomplete"].append({"job": jid, "workflow": ja["workflow"], "name": ja["job_name"],
+                                      "extraction": rec["extraction"], "missing": rec["missing"],
+                                      "file_only": sorted({Path(f["file"]).name for f in rec["failures"] if not f["name"]})})
         rep = {norm(f, n) for f, n in problem_tests([ja])}
         led = {norm(f["file"], f["name"]) for f in rec["failures"] if not f.get("context")}
         led_ctx = {norm(f["file"], f["name"]) for f in rec["failures"] if f.get("context")}
@@ -79,6 +85,7 @@ def compare(analyses: dict[int, dict], problems, ledger_jobs: dict[int, dict], d
         "report_jobs": len(analyses), "ledger_jobs_that_day": len(day_jobs),
         "jobs_report_only": len(out["jobs_report_only"]), "jobs_ledger_only": len(out["jobs_ledger_only"]),
         "jobs_with_test_mismatch": len(out["tests"]),
+        "jobs_read_incompletely": len(out["incomplete"]),
         "problems": len(problems), "problems_without_prose_tests": sum(1 for p in problems if not p.tests),
         "of_which_ledger_has_tests": sum(1 for x in out["problems"] if x["invisible_to_autofix"] and x["ledger_tests_in_its_jobs"]),
         "of_which_ledger_job_level": sum(1 for x in out["problems"] if x["invisible_to_autofix"]
@@ -101,6 +108,9 @@ def render(res: dict, issue: int, day: str) -> str:
         for k in ("report_only", "ledger_only", "report_has_image_baked"):
             if t[k]:
                 lines.append(f"  - {k}: " + ", ".join(f"`{f}::{n}`" if n else f"`{f}`" for f, n in t[k]))
+    lines += ["", "## Jobs the ledger read only by file, or partly", ""]
+    lines += [f"- {t['job']} `{t['workflow']}` {t['name']} ({t['extraction']}, {t['missing']} unnamed)"
+              + (f"; file only: {', '.join(t['file_only'])}" if t["file_only"] else "") for t in res["incomplete"]] or ["none"]
     lines += ["", "## Problems autofix saw without tests", ""]
     for p in res["problems"]:
         if p["invisible_to_autofix"]:

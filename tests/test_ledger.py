@@ -5,9 +5,14 @@ import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import requests
+from unittest import mock
+
 from ledger import (
     LocalStore,
     build_incidents,
+    collect,
+    record_job,
     group_problems,
     incident_keys,
     job_base,
@@ -51,6 +56,33 @@ class TestProblems(unittest.TestCase):
         incs = build_incidents([job(1, [("test/a.py", "test_x", "")]), job(2, [("test/a.py", "test_y", "")])])
         self.assertEqual(set(group_problems(incs, first)), set(first))
 
+    def test_a_split_keeps_every_incident(self):
+        incs = build_incidents([job(1, [("test/a.py", "test_x", MISSING_ATTR), ("test/b.py", "test_y", MISSING_ATTR)])])
+        first = group_problems(incs)
+        (pid, p), = first.items()
+        p["fix_pr"] = {"number": 9, "source": "code"}
+        incs = build_incidents([job(2, [("test/a.py", "test_x", "ImportError: no 'x'"),
+                                        ("test/b.py", "test_y", "KeyError: 'y'"), ("test/b.py", "test_z", "")])])
+        second = group_problems(incs, first)
+        self.assertEqual(sorted(k for q in second.values() for k in q["incidents"]), sorted(incs))
+        self.assertEqual(len(second), 2)
+        self.assertIn(pid, second)
+        self.assertEqual(second[pid]["fix_pr"]["number"], 9)
+
+    def test_a_merge_keeps_the_older_id_and_both_links(self):
+        incs = build_incidents([job(1, [("test/a.py", "test_x", "")], when="2026-12-10T00:00:00Z"),
+                                job(2, [("test/b.py", "test_y", "")], when="2026-12-12T00:00:00Z")])
+        first = group_problems(incs)
+        older = next(pid for pid, p in first.items() if "test/a.py" in p["incidents"][0])
+        newer = next(pid for pid in first if pid != older)
+        first[newer]["fix_pr"] = {"number": 7, "source": "code"}
+        incs = build_incidents([job(1, [("test/a.py", "test_x", MISSING_ATTR)], when="2026-12-10T00:00:00Z"),
+                                job(2, [("test/b.py", "test_y", MISSING_ATTR)], when="2026-12-12T00:00:00Z")])
+        merged = group_problems(incs, first)
+        self.assertEqual(list(merged), [older])
+        self.assertEqual(merged[older]["merged_ids"], [newer])
+        self.assertEqual(merged[older]["fix_pr"]["number"], 7)
+
     def test_a_job_with_no_test_is_a_job_level_incident(self):
         rec = job(5, error={"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None})
         (key, facts), = incident_keys(rec)
@@ -68,8 +100,42 @@ class TestProblems(unittest.TestCase):
                          "test-miles-mi30x (nightly-stage-c-8-gpu-mi350)")
 
     def test_signature_drops_values(self):
-        self.assertEqual(signature("RuntimeError: got 3 expected 4 at 0x7f00"), "RuntimeError: got _ expected _ at _")
+        self.assertEqual(signature("RuntimeError: got 3.5 of 4096 at 0x7f00 in /opt/a/b.py line 12"),
+                         "RuntimeError: got _ of _ at _ in _b.py _")
         self.assertEqual(signature("AssertionError: assert False"), "")
+        self.assertNotEqual(signature("ModuleNotFoundError: No module named 'aiter'"),
+                            signature("ModuleNotFoundError: No module named 'triton_kernels'"))
+
+
+class TestCollect(unittest.TestCase):
+    def test_an_unreadable_log_leaves_the_job_for_the_next_tick(self):
+        failed = {"id": 9, "status": "completed", "conclusion": "failure", "name": "base-b (rocm10)",
+                  "runner_name": "r1", "steps": [{"conclusion": "failure", "name": "Run"}],
+                  "completed_at": "2026-12-14T10:00:00Z", "html_url": ""}
+        with mock.patch("ledger.download_job_logs", return_value="[Failed to fetch logs: HTTP 404]"):
+            self.assertIsNone(record_job("t", "pr-test-amd.yml", {"id": 1}, failed))
+
+    def test_one_unreadable_run_does_not_lose_the_others(self):
+        good = {"id": 9, "status": "completed", "conclusion": "failure", "name": "base-b (rocm10)",
+                "runner_name": "r1", "steps": [{"conclusion": "failure", "name": "Run"}],
+                "completed_at": "2026-12-14T10:00:00Z", "html_url": ""}
+        runs = [{"id": 1, "updated_at": "2026-12-14T11:00:00Z"}, {"id": 2, "updated_at": "2026-12-14T11:00:00Z"}]
+
+        def jobs(token, repo, run_id):
+            if run_id == 1:
+                raise requests.HTTPError("404")
+            return [good]
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch("ledger.list_runs", return_value=runs), mock.patch("ledger.run_jobs", side_effect=jobs), \
+                mock.patch("ledger.download_job_logs", return_value=TS_LOG):
+            store = LocalStore(d)
+            added = collect("t", store, datetime(2026, 12, 14, tzinfo=timezone.utc),
+                            datetime(2026, 12, 14, 23, tzinfo=timezone.utc), ["pr-test-amd.yml"])
+            self.assertEqual(added, 1)
+            self.assertIn("9", store.get("jobs/2026-12-14.json")[0])
+
+
+TS_LOG = "2026-12-14T10:00:00Z FAILED test/unit/test_a.py::test_x\n2026-12-14T10:00:00Z ===== 1 failed in 1.0s ====="
 
 
 class TestStoreAndLinks(unittest.TestCase):
