@@ -1,0 +1,114 @@
+"""The ledger's incidents and problems, its local store, and the comparison with a daily issue."""
+
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+from ledger import (
+    LocalStore,
+    build_incidents,
+    group_problems,
+    incident_keys,
+    job_base,
+    link_report,
+    signature,
+    update_problems,
+)
+from ledger_compare import compare
+
+
+def job(jid, failures=(), *, name="base-b-test-1-gpu-small-amd (rocm10, linux-mi300-1gpu-sglang, 3)",
+        repo="sgl-project/sglang", when="2026-12-14T10:00:00Z", error=None, run=1):
+    return {"job_id": jid, "run_id": run, "repo": repo, "workflow": "pr-test-amd.yml", "name": name,
+            "completed_at": when, "conclusion": "failure", "head_sha": "abc1234def", "commit": "abc1234def",
+            "image": "rocm/sgl-dev:v1.0.0-rocm10-mi30x-20261214", "extraction": "complete", "missing": 0,
+            "failures": [{"file": f, "name": n, "error": e, "context": ""} for f, n, e in failures],
+            "error": error}
+
+
+MISSING_ATTR = "AttributeError: 'KDAAttnBackend' object has no attribute 'accept_lens_pool'"
+
+
+class TestProblems(unittest.TestCase):
+    def test_tests_of_one_file_are_one_problem(self):
+        incs = build_incidents([job(1, [("test/a.py", "TestA.test_x", "AssertionError: assert False"),
+                                        ("test/a.py", "TestA.test_y", "ValueError: bad")])])
+        self.assertEqual(len(group_problems(incs)), 1)
+
+    def test_one_specific_error_joins_files_and_a_generic_one_does_not(self):
+        incs = build_incidents([
+            job(1, [("test/a.py", "test_x", MISSING_ATTR), ("test/b.py", "test_y", MISSING_ATTR)]),
+            job(2, [("test/c.py", "test_z", "AssertionError: assert False"),
+                    ("test/d.py", "test_w", "AssertionError: assert False")]),
+        ])
+        sizes = sorted(len(p["incidents"]) for p in group_problems(incs).values())
+        self.assertEqual(sizes, [1, 1, 2])
+
+    def test_a_problem_keeps_its_id(self):
+        incs = build_incidents([job(1, [("test/a.py", "test_x", "")])])
+        first = group_problems(incs)
+        incs = build_incidents([job(1, [("test/a.py", "test_x", "")]), job(2, [("test/a.py", "test_y", "")])])
+        self.assertEqual(set(group_problems(incs, first)), set(first))
+
+    def test_a_job_with_no_test_is_a_job_level_incident(self):
+        rec = job(5, error={"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None})
+        (key, facts), = incident_keys(rec)
+        self.assertEqual(key, "sgl-project/sglang::job:base-b-test-1-gpu-small-amd (rocm10)::runner-lost")
+        self.assertEqual(facts["job_level"], "runner-lost")
+
+    def test_job_base_keeps_the_model_and_stage(self):
+        self.assertEqual(job_base("nightly (common)"), "nightly (common)")
+        self.assertEqual(job_base("test-miles-mi30x (nightly-stage-c-8-gpu-mi350, linux-mi300-8gpu-sglang)"),
+                         "test-miles-mi30x (nightly-stage-c-8-gpu-mi350)")
+
+    def test_signature_drops_values(self):
+        self.assertEqual(signature("RuntimeError: got 3 expected 4 at 0x7f00"), "RuntimeError: got _ expected _ at _")
+        self.assertEqual(signature("AssertionError: assert False"), "")
+
+
+class TestStoreAndLinks(unittest.TestCase):
+    def test_update_problems_from_a_local_store(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = LocalStore(d)
+            store.put("jobs/2026-12-14.json", {"1": job(1, [("test/a.py", "test_x", MISSING_ATTR)])}, None, "")
+            state = update_problems(store, datetime(2026, 12, 14, 23, tzinfo=timezone.utc))
+            self.assertEqual(len(state["problems"]), 1)
+            self.assertEqual(store.get("problems.json")[0]["incidents"].keys(), state["incidents"].keys())
+
+    def test_link_report_takes_suspect_and_fix_from_the_report(self):
+        state = {"incidents": build_incidents([job(1, [("test/a.py", "test_x", "")])])}
+        state["problems"] = group_problems(state["incidents"])
+        rp = SimpleNamespace(id="R706", jobs=[{"job_id": 1}], tests=[("test/a.py", "test_x")],
+                             suspect={"pr": 123, "confidence": "HIGH"}, fix_pr=456)
+        other = SimpleNamespace(id="R1", jobs=[{"job_id": 1}], tests=[("test/zzz.py", "t")], suspect=None, fix_pr=None)
+        link_report(state, [rp, other])
+        p, = state["problems"].values()
+        self.assertEqual(p["report_ids"], ["R706"])
+        self.assertEqual(p["suspect"]["source"], "report")
+        self.assertEqual(p["fix_pr"], {"number": 456, "source": "report"})
+
+
+class TestCompare(unittest.TestCase):
+    def test_finds_what_each_side_lacks(self):
+        ledger_jobs = {1: job(1, [("test/registered/unit/test_contract.py", "test_reads[x/y.py]", MISSING_ATTR)]),
+                       2: job(2, error={"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None})}
+        table = ("### Commit Info\nabc1234 on rocm/sgl-dev:v1.0.0-rocm10-mi30x-20261214\n### Failed Tests\n"
+                 "| Test File | Test Function | Error |\n|---|---|---|\n| `test/registered/unit/test_other.py` | `test_q` | boom |\n")
+        analyses = {1: {"job_id": 1, "workflow": "pr-test-amd.yml", "job_name": "x", "analysis": table},
+                    3: {"job_id": 3, "workflow": "pr-test-amd.yml", "job_name": "y", "analysis": ""}}
+        problems = [SimpleNamespace(id="R706", name="missing attr", jobs=[{"job_id": 1}], tests=[], fix_pr=None),
+                    SimpleNamespace(id="R5", name="runner lost", jobs=[{"job_id": 2}], tests=[], fix_pr=None)]
+        res = compare(analyses, problems, ledger_jobs, "2026-12-14")
+        self.assertEqual([j["job"] for j in res["jobs_report_only"]], [3])
+        self.assertEqual([j["job"] for j in res["jobs_ledger_only"]], [2])
+        t, = res["tests"]
+        self.assertEqual(t["report_only"], [("test_other.py", "test_q")])
+        self.assertEqual(t["ledger_only"], [("test_contract.py", "test_reads")])
+        self.assertEqual(res["counts"]["of_which_ledger_has_tests"], 1)
+        self.assertEqual(res["counts"]["of_which_ledger_job_level"], 1)
+        self.assertEqual(res["commit"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

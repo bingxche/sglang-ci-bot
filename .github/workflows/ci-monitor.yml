@@ -89,6 +89,31 @@ jobs:
           BOT_REPO: ${{ github.repository }}
         run: python scripts/ensure_daily_issue.py
 
+  # Shadow: records failed jobs and their tests on the ledger branch; nothing reads it yet
+  # but ledger_compare.py. Runs next to the monitor, so it adds no time to the tick, and
+  # cannot fail it. Runs no agent.
+  ledger:
+    needs: prepare
+    runs-on: [self-hosted, amd-internal]
+    continue-on-error: true
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      issues: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Update the ledger
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+          LEDGER_TOKEN: ${{ github.token }}
+          BOT_REPO: ${{ github.repository }}
+        run: python scripts/ledger.py
+
   monitor:
     needs: prepare
     runs-on: [self-hosted, amd-internal]

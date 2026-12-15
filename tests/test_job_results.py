@@ -1,0 +1,153 @@
+"""job_results.parse_job_log() on the log shapes of the monitored workflows (cut from real logs)."""
+
+import unittest
+
+from job_results import parse_job_log
+
+TS = "2026-12-13T04:25:06.2514578Z "
+
+
+def log(*lines: str) -> str:
+    return "\n".join(TS + line for line in lines)
+
+
+def found(res) -> set:
+    return {(f.file, f.name, f.context) for f in res.failures}
+
+
+SUITE = log(
+    "[command]/usr/bin/git log -1 --format=%H",
+    "937059aa242df4e75bd17ccc0747f19f3eb4acb1",
+    "Found available image: rocm/sgl-dev:v1.0.0-rocm720-mi30x-20261212",
+    "Begin (0/3):",
+    "python3 /sglang-checkout/test/registered/kernels/ops/diffusion/test_modulate.py",
+    "FAILED registered/kernels/ops/diffusion/test_modulate.py::test_ltx2_ada_values9[True-1] - AssertionError: assert False",
+    "FAILED registered/kernels/ops/diffusion/test_modulate.py::test_ltx2_ada_values9[True-2]",
+    "================== 2 failed, 89 passed, 104 skipped in 12.86s ==================",
+    "End (0/3):",
+    "✗ FAILED: /sglang-checkout/test/registered/kernels/ops/diffusion/test_modulate.py returned exit code 1",
+    "Begin (1/3):",
+    "python3 /sglang-checkout/test/registered/unit/test_x.py",
+    "FAIL: test_a (__main__.TestX.test_a)",
+    "AttributeError: 'KDAAttnBackend' object has no attribute 'accept_lens_pool'",
+    "FAILED (failures=1)",
+    "End (1/3):",
+    "✗ FAILED: /sglang-checkout/test/registered/unit/test_x.py returned exit code 1",
+    "Begin (2/3):",
+    "python3 /sglang-checkout/test/registered/unit/test_ok.py",
+    "OK",
+    "End (2/3):",
+    "Test Summary: 1/3 passed",
+)
+
+
+class TestSuiteLogs(unittest.TestCase):
+    def test_pytest_and_unittest_files(self):
+        res = parse_job_log(SUITE)
+        self.assertEqual(found(res), {
+            ("test/registered/kernels/ops/diffusion/test_modulate.py", "test_ltx2_ada_values9[True-1]", ""),
+            ("test/registered/kernels/ops/diffusion/test_modulate.py", "test_ltx2_ada_values9[True-2]", ""),
+            ("test/registered/unit/test_x.py", "TestX.test_a", ""),
+        })
+        self.assertEqual(res.extraction, "complete")
+        self.assertEqual(res.commit, "937059aa242df4e75bd17ccc0747f19f3eb4acb1")
+        self.assertEqual(res.image, "rocm/sgl-dev:v1.0.0-rocm720-mi30x-20261212")
+        err = {f.name: f.error for f in res.failures}
+        self.assertEqual(err["test_ltx2_ada_values9[True-1]"], "AssertionError: assert False")
+        self.assertIn("accept_lens_pool", err["TestX.test_a"])
+
+    def test_summary_counts_more_failed_files_than_named(self):
+        res = parse_job_log(SUITE.replace("Test Summary: 1/3 passed", "Test Summary: 1/4 passed"))
+        self.assertEqual((res.extraction, res.missing), ("partial", 1))
+
+    def test_passed_on_retry_is_not_a_failure(self):
+        res = parse_job_log(log(
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/unit/test_y.py",
+            "FAIL: test_b (__main__.TestY.test_b)", "FAILED (failures=1)", "End (0/1):",
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/unit/test_y.py", "OK", "End (0/1):",
+            "Test Summary: 1/1 passed"))
+        self.assertEqual(res.failures, [])
+        self.assertEqual(res.passed_on_retry, ["test/registered/unit/test_y.py"])
+
+    def test_a_file_that_failed_with_no_test_named(self):
+        res = parse_job_log(log(
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/unit/test_z.py",
+            "RuntimeError: HIP error: an illegal memory access was encountered",
+            "End (0/1):", "✗ TIMEOUT: /sglang-checkout/test/registered/unit/test_z.py after 1800 seconds",
+            "Test Summary: 0/1 passed"))
+        self.assertEqual(found(res), {("test/registered/unit/test_z.py", "", "")})
+        self.assertIn("illegal memory access", res.failures[0].error)
+
+
+class TestPytestLogs(unittest.TestCase):
+    def test_log_output_on_a_test_line_is_not_its_result(self):
+        # multimodal: the test's own logging follows its id on the same line
+        res = parse_job_log(log(
+            "sglang/multimodal_gen/test/unit/test_async_output_save.py::test_deferred[True] "
+            "ERROR:sglang.multimodal_gen.runtime.managers.scheduler:Deferred output finalize failed: disk full",
+            "sglang/multimodal_gen/test/unit/test_async_output_save.py::test_deferred[True] PASSED",
+            "======== 1 passed in 3.0s ========"))
+        self.assertEqual(res.failures, [])
+
+    def test_subtest_failure_sticks_after_the_test_passes(self):
+        res = parse_job_log(log(
+            "sglang/multimodal_gen/test/unit/test_server_args.py::TestOffload::test_auto_tier SUBFAILED(config='V') ",
+            "sglang/multimodal_gen/test/unit/test_server_args.py::TestOffload::test_auto_tier PASSED",
+            "= 1 failed, 2392 passed, 832 subtests passed in 578.64s (0:09:38) ="))
+        self.assertEqual(found(res), {("sglang/multimodal_gen/test/unit/test_server_args.py", "TestOffload.test_auto_tier", "")})
+        self.assertEqual(res.extraction, "complete")
+
+    def test_a_suite_run_several_times_is_counted_once_per_run(self):
+        session = ("FAILED sglang/multimodal_gen/test/single_test_file/test_disagg_server.py::TestA::test_x",
+                   "ERROR sglang/multimodal_gen/test/single_test_file/test_disagg_server.py::TestB::test_y",
+                   "====== 1 failed, 4 deselected, 1 error in 1726.00s (0:28:46) ======")
+        res = parse_job_log(log(*session, *session, *session))
+        self.assertEqual(len(res.failures), 2)
+        self.assertEqual((res.extraction, res.missing), ("complete", 0))
+
+    def test_a_step_timeout_blames_the_file_that_was_running(self):
+        res = parse_job_log(log(
+            "sglang/multimodal_gen/test/unit/test_runtime_utils_regressions.py::test_video_prefix PASSED",
+            "##[error]The action 'Run diffusion unit tests' has timed out after 30 minutes."))
+        self.assertEqual(found(res), {("sglang/multimodal_gen/test/unit/test_runtime_utils_regressions.py", "", "")})
+        self.assertIn("timed out after 30 minutes", res.failures[0].error)
+
+    def test_pytest_own_plugin_tests_do_not_count(self):
+        res = parse_job_log(log(
+            "FAILED /tmp/pytest-of-root/pytest-0/test_x0/test_x.py::test_inner",
+            "========================= 1 failed, 1 passed in 0.01s =========================="))
+        self.assertEqual(res.failures, [])
+
+
+class TestOtherHarnesses(unittest.TestCase):
+    def test_miles_file_verdicts(self):
+        res = parse_job_log(log(
+            "Begin (0/18):", ".", "End (0/18):",
+            "filename='tests/e2e/megatron/test_q/test_tp4.py', elapsed=403",
+            "FAILED: tests/e2e/megatron/test_q/test_tp4.py returned exit code 1",
+            "Test Summary: 17/18 passed"))
+        self.assertEqual(found(res), {("tests/e2e/megatron/test_q/test_tp4.py", "", "")})
+        self.assertEqual(res.extraction, "complete")
+
+    def test_mono_steps_keep_the_image_baked_release_apart(self):
+        res = parse_job_log(log(
+            "CI_IMAGE: rocm/sgl-dev:v1.0.0-rocm10-mi35x-20261213",
+            "[mono-ci 05:28:04] $ python3 -m pytest -v test/unit  (cwd=/sgl-workspace/sgl-amd-mono, log=image-baked-mono-unit-tests.log)",
+            "test/unit/test_contract.py::test_reads[sgl_amd_mono/qwen38_flash_next/draft.py] FAILED [ 12%]",
+            "======= 1 failed, 700 passed in 60.0s =======",
+            "[mono-ci 05:29:40] $ python3 -m pytest -v test/unit  (cwd=/ci/pr, log=unit-tests.log)",
+            "FAILED test/unit/test_kimi_k3_forward_drift.py::test_drift[KimiK3DecoderLayer-forward]",
+            "====== 1 failed, 3067 passed in 102.21s ======"))
+        self.assertEqual(found(res), {
+            ("test/unit/test_contract.py", "test_reads[sgl_amd_mono/qwen38_flash_next/draft.py]", "image-baked-mono-unit-tests"),
+            ("test/unit/test_kimi_k3_forward_drift.py", "test_drift[KimiK3DecoderLayer-forward]", ""),
+        })
+        self.assertEqual(res.image, "rocm/sgl-dev:v1.0.0-rocm10-mi35x-20261213")
+
+    def test_a_log_with_no_test_result(self):
+        res = parse_job_log(log("##[error]Process completed with exit code 1."))
+        self.assertEqual((res.failures, res.extraction), ([], "none"))
+
+
+if __name__ == "__main__":
+    unittest.main()
