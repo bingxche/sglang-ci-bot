@@ -1,0 +1,55 @@
+name: CI Ledger (shadow)
+
+# Records every failed job of the monitored workflows, and the tests its log names, on this
+# repo's `ledger` branch (scripts/ledger.py). Shadow: nothing reads it yet but
+# scripts/ledger_compare.py. Its own workflow, so it never delays the CI monitor or autofix.
+# Runs no agent and no code from the monitored repos, so it runs on a GitHub-hosted runner.
+
+on:
+  schedule:
+    - cron: '20 * * * *'
+  workflow_dispatch:
+    inputs:
+      since:
+        description: 'UTC date or time to collect from (default: 26 hours ago)'
+        required: false
+        default: ''
+      until:
+        description: 'UTC date or time to collect to (default: now)'
+        required: false
+        default: ''
+
+concurrency:
+  group: ci-ledger
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  ledger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Update the ledger
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+          LEDGER_TOKEN: ${{ github.token }}
+          BOT_REPO: ${{ github.repository }}
+          SINCE: ${{ github.event.inputs.since }}
+          UNTIL: ${{ github.event.inputs.until }}
+        run: |
+          ARGS=""
+          if [ -n "$SINCE" ]; then ARGS="$ARGS --since $SINCE"; fi
+          if [ -n "$UNTIL" ]; then ARGS="$ARGS --until $UNTIL"; fi
+          python scripts/ledger.py $ARGS

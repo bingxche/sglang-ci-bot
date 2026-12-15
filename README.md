@@ -10,7 +10,7 @@ This README is the map of the repo: what each part does and why. Implementation 
 2. [Feature map](#2-feature-map)
 3. [Design rules](#3-design-rules) · [Hidden markers](#hidden-markers-where-the-state-lives) · [Changing this repo](#changing-this-repo)
 4. [How an agent runs](#4-how-an-agent-runs)
-5. [Features](#5-features): [CI monitor and daily report](#51-ci-monitor-and-the-daily-report) · [Suspect PR comments](#52-suspect-pr-comments) · [Failure Trackers](#53-failure-trackers) · [PR commands](#54-pr-commands-the-comment-watcher) · [PR review](#55-pr-review) · [PR CI status](#56-pr-ci-status-check) · [On-demand analysis](#57-on-demand-analysis) · [Coverage audit](#58-coverage-exclusion-audit) · [CI autofix](#59-ci-autofix)
+5. [Features](#5-features): [CI monitor and daily report](#51-ci-monitor-and-the-daily-report) · [Suspect PR comments](#52-suspect-pr-comments) · [Failure Trackers](#53-failure-trackers) · [PR commands](#54-pr-commands-the-comment-watcher) · [PR review](#55-pr-review) · [PR CI status](#56-pr-ci-status-check) · [On-demand analysis](#57-on-demand-analysis) · [Coverage audit](#58-coverage-exclusion-audit) · [CI autofix](#59-ci-autofix) · [CI ledger](#510-ci-ledger-shadow)
 6. [Operations](#6-operations)
 7. [Reference](#7-reference)
 
@@ -32,6 +32,7 @@ Three more things the picture does not show:
 
 - **Everything runs on the self-hosted runner containers** (`runner/`), because only they can reach the LLM gateway. The work runs as GitHub Actions jobs of this repo, plus two loops on runner-1: the hourly CI-monitor timer, and the comment watcher behind lanes ② and ③.
 - **Every agent goes through one function**, [`claude_code_analyze()`](scripts/utils.py). Agents get their instructions from files under [`agent/`](agent/), never from strings in Python ([§4](#4-how-an-agent-runs)).
+- **The CI ledger is not drawn yet.** It runs in shadow, on its own hourly workflow, and records by code every failed job and the tests it failed; nothing reads it but a comparison script. It gets its lane when the daily issue is rendered from it ([§5.10](#510-ci-ledger-shadow)).
 - **The daily issue is also state.** The summary and the `finalize` steps of lane ①, and lane ⑥, read the analyses back from it; lane ⑥ also keeps its own state there. Runners keep nothing that matters.
 
 ---
@@ -48,6 +49,7 @@ Three more things the picture does not show:
 | [PR CI status](#56-pr-ci-status-check) | `@amd-bot ci-status` | [`ci-status-check.yml`](.github/workflows/ci-status-check.yml) → [`check_ci_for_pr.py`](scripts/check_ci_for_pr.py), [`ci_evidence.py`](scripts/ci_evidence.py), [`ci_verdicts.py`](scripts/ci_verdicts.py), [`suggested_tests.py`](scripts/suggested_tests.py) | PR CI Status Check | One comment on the sglang PR |
 | [On-demand analysis](#57-on-demand-analysis) | Actions tab, paste a run/job URL | [`analyze-ci.yml`](.github/workflows/analyze-ci.yml) → [`analyze_url.py`](scripts/analyze_url.py) | Job Failure Analysis, Cross-Job Summary | An `[Analyze]` issue in this repo |
 | [Coverage audit](#58-coverage-exclusion-audit) | Mondays 16:07 UTC | [`coverage-audit.yml`](.github/workflows/coverage-audit.yml) (code lives in ROCm/sglang-ci) | its own prompt, in ROCm/sglang-ci | A PR merged into ROCm/sglang-ci |
+| [CI ledger (shadow)](#510-ci-ledger-shadow) | hourly schedule (:20) | [`ci-ledger.yml`](.github/workflows/ci-ledger.yml) → [`ledger.py`](scripts/ledger.py), [`job_results.py`](scripts/job_results.py); [`ledger_compare.py`](scripts/ledger_compare.py) by hand | — | The `ledger` branch of this repo |
 | [CI autofix](#59-ci-autofix) | after each CI-monitor tick | [`ci-autofix.yml`](.github/workflows/ci-autofix.yml) → [`autofix.py`](scripts/autofix.py) and its `autofix_*.py` modules | CI Autofix, CI Autofix Review, CI Autofix Shadow Review (GPT, records only) | `bingxche/autofix-*` branches and PRs on sgl-project/sglang, as bingxche; a log comment on the daily issue |
 
 Supporting code:
@@ -106,7 +108,7 @@ The decisions everything else follows, grouped by what they protect. Each has a 
 - every commit SHA is verified, and every SHA, PR and job is a link;
 - every causal claim has a confidence label (`FACT` … `SPECULATION`) and lists its disconfirming evidence;
 - an in-flight fix PR is looked up before a fix is suggested;
-- only completed runs count in trends. CI autofix's "fails for sure" ([§5.10](#510-ci-autofix)) also reads runs still running, but only their finished jobs.
+- only completed runs count in trends. CI autofix's "fails for sure" ([§5.9](#59-ci-autofix)) also reads runs still running, but only their finished jobs.
 
 *Why:* an unsupported claim sends engineers chasing the wrong cause. *Kept by:* the verification steps of R4 where output is published; review only elsewhere.
 
@@ -157,6 +159,7 @@ The decisions everything else follows, grouped by what they protect. Each has a 
 | 🚀 reaction by amd-bot | the `@amd-bot` comment | the command was claimed; no other watcher dispatches it |
 | `<!-- ci-autofix-log -->` with `<!-- ci-autofix-state:v1 … -->` | daily issue | CI autofix's log and state: per problem its attempts, branch, dispatched run and PR, and each attempt's GPT shadow verdict; the problems started each hour; who was notified. Carried over from the latest earlier day |
 | `<!-- ci-autofix-queue-notice -->` | daily issue | a notice that @-mentions the owner when problems first wait for their hour |
+| `jobs/<date>.json`, `problems.json` | the `ledger` branch of this repo | the [CI ledger](#510-ci-ledger-shadow): failed jobs with the tests their logs name, and incidents grouped into problems; written by code only |
 | `<!-- amd-bot-autofix: R386 -->`, `<!-- amd-bot-autofix-data:v1 … -->` | the bot's PRs on sglang and sgl-amd-mono | the problem the PR fixes; the workflow, jobs, tests and GPU run that [`autofix_audit.py`](scripts/autofix_audit.py) re-checks |
 
 ### Changing this repo
@@ -466,6 +469,23 @@ The switch is the repository variable `AUTOFIX_MODE`: unset or `off`, both jobs 
   - *Setup:* the repo secret `CRUSOE_PROBE_KEY` (an ed25519 private key); its public key in `z1_sglangci`'s `authorized_keys` as `command="/home/z1_sglangci/autofix-probe/gate.sh",from="<runner host>",restrict`; `gate.sh`, `job.sh` and `env` (the sglang runner's `SLURM_*`/`SPUR_*` lines) in `~/autofix-probe/`. Without the secret, `gpu-probe` only answers that it has no GPU access, and the agent goes on from the code (before Dec 8 the command was missing, and R646's agent gave up on "command not found").
 - **Audit:** [`autofix_audit.py`](scripts/autofix_audit.py) `recipes` reports how many failed scheduled jobs of the last 14 days have a dispatch recipe; `prs` checks every bot PR and every hour of state against the done criteria (cap, GPU proof, root cause named, format, forbidden paths, still green after merge).
 
+### 5.10 CI ledger (shadow)
+
+**Purpose.** Know which tests failed, in which run, on which commit and image, from the job logs themselves, and group them into problems with their fix PR, so that nothing downstream has to read those facts back out of an agent's prose. Today CI autofix finds a problem's tests by matching file names in the daily summary's text ([`own_tests()`](scripts/autofix_select.py)); a problem whose text names no file has no tests for it (30 of about 229 problems from Nov 9 to Dec 15, R706 among them). The ledger is the first step of the redesign in sglang-ci notes 36 §18: it runs **in shadow** next to the CI monitor, and nothing reads it yet but [`ledger_compare.py`](scripts/ledger_compare.py). The daily issue moves onto it only after that comparison is reviewed.
+
+**Flow** ([`ledger.py`](scripts/ledger.py), run hourly by [`ci-ledger.yml`](.github/workflows/ci-ledger.yml), a workflow of its own so it never delays the CI monitor or autofix. It runs no agent and no code from the monitored repos, so it runs on a GitHub-hosted runner):
+1. **Collect** ([`collect()`](scripts/ledger.py)). For every monitored workflow, with the monitor's event and branch filters, it lists the runs created in the last 26 hours plus [`LOOKBACK_HOURS`](scripts/ledger.py) (a job can end a day after its run starts), and every job of every attempt ([`run_jobs()`](scripts/ledger.py): a job that failed and passed on a re-run still failed once). Each failed, timed-out or cancelled job that ended in the last 26 hours and is not recorded yet is read once ([`record_job()`](scripts/ledger.py)); gate jobs are skipped as in the monitor. A job whose log cannot be read yet is left unrecorded and read again next tick; a run or job that cannot be read is skipped without losing the rest, and each workflow's jobs are written as soon as it is read.
+2. **Read the log** ([`parse_job_log()`](scripts/job_results.py)). Code, not an agent, reads the failed tests: run_suite's per-file segments and verdicts, pytest's result lines and short summary, unittest's `FAIL:` lines, Miles' `FAILED: <file>` verdicts, and each `[mono-ci]` step of an sgl-amd-mono log on its own (failures in a step that ran the mono release baked into the image carry that step's name as `context`, since they fail whatever the tested commit does). A test counts by its last attempt in the job; one that passed on a retry is listed apart. When a step or job is killed (a timeout, a cancel, a signal), the test that was running is blamed, or its file when the log never names it. Each reading says how complete it is: `complete`, `partial` (the harness's own counts, such as `Test Summary: 47/50 passed` or pytest's `4 failed`, name more failures than the lines do) or `none`. The commit (actions/checkout's) and image are read from the log too. A job whose log names no test (a lost runner, a cancelled run, a build, a failed setup step) is recorded with what went wrong: its kind, failed steps, last `##[error]` line, and [`classify_infra()`](scripts/autofix_ci.py)'s verdict.
+3. **Incidents and problems** ([`update_problems()`](scripts/ledger.py)). An incident is one failing test (repo, file, test name), or one job-level failure (the job without partition or runner, and what went wrong). Incidents are grouped into problems ([`group_problems()`](scripts/ledger.py)): the tests of one file are one problem, and tests that fail with one specific error (addresses, long numbers and paths taken out, quoted names kept, [`signature()`](scripts/ledger.py)) are one problem across files; a bare `AssertionError` or exit code joins nothing. A problem keeps its ID from tick to tick: when it splits, the part with most of its incidents keeps it; when two merge, the older ID stays and keeps both IDs' links.
+4. **Link to the daily report** ([`link_report()`](scripts/ledger.py)). For the comparison only: each ledger problem records the daily report's problems that share a job and name one of its files (or none), with their suspect and fix PR, marked `"source": "report"`. The agents' interpretation is not the ledger's own yet; it becomes structured fields on ledger entries in a later step.
+
+**Comparing with the daily issue.** `python scripts/ledger_compare.py --date YYYY-MM-DD` ([`compare()`](scripts/ledger_compare.py)) reads that day's issue the way CI autofix does ([`load_problems()`](scripts/autofix_select.py)) and lists the failed jobs only one side has, the jobs whose failed tests differ, the commits and image tags the analyses do not state, and, for every problem autofix saw without tests, the tests or job-level failure the ledger has for its jobs.
+
+**Things to know**
+- **Reads and writes** of the `ledger` branch use the job's own `GITHUB_TOKEN` (`contents: write`), through the contents API; the monitored repos are read with `GH_PAT`. A read takes a file's content and version from one commit, and a write names that version, so two writers cannot lose an update. The branch is created on first use, as a root commit with no code.
+- **A recorded job is final**: a re-run of the tick reads nothing twice. Jobs stay in `jobs/<date>.json`; incidents and problems cover the last [`KEEP_DAYS`](scripts/ledger.py) (45).
+- **Backfill and local runs**: `--local <dir>` keeps the ledger in a directory, `--since`/`--until` pick the window, and `LEDGER_LOG_CACHE` keeps the downloaded logs (a PR Test job log is often 20 MB).
+
 ---
 
 ## 6. Operations
@@ -487,6 +507,7 @@ The switch is the repository variable `AUTOFIX_MODE`: unset or `off`, both jobs 
 | `secrets.SGLANG_CI_TOKEN` (optional) | Coverage audit, in place of `GH_PAT` |
 | `secrets.AUTO_RERUN_TOKEN` (optional) | [Auto-rerun](#auto-rerun)'s re-run calls only; needs Actions write on sgl-project/sglang |
 | `secrets.RUNNER_STATUS_TOKEN` (optional) | Runner health: listing the monitored repos' runners, which amd-bot's read access cannot |
+| `github.token` of [`ci-ledger.yml`](.github/workflows/ci-ledger.yml) (`contents: write`) | The [CI ledger](#510-ci-ledger-shadow)'s reads and writes of this repo's `ledger` branch; the monitored repos are read with `GH_PAT` |
 | `GH_PAT` in the runner containers (bingxche's, from `setup.sh --pat`), or `secrets.AUTOFIX_TOKEN` if set | CI autofix's publish job: pushing `bingxche/autofix-*`, dispatching on it, opening PRs, on sglang and sgl-amd-mono (bingxche has write on both). Code refuses any other branch or account. Pushing a change under `.github/workflows/` needs the `workflow` scope |
 
 ### Repository secrets and variables
@@ -619,6 +640,8 @@ python scripts/check_ci_for_pr.py 1234 --no-post
 python scripts/analyze_url.py --url <run or job URL> [--bot-repo bingxche/sglang-ci-bot]
 python scripts/autofix.py fix|publish --bot-repo bingxche/sglang-ci-bot [--handoff dir] [--mode live] [--smoke-problem R386 --smoke-date 2026-11-08 --smoke-base <sha> [--smoke-job <name part>]]
 python scripts/autofix_audit.py --bot-repo bingxche/sglang-ci-bot [--days 14] recipes|prs
+python scripts/ledger.py [--local dir] [--since 2026-12-14 --until 2026-12-14T23:59:59] [--report-issue N]
+python scripts/ledger_compare.py --date 2026-12-14 [--local dir] [--json out.json]
 ```
 
 Agent mode is the default everywhere; `--no-use-agent` (or `USE_AGENT=false`) selects API mode.
@@ -658,6 +681,8 @@ Agent mode is the default everywhere; `--no-use-agent` (or `USE_AGENT=false`) se
 | `COMMENT_AUTHOR` | review, CI status | Set by the watcher; shown as "requested by" |
 | `PR_BODY` | `check_pr_rules.py` | The PR description, passed by `pr-checks.yml` (or `--body-file`) |
 | `EVAL_CASE_TIMEOUT_SECS` | `eval_ci_status.py --run-missing` | Time limit for one replayed case (4200 s); a case over it is left unscored |
+| `LEDGER_TOKEN` | `ledger.py` | Token for the `ledger` branch writes (the workflow passes the job's `GITHUB_TOKEN`; default `GH_PAT`) |
+| `LEDGER_LOG_CACHE` | `ledger.py` | Directory to keep downloaded job logs in, for backfills |
 | `VALIDATE_*` | `validate_live.py` | See [Testing and validating a change](#testing-and-validating-a-change) |
 
 ### Repository layout
