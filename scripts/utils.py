@@ -2768,6 +2768,8 @@ def claude_code_analyze(
     max_turns: int = 1000,
     timeout_secs: int = 1800,
     output_must_contain: str | None = None,
+    session_id: str | None = None,
+    resume: bool = False,
 ) -> str:
     """Run Claude Code CLI in non-interactive print mode.
 
@@ -2790,6 +2792,9 @@ def claude_code_analyze(
     A ``pinned`` task (``AgentTask``) runs only on its own model: an unserved
     model, or a session log that shows another model, raises
     ``ModelUnavailable``, and a timeout returns nothing.
+
+    *session_id* names the session (``--session-id``); with *resume*, the
+    prompt continues that session instead (``--resume``).
 
     Raises ``RuntimeError`` on failure, including an unknown task.
     """
@@ -2846,6 +2851,8 @@ def claude_code_analyze(
             cmd += ["--model", model]
         if spec.effort:
             cmd += ["--effort", spec.effort]
+        if session_id:
+            cmd += ["--resume" if resume else "--session-id", session_id]
 
         _agent_log.info(
             "Running Claude Code (task=%s, model=%s, effort=%s, max_turns=%d, timeout=%ds, cwd=%s)...",
