@@ -304,7 +304,8 @@ def _read_plain(lines: list[str], result: JobResult, context: str = "") -> None:
     if killed and last and "/" in last[0] and last not in py.status \
             and not any(same_file(t.file, last[0]) and t.name in ("", last[1]) for t in found):
         found.append(TestFailure(last[0], last[1], f"{killed} while this test ran", context=context))
-    elif killed and killed.startswith("step") and py.open and last and "/" in last[0] and not found:
+    elif killed and killed.startswith("step") and py.open and last and "/" in last[0] \
+            and not any(same_file(t.file, last[0]) for t in found):
         # The step was killed after its last printed test finished: the next test, which the
         # log never names, hung; its file is all the log can blame.
         found.append(TestFailure(last[0], "", killed, context=context))
