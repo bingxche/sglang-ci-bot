@@ -20,7 +20,8 @@ from autofix_ci import _MONO_STEP_RE, MONO_TESTED_CWD, clean_log, file_segments,
 # on the same line (``…::test[True] ERROR:sglang.scheduler:…`` is a log line, not a result).
 _PY_VERBOSE_RE = re.compile(r"^(\S+\.py)::(\S+) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)(?:\s+\[\s*\d+%\])?$")
 _PY_STARTED_RE = re.compile(r"^(\S+\.py)::(\S+)")
-_STEP_TIMEOUT_RE = re.compile(r"^##\[error\]The action '(.+)' has timed out after (\d+) minutes")
+_STEP_END_RE = re.compile(r"^##\[error\](?:The action '(.+)' has timed out after (\d+) minutes"
+                          r"|Process completed with exit code (1[2-9]\d|[2-9]\d\d))")
 _PY_XDIST_RE = re.compile(r"^\[gw\d+\] (?:\[\s*\d+%\] )?(PASSED|FAILED|ERROR|SKIPPED) (\S+\.py)::(\S+)")
 _PY_SUMMARY_RE = re.compile(r"^(FAILED|ERROR) (\S+\.py)::(\S+?)(?: - (.*))?$")
 _PY_SUBFAILED_RE = re.compile(r"(\S+\.py)::(\S+?) SUBFAILED\b|^SUBFAILED\S* (\S+\.py)::(\S+)")
@@ -231,7 +232,8 @@ def _read_plain(lines: list[str], result: JobResult, context: str = "") -> None:
     """A log with no run_suite segments: pytest run directly (sgl-amd-mono, Miles), unittest, or a
     runner that prints only file verdicts (Miles' ``FAILED: tests/e2e/x.py returned exit code 1``)."""
     status, errors, py_missing = _pytest_results(lines)
-    failed = [(f, n) for (f, n), st in status.items() if st in ("FAILED", "ERROR") and "pytest-of-" not in f]
+    # A test file with no directory is one a test wrote and ran itself (pytester), not the repo's.
+    failed = [(f, n) for (f, n), st in status.items() if st in ("FAILED", "ERROR") and "/" in f and "pytest-of-" not in f]
     found = [TestFailure(f, n, errors.get((f, n), ""), context=context) for f, n in failed]
     ut_names, ut_counted = _unittest_failures(lines)
     if ut_names and not failed:
@@ -242,19 +244,37 @@ def _read_plain(lines: list[str], result: JobResult, context: str = "") -> None:
         m = _FILE_VERDICT_RE.match(line.strip())
         if m and not any(same_file(t.file, m.group(2)) for t in found if t.file):
             found.append(TestFailure(repo_path(m.group(2)), "", line.strip(), context=context))
-    timeout = next((m for line in lines if (m := _STEP_TIMEOUT_RE.match(line.strip()))), None)
-    if timeout and not found:
-        # The step was killed mid-test: the file of the last test pytest started is the one
-        # that hung; the log cannot say which of its tests.
-        started = [m.group(1) for line in lines if (m := _PY_STARTED_RE.match(line.strip()))]
-        if started:
-            found.append(TestFailure(repo_path(started[-1]), "",
-                                     f"step '{timeout.group(1)}' timed out after {timeout.group(2)} minutes",
-                                     context=context))
+    died = _died_in(lines)
+    if died and not any(same_file(t.file, died.file) and (not t.name or t.name == died.name) for t in found):
+        found.append(TestFailure(died.file, died.name, died.error, context=context))
     result.failures += found
     result.missing += missing
     if found or missing:
         result.extraction = "partial" if result.missing else "complete"
+
+
+def _died_in(lines: list[str]) -> "TestFailure | None":
+    """The test a step was running when it was killed (a step timeout) or the process died (a
+    non-zero exit with no result for the last test pytest started): pytest printed the test's
+    id and never its result. After a timeout whose last started test did finish, the file is
+    all the log can blame."""
+    end = next((m for line in reversed(lines) if (m := _STEP_END_RE.match(line.strip()))), None)
+    if not end:
+        return None
+    last = None
+    for line in lines:
+        s = line.strip()
+        if m := _PY_STARTED_RE.match(s):
+            last = (repo_path(m.group(1)), test_name(m.group(2)), bool(_PY_VERBOSE_RE.match(s)))
+    if not last or "/" not in last[0]:
+        return None
+    file, name, finished = last
+    if end.group(1):
+        why = f"step '{end.group(1)}' timed out after {end.group(2)} minutes"
+        return TestFailure(file, "" if finished else name, why)
+    if finished:
+        return None
+    return TestFailure(file, name, f"the process exited with code {end.group(3)} while this test ran")
 
 
 def _read_mono(all_lines: list[str], result: JobResult) -> bool:

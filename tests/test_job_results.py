@@ -112,6 +112,31 @@ class TestPytestLogs(unittest.TestCase):
         self.assertEqual(found(res), {("sglang/multimodal_gen/test/unit/test_runtime_utils_regressions.py", "", "")})
         self.assertIn("timed out after 30 minutes", res.failures[0].error)
 
+    def test_a_crash_blames_the_test_that_was_running(self):
+        res = parse_job_log(log(
+            "sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestTwoGpu::test_gen[a] PASSED",
+            "sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestTwoGpu::test_gen[b] ",
+            "##[error]Process completed with exit code 134."))
+        self.assertEqual(found(res), {("sglang/multimodal_gen/test/server/test_server_2_gpu.py", "TestTwoGpu.test_gen[b]", "")})
+        self.assertIn("code 134", res.failures[0].error)
+
+    def test_a_hang_is_added_to_other_failures(self):
+        res = parse_job_log(log(
+            "FAILED sglang/multimodal_gen/test/unit/test_a.py::test_x - AssertionError: no",
+            "===== 1 failed, 3 passed in 9.0s =====",
+            "sglang/multimodal_gen/test/unit/test_b.py::test_y ",
+            "##[error]The action 'Run diffusion unit tests' has timed out after 30 minutes."))
+        self.assertEqual({(f, n) for f, n, _ in found(res)}, {
+            ("sglang/multimodal_gen/test/unit/test_a.py", "test_x"),
+            ("sglang/multimodal_gen/test/unit/test_b.py", "test_y")})
+
+    def test_a_test_file_a_test_wrote_does_not_count(self):
+        # sglang's pytester-based test runs an inner file with no directory, which fails on purpose
+        res = parse_job_log(log(
+            "FAILED test_perf_fixture_retains_failed_case_results.py::TestRequests::test_diffusion_generation",
+            "========================= 1 failed in 0.01s =========================="))
+        self.assertEqual(res.failures, [])
+
     def test_pytest_own_plugin_tests_do_not_count(self):
         res = parse_job_log(log(
             "FAILED /tmp/pytest-of-root/pytest-0/test_x0/test_x.py::test_inner",

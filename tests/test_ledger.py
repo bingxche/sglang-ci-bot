@@ -57,6 +57,11 @@ class TestProblems(unittest.TestCase):
         self.assertEqual(key, "sgl-project/sglang::job:base-b-test-1-gpu-small-amd (rocm10)::runner-lost")
         self.assertEqual(facts["job_level"], "runner-lost")
 
+    def test_an_aggregator_job_has_no_incidents_of_its_own(self):
+        rec = job(6, [("test/unit/test_a.py", "test_x", "")], name="report")
+        rec["aggregator"] = True
+        self.assertEqual(incident_keys(rec), [])
+
     def test_job_base_keeps_the_model_and_stage(self):
         self.assertEqual(job_base("nightly (common)"), "nightly (common)")
         self.assertEqual(job_base("test-miles-mi30x (nightly-stage-c-8-gpu-mi350, linux-mi300-8gpu-sglang)"),

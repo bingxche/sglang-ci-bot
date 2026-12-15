@@ -50,6 +50,10 @@ KEEP_DAYS = 45
 # An error that says nothing about the cause does not join two tests into one problem.
 _GENERIC_ERROR_RE = re.compile(
     r"^(?:AssertionError(?::\s*(?:assert (?:False|True|0|1)|None|))?|✗ .*|FAILED: .*|.*returned exit code \d+|step '.*' timed out.*|)$")
+# Jobs that only list other jobs' failures again (sgl-amd-mono's `report`): recorded, but their
+# failures are the source jobs' incidents, not their own.
+AGGREGATOR_JOBS = {"sgl-project/sgl-amd-mono/nightly-amd.yml": ("report",),
+                   "sgl-project/sgl-amd-mono/pr-test-amd.yml": ("report",)}
 _VOLATILE_RE = re.compile(r"0x[0-9a-f]+|\b\d+(?:\.\d+)?\b|'[^']*'|\"[^\"]*\"")
 
 
@@ -182,12 +186,14 @@ def record_job(token: str, workflow: str, run: dict, job: dict) -> dict:
         "runner": job.get("runner_name"), "labels": job.get("labels") or [],
         "failures": [], "passed_on_retry": [], "extraction": "none", "missing": 0,
         "commit": "", "image": "", "error": None,
+        "aggregator": job.get("name") in AGGREGATOR_JOBS.get(workflow, ()),
     }
     raw = ""
     cache = Path(os.environ["LEDGER_LOG_CACHE"]) / f"{job['id']}.log" if os.environ.get("LEDGER_LOG_CACHE") else None
     if cache and cache.exists():
         raw = cache.read_text(encoding="utf-8")
-    elif job.get("conclusion") != "cancelled" and not is_runner_lost(job):
+    elif job.get("runner_name") and not is_runner_lost(job):
+        # A cancelled job that got a runner may have run tests (and failed some) before the cancel.
         try:
             raw = download_job_logs(token, job["id"], repo)
             if cache:
@@ -254,6 +260,8 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
     job itself when its log names no test (keyed by the job's name without its partition and
     by what went wrong)."""
     out = []
+    if job.get("aggregator"):
+        return out
     for f in job["failures"]:
         key = "::".join(x for x in (job["repo"], f["file"], f["name"]) if x)
         if f.get("context"):

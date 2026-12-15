@@ -44,8 +44,8 @@ def compare(analyses: dict[int, dict], problems, ledger_jobs: dict[int, dict], d
                                         "conclusion": rec["conclusion"]})
     for jid, ja in analyses.items():
         rec = ledger_jobs.get(jid)
-        if not rec:
-            continue
+        if not rec or rec.get("aggregator"):
+            continue  # an aggregator's failures are its source jobs', compared there
         rep = {norm(f, n) for f, n in problem_tests([ja])}
         led = {norm(f["file"], f["name"]) for f in rec["failures"] if not f.get("context")}
         led_ctx = {norm(f["file"], f["name"]) for f in rec["failures"] if f.get("context")}
@@ -64,7 +64,8 @@ def compare(analyses: dict[int, dict], problems, ledger_jobs: dict[int, dict], d
         if tag and tag not in text:
             out["image"].append({"job": jid, "ledger": rec["image"]})
     for p in problems:
-        jobs = [ledger_jobs[j["job_id"]] for j in p.jobs if j["job_id"] in ledger_jobs]
+        jobs = [ledger_jobs[j["job_id"]] for j in p.jobs
+                if j["job_id"] in ledger_jobs and not ledger_jobs[j["job_id"]].get("aggregator")]
         led = sorted({norm(f["file"], f["name"]) for r in jobs for f in r["failures"]})
         prose = sorted({norm(f, n) for f, n in p.tests})
         job_level = sorted({(r.get("error") or {}).get("infra") or (r.get("error") or {}).get("kind") or ""
