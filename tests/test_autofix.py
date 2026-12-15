@@ -544,6 +544,18 @@ class PrTextTest(unittest.TestCase):
         self.assertEqual(af_pr.parse_fix_report('```json autofix\n{"status": "no-fix", "reason": "x"}\n```\n')["status"],
                          "no-fix")
 
+    def test_report_with_text_after_its_json(self):
+        # R678 (Dec 10): three of four reports ended `…"}}}` for `…"}}`, and json.loads gave up.
+        body = json.dumps(fix_report())
+        for text in (f"```json autofix\n{body}}}\n```\n", f"```json autofix\n{body}```\n\nDone.",
+                     f"Draft:\n```json autofix\n{{\n```\nFinal:\n```json autofix\n  {body}\n```\n"):
+            self.assertEqual(af_pr.parse_fix_report(text)["pr"]["scope"], "attention", text[-40:])
+        review = '```json autofix-review\n{"verdict": "PASS", "reasons": []}}\n```'
+        self.assertEqual(af_pr.parse_review(review)["verdict"], "PASS")
+        for bad in ("```json autofix\n{\"root_cause\": \n```", "no block", "```json autofix-review\n{}\n```"):
+            with self.assertRaises(ValueError):
+                af_pr.parse_fix_report(bad)
+
     def test_pr_text_checks(self):
         self.assertEqual(af_pr.check_pr_text(fix_report()), [])
         self.assertTrue(af_pr.check_pr_text(fix_report(motivation="It broke. [HIGH] #1 did it.")))
@@ -2170,6 +2182,54 @@ class ArtifactTest(unittest.TestCase):
         self.assertIn("assert 5 == 10", seen["logs/7.txt"])
 
 
+class FixReportFollowUpTest(unittest.TestCase):
+    """An unreadable report is asked for once more, in the fix agent's own session."""
+
+    PLAN = {"id": "R678", "name": "TileLang crash"}
+    GOOD = "```json autofix\n" + json.dumps(fix_report()) + "\n```"
+
+    def run_agent(self, *replies):
+        agent = mock.Mock(side_effect=list(replies))
+        with mock.patch.object(af_agents, "claude_code_analyze", agent):
+            try:
+                out = af_agents.run_fix_agent(Path("."), self.PLAN, 1, "base", {"problem.md": "x"})
+            except ValueError as exc:
+                out = exc
+        return out, agent.call_args_list
+
+    def test_a_readable_report_needs_no_follow_up(self):
+        out, calls = self.run_agent(self.GOOD)
+        self.assertEqual(out["fix_kind"], "root-cause")
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0].kwargs["session_id"])
+        self.assertFalse(calls[0].kwargs.get("resume"))
+
+    def test_the_same_session_re_emits_the_block(self):
+        out, calls = self.run_agent("```json autofix\n{\"root_cause\": \"x\",\n```", self.GOOD)
+        self.assertEqual(out["fix_kind"], "root-cause")
+        first, again = calls
+        self.assertEqual(again.kwargs["session_id"], first.kwargs["session_id"])
+        self.assertTrue(again.kwargs["resume"])
+        self.assertNotIn("context_files", again.kwargs)
+        prompt = again.args[0]
+        self.assertTrue(prompt.startswith("Task: CI Autofix\n"))
+        self.assertIn("Follow-up: report", prompt)
+        self.assertIn("Error: ", prompt)
+        self.assertLessEqual(again.kwargs["max_turns"], af_config.FOLLOW_UP_MAX_TURNS)
+
+    def test_only_once(self):
+        out, calls = self.run_agent("no block", "still no block")
+        self.assertIsInstance(out, ValueError)
+        self.assertEqual(len(calls), 2)
+
+    def test_a_failed_follow_up_is_still_a_report_problem(self):
+        out, _ = self.run_agent("no block", RuntimeError("timed out"))
+        self.assertIsInstance(out, ValueError)
+        self.assertIn("no ```json autofix```", str(out))
+        with self.assertRaises(utils.ModelUnavailable):
+            self.run_agent("no block", utils.ModelUnavailable("gone"))
+
+
 class PushGuardTest(unittest.TestCase):
     def test_push_refuses_a_token_of_another_account(self):
         gh = mock.Mock(write_token="t")
@@ -2460,7 +2520,7 @@ class PinnedModelTest(unittest.TestCase):
             {"type": "assistant", "message": {"role": "assistant", "model": model, "content": []}}) + "\n")
         self.addCleanup(lambda: (project / "s.jsonl").unlink(missing_ok=True))
 
-    def run_task(self, task: str, stdout="done", rc=0, model="Claude-Opus-5.5"):
+    def run_task(self, task: str, stdout="done", rc=0, model="Claude-Opus-5.5", **kwargs):
         seen = []
 
         def fake_run(cmd, **kwargs):
@@ -2474,7 +2534,7 @@ class PinnedModelTest(unittest.TestCase):
             work.mkdir()
             self.session(work, model)
             try:
-                out = utils.claude_code_analyze(f"Task: {task}\nProblem: x", work_dir=work)
+                out = utils.claude_code_analyze(f"Task: {task}\nProblem: x", work_dir=work, **kwargs)
             except utils.ModelUnavailable as exc:
                 out = exc
         return out, seen
@@ -2495,6 +2555,17 @@ class PinnedModelTest(unittest.TestCase):
                 self.assertFalse({"Edit", "Write"} & set(allowed))
             for name in ("GH_PAT", "GH_TOKEN", "GITHUB_TOKEN", "AGENT_GH_TOKEN", "AUTOFIX_TOKEN"):
                 self.assertNotIn(name, env, task)
+
+    def test_a_named_session_and_its_follow_up(self):
+        _, seen = self.run_task("CI Autofix", session_id="s-1")
+        cmd = seen[0][0]
+        self.assertEqual(cmd[cmd.index("--session-id") + 1], "s-1")
+        self.assertNotIn("--resume", cmd)
+        _, seen = self.run_task("CI Autofix", session_id="s-1", resume=True)
+        cmd = seen[0][0]
+        self.assertEqual(cmd[cmd.index("--resume") + 1], "s-1")
+        self.assertNotIn("--session-id", cmd)
+        self.assertIn("--restricted", cmd)
 
     def test_unserved_model_fails_without_fallback(self):
         out, seen = self.run_task("CI Autofix", rc=1, stdout='API Error: 400 Deployment of "Claude-Opus-5.5" is not found!')

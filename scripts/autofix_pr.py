@@ -115,16 +115,22 @@ TITLE_RE = re.compile(
 )
 _WORKAROUND_TITLE_RE = re.compile(r"^(?:Skip |Work around )", re.IGNORECASE)
 CONFIDENCE_LABELS = ("FACT", "HIGH", "MEDIUM", "LOW", "SPECULATION")
-_FIX_BLOCK_RE = re.compile(r"^```json[ \t]+autofix[ \t]*\n(.*?)^```", re.DOTALL | re.MULTILINE)
-_REVIEW_BLOCK_RE = re.compile(r"^```json[ \t]+autofix-review[ \t]*\n(.*?)^```", re.DOTALL | re.MULTILINE)
+_FIX_BLOCK_RE = re.compile(r"^```json[ \t]+autofix[ \t]*\n", re.MULTILINE)
+_REVIEW_BLOCK_RE = re.compile(r"^```json[ \t]+autofix-review[ \t]*\n", re.MULTILINE)
+
+
+def last_block(text: str, opening: re.Pattern, what: str):
+    """The JSON value that opens the last block *opening* starts, whatever follows it: three of
+    R678's four fix reports (Dec 10) closed their object with one brace too many."""
+    starts = [m.end() for m in opening.finditer(text or "")]
+    if not starts:
+        raise ValueError(f"no ```{what}``` block in the agent's report")
+    return json.JSONDecoder().raw_decode(text[starts[-1]:].lstrip())[0]
 
 
 def parse_fix_report(text: str) -> dict:
     """The agent's ``autofix`` block, checked; raises ValueError naming what is wrong."""
-    matches = list(_FIX_BLOCK_RE.finditer(text or ""))
-    if not matches:
-        raise ValueError("no ```json autofix``` block in the agent's report")
-    fix = json.loads(matches[-1].group(1))
+    fix = last_block(text, _FIX_BLOCK_RE, "json autofix")
     if not isinstance(fix, dict):
         raise ValueError("the autofix block is not a JSON object")
     if fix.get("status") == "no-fix":
@@ -148,10 +154,7 @@ def parse_fix_report(text: str) -> dict:
 
 
 def parse_review(text: str) -> dict:
-    matches = list(_REVIEW_BLOCK_RE.finditer(text or ""))
-    if not matches:
-        raise ValueError("no ```json autofix-review``` block in the reviewer's report")
-    review = json.loads(matches[-1].group(1))
+    review = last_block(text, _REVIEW_BLOCK_RE, "json autofix-review")
     if not isinstance(review, dict) or review.get("verdict") not in ("PASS", "FAIL"):
         raise ValueError("the review block has no PASS/FAIL verdict")
     return review
