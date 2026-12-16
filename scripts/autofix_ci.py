@@ -209,33 +209,65 @@ def crusoe_recipe_for(workflow: str, job_name: str, workflow_yaml) -> Recipe | N
                   verify_family=job_family(f"{j.base}-spur"))
 
 
+_JOB_KEY_RE = re.compile(r"^  ([\w.-]+):\s*$", re.M)
+# The runners rerun-test's AMD job starts a GPU container on: not Crusoe's Spur submitters.
+_RERUN_RUNNER_RE = re.compile(r"^linux-mi\d+x?-(?:\d+gpu-sglang|gpu-\d+)$")
+# GitHub cuts a run name at 512 characters; rerun-test's ends with the commit, which finds the run.
+MAX_RERUN_COMMAND = 400
+
+
+def amd_suite_runnable(text: str, suite: str) -> bool:
+    """Whether a job of workflow *text* runs *suite* as sglang's ``amd_suites.py`` reads one: it sets up
+    with ``setup-amd-ci`` and runs ``amd_ci_exec.sh … run_suite.py --hw amd --suite <suite>`` (a
+    command may continue over lines)."""
+    keys = list(_JOB_KEY_RE.finditer(text))
+    for i, m in enumerate(keys):
+        block = text[m.end():keys[i + 1].start() if i + 1 < len(keys) else len(text)]
+        if "setup-amd-ci" not in block:
+            continue
+        for cmd in re.finditer(r"amd_ci_exec\.sh.*?\bpython3 run_suite\.py\b([^\n]*)", re.sub(r"\\\s*\n\s*", " ", block)):
+            if re.search(r"--hw\s+amd\b", cmd.group(1)) and re.search(rf"--suite\s+{re.escape(suite)}(?:\s|$)", cmd.group(1)):
+                return True
+    return False
+
+
+def rerun_selector(fn: str) -> str:
+    """The unittest selector that runs test *fn*: its class for a class fixture, nothing (the whole
+    file) for a module fixture, a bare or a parametrized function."""
+    cls, name, param = _split_func(fn)
+    if name in ("setUpModule", "tearDownModule") or param or not cls:
+        return ""
+    return cls if name in ("setUpClass", "tearDownClass") else f"{cls}.{name}"
+
+
 def rerun_recipe(jobs: list[dict], tests: list, workflow_yaml) -> dict | None:
     """sglang's rerun-test.yml for *tests*, when it can run them where *jobs* failed: PR Test jobs of
-    one registered AMD suite (a job that runs ``run_suite.py --hw amd --suite <job>``, which is what
-    rerun-test's ``amd_suites.py`` reads), on one runner of a fixed ROCm version, with every test a
-    file under ``test/``. The multimodal-gen jobs run their own runner and are not such a suite.
-    Each line of ``test_command`` is a file and the unittest selectors of its tests (the whole file
-    when a test is a bare or parametrized function)."""
-    names = {parse_job_name(j["job_name"]) for j in jobs}
+    one registered AMD suite (``amd_suite_runnable()``, what rerun-test's ``amd_suites.py`` reads), on
+    one ARC runner of a fixed ROCm version, whatever their partitions, with every test a file under
+    ``test/``. The multimodal-gen jobs run their own runner and are not such a suite. Each line of
+    ``test_command`` is a file and its tests' selectors (``rerun_selector()``)."""
+    names = {(n.caller, n.base, n.rocm, n.runner) for n in (parse_job_name(j["job_name"]) for j in jobs)}
     if len(names) != 1 or any(j["workflow"] != PR_TEST_WORKFLOW for j in jobs) or not tests:
         return None
-    j = next(iter(names))
-    suites = (workflow_yaml(PR_TEST_WORKFLOW) or "") + (workflow_yaml(PR_TEST_EXTRA_WORKFLOW) or "")
+    _, base, rocm, runner = next(iter(names))
+    suites = (workflow_yaml(PR_TEST_WORKFLOW) or "") + "\n" + (workflow_yaml(PR_TEST_EXTRA_WORKFLOW) or "")
     rerun = workflow_yaml(RERUN_WORKFLOW) or ""
-    if (j.rocm not in FIX_ROCM or not j.runner or not re.search(rf"run_suite\.py --hw amd --suite {re.escape(j.base)}\b", suites)
+    if (rocm not in FIX_ROCM or not _RERUN_RUNNER_RE.match(runner) or not amd_suite_runnable(suites, base)
             or not all(re.search(rf"^\s+{name}:\s*$", rerun, re.M) for name in ("pr_head_sha", "suite", "runs_on"))
             or not re.search(r"^\s+- amd\s*$", rerun, re.M) or not all(f.startswith("test/") for f, _ in tests)):
         return None
     lines: dict[str, list[str]] = {}
     for f, fn in tests:
-        selector = fn.replace("::", ".")
-        whole = "[" in fn or "." not in selector
-        lines.setdefault(f.removeprefix("test/"), []).append("" if whole else selector)
+        lines.setdefault(f.removeprefix("test/"), []).append(rerun_selector(fn))
     command = "\n".join(f if "" in sel else " ".join([f, *dict.fromkeys(sel)]) for f, sel in lines.items())
-    return {"workflow": RERUN_WORKFLOW, "inputs": {"mode": "amd", "suite": j.base, "runs_on": j.runner,
+    if len(command) > MAX_RERUN_COMMAND:  # whole files then; still too long, the job re-run
+        command = "\n".join(lines)
+        if len(command) > MAX_RERUN_COMMAND:
+            return None
+    return {"workflow": RERUN_WORKFLOW, "inputs": {"mode": "amd", "suite": base, "runs_on": runner,
                                                    "test_command": command},
             "families": ["rerun-test-amd"], "dispatch_ref": "main", "ref_input": "pr_head_sha",
-            "gpu": _runner_gpu(j.runner)[0]}
+            "gpu": _runner_gpu(runner)[0]}
 
 
 def dispatch_inputs(recipes: list[Recipe]) -> dict:
@@ -861,6 +893,9 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
     fix = rec["fix"]
     out["accuracy_lines"] = accuracy[:5] if fix.get("affects_accuracy") else []
     out["speed_lines"] = speed[:5] if fix.get("affects_speed") else []
+    if recipe["workflow"] == RERUN_WORKFLOW and not out["reasons"] and any(j.get("conclusion") != "success" for j in mine):
+        # run_rerun_tests.sh fails the job when a command does: a log that shows `OK` proves nothing then.
+        out["reasons"].append(f"the rerun-test job ended {', '.join(sorted({str(j.get('conclusion')) for j in mine}))}")
     out["ok"] = not out["reasons"]
     out["inconclusive"] = bool(out["reasons"]) and not definite
     return out

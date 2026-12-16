@@ -78,6 +78,9 @@ SPUR_WORKFLOW = "test-amd-mi35x-spur.yml"
 # suite's container, on main with the autofix commit in `pr_head_sha` (no Docker Hub secret then). A
 # 2026-12-16 trial: R671's test went red on its base and green on the fix, 3 minutes each, on an MI300.
 RERUN_WORKFLOW = "rerun-test.yml"
+# A fix touching these is re-run as the whole job: rerun-test runs the test file alone, with its own
+# workflow and CI scripts taken from main.
+RERUN_SKIPS = (".github/", "scripts/ci/", "test/run_suite.py", "python/sglang/test/ci/")
 SPUR_GPU = "mi35x"
 # Workflows whose scheduled failures the bot fixes. sgl-amd-mono's nightly tests mono `main`
 # on the newest SGLang image; its fixes are branches and PRs on sgl-amd-mono.

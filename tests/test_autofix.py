@@ -2614,9 +2614,20 @@ class RerunTestTest(unittest.TestCase):
     TEST = ("test/registered/attention/unittests/gdn/test_aiter.py",
             "TestAiterGDNVerifyBackendPolicy.test_replayssm_spec_rejects_aiter_verify")
     YAML = {"pr-test-amd.yml": f"""
+jobs:
   {SUITE}:
     steps:
+      - uses: ./.github/actions/setup-amd-ci
       - run: bash scripts/ci/amd/amd_ci_exec.sh -w "/sglang-checkout/test" python3 run_suite.py --hw amd --suite {SUITE}
+  base-c-test-4-gpu-amd:
+    steps:
+      - uses: ./.github/actions/setup-amd-ci
+      - run: |
+          bash scripts/ci/amd/amd_ci_exec.sh -w "/sglang-checkout/test" python3 run_suite.py \\
+            --hw amd --suite base-c-test-4-gpu-amd --auto-partition-id 0
+  base-b-disaggregation-test-large-8-gpu-amd-mi35x:
+    steps:
+      - run: bash scripts/ci/amd/amd_ci_exec.sh python3 run_suite.py --hw amd --suite base-b-disaggregation-test-large-8-gpu-amd-mi35x
 """, "rerun-test.yml": """
 on:
   workflow_dispatch:
@@ -2649,10 +2660,19 @@ on:
                                                        "TestAiterGDNVerifyBackendPolicy.test_replayssm_spec_rejects_aiter_verify"})
         self.assertEqual((r["dispatch_ref"], r["ref_input"], r["gpu"]), ("main", "pr_head_sha", "mi300"))
         # Two tests of a file share a line; a parametrized or bare function runs its whole file.
-        tests = [self.TEST, (self.TEST[0], "TestX::test_y"), ("test/registered/b/test_b.py", "test_case[fp8]")]
+        tests = [self.TEST, (self.TEST[0], "TestX::test_y"), ("test/registered/b/test_b.py", "test_case[fp8]"),
+                 ("test/registered/c/test_c.py", "TestC.setUpClass")]
         self.assertEqual(self.recipe(tests=tests)["inputs"]["test_command"],
                          f"registered/attention/unittests/gdn/test_aiter.py {self.TEST[1]} TestX.test_y\n"
-                         "registered/b/test_b.py")
+                         "registered/b/test_b.py\nregistered/c/test_c.py TestC")
+        # Partitions of one suite on one runner are one dispatch; a suite on a multi-line command counts.
+        part = self.job(self.JOB.replace(", 2)", ", 3)"))
+        self.assertTrue(self.recipe([self.job(), part]))
+        four = "base-c-test-4-gpu-amd (rocm10, linux-mi300-4gpu-sglang, 0)"
+        self.assertEqual(self.recipe([self.job(four)])["inputs"]["suite"], "base-c-test-4-gpu-amd")
+        # Too long a command for the run name, even as whole files: the job re-run.
+        many = [(f"test/registered/x/test_{'y' * 60}_{i}.py", "TestX.test_y") for i in range(8)]
+        self.assertIsNone(self.recipe(tests=many))
 
     def test_no_recipe_where_rerun_test_cannot_run_the_tests(self):
         for jobs, tests in (
@@ -2660,7 +2680,10 @@ on:
                 ([self.job("multimodal-gen-test-1-gpu-amd (rocm10, linux-mi300-1gpu-sglang, 3)")], None),
                 ([self.job(self.JOB.replace("rocm10", "rocm720"))], None),
                 (None, [("python/sglang/multimodal_gen/test/unit/test_x.py", "TestX.test_y")]),
-                ([self.job(), self.job(self.JOB.replace(", 2)", ", 3)").replace("mi300-1gpu", "mi300-2gpu"))], None)):
+                ([self.job(), self.job(self.JOB.replace(", 2)", ", 3)").replace("mi300-1gpu", "mi300-2gpu"))], None),
+                # A suite without setup-amd-ci (rerun-test refuses it), and a Spur submitter's label.
+                ([self.job("base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10, linux-mi35x-gpu-8, 0)")], None),
+                ([self.job(self.JOB.replace("linux-mi300-1gpu-sglang", "linux-sglang-mi35x-spur"))], None)):
             self.assertIsNone(self.recipe(jobs, tests), (jobs, tests))
         self.assertIsNone(af_ci.rerun_recipe([self.job()], [self.TEST], {**self.YAML, "rerun-test.yml": ""}.get))
 
@@ -2679,10 +2702,10 @@ on:
             "HEAD is now at bb4c995 main", f"Begin (1/1): python3 {self.TEST[0][5:]} {self.TEST[1]}",
             f"[CI Test Method] {self.TEST[1]}", "----", "Ran 1 test in 0.618s", result, "End (1/1): elapsed=33s"])
 
-    def verify(self, log: str, sha: str = SHA):
+    def verify(self, log: str, sha: str = SHA, conclusion: str = "success"):
         run = {"id": 9, "html_url": "u", "path": ".github/workflows/rerun-test.yml", "head_sha": "main-sha",
                "status": "completed"}
-        jobs = [{"id": 10, "name": "rerun-test-amd (partition 1)", "status": "completed", "conclusion": "success",
+        jobs = [{"id": 10, "name": "rerun-test-amd (partition 1)", "status": "completed", "conclusion": conclusion,
                  "labels": ["linux-mi300-1gpu-sglang"], "html_url": "j"},
                 {"id": 11, "name": "rerun-test-cuda (partition ${{ matrix.partition }})", "status": "completed",
                  "conclusion": "skipped", "labels": [], "html_url": "k"}]
@@ -2695,6 +2718,9 @@ on:
         v = self.verify(self.log(self.SHA, "OK"))
         self.assertEqual((v["ok"], v["results"][0]["status"]), (True, "passed"))
         self.assertFalse(self.verify(self.log(self.SHA, "FAILED (errors=1)"))["ok"])
+        # A job that printed OK but failed (a command after it, a cancel) proves nothing.
+        v = self.verify(self.log(self.SHA, "OK"), conclusion="failure")
+        self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
         # The trusted CI files are checked out from main after the commit: that one is not the tested one.
         v = self.verify(self.log("bb4c995827a0fdc7afe3ccd646d2c98aa106ccd7", "OK"))
         self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
@@ -2719,6 +2745,14 @@ on:
             autofix.push_and_dispatch(plan, {"branch": "bingxche/autofix-r1-x", "base_sha": "b", "message": "m"},
                                       b"diff", gh)
         self.assertEqual(dispatch.call_args.args[0]["workflow"], "rerun-test.yml")
+        # A fix to CI files rerun-test takes from main is re-run as the whole job.
+        plan = {"recipe": self.recipe(), "fallback_recipe": {"workflow": "pr-test-amd.yml"}}
+        ci_fix = b"diff --git a/test/run_suite.py b/test/run_suite.py\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"
+        with mock.patch.object(autofix, "dispatch") as dispatch, mock.patch.object(autofix, "clean_checkout"), \
+                mock.patch.object(autofix, "git"), mock.patch.object(autofix, "push_branch", return_value=self.SHA):
+            autofix.push_and_dispatch(plan, {"branch": "bingxche/autofix-r1-x", "base_sha": "b", "message": "m"},
+                                      ci_fix, gh)
+        self.assertEqual(dispatch.call_args.args[0]["workflow"], "pr-test-amd.yml")
 
 
 class PushGuardTest(unittest.TestCase):

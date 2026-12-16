@@ -68,6 +68,7 @@ from autofix_config import (  # noqa: E402
     MAX_ATTEMPTS,
     MAX_UNAVAILABLE,
     MODES,
+    RERUN_SKIPS,
     RERUN_WORKFLOW,
     SPUR_TIMEOUT_HOURS,
     max_per_hour_from_env,
@@ -83,7 +84,7 @@ from autofix_github import (  # noqa: E402
     git,
     push_branch,
 )
-from autofix_pr import open_pr, pr_template, render_pr_body, workaround_signals  # noqa: E402
+from autofix_pr import diff_files, open_pr, pr_template, render_pr_body, workaround_signals  # noqa: E402
 from autofix_select import (  # noqa: E402
     build_plan,
     find_fix_pr,
@@ -186,6 +187,11 @@ def push_and_dispatch(plan: dict, rec: dict, patch: bytes, gh: GitHub) -> None:
         git(repo, "-c", "core.hooksPath=/dev/null", "apply", "--binary", "--index", "-", input=patch,
             timeout=120, env=env)
         rec["head_sha"] = push_branch(repo, rec["branch"], rec["message"], gh, env=env)
+    if plan["recipe"]["workflow"] == RERUN_WORKFLOW and any(
+            f.startswith(RERUN_SKIPS) for f in diff_files(patch.decode(errors="replace"))):
+        # rerun-test runs the test file alone, with its own workflow and CI scripts from main.
+        plan["recipe"] = plan.pop("fallback_recipe")
+        plan["arc_because"] = "the fix changes CI files rerun-test does not run"
     if plan.get("fallback_recipe"):
         first = plan["recipe"]["workflow"]
         try:
