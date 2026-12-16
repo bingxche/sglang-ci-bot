@@ -174,9 +174,10 @@ class GitHub:
     def pr_diff(self, number: int) -> str:
         return get_pr_diff(self.token, number, self.repo)
 
-    def branch_runs(self, workflow: str, branch: str) -> list[dict]:
+    def branch_runs(self, workflow: str, branch: str, actor: str = "") -> list[dict]:
+        params = {"actor": actor} if actor else {}  # others dispatch rerun-test.yml on main all day
         data = self._get(f"actions/workflows/{workflow_repo(workflow)[1]}/runs", branch=branch,
-                         event="workflow_dispatch", per_page=20) or {}
+                         event="workflow_dispatch", per_page=20, **params) or {}
         return data.get("workflow_runs") or []
 
     def log_artifacts(self, run_id: int, rocm: str = "", prefer: str = "") -> dict[str, str]:
@@ -421,9 +422,11 @@ def find_dispatched_run(gh: GitHub, recipe: dict, branch: str, sha: str, after: 
 
     if recipe.get("dispatch_ref"):
         low = (started or after - timedelta(minutes=2)) - timedelta(seconds=30)
-        mine = [r for r in gh.branch_runs(recipe["workflow"], recipe["dispatch_ref"])
+        mine = [r for r in gh.branch_runs(recipe["workflow"], recipe["dispatch_ref"], AUTOFIX_LOGIN)
                 if (r.get("actor") or {}).get("login") == AUTOFIX_LOGIN
-                and low <= created(r) <= after + timedelta(minutes=2)]
+                and low <= created(r) <= after + timedelta(minutes=2)
+                # rerun-test.yml names its run after the commit it tests.
+                and (recipe.get("ref_input") != "pr_head_sha" or sha in (r.get("display_title") or ""))]
         return min(mine, key=created, default=None)
     for run in gh.branch_runs(recipe["workflow"], branch):
         if run.get("head_sha") == sha and created(run) >= after - timedelta(minutes=2):

@@ -27,6 +27,7 @@ from autofix_ci import (
     log_value,
     ran_first,
     recipe_for,
+    rerun_recipe,
     run_history,
     same_file,
     same_job,
@@ -499,7 +500,7 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
 
     in_group = {j["job_id"] for j in group_jobs}
     jobs_out = plan_jobs(gh, group_jobs, own)
-    recipes = plan_recipes(group, workflow_yaml)
+    recipes = plan_recipes(group, workflow_yaml, tests)
     extra = {}
     if repo != REPO:
         extra = {"repo": repo, **mono_run_facts(gh, group_jobs, recipes, workflow_yaml)}
@@ -591,18 +592,22 @@ def plan_recipe(group: list[tuple[Recipe, dict]]) -> dict:
             "dispatch_ref": r.dispatch_ref, "ref_input": r.ref_input, "gpu": ""}
 
 
-def plan_recipes(group: list[tuple[Recipe, dict]], workflow_yaml) -> dict:
-    """``recipe``, plus ``fallback_recipe`` when the jobs can be re-run on Crusoe first.
+def plan_recipes(group: list[tuple[Recipe, dict]], workflow_yaml, tests: list | None = None) -> dict:
+    """``recipe``, plus ``fallback_recipe`` when the jobs can be re-run on Crusoe or with sglang's
+    rerun-test first.
 
-    Crusoe has no queue; ARC (the failed job's own workflow) is the fallback
-    when Crusoe is busy or its run cannot tell (the test did not run, the run
-    was cancelled).
+    Crusoe has no queue; rerun-test runs only *tests* (minutes, where the job runs a partition for an
+    hour or two). ARC (the failed job's own workflow) is the fallback when either is busy or its run
+    cannot tell (the test did not run, the run was cancelled).
     """
     arc = plan_recipe(group)
     crusoe = [(crusoe_recipe_for(j["workflow"], j["job_name"], workflow_yaml), j) for _, j in group]
     if all(r for r, _ in crusoe) and len({r.group for r, _ in crusoe}) == 1:
         # Crusoe and ARC are two pools of one GPU: the check is the GPU, not the runner labels.
         return {"recipe": {**plan_recipe(crusoe), "gpu": SPUR_GPU}, "fallback_recipe": {**arc, "gpu": SPUR_GPU}}
+    rerun = rerun_recipe([j for _, j in group], tests or [], workflow_yaml)
+    if rerun:
+        return {"recipe": rerun, "fallback_recipe": arc}
     return {"recipe": arc}
 
 
