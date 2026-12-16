@@ -81,23 +81,33 @@ def daily():
 
 def ledgersummary():
     """The summary from the ledger: a copy of the ledger branch updated in a local directory
-    (VALIDATE_LEDGER_DIR), the notes agent on it, and the summary printed, not published."""
+    (VALIDATE_LEDGER_DIR), the notes agent on it, and the summary printed, not published. With
+    VALIDATE_NOW (an ISO time, UTC unless it says) a replay as of then on the directory kept from
+    that time, which is neither refreshed nor ticked (the daily issue it reads, for the summary
+    it replaces and the analyses, is as it is now); with VALIDATE_LEDGER_ANALYSES=1 the agent also
+    gets the per-job analyses, for a comparison."""
     import tempfile
     from datetime import timedelta
     import ledger
     import ledger_render as lr
     from monitor_ci import MONITORED_WORKFLOWS
-    now = datetime.now(timezone.utc)
+    replay = os.environ.get("VALIDATE_NOW")
+    now = datetime.fromisoformat(replay.replace("Z", "+00:00")) if replay else datetime.now(timezone.utc)
+    now = now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now.astimezone(timezone.utc)
     d = Path(os.environ.get("VALIDATE_LEDGER_DIR") or tempfile.mkdtemp(prefix="ledger-"))
+    if replay and not (d / "problems.json").exists():
+        raise SystemExit(f"VALIDATE_NOW needs VALIDATE_LEDGER_DIR kept from that time; {d} has no problems.json")
     src, local = ledger.GitHubStore(TOKEN, BOT_REPO), ledger.LocalStore(d)
-    for path in ["problems.json", "notes.json"] + [f"{kind}/{now - timedelta(days=n):%Y-%m-%d}.json"
-                                                   for kind in ("jobs", "runs") for n in range(lr.QUIET_DAYS + 7)]:
-        data, _ = src.get(path)
-        if data is not None and not (d / path).exists():
-            local.put(path, data, None, "")
-    ledger.tick(TOKEN, local, now - timedelta(hours=26), now, MONITORED_WORKFLOWS, BOT_REPO)
+    if not replay:
+        for path in ["problems.json", "notes.json"] + [f"{kind}/{now - timedelta(days=n):%Y-%m-%d}.json"
+                                                       for kind in ("jobs", "runs") for n in range(lr.QUIET_DAYS + 7)]:
+            data, _ = src.get(path)
+            if data is not None and not (d / path).exists():
+                local.put(path, data, None, "")
+        ledger.tick(TOKEN, local, now - timedelta(hours=26), now, MONITORED_WORKFLOWS, BOT_REPO)
     out = d / "ledger-notes.json"
-    print("NOTES STEP:", lr.notes_step(TOKEN, BOT_REPO, local, now, out))
+    print("NOTES STEP:", lr.notes_step(TOKEN, BOT_REPO, local, now, out,
+                                       analyses=os.environ.get("VALIDATE_LEDGER_ANALYSES") == "1"))
     body, dropped, error = lr.publish_step(TOKEN, BOT_REPO, local, now, out, "print", "")
     (d / "summary.md").write_text(body, encoding="utf-8")
     print(body)

@@ -11,11 +11,12 @@ The reader is an engineer who opens the issue cold and wants to know in five sec
 ### Input
 
 - `.ci-context/problems.md`: today's problems from the ledger, by display ID (`R…`), with their kind (new, back again, continuing, quiet), tests, errors, jobs, runs, commits and images, the fix PR code found, and the notes written for them earlier. A note you write replaces the earlier one whole, so carry over what still holds and leave out what does not; a problem you write nothing for keeps its earlier note.
-- `.ci-context/per-workflow-analyses.md`: the per-job analyses in today's issue (the Job Failure Analysis agents' reports), the evidence for causes.
+- `.ci-context/evidence.md`: for each problem whose notes are asked this run, what code read from its logs and runs: the lines of the newest job's log of each workflow (a PR test's apart from main's) that show how it failed, and of today's first job when that one failed another way; for a problem of main, its first failing run and tested commit, the run of its workflow on main before that, and the commits in between that touched its test files or the files its traceback goes through. What could not be read says so. You get no per-job analyses: you establish the causes. When the quoted lines do not show the cause, open the job's log (its link) or read the code at the tested commit; the commits listed come first, the rest of the window after (`git log <before>..<first>` in the repo the evidence names; the current directory is sglang). You have about 40 minutes for at most 15 problems: when a cause is not settled in a few minutes, say what the evidence supports, at a lower confidence, rather than read whole logs.
+- `.ci-context/per-workflow-analyses.md`, only in a comparison run: the per-job analyses in today's issue (the Job Failure Analysis agents' reports).
 - `.ci-context/workflow-status.md`: each monitored workflow's runs and their jobs' outcomes.
 - `.ci-context/previous-summary.md`, when there is one: the summary this run replaces, for "since the last update".
 
-Check what the analyses claim before you repeat it: the ledger's facts win over an analysis's account of which test failed. Verify every commit and PR you cite, as the Ground Rules require.
+The ledger's facts win over any other account of which test failed. Verify every commit and PR you cite, as the Ground Rules require.
 
 ### What to write
 
