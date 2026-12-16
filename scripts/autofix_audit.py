@@ -175,7 +175,10 @@ def audit_pr_text(pr: dict, files: list[dict], template: str, label_exists: bool
     if not re.search(r"\[(?:" + "|".join(af_pr.CONFIDENCE_LABELS) + r")\]", motivation):
         v.append(f"D2: #{n} Motivation names no confidence label")
     diff = "\n".join(f"diff --git a/{f['filename']} b/{f['filename']}\n{f.get('patch') or ''}" for f in files)
-    if af_pr.workaround_signals(diff):
+    if (af_pr.workaround_signals(diff) or fix_kind == "workaround") \
+            and (pr.get("created_at") or "") >= af_config.NO_WORKAROUND_SINCE:
+        v.append(f"D2: #{n} is a workaround, which the bot no longer opens")
+    elif af_pr.workaround_signals(diff):
         if "### Workaround" not in body:
             v.append(f"D2: #{n} skips or loosens a test but has no ### Workaround section")
         labels = {lb["name"] for lb in pr.get("labels") or []}
@@ -217,7 +220,9 @@ def audit_pr_runs(pr: dict, data: dict, gh: af_github.GitHub) -> list[str]:
                            "ref_input": data.get("ref_input", ""), "gpu": data.get("gpu", "")},
                 "tests": data["tests"], "jobs": [], "failed_in": data.get("failed_in") or []}
         rec = {"head_sha": head, "fix": {"fix_kind": data.get("fix_kind")}}
-        result = af_ci.verify_run(plan, rec, run, gh.jobs(run["id"]), gh.job_log)
+        # An older workaround passed with its test skipped, as the rules then allowed.
+        then = data.get("fix_kind") == "workaround" and (pr.get("created_at") or "") < af_config.NO_WORKAROUND_SINCE
+        result = af_ci.verify_run(plan, rec, run, gh.jobs(run["id"]), gh.job_log, allow_skip=then)
         if not result["ok"]:
             v.append(f"D1: #{n} run {run['html_url']}: " + "; ".join(result["reasons"])[:300])
     if pr.get("merged_at"):

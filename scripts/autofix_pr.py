@@ -5,8 +5,8 @@ in sglang's PR template (``render_pr_body()``)."""
 import json
 import logging
 import re
+from collections import Counter
 
-import requests
 
 from autofix_ci import job_label
 from autofix_ci import job_family
@@ -43,7 +43,19 @@ _SKIP_RE = re.compile(
     r"\bunittest\.skip|\bskipIf\b|\bskipUnless\b|\bpytest\.mark\.skip|\bpytest\.skip\(|\bxfail\b"
     r"|\bskip_tests\b|\bSkipTest\b|\bself\.skipTest\(|@skip\b"
 )
-_HIP_RE = re.compile(r"\bis_hip\(\)|\b_is_hip\b|\bis_rocm\(|torch\.version\.hip")
+# A test that branches on the platform runs less of itself somewhere (R708's CUDA-only guard). Read in
+# code only: a mock that names the check in a string (`patch("pkg._is_hip", False)`) is not a branch.
+_PLATFORM_RE = re.compile(r"\b_?is_(?:hip|cuda|rocm|npu|xpu)\w*\b|torch\.version\.(?:hip|cuda)|current_platform\.is_\w+")
+_STRING_RE = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")
+# A number that judges a result: in an assertion, a tolerance or threshold (`ACC_THRESHOLD` too, not a
+# shift `<<`), or alone on its line as an argument of a call split over lines.
+_THRESHOLD_RE = re.compile(r"\bassert|(?<![a-z])(?:atol|rtol|tol|tolerance|threshold|thresh|places|delta|margin)(?![a-z])"
+                           r"|(?<![<>])[<>]=?(?![<>])|^\s*[-+]?[\d.]+(?:e[-+]?\d+)?\s*[,)]*\s*$", re.IGNORECASE)
+
+
+def _code(line: str) -> str:
+    """*line* without its string literals and comment."""
+    return _STRING_RE.sub('""', line).split("#", 1)[0]
 _SUITE_RE = re.compile(r"register_\w*_ci\(|\bsuite\s*=")
 
 
@@ -69,18 +81,26 @@ def workaround_signals(diff: str) -> list[str]:
     signals = []
     for path, change in diff_files(diff).items():
         is_test = bool(TEST_PATH_RE.search(path))
-        for line in change["added"]:
+        # A line the patch only moved (re-indented under a `with patch(...)`, say) is not new: as many
+        # added copies of a line as removed ones.
+        moved = Counter(r.strip() for r in change["removed"])
+        new = []
+        for a in change["added"]:
+            if moved[a.strip()]:
+                moved[a.strip()] -= 1
+            else:
+                new.append(a)
+        for line in new:
             if _SKIP_RE.search(line):
                 signals.append(f"{path}: adds a skip/xfail")
                 break
-        if is_test and any(_HIP_RE.search(line) for line in change["added"]):
-            signals.append(f"{path}: adds a ROCm check to a test")
+        if is_test and any(_PLATFORM_RE.search(_code(line)) for line in new):
+            signals.append(f"{path}: adds a platform check to a test")
         if is_test:
             shape = lambda s: re.sub(r"\d+(?:\.\d+)?(?:e-?\d+)?", "N", s.strip())  # noqa: E731
-            removed = {shape(r): r for r in change["removed"] if re.search(r"\d", r)}
-            if any(shape(a) in removed and removed[shape(a)].strip() != a.strip()
-                   for a in change["added"] if re.search(r"\d", a)):
-                signals.append(f"{path}: changes a number in a test (threshold?)")
+            removed = {shape(r) for r in change["removed"] if re.search(r"\d", r)}
+            if any(shape(a) in removed for a in new if re.search(r"\d", a) and _THRESHOLD_RE.search(_code(a))):
+                signals.append(f"{path}: changes a threshold or expected number in a test")
             if any(_SUITE_RE.search(r) for r in change["removed"]):
                 signals.append(f"{path}: changes which CI suite runs a test")
     return list(dict.fromkeys(signals))
@@ -100,10 +120,13 @@ def gate_patch(diff: str, fix: dict) -> list[str]:
     junk = [f for f in files if re.search(r"(^|/)(__pycache__|\.pytest_cache)/|\.pyc$", f)]
     if junk:
         problems.append(f"includes build or cache files: {', '.join(junk[:5])}")
+    # The bot opens no workaround PRs (repo owner, 2026-12-16): a skip or a looser check hides the
+    # failure from the people who must fix it, and R708's skip dropped coverage on every non-CUDA platform.
     signals = workaround_signals(diff)
-    if signals and fix.get("fix_kind") != "workaround":
-        problems.append("looks like a workaround (" + "; ".join(signals) + ") but fix_kind is "
-                        f"{fix.get('fix_kind')!r}")
+    if fix.get("fix_kind") == "workaround" or signals:
+        problems.append("a workaround" + (" (" + "; ".join(signals) + ")" if signals else "")
+                        + ", which the bot does not open: if only the test is wrong, fix it so it keeps what it"
+                        " covers on every platform; if the cause is outside sglang, report no-fix naming its owner")
     return problems
 
 
@@ -113,7 +136,6 @@ TITLE_RE = re.compile(
     r"^\[(" + "|".join(PR_TYPES) + r")\] (?:\[([A-Za-z0-9][A-Za-z0-9._+-]*)\] )?"
     r"[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*: \S(?:[^\r\n]*\S)?$"
 )
-_WORKAROUND_TITLE_RE = re.compile(r"^(?:Skip |Work around )", re.IGNORECASE)
 CONFIDENCE_LABELS = ("FACT", "HIGH", "MEDIUM", "LOW", "SPECULATION")
 _FIX_BLOCK_RE = re.compile(r"^```json[ \t]+autofix[ \t]*\n", re.MULTILINE)
 _REVIEW_BLOCK_RE = re.compile(r"^```json[ \t]+autofix-review[ \t]*\n", re.MULTILINE)
@@ -151,8 +173,6 @@ def parse_fix_report(text: str) -> dict:
         raise ValueError(f"confidence {fix['confidence']!r} is not a confidence label")
     pr = fix["pr"]
     need = ["scope", "title", "motivation", "modifications", "accuracy", "speed"]
-    if fix["fix_kind"] == "workaround":
-        need.append("workaround")
     missing = [k for k in need if not str(pr.get(k) or "").strip()]
     if missing:
         raise ValueError(f"autofix block's pr lacks {', '.join(missing)}")
@@ -188,8 +208,6 @@ def check_title(title: str, fix_kind: str) -> list[str]:
     if not m or title != title.strip() or m.group(2) != "AMD":
         problems.append(f"title {title!r} fails the sglang PR title check")
     text = title.split(": ", 1)[-1]
-    if fix_kind == "workaround" and not _WORKAROUND_TITLE_RE.match(text):
-        problems.append("a workaround's title must start with 'Skip … when …' or 'Work around …'")
     return problems
 
 
@@ -212,7 +230,7 @@ def check_pr_text(fix: dict) -> list[str]:
     if not re.search(r"would be wrong if", motivation, re.IGNORECASE):
         problems.append("Motivation does not end with 'This would be wrong if …'")
     prose = "\n".join(str(pr.get(k) or "") for k in
-                      ("motivation", "modifications", "workaround", "accuracy", "speed"))
+                      ("motivation", "modifications", "accuracy", "speed"))
     words = count_words(prose)
     if words > MAX_BODY_WORDS:
         problems.append(f"the PR text has {words} words (aim for about 250; at most {MAX_BODY_WORDS})")
@@ -249,8 +267,6 @@ def render_pr_body(template: str, plan: dict, fix: dict, verification: dict, che
                        f"opened before the test broke and {'have' if many else 'has'} not merged in over "
                        f"{FIX_PR_STALE_HOURS} hours.")
     modifications = pr["modifications"].strip()
-    if fix["fix_kind"] == "workaround":
-        modifications += f"\n\n### Workaround\n\n{pr['workaround'].strip()}"
     accuracy = pr["accuracy"].strip()
     if verification.get("accuracy_lines"):
         accuracy += "\n\n```\n" + "\n".join(verification["accuracy_lines"]) + "\n```"
@@ -331,11 +347,6 @@ def open_pr(plan: dict, rec: dict, verification: dict, gh: GitHub, template: str
     if not pr:
         body = render_pr_body(template, plan, rec["fix"], verification, rec["checks"], rec["head_sha"])
         pr = gh.create_pr(rec["title"], body, rec["branch"])
-        if rec["fix"]["fix_kind"] == "workaround":
-            try:
-                gh.add_label_if_exists(pr["number"], "workaround")
-            except requests.RequestException as exc:
-                log.warning("Could not label #%s workaround (%s)", pr["number"], exc)
     # sglang runs no PR tests without run-ci and an approval of the head commit; the PR's author
     # (bingxche, with write access) gives both with this command. A failure raises, so the next
     # tick finds the PR without run-ci and asks again.

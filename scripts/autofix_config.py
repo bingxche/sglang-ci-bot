@@ -82,6 +82,9 @@ AUTOFIX_WORKFLOWS = (PR_TEST_WORKFLOW, NIGHTLY_WORKFLOW, DISAGG_WORKFLOW, MONO_N
 # unreviewed: of the bot's sglang PRs up to Dec 16, 5 for rocm10 merged, 0 of 8 for rocm720/724 did.
 # Their failures still count in a problem's history; only the re-run (and so the fix) is rocm10's.
 FIX_ROCM = ("rocm10",)
+# The bot opens no workaround PRs from then on (repo owner, 2026-12-16); the audit judges older ones by
+# the rules they were opened under (a ### Workaround section and label; a skip passed verification).
+NO_WORKAROUND_SINCE = "2026-12-17T00:00:00Z"
 # Jobs that only list again what the workflow's other jobs failed: sgl-amd-mono's `report`
 # fails with every model job, and its analysis names their tests.
 AGGREGATOR_JOBS = {MONO_NIGHTLY_WORKFLOW: ("report",)}

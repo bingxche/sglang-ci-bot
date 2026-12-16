@@ -229,6 +229,10 @@ class GitHub:
                          per_page=10) or {}
         return any(r.get("status") in _ACTIVE for r in data.get("workflow_runs") or [])
 
+    def prs_for_branch(self, branch: str) -> list[dict]:
+        """Every PR opened from *branch* of this repo's owner, open or closed, at any head."""
+        return self._get("pulls", head=f"{self.repo.split('/')[0]}:{branch}", state="all", per_page=10) or []
+
     def pr_for_branch(self, branch: str, sha: str) -> dict | None:
         """The PR already opened from *branch* at commit *sha* (a tick that died after opening it);
         an older PR from a branch of the same name does not count."""

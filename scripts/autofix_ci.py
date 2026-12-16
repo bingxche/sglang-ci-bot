@@ -711,7 +711,7 @@ def workflow_yaml_at(ref: str):
     return read
 
 
-def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> dict:
+def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allow_skip: bool = False) -> dict:
     """Did the dispatched run show the fix works? Returns ``{"done", "ok", "reasons", ...}``.
 
     ``done`` is False while a job the check needs is still running.
@@ -772,7 +772,6 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
                 out["reasons"].append(f"`{fam.split('|')[0]}` ran on {got[0].get('labels')}, not a {gpu} runner")
         elif want_labels.get(fam) and any(not same_runner(j.get("labels") or [], want_labels[fam]) for j in got):
             out["reasons"].append(f"`{fam.split('|')[0]}` ran on {got[0].get('labels')}, not {want_labels[fam]}")
-    fix_kind = rec["fix"]["fix_kind"]
     accuracy, speed = [], []
     for f, fn in plan["tests"]:
         # The job that ran the file and says how the test ended; a job that died before running
@@ -783,10 +782,14 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
                                    if st == "failed"))
         # Without a failing log (expired), the cases that failed are not known: a parametrized pass cannot tell.
         lost = any(text.startswith("[Failed to fetch logs") for text in logs)
+        raw = [(o, k) for k in mine if (o := test_outcome(job_log(k["id"]), f, fn)).status != "not-run"]
+        # Any skip of the test, or of a case of it that failed before, in any job that ran it (read before a
+        # missing case turns the job's result into "unknown"). A case that never failed may skip.
+        skips = [(o, k) for o, k in raw if o.status == "skipped" or any(o.cases.get(p) == "skipped" for p in known if p)]
         found = [(o if o.status not in ("passed", "skipped") else
                   replace(o, status="unknown", note="the failing run's log is unavailable; its cases are not known")
                   if lost and any(o.cases) else shown_passed(o, known), k)
-                 for k in mine if (o := test_outcome(job_log(k["id"]), f, fn)).status != "not-run"]
+                 for o, k in raw]
         if not found:
             out["reasons"].append(f"`{f}` did not run")
             continue
@@ -797,7 +800,12 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
         rank = {"failed": 0, "passed": 1, "skipped": 2}
         o, j = min(found, key=lambda x: (not (x[0].status == "failed" or x[0].retried), rank.get(x[0].status, 3),
                                          not x[0].ran_file))
-        ok = (o.status == "passed" or (o.status == "skipped" and fix_kind == "workaround")) and not o.retried
+        # A skip anywhere is not a pass: the test did not run there (one job's pass hides no other's skip),
+        # and it is the result the next attempt reads. Only the audit of a workaround opened before
+        # NO_WORKAROUND_SINCE accepts one (*allow_skip*).
+        if skips and not allow_skip and o.status != "failed":
+            o, j = replace(skips[0][0], status="skipped"), skips[0][1]
+        ok = (o.status == "passed" or (allow_skip and o.status == "skipped")) and not o.retried
         out["results"].append({"file": f, "func": fn, "status": o.status + (" after a retry" if o.retried else ""),
                                "job_url": j["html_url"], "before_url": before.get((f, fn))})
         if not ok:
