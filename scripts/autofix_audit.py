@@ -175,7 +175,10 @@ def audit_pr_text(pr: dict, files: list[dict], template: str, label_exists: bool
     if not re.search(r"\[(?:" + "|".join(af_pr.CONFIDENCE_LABELS) + r")\]", motivation):
         v.append(f"D2: #{n} Motivation names no confidence label")
     diff = "\n".join(f"diff --git a/{f['filename']} b/{f['filename']}\n{f.get('patch') or ''}" for f in files)
-    if af_pr.workaround_signals(diff):
+    if (af_pr.workaround_signals(diff) or fix_kind == "workaround") \
+            and (pr.get("created_at") or "") >= af_config.NO_WORKAROUND_SINCE:
+        v.append(f"D2: #{n} is a workaround, which the bot no longer opens")
+    elif af_pr.workaround_signals(diff):
         if "### Workaround" not in body:
             v.append(f"D2: #{n} skips or loosens a test but has no ### Workaround section")
         labels = {lb["name"] for lb in pr.get("labels") or []}
@@ -212,6 +215,8 @@ def audit_pr_runs(pr: dict, data: dict, gh: af_github.GitHub) -> list[str]:
     head = data.get("head_sha") if data.get("ref_input") else run.get("head_sha")
     if not run or head not in commits:
         v.append(f"D1: #{n} has no dispatched run on one of its commits")
+    elif data.get("fix_kind") == "workaround" and (pr.get("created_at") or "") < af_config.NO_WORKAROUND_SINCE:
+        pass  # an older workaround passed with its test skipped, as the rules then allowed
     else:
         plan = {"recipe": {"workflow": data["workflow"], "families": data["families"],
                            "ref_input": data.get("ref_input", ""), "gpu": data.get("gpu", "")},

@@ -796,7 +796,8 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
         rank = {"failed": 0, "passed": 1, "skipped": 2}
         o, j = min(found, key=lambda x: (not (x[0].status == "failed" or x[0].retried), rank.get(x[0].status, 3),
                                          not x[0].ran_file))
-        ok = o.status == "passed" and not o.retried
+        # A skip anywhere is not a pass: the test did not run there (one job's pass hides no other's skip).
+        ok = o.status == "passed" and not o.retried and not any(x[0].status == "skipped" for x in found)
         out["results"].append({"file": f, "func": fn, "status": o.status + (" after a retry" if o.retried else ""),
                                "job_url": j["html_url"], "before_url": before.get((f, fn))})
         if not ok:

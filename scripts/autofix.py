@@ -248,6 +248,20 @@ def end_attempt(state: dict, pid: str, entry: dict, now: datetime, what: str, re
 
 def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: datetime, template: str) -> None:
     """Read a dispatched attempt's run; open the PR, retry, or give up."""
+    rec = entry["attempt"]
+    if (rec.get("fix") or {}).get("fix_kind") == "workaround":
+        # Dispatched before the bot stopped opening workarounds (2026-12-16): a PR opened already stays;
+        # one not opened yet never is.
+        pr = for_repo(gh, repo_of(entry)).pr_for_branch(rec["branch"], rec["head_sha"])
+        if pr:
+            entry.pop("pushed", None)
+            entry.update(status="opened", pr=pr["html_url"], updated=now.isoformat(timespec="seconds"))
+            _slim(entry)
+        else:
+            give_up(state, pid, entry, now, "a workaround, which the bot no longer opens; gave up",
+                    "a workaround (dispatched before 2026-12-16)")
+            delete_pushed(entry, gh)
+        return
     result, v = poll_dispatched(pid, entry, gh, now)
     if result == "waiting":
         return

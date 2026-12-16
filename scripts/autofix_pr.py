@@ -42,7 +42,14 @@ _SKIP_RE = re.compile(
     r"\bunittest\.skip|\bskipIf\b|\bskipUnless\b|\bpytest\.mark\.skip|\bpytest\.skip\(|\bxfail\b"
     r"|\bskip_tests\b|\bSkipTest\b|\bself\.skipTest\(|@skip\b"
 )
-_HIP_RE = re.compile(r"\bis_hip\(\)|\b_is_hip\b|\bis_rocm\(|torch\.version\.hip")
+# A test that branches on the platform runs less of itself somewhere (R708's CUDA-only guard); a mock of
+# the platform check (`patch("…_is_hip", False)`) is not a branch.
+_PLATFORM_RE = re.compile(r"\bis_hip\(\)|\b_is_hip\b|\bis_rocm\w*\(|\bis_cuda\w*\(|torch\.version\.(?:hip|cuda)"
+                          r"|current_platform\.is_\w+")
+_MOCK_RE = re.compile(r"\bpatch(?:\.object)?\(|\bmock\b|monkeypatch", re.IGNORECASE)
+# A number in a line that judges a result (an assertion, a tolerance, a threshold): a looser one is a workaround.
+_THRESHOLD_RE = re.compile(r"\bassert|\b(?:atol|rtol|tol|tolerance|threshold|thresh|places|delta|margin)\b|[<>]=?",
+                           re.IGNORECASE)
 _SUITE_RE = re.compile(r"register_\w*_ci\(|\bsuite\s*=")
 
 
@@ -68,18 +75,21 @@ def workaround_signals(diff: str) -> list[str]:
     signals = []
     for path, change in diff_files(diff).items():
         is_test = bool(TEST_PATH_RE.search(path))
-        for line in change["added"]:
+        # A line the patch only moved (re-indented under a `with patch(...)`, say) is not new.
+        kept = {r.strip() for r in change["removed"]}
+        new = [a for a in change["added"] if a.strip() not in kept]
+        for line in new:
             if _SKIP_RE.search(line):
                 signals.append(f"{path}: adds a skip/xfail")
                 break
-        if is_test and any(_HIP_RE.search(line) for line in change["added"]):
-            signals.append(f"{path}: adds a ROCm check to a test")
+        if is_test and any(_PLATFORM_RE.search(line) and not _MOCK_RE.search(line) for line in new):
+            signals.append(f"{path}: adds a platform check to a test")
         if is_test:
             shape = lambda s: re.sub(r"\d+(?:\.\d+)?(?:e-?\d+)?", "N", s.strip())  # noqa: E731
             removed = {shape(r): r for r in change["removed"] if re.search(r"\d", r)}
             if any(shape(a) in removed and removed[shape(a)].strip() != a.strip()
-                   for a in change["added"] if re.search(r"\d", a)):
-                signals.append(f"{path}: changes a number in a test (threshold?)")
+                   for a in change["added"] if re.search(r"\d", a) and _THRESHOLD_RE.search(a)):
+                signals.append(f"{path}: changes a threshold or expected number in a test")
             if any(_SUITE_RE.search(r) for r in change["removed"]):
                 signals.append(f"{path}: changes which CI suite runs a test")
     return list(dict.fromkeys(signals))

@@ -34,9 +34,11 @@ from autofix_pr import (
     gate_patch,
     parse_fix_report,
     parse_review,
+    workaround_signals,
 )
 from autofix_select import run_id_of
 from autofix_shadow import ShadowReview
+from suspect_pr_comments import neutralize_mentions
 from utils import (
     REPO,
     SGLANG_REPO_PATH,
@@ -303,6 +305,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
 
         feedback = ""
         last_review: dict | None = None
+        was_workaround = False
         for turn in (1, 2):
             fix, review, checks, diff, title = None, {}, {}, "", ""
             try:
@@ -310,16 +313,20 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
             except ValueError as exc:  # no report block, bad JSON, missing fields
                 problems = [f"report: {exc}"]
             else:
-                if fix.get("status") == "no-fix":
-                    return done(AttemptResult("no-fix", fix.get("reason") or "the agent found no fix it could verify"))
+                if fix.get("status") == "no-fix":  # the reason goes to the daily issue: it may name an owner
+                    return done(AttemptResult("no-fix", neutralize_mentions(
+                        str(fix.get("reason") or "the agent found no fix it could verify"))[:500]))
                 diff = staged_diff(wt)
                 files = list(diff_files(diff))
                 title = build_title(fix, files) if files else ""
                 problems = gate_patch(diff, fix)
-                if turn == 2 and fix.get("fix_kind") == "workaround":
+                workaround = fix.get("fix_kind") == "workaround" or bool(workaround_signals(diff))
+                if workaround and was_workaround:
                     # Told once to fix the cause instead: it is outside sglang, or out of the agent's reach.
-                    return done(AttemptResult("no-fix", "a workaround again, which the bot does not open: "
-                                              + str(fix["pr"].get("workaround") or fix["root_cause"])[:400]))
+                    return done(AttemptResult("no-fix", neutralize_mentions(
+                        "a workaround again, which the bot does not open: "
+                        + str(fix["pr"].get("workaround") or fix["root_cause"]))[:500]))
+                was_workaround = workaround
                 if not problems:
                     problems = check_title(title, fix["fix_kind"]) + check_pr_text(fix)
                 if not problems:
