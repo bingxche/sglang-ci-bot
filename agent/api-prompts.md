@@ -348,7 +348,7 @@ Format as clear Markdown. Be constructive and specific. Reference file names and
 
 ### ci-autofix-shadow-evidence
 
-Stage 1 of 3: the failure. Problem: {problem}. Base commit: {base}. You have not seen the fix.
+Stage 1 of 3, without tools: the failure. Problem: {problem}. Base commit: {base}. You have not seen the fix.
 
 {evidence}
 

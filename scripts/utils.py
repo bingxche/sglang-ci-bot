@@ -22,6 +22,7 @@ import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import anthropic
 import httpx
@@ -1574,6 +1575,9 @@ class AgentTask:
     tools: tuple[str, ...] = ()
     # False: no GitHub token of any kind in the agent's environment.
     github_token: bool = True
+    # The gateway path Claude Code calls for this task, on ANTHROPIC_BASE_URL's host (the
+    # gateway serves GPT models at /Unified); "" = ANTHROPIC_BASE_URL as configured.
+    gateway_path: str = ""
 
 
 # The autofix agent edits its own worktree and runs tests, linters and
@@ -1591,6 +1595,10 @@ AUTOFIX_REVIEW_TOOLS = (
     "Read", "Grep", "Glob",
     "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git blame:*)",
 )
+# Options of the allowed git commands that write a file (--output) or read one outside the working
+# directory (--contents, --no-index), denied to every task with an allowlist: the CLI's own path
+# checks (2.1.287) let --output and --contents through.
+DENIED_TOOLS = ("Bash(*--output*)", "Bash(*--contents*)", "Bash(*--no-index*)")
 # Fixed by the user (2026-11-09) for both autofix tasks: never overridden, never downgraded.
 AUTOFIX_MODEL = "Claude-Opus-5.5[1m]"
 # A second model family for the autofix shadow review (user's decision, 2026-12-14).
@@ -1617,11 +1625,12 @@ AGENT_TASKS: dict[str, AgentTask] = {
         "ci-autofix-review.md", model=AUTOFIX_MODEL, effort="max", pinned=True,
         tools=AUTOFIX_REVIEW_TOOLS, github_token=False,
     ),
-    # API mode only, through the gateway's Responses API (scripts/autofix_shadow.py): no
-    # tools, no checkout; the stage messages are agent/api-prompts.md's ci-autofix-shadow-*.
+    # A GPT agent with the reviewer's read-only tools (scripts/autofix_shadow.py), and next to it
+    # a one-shot review in API mode: the gateway's Responses API, no tools, the stage messages of
+    # agent/api-prompts.md's ci-autofix-shadow-*.
     "CI Autofix Shadow Review": AgentTask(
         "ci-autofix-shadow-review.md", model=AUTOFIX_SHADOW_MODEL, effort="max", pinned=True,
-        github_token=False,
+        tools=AUTOFIX_REVIEW_TOOLS, github_token=False, gateway_path="/Unified",
     ),
 }
 
@@ -2484,11 +2493,11 @@ def redact_secrets(text: str) -> str:
     return _TOKEN_RE.sub("[redacted]", text)
 
 
-def _archive_agent_session(work_dir: Path, started_at: float, prompt: str) -> None:
+def _archive_agent_session(work_dir: Path, started_at: float, prompt: str, session_id: str | None = None) -> None:
     """Copy the agent's session log and prompt to ``$AGENT_ARCHIVE_DIR`` (if set).
 
     Workflows upload that directory; without it a bad report cannot be traced
-    back to what the agent actually read and ran.
+    back to what the agent actually read and ran. With *session_id*, only that session.
     """
     archive_root = os.environ.get("AGENT_ARCHIVE_DIR")
     if not archive_root:
@@ -2503,7 +2512,7 @@ def _archive_agent_session(work_dir: Path, started_at: float, prompt: str) -> No
         cwd = str(work_dir.resolve())
         projects = Path.home() / ".claude" / "projects"
         for project in {projects / cwd.replace("/", "-"), projects / re.sub(r"[^A-Za-z0-9]", "-", cwd)}:
-            for session in project.glob("*.jsonl"):
+            for session in project.glob(f"{session_id or '*'}.jsonl"):
                 # File mtimes come from a coarse clock and can trail time.time().
                 if session.stat().st_mtime >= started_at - 5:
                     (dest / session.name).write_text(redact_secrets(session.read_text(errors="replace")))
@@ -2519,9 +2528,9 @@ def _archive_agent_session(work_dir: Path, started_at: float, prompt: str) -> No
 
 
 def _recover_text_from_session_log(
-    work_dir: Path, must_contain: str | None = None
+    work_dir: Path, must_contain: str | None = None, started_at: float = 0.0, session_id: str | None = None
 ) -> str | None:
-    """Extract the last assistant text from Claude Code session logs.
+    """Extract the last assistant text this run wrote (``_session_turns()``).
 
     When ``claude -p --output-format text`` exits 0 but returns empty
     stdout (e.g. because the final turn contained a tool call alongside
@@ -2534,85 +2543,65 @@ def _recover_text_from_session_log(
 
     Returns the recovered text, or ``None`` if nothing useful is found.
     """
-    claude_dir = Path.home() / ".claude" / "projects"
-    if not claude_dir.exists():
-        return None
-
-    escaped_cwd = str(work_dir.resolve()).replace("/", "-")
-    project_dir = claude_dir / escaped_cwd
-    if not project_dir.exists():
-        return None
-
-    jsonl_files = sorted(project_dir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime)
-    if not jsonl_files:
-        return None
-
-    latest = jsonl_files[-1]
-    _agent_log.info("Attempting session log recovery from %s", latest)
-
     last_text = None
     try:
-        with open(latest) as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if entry.get("type") != "assistant":
-                    continue
-                msg = entry.get("message", {})
-                if msg.get("role") != "assistant":
-                    continue
-                content = msg.get("content", [])
-                if not isinstance(content, list):
-                    continue
-                for block in content:
-                    if block.get("type") == "text" and block.get("text", "").strip():
-                        text = block["text"].strip()
-                        if must_contain and must_contain not in text:
-                            continue
-                        last_text = text
+        for msg in _session_turns(work_dir, started_at, session_id):
+            content = msg.get("content")
+            for block in content if isinstance(content, list) else []:
+                text = block.get("text", "").strip() if isinstance(block, dict) and block.get("type") == "text" else ""
+                if text and not (must_contain and must_contain not in text):
+                    last_text = text
     except Exception as exc:
         _agent_log.warning("Session log recovery failed: %s", exc)
         return None
 
-    if last_text and len(last_text) > 100:
+    if last_text and (must_contain or len(last_text) > 100):  # the sentinel already says it is the report
         _agent_log.info("Recovered %d chars from session log", len(last_text))
         return last_text
 
     return None
 
 
-def _session_models(work_dir: Path, started_at: float) -> set[str]:
-    """Models named by the assistant turns of the sessions started in *work_dir* since *started_at*."""
+def _session_turns(work_dir: Path, started_at: float, session_id: str | None = None):
+    """The assistant messages Claude Code logged in *work_dir* since *started_at*, oldest session first;
+    with *session_id*, of that session only.
+
+    By each message's own timestamp: a resumed session's log holds the earlier runs, and an agent in
+    the same directory can finish a second before (a file's mtime, a coarser clock, only picks the
+    files). The log directory is the working directory with every character but letters and digits as ``-``.
+    """
     cwd = str(work_dir.resolve())
     projects = Path.home() / ".claude" / "projects"
-    models: set[str] = set()
-    for project in {projects / cwd.replace("/", "-"), projects / re.sub(r"[^A-Za-z0-9]", "-", cwd)}:
-        for session in project.glob("*.jsonl"):
-            if session.stat().st_mtime < started_at - 5:
+    sessions = [s for project in {projects / cwd.replace("/", "-"), projects / re.sub(r"[^A-Za-z0-9]", "-", cwd)}
+                for s in project.glob(f"{session_id or '*'}.jsonl") if s.stat().st_mtime >= started_at - 5]
+    for session in sorted(sessions, key=lambda s: s.stat().st_mtime):
+        for line in session.read_text(errors="replace").splitlines():
+            try:
+                entry = json.loads(line)
+                at = entry.get("timestamp")
+                at = datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp() if at else None
+            except (ValueError, TypeError, AttributeError):
                 continue
-            for line in session.read_text(errors="replace").splitlines():
-                try:
-                    entry = json.loads(line)
-                except ValueError:
-                    continue
-                msg = entry.get("message") if entry.get("type") == "assistant" else None
-                model = msg.get("model") if isinstance(msg, dict) else None
-                # Claude Code writes "<synthetic>" for messages it makes up itself.
-                if model and model != "<synthetic>":
-                    models.add(model)
-    return models
+            # The CLI starts after *started_at*: a message stamped earlier is another run's.
+            if entry.get("type") == "assistant" and isinstance(entry.get("message"), dict) \
+                    and (at is None or at >= started_at):
+                yield entry["message"]
+
+
+def _session_models(work_dir: Path, started_at: float, session_id: str | None = None) -> set[str]:
+    """Models named by the assistant messages ``_session_turns()`` finds."""
+    # Claude Code writes "<synthetic>" for messages it makes up itself.
+    return {m["model"] for m in _session_turns(work_dir, started_at, session_id)
+            if isinstance(m.get("model"), str) and m["model"] != "<synthetic>"}
 
 
 def model_matches(expected: str, used: str) -> bool:
-    """``Claude-Opus-5.5[1m]`` matches ``Claude-Opus-5.5`` and ``claude-opus-5-5-2026…``."""
+    """``Claude-Opus-5.5[1m]`` matches ``Claude-Opus-5.5`` and a dated ``claude-opus-5-5-20261001``, not
+    ``claude-opus-5-1`` or another model of the family (``gpt-6.3-astra-mini``, ``-2`` for ``gpt-6.3-astra``)."""
     def norm(name: str) -> str:
         return re.sub(r"[^a-z0-9]", "", re.sub(r"\[.*?\]", "", name.lower()))
-    return bool(norm(expected)) and norm(used).startswith(norm(expected))
+    e, u = norm(expected), norm(used)
+    return bool(e) and (u == e or (u.startswith(e) and re.fullmatch(r"\d{8}", u[len(e):]) is not None))
 
 
 # Files that set the environment AMD PR CI tests actually run with. PR CI pulls
@@ -2796,9 +2785,9 @@ def claude_code_analyze(
     ``ModelUnavailable``, and a timeout returns nothing.
 
     *session_id* names the session (``--session-id``); with *resume*, the
-    prompt continues that session instead (``--resume``), and only its stdout
-    counts: the session log holds the earlier answers. *tools* replaces the
-    task's tool allowlist for this run.
+    prompt continues that session instead (``--resume``), and only what this
+    run wrote counts (the session log holds the earlier answers too). *tools*
+    replaces the task's tool allowlist for this run.
 
     Raises ``RuntimeError`` on failure, including an unknown task.
     """
@@ -2818,6 +2807,14 @@ def claude_code_analyze(
         env.pop("GITHUB_TOKEN", None)
     for name in ("BOT_PAT", "LLM_GATEWAY_KEY", "AUTOFIX_TOKEN"):
         env.pop(name, None)
+    if spec.gateway_path:  # every call of the session goes to the task's model, background ones too
+        host = urlsplit(env.get("ANTHROPIC_BASE_URL", ""))
+        if not (host.netloc and model):
+            raise RuntimeError(f"{task}: a gateway_path task needs its model and the LLM gateway (ANTHROPIC_BASE_URL)")
+        env["ANTHROPIC_BASE_URL"] = f"{host.scheme}://{host.netloc}{spec.gateway_path}"
+        for name in ("ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL",
+                     *(f"ANTHROPIC_DEFAULT_{a}_MODEL" for a in ("OPUS", "SONNET", "HAIKU", "FABLE"))):
+            env[name] = model
     # Agents run in parallel on one runner: a fixed /tmp path one writes, another reads (Dec 6: a
     # job's analysis described another job's log). Each gets its own scratch directory.
     # Outside the working directory, so the agent's searches there do not hit other runs' logs.
@@ -2849,7 +2846,7 @@ def claude_code_analyze(
             # dontAsk denies every tool call the allowlist does not cover; --restricted keeps
             # the file tools inside the working directory (no ~/.claude, no shared clone's .git).
             cmd += ["--restricted", "--tools", ",".join(dict.fromkeys(t.split("(")[0] for t in allowed)),
-                    "--permission-mode", "dontAsk", "--allowedTools", *allowed]
+                    "--permission-mode", "dontAsk", "--allowedTools", *allowed, "--disallowedTools", *DENIED_TOOLS]
         else:
             cmd.append("--dangerously-skip-permissions")
         if model:
@@ -2901,16 +2898,16 @@ def claude_code_analyze(
             base = re.sub(r"\[.*?\]", "", model).lower()
             expected = (os.environ.get(f"ANTHROPIC_DEFAULT_{base.upper()}_MODEL", model)
                         if base in _MODEL_ALIASES else model)
-            used = _session_models(work_dir, started_at)
+            used = _session_models(work_dir, started_at, session_id)
             if not used or not all(model_matches(expected, m) for m in used):
                 raise ModelUnavailable(
                     f"{task}: expected {expected}, the session log shows {sorted(used) or 'no model'}"
                 )
         if result.returncode == 0 and result.stdout.strip():
             text = result.stdout.strip()
-            if output_must_contain and output_must_contain not in text and not resume:
+            if output_must_contain and output_must_contain not in text:
                 salvaged = _recover_text_from_session_log(
-                    work_dir, must_contain=output_must_contain
+                    work_dir, output_must_contain, started_at, session_id
                 )
                 if salvaged:
                     _agent_log.info(
@@ -2921,8 +2918,10 @@ def claude_code_analyze(
                     return salvaged
             return text
 
-        if result.returncode == 0 and not resume:
-            recovered = _recover_text_from_session_log(work_dir)
+        if result.returncode == 0:
+            recovered = (output_must_contain and _recover_text_from_session_log(
+                work_dir, output_must_contain, started_at, session_id)) or _recover_text_from_session_log(
+                work_dir, None, started_at, session_id)
             if recovered:
                 _agent_log.info(
                     "stdout was empty but recovered %d chars from session log",
@@ -2939,7 +2938,7 @@ def claude_code_analyze(
         )
 
     except subprocess.TimeoutExpired:
-        recovered = None if spec.pinned or resume else _recover_text_from_session_log(work_dir)
+        recovered = None if spec.pinned else _recover_text_from_session_log(work_dir, None, started_at, session_id)
         if recovered:
             _agent_log.info(
                 "Claude Code timed out after %ds; recovered %d chars from session log",
@@ -2956,7 +2955,7 @@ def claude_code_analyze(
             "Claude Code CLI not found (install: npm install -g @anthropic-ai/claude-code)"
         )
     finally:
-        _archive_agent_session(work_dir, started_at, prompt)
+        _archive_agent_session(work_dir, started_at, prompt, session_id)
         for p in written:
             p.unlink(missing_ok=True)
         subdirs = {d for p in written for d in p.parents if context_dir in d.parents}

@@ -1,12 +1,15 @@
-"""The CI Autofix Shadow Review: a second model family (GPT, through the LLM gateway's
-Responses API) reviews each attempt's fix in three stages, so its view of the failure is
-its own before it sees the fix and the fixer's story. Shadow mode: the verdict is
-recorded (``record_attempt()``, the daily log) and never changes whether a PR opens.
-A timeout or error is recorded the same way and blocks nothing.
+"""The CI Autofix Shadow Review: a second model family (GPT, through the LLM gateway) reviews
+each attempt's fix in three stages, so its view of the failure is its own before it sees the
+fix and the fixer's story. Shadow mode: the verdict is recorded (``record_attempt()``, the
+daily log) and never changes whether a PR opens. A timeout or error is recorded the same way
+and blocks nothing.
 
-Stage 1 (the failure evidence) starts with the attempt, in parallel with the fix agent;
-stages 2 (the patch) and 3 (the fixer's report, the PR draft, the Claude reviewer's
-verdict) run on the last patch the Claude reviewer judged (``ShadowReview.attach()``).
+Two reviews of the last patch the Claude reviewer judged (``ShadowReview.saw()``) are recorded,
+each on its own: an agent, one Claude Code session on the GPT model with the reviewer's
+read-only tools in the attempt's worktree (``ShadowReview._agent()``), and the one-shot review
+through the gateway's Responses API with no tools. The one-shot's stage 1 (the failure evidence)
+starts with the attempt, in parallel with the fix agent; its stages 2 (the patch) and 3 (the
+fixer's report, the PR draft, the Claude reviewer's verdict) run at the end, while the agent works.
 """
 
 import json
@@ -15,15 +18,17 @@ import os
 import re
 import threading
 import time
+import uuid
 from collections import Counter
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
 
-from autofix_config import SHADOW_TIMEOUT_SECS
+from autofix_config import REVIEW_MAX_TURNS, SHADOW_TIMEOUT_SECS
 from autofix_github import git
-from utils import AGENT_TASKS, agent_instructions, load_prompt_template, redact_secrets
+from suspect_pr_comments import neutralize_mentions
+from utils import AGENT_TASKS, agent_instructions, claude_code_analyze, load_prompt_template, redact_secrets
 
 SHADOW_TASK = "CI Autofix Shadow Review"
 RESPONSES_PATH = "/Unified/v1/responses"
@@ -31,6 +36,10 @@ DEFAULT_GATEWAY = "https://llm-api.amd.com"
 # Context files of the attempt that are evidence. Not previous-attempt.md: it carries the
 # previous fixer's root cause, the story stage 1 must not see.
 EVIDENCE_FILES = ("problem.md", "ci-runtime-env.md", "suspect-pr.diff", "window-commits.md")
+# (key, block) of the three stages.
+STAGES = (("expect", "autofix-shadow-expect"), ("patch", "autofix-shadow-patch"), ("final", "autofix-shadow-review"))
+# What the state keeps of the one-shot review next to the agent's (the exchange is archived).
+ONE_SHOT_KEYS = ("verdict", "patch_verdict", "agrees", "secs", "cost", "error")
 MAX_EVIDENCE_FILE_CHARS = 80_000
 MAX_SOURCE_FILES = 10
 MAX_SOURCE_FILE_CHARS = 60_000
@@ -101,6 +110,26 @@ def parse_block(text: str, name: str) -> dict:
     if not isinstance(data, dict):
         raise ValueError(f"the {name} block is not an object")
     return data
+
+
+def stage_result(key: str, block: str, text: str) -> dict:
+    result = parse_block(text, block)
+    if key == "expect" and not all(str(result.get(k) or "").strip() for k in ("expected_behavior", "defect_location")):
+        raise ValueError(f"the {block} block has no expected_behavior or defect_location")
+    if key != "expect" and result.get("verdict") not in ("PASS", "FAIL"):
+        raise ValueError(f"the {block} block has no PASS/FAIL verdict")
+    return result
+
+
+def pr_draft(title: str, fix: dict) -> str:
+    return f"# {title}\n\n" + "\n\n".join(f"## {k}\n\n{v}" for k, v in fix.get("pr", {}).items())
+
+
+def listing(files: dict[str, str]) -> str:
+    """The prompt's ``Context:`` line: each file, a directory's files counted."""
+    dirs = Counter(n.split("/", 1)[0] for n in files if "/" in n)
+    return ", ".join([f".ci-context/{n}" for n in sorted(files) if "/" not in n]
+                     + [f".ci-context/{d}/ ({c} files)" for d, c in sorted(dirs.items())])
 
 
 def resolve(wt: Path, path: str) -> str:
@@ -226,12 +255,22 @@ def compact(expect: dict, patch: dict, final: dict, claude: dict, secs: int, usa
 
 
 def summary(shadow: dict) -> tuple[str, str]:
-    """(event, detail) for the daily log."""
-    if shadow.get("error"):
-        return f"GPT shadow review: no verdict ({shadow['error'][:80]})", ""
-    agree = {True: "agrees with", False: "disagrees with"}.get(shadow.get("agrees"), "did not compare with")
-    event = f"GPT shadow review: {shadow.get('verdict')}, {agree} the Claude reviewer's {shadow.get('claude')}"
-    return event, str(shadow.get("disagreement") or "; ".join(map(str, shadow.get("objections") or [])))
+    """(event, detail) for the daily log: the one-shot review's verdict, then the agent's with its reasons.
+    A record from before the agent holds the one-shot review's alone, at the top level."""
+    def verdict(s: dict, short: bool = False) -> str:
+        if s.get("error"):
+            return f"no verdict ({s['error'][:80]})"
+        agree = {True: "agrees with", False: "disagrees with"}.get(s.get("agrees"), "did not compare with")
+        return str(s.get("verdict")) if short else f"{s.get('verdict')}, {agree} the Claude reviewer's {shadow.get('claude')}"
+
+    if "one_shot" not in shadow:
+        event = f"GPT shadow review: {verdict(shadow)}"
+    else:
+        event = f"GPT shadow review: one-shot {verdict(shadow['one_shot'], short=True)}"
+        if set(shadow) != {"one_shot"}:  # the agent ran
+            event += f"; agent {verdict(shadow)}"
+    detail = str(shadow.get("disagreement") or "; ".join(map(str, shadow.get("objections") or [])))
+    return neutralize_mentions(event), neutralize_mentions(detail)
 
 
 class ShadowReview:
@@ -239,6 +278,9 @@ class ShadowReview:
 
     def __init__(self, plan: dict, wt: Path, base_sha: str, context: dict[str, str]):
         self.plan, self.wt, self.base_sha = plan, wt, base_sha
+        # What the agent's stage 1 reads: the evidence, not a previous fixer's story.
+        self.evidence = {n: t for n, t in context.items()
+                         if n in EVIDENCE_FILES or n.startswith(("logs/", "artifacts/"))}
         self.t0 = time.monotonic()
         self.seen: tuple | None = None
         self.messages: list[dict] = []
@@ -265,10 +307,7 @@ class ShadowReview:
             text, usage = ask(self.messages)
             self.messages.append({"role": "assistant", "content": text})
             self.usage[key] = usage
-            result = parse_block(text, block)
-            if key != "expect" and result.get("verdict") not in ("PASS", "FAIL"):
-                raise ValueError(f"the {block} block has no PASS/FAIL verdict")
-            self.results[key] = result
+            self.results[key] = stage_result(key, block, text)
         except Exception as exc:
             self.error = self.error or redact_secrets(f"stage {key}: {exc.__class__.__name__}: {exc}")
 
@@ -280,15 +319,84 @@ class ShadowReview:
         if t.is_alive():
             self.error = self.error or f"stage {key}: no answer in {SHADOW_TIMEOUT_SECS} s"
 
-    def saw(self, diff: str, fix: dict, title: str, review: dict) -> None:
-        """The patch the Claude reviewer just judged; the last one is the one reviewed."""
-        self.seen = (diff, fix, title, review)
+    def saw(self, patch: bytes, fix: dict, title: str, review: dict) -> None:
+        """The patch (``staged_patch()``) the Claude reviewer just judged; the last one is the one reviewed."""
+        self.seen = (patch, fix, title, review)
+
+    def _agent(self, patch: bytes, fix: dict, title: str, review: dict) -> dict[str, dict]:
+        """The three stages in one agent session in the attempt's worktree, within SHADOW_TIMEOUT_SECS
+        together: at the base commit for stage 1, with the patch applied and staged from stage 2 on.
+        Each stage names its files."""
+        deadline = time.monotonic() + SHADOW_TIMEOUT_SECS
+
+        def left(n: int) -> int:
+            secs = int(deadline - time.monotonic())
+            if secs < 60:
+                raise TimeoutError(f"stage {n}: no time left of {SHADOW_TIMEOUT_SECS} s")
+            return secs
+
+        # Every file the fix agent left, nested checkouts too, but an attached SGLang: reset on its own.
+        attached = [p.parent for p in self.wt.glob(".ci-context/*/.git")]
+        git(self.wt, "reset", "-q", "--hard", self.base_sha, timeout=left(1))
+        git(self.wt, "clean", "-qffdx", *(a for d in attached for a in ("-e", f"/{d.relative_to(self.wt).as_posix()}")),
+            timeout=left(1))
+        for d in attached:
+            git(d, "reset", "-q", "--hard", timeout=left(1))
+            git(d, "clean", "-qffdx", timeout=left(1))
+        files, results, session = dict(self.evidence), {}, str(uuid.uuid4())
+        for n, (key, block) in enumerate(STAGES, 1):
+            if key == "patch":
+                git(self.wt, "apply", "--index", "-", input=patch, timeout=left(n))
+                files["patch.diff"] = patch.decode(errors="replace")
+            elif key == "final":
+                files["fix.json"] = json.dumps({k: v for k, v in fix.items() if k != "pr"}, indent=2)
+                files["pr-draft.md"] = pr_draft(title, fix)
+                files["review.json"] = json.dumps(review, indent=2)
+            prompt = "\n".join(["Task: CI Autofix Shadow Review", f"Stage: {n} of 3", f"Problem: {self.plan['name']}",
+                                f"Base commit: {self.base_sha}", f"Context: {listing(files)}"])
+            text = claude_code_analyze(prompt, work_dir=self.wt, context_files=files, max_turns=REVIEW_MAX_TURNS,
+                                       timeout_secs=left(n), output_must_contain=f"```json {block}",
+                                       session_id=session, resume=n > 1)
+            results[key] = stage_result(key, block, text)
+        return results
 
     def finish(self) -> dict:
-        """Stages 2 and 3 on the last patch seen; {} when the Claude reviewer saw none."""
+        """The agent's verdict on the last patch seen, with the one-shot review's (``one_shot``, finished
+        while the agent works); {} when the Claude reviewer saw none. Resets the attempt's worktree:
+        call it last."""
         if not self.seen:  # only a stage-1 failure is worth recording (a missing key, say)
-            return {"model": AGENT_TASKS[SHADOW_TASK].model, "error": self.error[:300]} if self.error else {}
-        diff, fix, title, review = self.seen
+            return {"one_shot": {"error": self.error[:300]}} if self.error else {}
+        patch, fix, title, review = self.seen
+        one_shot: dict = {}
+
+        def run_one_shot() -> None:
+            try:
+                one_shot.update(self._one_shot(patch.decode(errors="replace"), fix, title, review))
+            except Exception as exc:
+                one_shot.update(error=f"{exc.__class__.__name__}: {exc}"[:300])
+
+        thread = threading.Thread(target=run_one_shot, daemon=True)
+        try:
+            thread.start()
+        except RuntimeError:  # no thread to spare: after the agent
+            thread = None
+        t0 = time.monotonic()
+        try:
+            r = self._agent(patch, fix, title, review)
+            agent = compact(r["expect"], r["patch"], r["final"], review, round(time.monotonic() - t0), {})
+            del agent["cost"]  # the gateway's price is not in the session log
+        except Exception as exc:  # ModelUnavailable included: recorded, the attempt goes on
+            error = redact_secrets(f"{exc.__class__.__name__}: {exc}")[:300]
+            log.warning("%s: the shadow review agent failed: %s", self.plan["id"], error)
+            agent = {"model": AGENT_TASKS[SHADOW_TASK].model, "error": error, "secs": round(time.monotonic() - t0),
+                     "claude": review.get("verdict", "")}
+        if thread:
+            thread.join()
+        else:
+            run_one_shot()
+        return {**agent, "one_shot": {k: one_shot[k] for k in ONE_SHOT_KEYS if k in one_shot}}
+
+    def _one_shot(self, diff: str, fix: dict, title: str, review: dict) -> dict:
         if self.stage1.is_alive():
             self.stage1.join(max(0, SHADOW_TIMEOUT_SECS - (time.monotonic() - self.t0)))
             if self.stage1.is_alive():
@@ -300,10 +408,9 @@ class ShadowReview:
                     "ci-autofix-shadow-patch", diff=diff, sources=source_section(files, lines))})
                 self._bounded("patch", "autofix-shadow-patch")
                 if not self.error:
-                    draft = f"# {title}\n\n" + "\n\n".join(f"## {k}\n\n{v}" for k, v in fix.get("pr", {}).items())
                     report = {k: v for k, v in fix.items() if k != "pr"}
                     self.messages.append({"role": "user", "content": render(
-                        "ci-autofix-shadow-rationale", fix=json.dumps(report, indent=2), pr_draft=draft,
+                        "ci-autofix-shadow-rationale", fix=json.dumps(report, indent=2), pr_draft=pr_draft(title, fix),
                         review=json.dumps(review, indent=2))})
                     self._bounded("final", "autofix-shadow-review")
             except Exception as exc:

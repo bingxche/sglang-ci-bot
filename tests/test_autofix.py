@@ -3131,12 +3131,12 @@ class PinnedModelTest(unittest.TestCase):
            "ANTHROPIC_DEFAULT_HAIKU_MODEL": "H", "GH_PAT": "ghp_secret", "AUTOFIX_TOKEN": "ghp_push",
            "AGENT_GH_TOKEN": "ghp_ro", "GITHUB_TOKEN": "ghs_x"}
 
-    def session(self, work: Path, model: str) -> None:
+    def session(self, work: Path, model: str, name: str = "s") -> None:
         project = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(work.resolve()))
         project.mkdir(parents=True, exist_ok=True)
-        (project / "s.jsonl").write_text(json.dumps(
+        (project / f"{name}.jsonl").write_text(json.dumps(
             {"type": "assistant", "message": {"role": "assistant", "model": model, "content": []}}) + "\n")
-        self.addCleanup(lambda: (project / "s.jsonl").unlink(missing_ok=True))
+        self.addCleanup(lambda: (project / f"{name}.jsonl").unlink(missing_ok=True))
 
     def run_task(self, task: str, stdout="done", rc=0, model="Claude-Opus-5.5", **kwargs):
         seen = []
@@ -3150,7 +3150,7 @@ class PinnedModelTest(unittest.TestCase):
                 mock.patch.object(utils.Path, "home", return_value=Path(tmp) / "home"):
             work = Path(tmp) / "wt"
             work.mkdir()
-            self.session(work, model)
+            self.session(work, model, kwargs.get("session_id") or "s")
             try:
                 out = utils.claude_code_analyze(f"Task: {task}\nProblem: x", work_dir=work, **kwargs)
             except utils.ModelUnavailable as exc:
@@ -3167,27 +3167,112 @@ class PinnedModelTest(unittest.TestCase):
             self.assertNotIn("--dangerously-skip-permissions", cmd)
             self.assertIn("--restricted", cmd)
             self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "dontAsk")
-            allowed = cmd[cmd.index("--allowedTools") + 1:]
+            allowed = cmd[cmd.index("--allowedTools") + 1:cmd.index("--disallowedTools")]
             self.assertNotIn("Bash", allowed)
             if task == "CI Autofix Review":
                 self.assertFalse({"Edit", "Write"} & set(allowed))
+            # The git options that write a file or read one outside the worktree.
+            denied = cmd.index("--disallowedTools") + 1
+            self.assertEqual(tuple(cmd[denied:denied + len(utils.DENIED_TOOLS)]), utils.DENIED_TOOLS)
+            self.assertIn("Bash(*--output*)", utils.DENIED_TOOLS)
             for name in ("GH_PAT", "GH_TOKEN", "GITHUB_TOKEN", "AGENT_GH_TOKEN", "AUTOFIX_TOKEN"):
                 self.assertNotIn(name, env, task)
 
     def test_a_named_session_and_its_follow_up(self):
-        _, seen = self.run_task("CI Autofix", session_id="s-1")
+        out, seen = self.run_task("CI Autofix", session_id="s-1")
+        self.assertEqual(out, "done")  # the session's own log passes the model check
         cmd = seen[0][0]
         self.assertEqual(cmd[cmd.index("--session-id") + 1], "s-1")
         self.assertNotIn("--resume", cmd)
-        _, seen = self.run_task("CI Autofix", session_id="s-1", resume=True)
+        out, seen = self.run_task("CI Autofix", session_id="s-1", resume=True)
+        self.assertEqual(out, "done")
         cmd = seen[0][0]
         self.assertEqual(cmd[cmd.index("--resume") + 1], "s-1")
         self.assertNotIn("--session-id", cmd)
         self.assertIn("--restricted", cmd)
-        _, seen = self.run_task("CI Autofix", session_id="s-1", resume=True, tools=("Read",))
+        out, seen = self.run_task("CI Autofix", session_id="s-1", resume=True, tools=("Read",))
+        self.assertEqual(out, "done")
         cmd = seen[0][0]
         self.assertEqual(cmd[cmd.index("--tools") + 1], "Read")
         self.assertEqual(cmd[cmd.index("--allowedTools") + 1], "Read")
+
+    def test_the_gpt_shadow_agent(self):
+        """GPT through the gateway's /Unified endpoint, every model of the session the task's, the reviewer's tools."""
+        out, seen = self.run_task("CI Autofix Shadow Review", model="gpt-6.3-astra")
+        self.assertEqual(out, "done")
+        cmd, env = seen[0]
+        self.assertEqual(cmd[cmd.index("--model") + 1], "gpt-6.3-astra")
+        self.assertEqual(cmd[cmd.index("--effort") + 1], "max")
+        allowed = cmd.index("--allowedTools") + 1
+        self.assertEqual(tuple(cmd[allowed:allowed + len(utils.AUTOFIX_REVIEW_TOOLS) + 1]),
+                         (*utils.AUTOFIX_REVIEW_TOOLS, "--disallowedTools"))
+        self.assertEqual(env["ANTHROPIC_BASE_URL"], "https://gw/Unified")
+        for name in ("ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+                     "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL"):
+            self.assertEqual(env[name], "gpt-6.3-astra", name)
+        for name in ("GH_PAT", "GH_TOKEN", "GITHUB_TOKEN", "AGENT_GH_TOKEN", "AUTOFIX_TOKEN"):
+            self.assertNotIn(name, env)
+        self.assertIsInstance(self.run_task("CI Autofix Shadow Review", model="Claude-Opus-5.5")[0], utils.ModelUnavailable)
+        with mock.patch.dict(self.ENV, {"ANTHROPIC_BASE_URL": ""}), \
+                self.assertRaisesRegex(RuntimeError, "needs its model and the LLM gateway"):
+            self.run_task("CI Autofix Shadow Review", model="gpt-6.3-astra")
+
+    def test_a_named_session_is_checked_alone(self):
+        """The Claude reviewer's session in the same worktree can end seconds before the shadow agent starts."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(utils.Path, "home", return_value=Path(tmp)):
+            work = Path(tmp) / "wt"
+            work.mkdir()
+            project = Path(tmp) / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(work.resolve()))
+            project.mkdir(parents=True)
+            for name, model in (("review", "claude-opus-5-5"), ("shadow", "gpt-6.3-astra")):
+                (project / f"{name}.jsonl").write_text(json.dumps(
+                    {"type": "assistant", "message": {"model": model, "content": []}}) + "\n")
+            started = 0.0
+            self.assertEqual(utils._session_models(work, started, "shadow"), {"gpt-6.3-astra"})
+            self.assertEqual(utils._session_models(work, started), {"claude-opus-5-5", "gpt-6.3-astra"})
+            self.assertEqual(utils._session_models(work, started, "missing"), set())
+
+    def test_a_resumed_session_counts_only_this_run(self):
+        """A resumed session's log holds the earlier stages: their model and report do not count again."""
+        now = datetime.now(timezone.utc)
+
+        def turn(secs: int, text: str, model: str | None = "gpt-6.3-astra") -> str:
+            at = (now + timedelta(seconds=secs)).isoformat().replace("+00:00", "Z")
+            message = {"role": "assistant", "content": [{"type": "text", "text": text}], **({"model": model} if model else {})}
+            return json.dumps({"type": "assistant", "timestamp": at, "message": message}) + "\n"
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(utils.Path, "home", return_value=Path(tmp)):
+            work = Path(tmp) / "sgl-project__sgl-amd-mono-wt-autofix-R1-1"  # "_" is "-" in the log directory
+            work.mkdir()
+            project = Path(tmp) / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(work.resolve()))
+            project.mkdir(parents=True)
+            earlier = turn(-2, "stage 1 " * 20 + "\n```json autofix-shadow-expect\n{}\n```")
+            short = "Looks good.\n```json autofix-shadow-patch\n{}\n```"
+            (project / "s.jsonl").write_text(earlier + turn(1, "stage 2 " * 20, model=None) + turn(2, short, model=None))
+            # Another agent in the same directory, which ended a second before this run started.
+            (project / "fixer.jsonl").write_text(turn(-1, "THE FIXER'S REPORT " * 10, model="claude-opus-5-5"))
+            started = now.timestamp()
+            self.assertEqual(utils._session_models(work, 0.0, "s"), {"gpt-6.3-astra"})
+            self.assertEqual(utils._session_models(work, started, "s"), set())  # the stage-2 turns name no model
+            self.assertEqual(utils._session_models(work, started), set())
+            self.assertIsNone(utils._recover_text_from_session_log(work, "```json autofix-shadow-expect", started, "s"))
+            self.assertEqual(utils._recover_text_from_session_log(work, "```json autofix-shadow-patch", started, "s"), short)
+            self.assertIsNone(utils._recover_text_from_session_log(work, "THE FIXER'S REPORT", started))
+            self.assertIsNotNone(utils._recover_text_from_session_log(work, "THE FIXER'S REPORT", started - 5))
+            self.assertIn("stage 1", utils._recover_text_from_session_log(work, "```json autofix-shadow-expect", 0.0, "s"))
+
+    def test_the_archive_keeps_the_named_session_alone(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(utils.Path, "home", return_value=Path(tmp)), \
+                mock.patch.dict(os.environ, {"AGENT_ARCHIVE_DIR": str(Path(tmp) / "archive")}):
+            work = Path(tmp) / "wt"
+            work.mkdir()
+            project = Path(tmp) / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(work.resolve()))
+            project.mkdir(parents=True)
+            for name in ("review", "shadow"):
+                (project / f"{name}.jsonl").write_text("{}\n")
+            utils._archive_agent_session(work, 0.0, "Task: CI Autofix Shadow Review\nx", "shadow")
+            [dest] = (Path(tmp) / "archive").iterdir()
+            self.assertEqual(sorted(p.name for p in dest.iterdir()), ["prompt.txt", "shadow.jsonl"])
 
     def test_unserved_model_fails_without_fallback(self):
         out, seen = self.run_task("CI Autofix", rc=1, stdout='API Error: 400 Deployment of "Claude-Opus-5.5" is not found!')
@@ -3201,6 +3286,10 @@ class PinnedModelTest(unittest.TestCase):
     def test_model_names(self):
         self.assertTrue(utils.model_matches("Claude-Opus-5.5[1m]", "claude-opus-5-5-20261001"))
         self.assertFalse(utils.model_matches("Claude-Opus-5.5[1m]", "claude-opus-5-1"))
+        self.assertTrue(utils.model_matches("gpt-6.3-astra", "GPT-6.3-Astra"))
+        self.assertTrue(utils.model_matches("gpt-6.3-astra", "gpt-6.3-astra-2026-11-01"))
+        for other in ("gpt-6.3-astra-mini", "gpt-6.3-astra-2"):
+            self.assertFalse(utils.model_matches("gpt-6.3-astra", other), other)
 
     def test_other_tasks_keep_their_behaviour(self):
         with mock.patch.dict(os.environ, {"AGENT_MODEL_JOB_FAILURE_ANALYSIS": "X"}, clear=True):
