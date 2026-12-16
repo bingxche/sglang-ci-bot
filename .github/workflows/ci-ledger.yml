@@ -1,18 +1,20 @@
 name: CI Ledger (shadow)
 
 # Records every failed job of the monitored workflows, and the tests its log names, on this
-# repo's `ledger` branch (scripts/ledger.py), with each problem's fix PR. Shadow: nothing reads it
-# yet but scripts/ledger_compare.py. Its own workflow, so it never delays the CI monitor or autofix.
-# Runs no agent and no code from the monitored repos, so it runs on a GitHub-hosted runner.
+# repo's `ledger` branch (scripts/ledger.py), with each problem's fix PR and display ID; with
+# DAILY_SUMMARY_SOURCE=shadow it then renders the summary into a separate shadow issue
+# (ledger-summary.yml). After each CI-monitor run, so it never delays the monitor, its finalize
+# steps or autofix; with DAILY_SUMMARY_SOURCE=ledger the monitor runs the tick itself and this
+# workflow only backfills. The tick runs no agent and no code from the monitored repos, so it
+# runs on a GitHub-hosted runner.
 
 on:
-  # After each CI-monitor tick, and hourly in case the monitor stops: GitHub skips scheduled runs
-  # under load (the first day ran 1 of 23).
   workflow_run:
     workflows: [Cron CI Monitor]
     types: [completed]
+  # In case the monitor stops: a tick only looks back 26 hours.
   schedule:
-    - cron: '20 * * * *'
+    - cron: '40 */3 * * *'
   workflow_dispatch:
     inputs:
       since:
@@ -24,20 +26,26 @@ on:
         required: false
         default: ''
 
+# One writer of the ledger branch at a time; a write over a version it did not read fails
+# rather than losing an update.
 concurrency:
   group: ci-ledger
   cancel-in-progress: false
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   ledger:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.DAILY_SUMMARY_SOURCE != 'ledger' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -58,3 +66,14 @@ jobs:
           if [ -n "$SINCE" ]; then ARGS="$ARGS --since $SINCE"; fi
           if [ -n "$UNTIL" ]; then ARGS="$ARGS --until $UNTIL"; fi
           python scripts/ledger.py $ARGS
+
+  summary:
+    needs: ledger
+    if: ${{ github.event_name == 'workflow_run' && vars.DAILY_SUMMARY_SOURCE == 'shadow' }}
+    permissions:
+      contents: write
+      issues: write
+    uses: ./.github/workflows/ledger-summary.yml
+    with:
+      mode: shadow
+    secrets: inherit

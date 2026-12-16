@@ -1,0 +1,394 @@
+"""The daily summary rendered from the ledger: problems as the report shows them, the agent's
+notes checked against the ledger, and the markers the rest of the bot reads back."""
+
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+import ledger
+import ledger_render as lr
+from autofix_select import own_tests, problem_sections
+from daily_cross_workflow_summary import extract_summary_from_body, parse_job_cluster_comment, parse_suspect_prs_comment
+
+NOW = datetime(2026, 12, 16, 10, 40, tzinfo=timezone.utc)
+SHA = "968a59a2f15b6620dc0bbc2a28d5afe4b65138bf"
+EVIDENCE = "https://github.com/sgl-project/sglang/actions/runs/1/job/1#step:5:10"
+
+
+def job(jid, failures=(), *, when="2026-12-16T03:00:00Z", run=1, name="stage-b-test-1-gpu-small-amd (rocm10, linux-mi300-1gpu-sglang, 3)",
+        workflow="pr-test-amd.yml", error=None, pr=0, run_at=None):
+    return {"job_id": jid, "run_id": run, "repo": "sgl-project/sglang", "workflow": workflow, "name": name,
+            "completed_at": when, "started_at": when, "run_created_at": run_at or when, "conclusion": "failure",
+            "url": f"https://github.com/sgl-project/sglang/actions/runs/{run}/job/{jid}", "pr": pr,
+            "head_sha": SHA, "commit": SHA, "image": "rocm/sgl-dev:v1.0.0-rocm10-mi30x-20261216",
+            "failures": [{"file": f, "name": n, "error": e, "context": ""} for f, n, e in failures],
+            "error": error, "extraction": "complete", "missing": 0}
+
+
+def ledger_state(jobs, floor=700):
+    incs = ledger.build_incidents(jobs)
+    state = {"incidents": incs, "problems": ledger.group_problems(incs), "next_rid": 0, "updated": "2026-12-16T10:00:00Z"}
+    ledger.assign_groups(state, floor)
+    return state
+
+
+JOBS = [
+    job(1, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'")], when="2026-12-16T03:00:00Z"),
+    job(2, [("test/registered/b/test_b.py", "test_y", "ValueError: bad")], when="2026-12-10T03:00:00Z", run=2),
+    job(3, [("test/registered/b/test_b.py", "test_y", "ValueError: bad")], when="2026-12-16T05:00:00Z", run=3),
+    job(4, [("test/registered/c/test_c.py", "test_z", "KeyError: 'k'")], when="2026-12-13T03:00:00Z", run=4),
+]
+BY_ID = {j["job_id"]: j for j in JOBS}
+
+
+def group_of(state, file_name):
+    return next(p["group"] for p in state["problems"].values() if file_name in p["incidents"][0])
+
+
+class TestViews(unittest.TestCase):
+    def test_kinds(self):
+        vs = {v["files"][0]: v for v in lr.views(ledger_state(JOBS), BY_ID, NOW)}
+        self.assertEqual(vs["test/registered/a/test_a.py"]["kind"], "new")
+        self.assertEqual(vs["test/registered/b/test_b.py"]["kind"], "back")
+        self.assertEqual(vs["test/registered/c/test_c.py"]["kind"], "quiet")
+
+    def test_an_id_from_the_daily_report_is_new_only_when_given_today(self):
+        state = ledger_state(JOBS[:1])
+        (p,) = state["problems"].values()
+        p["group"], p["group_at"] = "R650", "report"
+        (v,) = lr.views(state, {1: JOBS[0]}, NOW)
+        self.assertEqual(v["kind"], "continuing")  # an older report ID: known before the ledger saw it
+        p["group"] = "R728"
+        state["day_floor"] = {"day": "2026-12-16", "floor": 728}
+        (v,) = lr.views(state, {1: JOBS[0]}, NOW)
+        self.assertEqual(v["kind"], "new")
+
+    def test_back_again_is_measured_between_runs_not_job_ends(self):
+        # The Dec 15 run's job queued a day: it ended 48 h after the Dec 14 one, but its run was
+        # created the next night.
+        jobs = [job(1, [("test/registered/k/test_k.py", "test_q", "ValueError: slow")], when="2026-12-14T08:39:00Z",
+                    run=1, run_at="2026-12-14T04:12:00Z"),
+                job(2, [("test/registered/k/test_k.py", "test_q", "ValueError: slow")], when="2026-12-16T08:28:00Z",
+                    run=2, run_at="2026-12-15T04:11:00Z")]
+        (v,) = lr.views(ledger_state(jobs), {j["job_id"]: j for j in jobs}, NOW)
+        self.assertEqual(v["kind"], "continuing")
+
+    def test_problems_sharing_an_id_show_as_one(self):
+        state = ledger_state(JOBS)
+        for p in state["problems"].values():
+            p["group"] = "R5"
+        (v,) = lr.views(state, BY_ID, NOW)
+        self.assertEqual((v["id"], len(v["files"]), len(v["today"])), ("R5", 3, 2))
+
+    def test_the_drill_down_counts_each_jobs_own_cases(self):
+        jobs = [job(1, [("test/registered/q/test_q.py", "test_f[a]", "RuntimeError: x")]),
+                job(2, [("test/registered/q/test_q.py", "test_f[b]", "RuntimeError: x")])]
+        state = ledger_state(jobs)
+        (v,) = lr.views(state, {1: jobs[0], 2: jobs[1]}, NOW)
+        drill = "\n".join(lr._drilldown([v], {}))
+        self.assertEqual(drill.count("| 1 in `test_q.py` |"), 2)
+
+    def test_parameters_of_one_test_share_a_row(self):
+        failures = [("test/registered/q/test_qsa.py", f"test_fused[{i}]", "RuntimeError: PassManager::run failed") for i in range(5)]
+        jobs = [job(1, failures, name="base-a (rocm720, linux-mi300-1gpu-sglang, 1)"),
+                job(2, failures, name="base-a (rocm724, linux-mi300-1gpu-sglang, 1)")]
+        (v,) = lr.views(ledger_state(jobs), {1: jobs[0], 2: jobs[1]}, NOW)
+        (row,) = lr.rows(v)
+        self.assertEqual((row["name"], len(row["cases"]), len(row["jobs"])), ("test_fused", 5, 2))
+        self.assertNotIn("rocm72", lr._run_link(row["jobs"], {}))  # two ROCm versions: none named
+
+
+class TestNotes(unittest.TestCase):
+    def test_notes_are_checked(self):
+        raw = {"day": {"status": "RED", "ask": "Merge #1 today", "since_last": ["ping @someone"],
+                       "workflows": {"nope.yml": "x", "pr-test-amd.yml": "a | b"}},
+               "problems": {
+                   "R9": {"title": "not shown"},
+                   "R1": {"title": "t", "hypothesis": {"confidence": "HIGH", "text": "h"},
+                          "suspect": {"repo": "sgl-project/sglang", "pr": 133, "sha": SHA, "confidence": "HIGH", "evidence": "e"},
+                          "fix": {"repo": "sgl-project/sglang", "number": "58122"}},
+                   "R2": {"hypothesis": {"confidence": "SURE", "text": "h"}, "suspect": {"pr": 1}, "fix": "#77"},
+                   "R3": {"suspect": {"repo": "sgl-project/sglang", "pr": 5, "sha": SHA, "confidence": "HIGH"}}},
+               "regroup": [{"into": "R1", "from": ["R2"], "why": "same error"}, {"into": "R1", "from": "R3"}],
+               "split": [{"from": "R1", "files": "test_a.py"}]}
+        notes, dropped = lr.validate_notes(raw, {"R1", "R2", "R3"})
+        self.assertNotIn("R9", notes["problems"])
+        self.assertEqual(notes["day"]["ask"], [])  # a string is no list of asks
+        self.assertEqual(notes["day"]["since_last"], ["ping @​someone"])
+        self.assertEqual(list(notes["day"]["workflows"]), ["pr-test-amd.yml"])
+        r1 = notes["problems"]["R1"]
+        self.assertEqual(r1["hypothesis"]["confidence"], "MEDIUM")  # HIGH with no evidence link
+        self.assertEqual(r1["suspect"]["confidence"], "MEDIUM")     # never above its hypothesis
+        self.assertEqual(r1["fix"], {"repo": "sgl-project/sglang", "number": 58122})
+        self.assertEqual(notes["problems"]["R2"]["hypothesis"]["confidence"], "SPECULATION")
+        self.assertEqual(notes["problems"]["R2"]["fix"], {"repo": "sgl-project/sglang", "number": 77})
+        self.assertNotIn("suspect", notes["problems"]["R2"])
+        self.assertNotIn("suspect", notes["problems"].get("R3", {}))  # a suspect needs a hypothesis
+        self.assertEqual(notes["regroup"], [{"into": "R1", "from": ["R2"], "why": "same error"}])
+        self.assertEqual(notes["split"], [])
+        self.assertTrue(any("not a monitored" in d for d in dropped))
+
+    def test_a_suspect_in_a_repo_the_bot_does_not_comment_on_says_so(self):
+        raw = {"problems": {"R1": {"hypothesis": {"confidence": "HIGH", "text": "h"}, "evidence": [EVIDENCE],
+                                   "suspect": {"repo": "sgl-project/sgl-amd-mono", "pr": 133, "sha": SHA, "confidence": "HIGH"}}}}
+        _, dropped = lr.validate_notes(raw, {"R1"})
+        self.assertIn("sgl-project/sgl-amd-mono", dropped[0])
+
+    def test_malformed_notes_raise_nothing(self):
+        for raw in ({"day": {"ask": 1}}, {"regroup": [{"from": 1}]}, {"split": [{"files": 3}]}, {"problems": {"R1": "x"}}, []):
+            lr.validate_notes(raw, {"R1"})
+
+    def test_a_split_gives_the_named_files_their_own_id(self):
+        state = ledger_state(JOBS)
+        for p in state["problems"].values():
+            p["group"] = "R5"
+        nxt = state["next_rid"]
+        done, skipped = lr.apply_split(state, [{"from": "R5", "files": ["test_b.py", "test_c.py"]}])
+        groups = {p["incidents"][0].split("::")[1].rsplit("/", 1)[-1]: p["group"] for p in state["problems"].values()}
+        self.assertEqual(groups, {"test_a.py": "R5", "test_b.py": f"R{nxt}", "test_c.py": f"R{nxt}"})
+        self.assertEqual((len(done), skipped), (1, []))
+        done, skipped = lr.apply_split(state, [{"from": "R5", "files": ["test_a.py"]}])
+        self.assertEqual((done, len(skipped)), ([], 1))  # never all of it, and it says so
+
+    def test_regroup_chains_resolve_to_their_end(self):
+        state = ledger_state(JOBS)
+        ids = [group_of(state, f) for f in ("test_a.py", "test_b.py", "test_c.py")]
+        lr.apply_regroup(state, [{"into": ids[2], "from": [ids[0]]}, {"into": ids[0], "from": [ids[1]]}])
+        self.assertEqual({p["group"] for p in state["problems"].values()}, {ids[2]})
+
+    def test_notes_follow_the_problems_the_agent_saw(self):
+        state = ledger_state(JOBS)
+        pids = {p["incidents"][0].split("::")[1].rsplit("/", 1)[-1]: pid for pid, p in state["problems"].items()}
+        a = state["problems"][pids["test_a.py"]]["group"]
+        raw, dropped, allowed = lr.rekey({"problems": {"R1": {"title": "t"}, "R2": {"title": "u"}},
+                                          "split": [{"from": ["R1"], "files": ["x.py"]}], "regroup": [{"into": ["R1"], "from": ["R2"]}]},
+                                         {"R1": [pids["test_a.py"]], "R2": [pids["test_b.py"], pids["test_c.py"]]}, state)
+        self.assertEqual((list(raw["problems"]), allowed), ([a], {a}))
+        self.assertEqual(len(dropped), 1)  # R2's problems are now under two IDs: ambiguous
+        notes, _ = lr.validate_notes(raw, allowed)  # a list where an ID belongs crashes nothing
+        self.assertEqual((notes["split"], notes["regroup"]), ([], []))
+
+    def test_a_regroup_cycle_is_refused(self):
+        state = ledger_state(JOBS)
+        a, b = group_of(state, "test_a.py"), group_of(state, "test_b.py")
+        done, refused = lr.apply_regroup(state, [{"into": b, "from": [a]}, {"into": a, "from": [b]}])
+        self.assertEqual((done, len(refused)), ([], 1))
+        self.assertEqual((group_of(state, "test_a.py"), group_of(state, "test_b.py")), (a, b))
+
+    def test_evidence_is_a_github_page_and_nothing_after_it(self):
+        raw = {"problems": {"R1": {"hypothesis": {"confidence": "HIGH", "text": "h"},
+                                   "evidence": ["https://github.com/sgl-project/sglang/pull/1)@someone", EVIDENCE,
+                                                "https://github.com/sgl-project/sglang/blob/abc/python/x.py#L3-L9"]}}}
+        notes, _ = lr.validate_notes(raw, {"R1"})
+        self.assertEqual(notes["problems"]["R1"]["evidence"], [EVIDENCE, "https://github.com/sgl-project/sglang/blob/abc/python/x.py#L3-L9"])
+
+    def test_notes_of_the_wrong_shape_are_an_error(self):
+        notes, dropped = lr.validate_notes({"problems": [], "day": "RED"}, {"R1"})
+        self.assertFalse(notes["usable"])
+
+    def test_the_last_notes_block_is_read(self):
+        text = "```json daily-notes\n{\"day\": {\"new\": \"draft\"}}\n```\nx\n```json daily-notes\n{\"day\": {}} trailing\n```\n"
+        self.assertEqual(lr.parse_notes(text), {"day": {}})
+        self.assertIsNone(lr.parse_notes("```json daily-notes\nnot json\n```\n"))
+
+    def test_a_note_is_replaced_whole_and_dies_with_its_id(self):
+        old = {"day": {"ask": ["a"]}, "problems": {"R1": {"suspect": {"pr": 1}, "title": "t"}, "R2": {"title": "gone"}}}
+        merged = lr.merge_notes(old, {"day": {"ask": []}, "problems": {"R1": {"title": "runner"}}}, NOW, {"R1"})
+        self.assertEqual(merged["problems"]["R1"], {"title": "runner", "at": "2026-12-16T10:40:00Z"})
+        self.assertNotIn("R2", merged["problems"])
+        self.assertEqual(merged["day"], {"ask": ["a"]})  # an empty day keeps the last one
+
+    def test_long_text_is_cut_at_a_word_and_never_inside_a_link(self):
+        cut = lr._text("word " * 10 + "[#58122](https://github.com/sgl-project/sglang/pull/58122) more", 60)
+        self.assertTrue(cut.endswith(" …"))
+        self.assertNotIn("[#58", cut)
+
+
+class TestRender(unittest.TestCase):
+    def render(self, notes=None, pr_state=None, analysed=frozenset({1, 3, 99})):
+        state = ledger_state(JOBS)
+        return state, *lr.render(state, BY_ID, {}, notes or {}, NOW, "2026-12-16", pr_state, set(analysed))
+
+    def test_the_markers_the_bot_reads_back(self):
+        state, body, clusters, _ = self.render()
+        ids = {p["group"] for p in state["problems"].values()}
+        sections = problem_sections(extract_summary_from_body(f"<!-- daily-cross-workflow-summary:start -->\n{body}"
+                                                              f"<!-- daily-cross-workflow-summary:end -->"))
+        self.assertTrue(set(clusters) <= ids and set(clusters) <= set(sections))
+        self.assertEqual(parse_job_cluster_comment(body), clusters)
+        self.assertIn('"unclustered":[99]', body)
+        self.assertIn("**⚠️ Not in the ledger yet**", body)
+        self.assertIn(f"<!-- next-free-id: R{state['next_rid']} -->", body)
+
+    def test_clusters_take_only_analysed_jobs(self):
+        _, _, clusters, _ = self.render(analysed={1})
+        self.assertEqual(sorted(j for ids in clusters.values() for j in ids), [1])
+        _, _, clusters, _ = self.render(analysed=set())  # an issue with no analysis yet: no job to count
+        self.assertEqual(clusters, {})
+
+    def test_a_fix_and_a_suspect_are_shown_where_the_bot_reads_them(self):
+        state = ledger_state(JOBS)
+        rid = group_of(state, "test_a.py")
+        sus = {"cluster": rid, "repo": "sgl-project/sglang", "pr": 133, "sha": SHA, "confidence": "HIGH", "evidence": "e"}
+        notes = {"problems": {rid: {"title": "accept_lens_pool is gone", "fix": {"repo": "sgl-project/sglang", "number": 58122},
+                                    "hypothesis": {"confidence": "HIGH", "text": "h.", "disconfirming": "none found"},
+                                    "evidence": [EVIDENCE], "suspect": sus, "at": "2026-12-16T10:00:00Z"}}}
+        body, clusters, suspects = lr.render(state, BY_ID, {}, notes, NOW, "2026-12-16", lambda r, n: "open")
+        sec = problem_sections(body)[rid]
+        self.assertEqual((sec["name"], sec["fix"], sec["fix_pr"]), ("accept_lens_pool is gone", True, 58122))
+        (found,) = parse_suspect_prs_comment(body)
+        self.assertEqual((found["pr"], found["fix_pr"]), (133, 58122))  # the suspect comment sees the fix
+        # A fix the code found by file name is shown, but not handed to the suspect comment.
+        del notes["problems"][rid]["fix"]
+        next(p for p in state["problems"].values() if p["group"] == rid)["fix_pr"] = {"repo": "sgl-project/sglang", "number": 9, "source": "code"}
+        body, _, _ = lr.render(state, BY_ID, {}, notes, NOW, "2026-12-16", lambda r, n: "open")
+        self.assertIn("[#9]", body)
+        self.assertIsNone(parse_suspect_prs_comment(body)[0]["fix_pr"])
+        self.assertIn(f"[1]({EVIDENCE})", body)
+        self.assertEqual(body.count("[#133]"), 0)  # the hypothesis text names the suspect, code adds no copy
+
+    def test_a_closed_or_missing_fix_falls_back_or_is_none(self):
+        state = ledger_state(JOBS[:1])
+        (p,) = state["problems"].values()
+        p["fix_pr"] = {"repo": "sgl-project/sglang", "number": 7, "source": "code"}
+        notes = {"problems": {p["group"]: {"fix": {"repo": "sgl-project/sglang", "number": 8}}}}
+        states = {7: "open", 8: "missing"}
+        body, _, _ = lr.render(state, {1: JOBS[0]}, {}, notes, NOW, "2026-12-16", lambda r, n: states[n])
+        self.assertIn("[#7]", body)
+        states = {7: "closed", 8: "open"}
+        body, _, _ = lr.render(state, {1: JOBS[0]}, {}, notes, NOW, "2026-12-16", lambda r, n: states[n])
+        self.assertIn("[#8]", body)
+        body, _, _ = lr.render(state, {1: JOBS[0]}, {}, notes, NOW, "2026-12-16", lambda r, n: "closed")
+        self.assertIn("❌ none found", body)
+
+    def test_cut_rows_still_name_their_files(self):
+        failures = [(f"test/registered/m/test_{i}.py", "test_x", "ImportError: cannot import name 'q'") for i in range(6)]
+        jobs = [job(1, failures)]
+        state = ledger_state(jobs)
+        rid = next(iter({p["group"] for p in state["problems"].values()}))
+        notes = {"problems": {rid: {"title": "t", "at": "2026-12-16T10:00:00Z"}}}
+        with mock.patch.object(lr, "TABLE_ROWS_MAX", 2):
+            body, _, _ = lr.render(state, {1: jobs[0]}, {}, notes, NOW, "2026-12-16")
+        text = "\n".join(problem_sections(body)[rid]["text"])
+        self.assertTrue(all(f"test_{i}.py" in text for i in range(6)))
+
+    def test_over_the_size_limit_every_problem_keeps_its_id_and_files(self):
+        with mock.patch.object(lr, "SUMMARY_MAX_BYTES", 3000):
+            state, body, clusters, _ = self.render()
+        self.assertNotIn("Workflow drill-down", body)
+        sections = problem_sections(body)
+        self.assertTrue(set(clusters) <= set(sections))
+        self.assertIn("test_a.py", "\n".join(sections[group_of(state, "test_a.py")]["text"]))
+        self.assertIn("next-free-id", body)
+
+    def test_the_agents_day_status_holds_only_today(self):
+        notes = {"day": {"status": "GREEN"}, "day_at": "2026-12-14T10:00:00Z"}
+        _, body, _, _ = self.render(notes)
+        self.assertIn("🔴 RED", body)  # a new problem today, and the GREEN is two days old
+
+
+class TestWorkflowRows(unittest.TestCase):
+    def run_rec(self, rid, created, failed, *, wf="pr-test-amd.yml", status="completed", pr=0, rocm=("rocm10",)):
+        return {"id": rid, "workflow": wf, "created_at": created, "updated_at": created, "status": status,
+                "conclusion": "failure" if failed else "success", "url": f"https://x/{rid}", "pr": pr,
+                "jobs": {"total": 10, "passed": 10 - failed, "failed": failed, "cancelled": 0, "skipped": 0,
+                         "running": 0, "queued": 0}, "rocm": list(rocm)}
+
+    def test_trend_and_change_from_yesterday(self):
+        runs = {1: self.run_rec(1, "2026-12-14T01:00:00Z", 3), 2: self.run_rec(2, "2026-12-15T01:00:00Z", 5),
+                3: self.run_rec(3, "2026-12-16T01:00:00Z", 2), 4: self.run_rec(4, "2026-12-16T09:00:00Z", 0, status="queued")}
+        row = next(r for r in lr.workflow_rows(runs, NOW, {}) if r.startswith("| pr-test-amd |"))
+        self.assertIn("3·5·2 (Dec 14–Dec 16)", row)
+        self.assertIn("-3 (better)", row)
+        self.assertIn("(pending)", row)
+
+    def test_a_per_pr_workflow_has_no_trend(self):
+        wf = "sgl-project/sgl-amd-mono/pr-test-amd.yml"
+        runs = {i: self.run_rec(i, f"2026-12-16T0{i}:00:00Z", i % 2, wf=wf, pr=300 + i) for i in range(1, 5)}
+        row = next(r for r in lr.workflow_rows(runs, NOW, {}) if "sgl-amd-mono pr-test-amd" in r)
+        self.assertIn("#301", row)
+        self.assertTrue(row.endswith("| 38 | 2 | — | — |"))
+
+
+class TestSteps(unittest.TestCase):
+    def store(self, d):
+        st = ledger.LocalStore(d)
+        st.put("jobs/2026-12-16.json", {str(j["job_id"]): j for j in JOBS if j["completed_at"].startswith("2026-12-16")}, None, "")
+        st.put("jobs/2026-12-10.json", {"2": JOBS[1]}, None, "")
+        st.put("problems.json", ledger_state(JOBS), None, "")
+        return st
+
+    def patched(self):
+        return mock.patch.multiple(lr, report_day=mock.Mock(return_value=("2026-12-16", None)),
+                                   _shadow_issue=mock.Mock(return_value=None), pr_state_reader=mock.Mock(return_value=None))
+
+    def test_the_agent_runs_only_when_todays_jobs_changed(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = self.store(d)
+            out = Path(d) / "out.json"
+            raw = {"problems": {}, "day": {"ask": ["a"]}}
+            with mock.patch.object(lr, "run_notes_agent", return_value=raw) as agent, self.patched():
+                self.assertEqual(lr.notes_step("t", "b/r", st, NOW, out), 0)
+                lr.publish_step("t", "b/r", st, NOW, out, "local", "")
+                self.assertEqual(lr.notes_step("t", "b/r", st, NOW, out), 0)
+                self.assertEqual(agent.call_count, 1)  # same jobs: the notes stand
+            self.assertTrue(json.loads(out.read_text())["unchanged"])
+            self.assertEqual(st.get("notes.json")[0]["day"]["ask"], ["a"])
+
+    def test_a_failed_notes_step_still_publishes_the_facts_with_a_notice(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = self.store(d)
+            out = Path(d) / "out.json"
+            with mock.patch.object(lr, "run_notes_agent", side_effect=RuntimeError("timeout")), self.patched():
+                self.assertEqual(lr.notes_step("t", "b/r", st, NOW, out), 1)
+                body, _, error = lr.publish_step("t", "b/r", st, NOW, out, "local", "")
+            self.assertIn("timeout", error)
+            self.assertIn("test_a.py", body)
+            with self.patched(), mock.patch.object(lr, "load_all", side_effect=OSError("ledger unreadable")):
+                self.assertEqual(lr.notes_step("t", "b/r", st, NOW, out), 1)  # a crash before the agent says so too
+            self.assertIn("ledger unreadable", json.loads(out.read_text())["error"])
+            with self.patched():
+                _, _, error = lr.publish_step("t", "b/r", st, NOW, Path(d) / "none.json", "local", "")
+            self.assertIn("left no notes", error)
+
+    def test_print_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = self.store(d)
+            out = Path(d) / "out.json"
+            out.write_text(json.dumps({"raw": {"day": {"ask": ["a"]}}, "seen": {}, "inputs": []}))
+            with self.patched():
+                lr.publish_step("t", "b/r", st, NOW, out, "print", "")
+            self.assertIsNone(st.get("notes.json")[0])
+
+
+class TestShadowIssue(unittest.TestCase):
+    def test_the_days_shadow_issue_is_found_by_title(self):
+        listed = mock.Mock(status_code=200, json=lambda: [{"number": 5, "title": "[CI Ledger] Daily Report (shadow) - 2026-12-16"}])
+        with mock.patch("utils.gh_get", return_value=listed), mock.patch("utils.update_issue_body") as update, \
+                mock.patch("utils.create_github_issue") as create:
+            self.assertEqual(lr.publish_shadow("t", "b/r", "2026-12-16", "body"), 5)
+            update.assert_called_once_with("t", "b/r", 5, "body")
+            create.assert_not_called()
+            listed.json = lambda: []
+            create.return_value = {"number": 6}
+            self.assertEqual(lr.publish_shadow("t", "b/r", "2026-12-16", "body"), 6)
+
+
+class TestAutofixReadsIt(unittest.TestCase):
+    def test_own_tests_finds_each_problems_files(self):
+        state = ledger_state(JOBS)
+        body, _, _ = lr.render(state, BY_ID, {}, {}, NOW, "2026-12-16")
+        sections = problem_sections(body)
+        rid = group_of(state, "test_a.py")
+        tests = own_tests([{"job_id": 1, "workflow": "pr-test-amd.yml", "job_name": "x", "analysis":
+                            "### Failed Tests\n| Test File | Test Function | Error |\n|---|---|---|\n"
+                            "| `test/registered/a/test_a.py` | `TestA.test_x` | e |\n"}],
+                          "\n".join(sections[rid]["text"]), exclusive=False)
+        self.assertEqual(tests, [("test/registered/a/test_a.py", "TestA.test_x")])
+
+
+if __name__ == "__main__":
+    unittest.main()

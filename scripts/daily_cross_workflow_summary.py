@@ -85,6 +85,9 @@ log = logging.getLogger("daily-summary")
 # (pre body-pinning) carried the summary as a *comment* with the legacy
 # marker below; that legacy value is matched for cleanup / yesterday-lookup.
 SUMMARY_CONTENT_MARKER = "<!-- daily-cross-workflow-summary -->"
+# A summary rendered from the CI ledger (ledger_render.py) says so: the ledger then numbers the
+# problems, and CI autofix reads them from the ledger.
+LEDGER_SUMMARY_MARKER = "<!-- daily-summary-source: ledger -->"
 LEGACY_SUMMARY_COMMENT_MARKER = "<!-- ci-monitor-daily-status-board -->"
 
 DEFAULT_SUMMARY_TIMEOUT = 1800

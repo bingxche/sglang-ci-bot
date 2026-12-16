@@ -1605,6 +1605,7 @@ AGENT_TASKS: dict[str, AgentTask] = {
     "Cross-Job Summary": AgentTask("cross-job-summary.md"),
     "Cross-Run Pattern Analysis": AgentTask("cross-run-pattern-analysis.md"),
     "Daily Cross-Workflow Summary": AgentTask("daily-cross-workflow-summary.md"),
+    "Daily Summary Notes": AgentTask("daily-summary-notes.md"),
     "Failure Tracker Data": AgentTask("failure-tracker-data.md"),
     "PR CI Status Check": AgentTask("pr-ci-status-check.md"),
     "PR Code Review": AgentTask("pr-code-review.md"),
