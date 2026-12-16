@@ -5,6 +5,7 @@ in sglang's PR template (``render_pr_body()``)."""
 import json
 import logging
 import re
+from collections import Counter
 
 
 from autofix_ci import job_label
@@ -42,14 +43,19 @@ _SKIP_RE = re.compile(
     r"\bunittest\.skip|\bskipIf\b|\bskipUnless\b|\bpytest\.mark\.skip|\bpytest\.skip\(|\bxfail\b"
     r"|\bskip_tests\b|\bSkipTest\b|\bself\.skipTest\(|@skip\b"
 )
-# A test that branches on the platform runs less of itself somewhere (R708's CUDA-only guard); a mock of
-# the platform check (`patch("…_is_hip", False)`) is not a branch.
-_PLATFORM_RE = re.compile(r"\bis_hip\(\)|\b_is_hip\b|\bis_rocm\w*\(|\bis_cuda\w*\(|torch\.version\.(?:hip|cuda)"
-                          r"|current_platform\.is_\w+")
-_MOCK_RE = re.compile(r"\bpatch(?:\.object)?\(|\bmock\b|monkeypatch", re.IGNORECASE)
-# A number in a line that judges a result (an assertion, a tolerance, a threshold): a looser one is a workaround.
-_THRESHOLD_RE = re.compile(r"\bassert|\b(?:atol|rtol|tol|tolerance|threshold|thresh|places|delta|margin)\b|[<>]=?",
-                           re.IGNORECASE)
+# A test that branches on the platform runs less of itself somewhere (R708's CUDA-only guard). Read in
+# code only: a mock that names the check in a string (`patch("pkg._is_hip", False)`) is not a branch.
+_PLATFORM_RE = re.compile(r"\b_?is_(?:hip|cuda|rocm|npu|xpu)\w*\b|torch\.version\.(?:hip|cuda)|current_platform\.is_\w+")
+_STRING_RE = re.compile(r"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'")
+# A number that judges a result: in an assertion, a tolerance or threshold (`ACC_THRESHOLD` too, not a
+# shift `<<`), or alone on its line as an argument of a call split over lines.
+_THRESHOLD_RE = re.compile(r"\bassert|(?<![a-z])(?:atol|rtol|tol|tolerance|threshold|thresh|places|delta|margin)(?![a-z])"
+                           r"|(?<![<>])[<>]=?(?![<>])|^\s*[-+]?[\d.]+(?:e[-+]?\d+)?\s*[,)]*\s*$", re.IGNORECASE)
+
+
+def _code(line: str) -> str:
+    """*line* without its string literals and comment."""
+    return _STRING_RE.sub('""', line).split("#", 1)[0]
 _SUITE_RE = re.compile(r"register_\w*_ci\(|\bsuite\s*=")
 
 
@@ -75,20 +81,25 @@ def workaround_signals(diff: str) -> list[str]:
     signals = []
     for path, change in diff_files(diff).items():
         is_test = bool(TEST_PATH_RE.search(path))
-        # A line the patch only moved (re-indented under a `with patch(...)`, say) is not new.
-        kept = {r.strip() for r in change["removed"]}
-        new = [a for a in change["added"] if a.strip() not in kept]
+        # A line the patch only moved (re-indented under a `with patch(...)`, say) is not new: as many
+        # added copies of a line as removed ones.
+        moved = Counter(r.strip() for r in change["removed"])
+        new = []
+        for a in change["added"]:
+            if moved[a.strip()]:
+                moved[a.strip()] -= 1
+            else:
+                new.append(a)
         for line in new:
             if _SKIP_RE.search(line):
                 signals.append(f"{path}: adds a skip/xfail")
                 break
-        if is_test and any(_PLATFORM_RE.search(line) and not _MOCK_RE.search(line) for line in new):
+        if is_test and any(_PLATFORM_RE.search(_code(line)) for line in new):
             signals.append(f"{path}: adds a platform check to a test")
         if is_test:
             shape = lambda s: re.sub(r"\d+(?:\.\d+)?(?:e-?\d+)?", "N", s.strip())  # noqa: E731
-            removed = {shape(r): r for r in change["removed"] if re.search(r"\d", r)}
-            if any(shape(a) in removed and removed[shape(a)].strip() != a.strip()
-                   for a in change["added"] if re.search(r"\d", a) and _THRESHOLD_RE.search(a)):
+            removed = {shape(r) for r in change["removed"] if re.search(r"\d", r)}
+            if any(shape(a) in removed for a in new if re.search(r"\d", a) and _THRESHOLD_RE.search(_code(a))):
                 signals.append(f"{path}: changes a threshold or expected number in a test")
             if any(_SUITE_RE.search(r) for r in change["removed"]):
                 signals.append(f"{path}: changes which CI suite runs a test")

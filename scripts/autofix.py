@@ -82,7 +82,7 @@ from autofix_github import (  # noqa: E402
     git,
     push_branch,
 )
-from autofix_pr import open_pr, pr_template, render_pr_body  # noqa: E402
+from autofix_pr import open_pr, pr_template, render_pr_body, workaround_signals  # noqa: E402
 from autofix_select import (  # noqa: E402
     build_plan,
     find_fix_pr,
@@ -249,17 +249,19 @@ def end_attempt(state: dict, pid: str, entry: dict, now: datetime, what: str, re
 def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: datetime, template: str) -> None:
     """Read a dispatched attempt's run; open the PR, retry, or give up."""
     rec = entry["attempt"]
-    if (rec.get("fix") or {}).get("fix_kind") == "workaround":
-        # Dispatched before the bot stopped opening workarounds (2026-12-16): a PR opened already stays;
-        # one not opened yet never is.
-        pr = for_repo(gh, repo_of(entry)).pr_for_branch(rec["branch"], rec["head_sha"])
-        if pr:
+    if (rec.get("fix") or {}).get("fix_kind") == "workaround" or workaround_signals(rec.get("diff") or ""):
+        # Dispatched before the bot stopped opening workarounds (2026-12-16): never opened from here. A PR
+        # already opened from its branch, at any head, keeps it; the shepherd's table says what it needs.
+        prs = for_repo(gh, repo_of(entry)).prs_for_branch(rec["branch"])
+        if any(p.get("state") == "open" for p in prs):
+            pr = next(p for p in prs if p.get("state") == "open")
             entry.pop("pushed", None)
             entry.update(status="opened", pr=pr["html_url"], updated=now.isoformat(timespec="seconds"))
             _slim(entry)
-        else:
-            give_up(state, pid, entry, now, "a workaround, which the bot no longer opens; gave up",
-                    "a workaround (dispatched before 2026-12-16)")
+            return
+        give_up(state, pid, entry, now, "a workaround, which the bot no longer opens; gave up",
+                "a workaround (dispatched before 2026-12-16)")
+        if not prs:
             delete_pushed(entry, gh)
         return
     result, v = poll_dispatched(pid, entry, gh, now)

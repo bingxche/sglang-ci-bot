@@ -215,14 +215,14 @@ def audit_pr_runs(pr: dict, data: dict, gh: af_github.GitHub) -> list[str]:
     head = data.get("head_sha") if data.get("ref_input") else run.get("head_sha")
     if not run or head not in commits:
         v.append(f"D1: #{n} has no dispatched run on one of its commits")
-    elif data.get("fix_kind") == "workaround" and (pr.get("created_at") or "") < af_config.NO_WORKAROUND_SINCE:
-        pass  # an older workaround passed with its test skipped, as the rules then allowed
     else:
         plan = {"recipe": {"workflow": data["workflow"], "families": data["families"],
                            "ref_input": data.get("ref_input", ""), "gpu": data.get("gpu", "")},
                 "tests": data["tests"], "jobs": [], "failed_in": data.get("failed_in") or []}
         rec = {"head_sha": head, "fix": {"fix_kind": data.get("fix_kind")}}
-        result = af_ci.verify_run(plan, rec, run, gh.jobs(run["id"]), gh.job_log)
+        # An older workaround passed with its test skipped, as the rules then allowed.
+        then = data.get("fix_kind") == "workaround" and (pr.get("created_at") or "") < af_config.NO_WORKAROUND_SINCE
+        result = af_ci.verify_run(plan, rec, run, gh.jobs(run["id"]), gh.job_log, allow_skip=then)
         if not result["ok"]:
             v.append(f"D1: #{n} run {run['html_url']}: " + "; ".join(result["reasons"])[:300])
     if pr.get("merged_at"):

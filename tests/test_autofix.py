@@ -511,9 +511,20 @@ class PatchGateTest(unittest.TestCase):
                             ["    cfg = Cfg(num_attention_heads=64)"]),
                   self.diff("test/registered/a/test_x.py", ["from pkg.v1 import Config"], ["from pkg.v2 import Config"])):
             self.assertEqual(af_pr.workaround_signals(d), [], d)
-        tighter = self.diff("test/registered/a/test_x.py", ["        self.assertLess(err, 0.05)"],
-                            ["        self.assertLess(err, 0.10)"])
-        self.assertTrue(af_pr.workaround_signals(tighter))
+        for d in (self.diff("test/registered/a/test_x.py", ["        self.assertLess(err, 0.05)"],
+                            ["        self.assertLess(err, 0.10)"]),
+                  self.diff("test/registered/a/test_x.py", ["ACC_THRESHOLD = 0.90"], ["ACC_THRESHOLD = 0.70"]),
+                  self.diff("test/registered/a/test_x.py", ["            0.90,"], ["            0.70,"]),
+                  self.diff("test/registered/a/test_x.py", ["    @unittest.skipIf(no_gpu, 'cpu')"],
+                            ["    @unittest.skipIf(no_gpu, 'cpu')", "    @unittest.skipIf(no_gpu, 'cpu')"]),
+                  self.diff("test/registered/a/test_x.py", [], ["    if _is_cuda:"]),
+                  self.diff("test/registered/a/test_x.py", [], ["    if is_hip():  # a mock would not work here"])):
+            self.assertTrue(af_pr.workaround_signals(d), d)
+        for d in (self.diff("test/registered/a/test_x.py", ["    n = 1 << 4"], ["    n = 1 << 5"]),
+                  self.diff("test/registered/a/test_x.py", [], ["    with patch(", '        "pkg._is_hip", False']),
+                  self.diff("test/registered/a/test_x.py", ["    assert shape[0] == 32", "    assert shape[1] == 64"],
+                            ["        assert shape[0] == 32", "        assert shape[1] == 64"])):
+            self.assertEqual(af_pr.workaround_signals(d), [], d)
 
     def test_forbidden_paths(self):
         for path in ("docker/rocm.Dockerfile", "python/pyproject_rocm.toml", "pyproject.toml", ".github/CODEOWNERS"):
@@ -1364,10 +1375,10 @@ class VerifyRunTest(unittest.TestCase):
             v = autofix.verify_run(plan, self.REC, self.RUN, self.jobs(), {7: failed, 10: now}.get)
             self.assertEqual(v["results"][0]["status"], status, v["reasons"])
             self.assertEqual(v["ok"], status == "passed")
-        # A workaround's skip still needs every case that failed: one missing leaves it unknown.
+        # A case that failed before and is skipped now is reported as skipped, the result the next attempt reads.
         rec = {**self.REC, "fix": {"fix_kind": "workaround"}}
         v = autofix.verify_run(plan, rec, self.RUN, self.jobs(), {7: failed, 10: log(f"{f}::test_x[a] SKIPPED")}.get)
-        self.assertEqual((v["ok"], v["results"][0]["status"]), (False, "unknown"))
+        self.assertEqual((v["ok"], v["results"][0]["status"]), (False, "skipped"))
         # Cases that failed in different jobs of the failing run all count.
         plan2 = {**plan, "jobs": plan["jobs"] + [{**plan["jobs"][0], "job_id": 8}]}
         logs = {7: log(f"{f}::test_x[a] FAILED"), 8: log(f"{f}::test_x[b] FAILED"),
@@ -1454,16 +1465,30 @@ class TickTest(unittest.TestCase):
         entry = {"status": "dispatched", "updated": NOW.isoformat(), "pushed": ["bingxche/autofix-r1-x"],
                  "plan": {"tests": []}, "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "abc",
                                                     "fix": {"fix_kind": "workaround"}}}
-        for pr, status in ((None, "gave-up"), ({"html_url": "https://github.com/sgl-project/sglang/pull/9"}, "opened")):
+        opened = {"state": "open", "html_url": "https://github.com/sgl-project/sglang/pull/9"}
+        # No PR: given up, branch deleted. An open one (at any head): kept. A closed one: given up, branch kept.
+        for prs, status, deleted in (([], "gave-up", 1), ([opened], "opened", 0), ([{"state": "closed"}], "gave-up", 0)):
             state = autofix.new_day_state({}, "2026-12-17", NOW)
             state["problems"]["R1"] = e = json.loads(json.dumps(entry))
             gh = mock.Mock()
-            gh.pr_for_branch.return_value = pr
+            gh.prs_for_branch.return_value = prs
             with mock.patch.object(autofix, "poll_dispatched") as poll:
                 autofix.check_dispatched("R1", e, gh, state, NOW, TEMPLATE)
             poll.assert_not_called()  # no PR is opened from it, whatever its GPU run says
-            self.assertEqual(e["status"], status)
-            self.assertEqual(gh.delete_branch.call_count, 0 if pr else 1)
+            self.assertEqual((e["status"], gh.delete_branch.call_count), (status, deleted))
+        # One labelled root-cause whose recorded diff skips a test is a workaround too.
+        e = json.loads(json.dumps(entry))
+        e["attempt"]["fix"]["fix_kind"] = "root-cause"
+        e["attempt"]["diff"] = ("diff --git a/test/registered/a/test_x.py b/test/registered/a/test_x.py\n--- a/x\n+++ b/x\n"
+                                "@@ -1 +1 @@\n+@unittest.skipIf(is_hip(), 'x')\n")
+        state = autofix.new_day_state({}, "2026-12-17", NOW)
+        state["problems"]["R1"] = e
+        gh = mock.Mock()
+        gh.prs_for_branch.return_value = []
+        with mock.patch.object(autofix, "poll_dispatched") as poll:
+            autofix.check_dispatched("R1", e, gh, state, NOW, TEMPLATE)
+        poll.assert_not_called()
+        self.assertEqual(e["status"], "gave-up")
 
     def test_the_audit_judges_workarounds_by_the_rules_of_their_day(self):
         import autofix_audit
