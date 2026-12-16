@@ -593,7 +593,7 @@ def smoke_plan(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, b
     # Only a dispatch that re-runs one of the problem's tests can show the fix works, in the repo the
     # smoke test cloned at its base.
     groups = {k: g for k, g in groups.items() if own & set(problem_tests([j for _, j in g]))
-              and workflow_repo(g[0][1]["workflow"])[0] == problem_repo(problem.jobs)}
+              and workflow_repo(g[0][1]["workflow"])[0] == problem_repo(jobs)}
     if not groups:
         log.error("%s: no dispatch re-runs any of its tests", pid)
         return None
@@ -648,7 +648,7 @@ def smoke_fix(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, ba
     instead of ``smoke_plan()``, which skips those for problems already fixed.
     """
     problem = smoke_problem(token, bot_repo, date_str, pid)
-    repo = problem_repo(problem.jobs) if problem else REPO
+    repo = problem_repo([j for j in problem.jobs if job_filter in j["job_name"]] or problem.jobs) if problem else REPO
     if repo != REPO:
         ensure_sglang_repo()
     clone_up_to(base_sha, repo)

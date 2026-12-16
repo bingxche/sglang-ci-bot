@@ -721,13 +721,15 @@ def run_history(histories: list[list[tuple[str, dict]]]) -> list[tuple[str, dict
 
     Each family runs only in some scheduled runs (PR Test runs rocm720 once a day), so two
     failed runs of any of the problem's jobs make it sure, as long as no later run of another
-    passed. A run where its jobs disagree counts as its first status that is not ``failed``.
+    passed. A run where its jobs disagree counts as the least decided of their statuses, whatever
+    their order: ``other`` (a result that cannot tell), then ``passed``, then ``failed``.
     """
+    rank = {"other": 0, "passed": 1, "failed": 2}
     runs: dict = {}
     for history in histories:
         for status, run in history:
             prev = runs.get(run["run_id"])
-            if prev is None or (prev[0] == "failed" and status != "failed"):
+            if prev is None or rank.get(status, 0) < rank.get(prev[0], 0):
                 runs[run["run_id"]] = (status, run)
     return sorted(runs.values(), key=lambda x: x[1]["at"], reverse=True)
 

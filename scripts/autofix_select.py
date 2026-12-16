@@ -455,11 +455,22 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
     for j in sorted(newest, key=lambda j: job_family(j["job_name"]) not in dispatched):
         by_family.setdefault(job_family(j["job_name"]), j)
     histories: list[tuple[list, list]] = []  # (the problem's tests in the job, its statuses)
-    # Each failing partition of the family in that run is a history of its own tests: two partitions
+    # Each failing partition of the family's newest run is a history of its own tests: two partitions
     # failing tests A and B are two histories (each with its own window), not one of A that rejects B.
-    readers = [x for j in by_family.values() for x in newest
-               if job_family(x["job_name"]) == job_family(j["job_name"]) and x["run_url"] == j["run_url"]]
-    for j in readers[:4]:
+    # A test none of them failed (its partition still running) takes the newest job that did. At most
+    # four families, each with all its partitions.
+    readers: dict[tuple, dict] = {}
+    for j in list(by_family.values())[:4]:
+        fam = job_family(j["job_name"])
+        mine = [x for x in newest if job_family(x["job_name"]) == fam]
+        for x in [x for x in mine if x["run_url"] == j["run_url"]]:
+            readers.setdefault((x["run_url"], x["job_name"]), x)
+        seen = {t for x in readers.values() if job_family(x["job_name"]) == fam for t in problem_tests([x])}
+        for x in mine:
+            if (set(problem_tests([x])) & own) - seen:
+                readers.setdefault((x["run_url"], x["job_name"]), x)
+                seen |= set(problem_tests([x]))
+    for j in readers.values():
         job_tests = [t for t in problem_tests([j]) if t in own]
         if job_tests:
             histories.append((job_tests, job_history(gh, workflow, j, job_tests)))

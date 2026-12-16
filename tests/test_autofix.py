@@ -825,6 +825,12 @@ class SelectionTest(unittest.TestCase):
         p.fix_repo = "sgl-project/sglang"
         self.assertIn("fix PR (#48978)", self.build(p, FakeGitHub(["failed", "failed"], pulls=fresh))[1])
 
+    def test_a_run_its_histories_disagree_on_is_their_least_decided_status(self):
+        r1, r0 = {"run_id": 1, "at": "2026-11-11T01:10:00Z"}, {"run_id": 0, "at": "2026-11-10T01:10:00Z"}
+        a, b = [("failed", r1), ("passed", r0)], [("failed", r1), ("other", r0)]
+        for histories in ([a, b], [b, a]):  # whatever their order
+            self.assertEqual([s for s, _ in af_ci.run_history(histories)], ["failed", "other"])
+
     def test_two_partitions_failing_two_tests_are_one_history(self):
         # One suite's partitions 2 and 3 fail test A and test B; the history must hold both.
         part2 = SMALL.replace(", 3)", ", 2)")
