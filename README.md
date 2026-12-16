@@ -78,7 +78,7 @@ The decisions everything else follows, grouped by what they protect. Each has a 
 *Why:* agents read text anyone can write (PR diffs, logs, a PR's own `.claude/settings.json`, whose hooks once could run on our runners). *Kept by:* [`tests/test_agent_tasks.py`](tests/test_agent_tasks.py) (CLI flags), [`tests/test_ci_verdicts.py`](tests/test_ci_verdicts.py) (agent environment), [`tests/test_autofix.py`](tests/test_autofix.py) (autofix tools and environment).
 
 <a id="r2"></a>**R2. Every write outside this repo passes a code gate.**
-- New writers start in dry-run behind a repository variable. **CI autofix is the exception**: the repo owner chose to run it live from the start (2026-11-09). In its place: `AUTOFIX_MODE=off` stops it at once; at most `AUTOFIX_MAX_PER_HOUR` problems start per hour; it opens a PR (and asks for that PR's sglang CI) only after the failing job passed on AMD GPUs; hidden markers keep it from repeating itself.
+- New writers start in dry-run behind a repository variable. **CI autofix is the exception**: the repo owner chose to run it live from the start (2026-11-09). In its place: `AUTOFIX_MODE=off` stops it at once; at most `AUTOFIX_MAX_PER_HOUR` problems start per hour; it opens a PR (and asks for that PR's sglang CI) only after the failing tests passed on AMD GPUs; hidden markers keep it from repeating itself; `AUTOFIX_RERUN_TEST=off` makes it re-run whole jobs again instead of sglang's rerun-test.
 - Posts are capped per tick and made at most once per PR (hidden markers).
 - The bot @-mentions only the person who ran a command, and on a suspect PR comment the people who made that PR: its author, plus a cc to whoever merged it, its co-authors and its reviewers (bots dropped, at most [`MAX_CC`](scripts/suspect_pr_comments.py)), so a break reaches someone even when the author is away. One more: CI autofix's queue notice on the daily issue mentions the owner of its switch ([`NOTIFY_USER`](scripts/autofix_config.py)).
 
@@ -88,7 +88,7 @@ The decisions everything else follows, grouped by what they protect. Each has a 
 
 <a id="r3"></a>**R3. People decide.** The bot reports, attributes and suggests triage steps. It never approves, merges, prioritizes or reruns sglang work. Four automated writes go further:
 - the coverage audit merges, into ROCm/sglang-ci, exclusion entries that code validated and tested;
-- CI autofix opens PRs on sglang, and on sgl-amd-mono for its nightly, ready for review, since each fix already passed the failing job on AMD GPUs (repo owner's decision, 2026-12-06). It never merges them or requests reviewers itself; GitHub requests the CODEOWNERS of the changed files, as for any ready PR. The jobs it re-runs are on its own branches.
+- CI autofix opens PRs on sglang, and on sgl-amd-mono for its nightly, ready for review, since each fix already passed the failing tests on AMD GPUs (repo owner's decision, 2026-12-06). It never merges them or requests reviewers itself; GitHub requests the CODEOWNERS of the changed files, as for any ready PR. The jobs it re-runs are on its own branches, or its own commit in the `pr_head_sha` of sglang's rerun-test.yml, which runs only the failing tests (repo owner's decision, 2026-12-17).
 - CI autofix comments `/tag-and-rerun-ci` on the sglang PRs it opened, which adds `run-ci` and approves their head commit for PR tests (repo owner's decision, 2026-12-09): sglang runs no PR tests without both, and #55822 and #56200 sat for days with only a red `pr-test-finish`. Only on its own PRs, as their author, and only until the PR has `run-ci`.
 - [auto-rerun](#auto-rerun) re-runs the failed jobs of a scheduled sglang run once, and only when code (log patterns, no agent) finds a transient network or infrastructure error. A run with any real failure among several transient ones is left alone.
 
@@ -555,6 +555,7 @@ Settings → Secrets and variables → Actions.
 | `AUTOFIX_MODE` | CI autofix's switch: `off` (default, also when unset), `live` |
 | `DAILY_SUMMARY_SOURCE` | The daily summary: `agent` (default when unset: the Daily Cross-Workflow Summary agent writes it), `shadow` (that, plus the ledger's in a `[CI Ledger]` shadow issue), `ledger` (rendered from the [CI ledger](#510-ci-ledger-shadow)) |
 | `AUTOFIX_MAX_PER_HOUR` | Optional: problems CI autofix may start per hour (default 3) |
+| `AUTOFIX_RERUN_TEST` | Optional: `off` makes CI autofix re-run whole jobs instead of sglang's rerun-test.yml (default on) |
 | `COVERAGE_AUDIT_MODEL` | Optional `--model` for the coverage audit (default `opus`) |
 
 ### Runners
@@ -695,7 +696,7 @@ Agent mode is the default everywhere; `--no-use-agent` (or `USE_AGENT=false`) se
 | `MILES_CAUSE_FIX_URL` | Miles analyses | The sglang-ci dashboard's Miles cause/fix payload (default `https://rocm.github.io/sglang-ci/api/miles/cause-fix.json`) |
 | `TRACKER_AGENT_TIMEOUT_SECS` / `TRACKER_AGENT_MAX_TURNS` | `failure_tracker.py` | Tracker extraction budget (1800 s, 80 turns) |
 | `SUSPECT_PR_COMMENTS` / `SUSPECT_PR_COMMENTS_MILES` | `suspect_pr_comments.py` | Mode: `dry-run`, `post` or `off`; the second for radixark/miles PRs |
-| `AUTOFIX_MODE` / `AUTOFIX_MAX_PER_HOUR` | `autofix_config.py` | The switch, `off` (default) or `live`; problems started per hour (3) |
+| `AUTOFIX_MODE` / `AUTOFIX_MAX_PER_HOUR` / `AUTOFIX_RERUN_TEST` | `autofix_config.py` | The switch, `off` (default) or `live`; problems started per hour (3); `off` to re-run whole jobs instead of rerun-test (on) |
 | `AUTOFIX_PROBE_KEY_FILE` | `autofix_probe.py` | The Crusoe probe key's file; set by `ci-autofix.yml` from `CRUSOE_PROBE_KEY`. Unset, `gpu-probe` runs nothing |
 | `AUTOFIX_TOKEN` | `autofix.py` (publish job) | bingxche's PAT for branches, dispatches and PRs on sglang and sgl-amd-mono; the workflow passes the runners' `GH_PAT` |
 | `AUTOFIX_AGENT_TIMEOUT_SECS` / `AUTOFIX_AGENT_MAX_TURNS` | `autofix_config.py` | Fix agent budget (7200 s, 400 turns; effort max is slow) |

@@ -10,7 +10,7 @@ from collections import Counter
 
 from autofix_ci import job_label
 from autofix_ci import job_family
-from autofix_config import FIX_PR_STALE_HOURS, MAX_BODY_WORDS
+from autofix_config import FIX_PR_STALE_HOURS, MAX_BODY_WORDS, RERUN_WORKFLOW
 from autofix_github import GitHub
 from autofix_state import hidden_json
 from utils import REPO, SGLANG_REPO_PATH, ensure_source_repo
@@ -328,7 +328,9 @@ def render_pr_body(template: str, plan: dict, fix: dict, verification: dict, che
 
 def render_test_plan(plan: dict, verification: dict) -> str:
     run_url = verification.get("run_url", "")
-    lines = [f"Re-ran the failing job on this branch on AMD GPUs: [{plan['recipe']['workflow']} run]({run_url})."
+    lines = [(f"Re-ran the failing tests alone on this commit on AMD GPUs, with sglang's rerun-test: [run]({run_url})."
+              if plan["recipe"]["workflow"] == RERUN_WORKFLOW else
+              f"Re-ran the failing job on this branch on AMD GPUs: [{plan['recipe']['workflow']} run]({run_url}).")
              if run_url else "Not re-run yet.", ""]
     if verification.get("results"):
         lines += ["| Test | `main` | This PR |", "|---|---|---|"]

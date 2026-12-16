@@ -18,6 +18,7 @@ from autofix_config import (
     RERUN_WORKFLOW,
     SPUR_GPU,
     SPUR_WORKFLOW,
+    rerun_test_from_env,
 )
 from utils import (
     MONO_NIGHTLY_WORKFLOW,
@@ -247,12 +248,13 @@ def rerun_recipe(jobs: list[dict], tests: list, workflow_yaml) -> dict | None:
     ``test/``. The multimodal-gen jobs run their own runner and are not such a suite. Each line of
     ``test_command`` is a file and its tests' selectors (``rerun_selector()``)."""
     names = {(n.caller, n.base, n.rocm, n.runner) for n in (parse_job_name(j["job_name"]) for j in jobs)}
-    if len(names) != 1 or any(j["workflow"] != PR_TEST_WORKFLOW for j in jobs) or not tests:
+    if not rerun_test_from_env() or len(names) != 1 or any(j["workflow"] != PR_TEST_WORKFLOW for j in jobs) or not tests:
         return None
     _, base, rocm, runner = next(iter(names))
     suites = (workflow_yaml(PR_TEST_WORKFLOW) or "") + "\n" + (workflow_yaml(PR_TEST_EXTRA_WORKFLOW) or "")
     rerun = workflow_yaml(RERUN_WORKFLOW) or ""
-    if (rocm not in FIX_ROCM or not _RERUN_RUNNER_RE.match(runner) or not amd_suite_runnable(suites, base)
+    # rerun-test runs a suite as a pull_request run does, which is rocm10 (amd_suites.py).
+    if (rocm != "rocm10" or rocm not in FIX_ROCM or not _RERUN_RUNNER_RE.match(runner) or not amd_suite_runnable(suites, base)
             or not all(re.search(rf"^\s+{name}:\s*$", rerun, re.M) for name in ("pr_head_sha", "suite", "runs_on"))
             or not re.search(r"^\s+- amd\s*$", rerun, re.M) or not all(f.startswith("test/") for f, _ in tests)):
         return None
@@ -335,6 +337,9 @@ _BEGIN_RE = re.compile(r"^Begin \(\d+/\d+\):\s*(?:python3 (\S+\.py)\b.*)?$")
 _FILE_LINE_RE = re.compile(r"^python3 (\S+\.py)\b")
 _SUMMARY_RE = re.compile(r"^Test Summary: ")
 _RETRY_RE = re.compile(r"^\[CI Retry\] Attempt \d+/\d+ for (\S+)|^✓ PASSED on retry \(attempt \d+\): (\S+)")
+# amd_ci_exec.sh runs a command a second time, offline, when the first ended on a crash rather than a test
+# failure; rerun-test.yml runs each test that way, inside one `Begin` segment.
+_EXEC_RETRY_RE = re.compile(r"^Retrying with HF_HUB_OFFLINE=1\b")
 # unittest: "FAIL: test_x (__main__.TestX.test_x)", optionally a subtest suffix.
 _UNIT_FAIL_RE = re.compile(r"^(FAIL|ERROR): (\w+) \(([\w.]+)\)")
 # unittest -v: "test_x (__main__.TestX.test_x) ... ok", the status maybe on a later line.
@@ -583,7 +588,8 @@ def test_outcome(raw_log: str, test_file: str, test_func: str) -> Outcome:
         for line in lines
     )
     last = mine[-1]
-    retried = retried or _retried_in(last.lines, test_func, test_file)
+    retried = retried or _retried_in(last.lines, test_func, test_file) or (
+        not whole_log and any(_EXEC_RETRY_RE.match(line.strip()) for line in last.lines))
     ran = not whole_log
     status = func_status(last.lines, test_func, test_file)
     cases: dict[str, str] = {}
@@ -794,7 +800,9 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
     families = set(recipe["families"])
     # rerun-test.yml's jobs are `rerun-test-amd (partition N)`: one family, however the tests were split.
     family = (lambda name: name.split(" (")[0]) if recipe["workflow"] == RERUN_WORKFLOW else job_family
-    mine = [j for j in jobs if family(j["name"]) in families]
+    # A refused rerun-test run (prepare-partitions failed) lists its matrix job once, skipped, with no log.
+    mine = [j for j in jobs if family(j["name"]) in families
+            and not (recipe["workflow"] == RERUN_WORKFLOW and j.get("conclusion") == "skipped")]
     # A family with no job yet may be a later stage still waiting on `needs`: only a finished run says it is absent.
     all_listed = families <= {family(j["name"]) for j in mine}
     if any(j.get("status") != "completed" for j in mine) or (not all_listed and run.get("status") != "completed"):

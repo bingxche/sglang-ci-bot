@@ -119,5 +119,10 @@ def mode_from_env() -> str:
     return mode if mode in MODES else DEFAULT_MODE
 
 
+def rerun_test_from_env() -> bool:
+    """``AUTOFIX_RERUN_TEST``: ``off`` re-runs whole jobs again instead of sglang's rerun-test.yml."""
+    return (os.environ.get("AUTOFIX_RERUN_TEST") or "on").strip().lower() != "off"
+
+
 def max_per_hour_from_env() -> int:
     return int(os.environ.get("AUTOFIX_MAX_PER_HOUR") or DEFAULT_MAX_PER_HOUR)

@@ -2718,12 +2718,27 @@ on:
         v = self.verify(self.log(self.SHA, "OK"))
         self.assertEqual((v["ok"], v["results"][0]["status"]), (True, "passed"))
         self.assertFalse(self.verify(self.log(self.SHA, "FAILED (errors=1)"))["ok"])
+        # amd_ci_exec.sh ran the test again offline after a crash: a retry, not a clean pass.
+        crashed = self.log(self.SHA, "OK").replace("Ran 1 test", "First attempt failed with exit code 139\n"
+                                                    "Retrying with HF_HUB_OFFLINE=1 (offline mode to use cached models)...\n"
+                                                    "Ran 1 test")
+        self.assertFalse(self.verify(crashed)["ok"])
+        # A run rerun-test refused (prepare-partitions failed) lists its job skipped: the job re-run comes at once.
+        v = self.verify(self.log(self.SHA, "OK"), conclusion="skipped")
+        self.assertEqual((v["done"], v["ok"], v["inconclusive"]), (True, False, True))
         # A job that printed OK but failed (a command after it, a cancel) proves nothing.
         v = self.verify(self.log(self.SHA, "OK"), conclusion="failure")
         self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
         # The trusted CI files are checked out from main after the commit: that one is not the tested one.
         v = self.verify(self.log("bb4c995827a0fdc7afe3ccd646d2c98aa106ccd7", "OK"))
         self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
+
+    def test_the_switch_and_the_pr_text(self):
+        with mock.patch.dict(os.environ, {"AUTOFIX_RERUN_TEST": "off"}):
+            self.assertIsNone(self.recipe())
+        plan = {"recipe": self.recipe(), "jobs": [self.job()], "tests": [list(self.TEST)]}
+        text = af_pr.render_test_plan(plan, {"run_url": "https://r", "results": []})
+        self.assertIn("Re-ran the failing tests alone on this commit", text)
 
     def test_the_run_is_found_by_the_commit_in_its_name(self):
         now = datetime(2026, 12, 16, 17, 18, tzinfo=timezone.utc)

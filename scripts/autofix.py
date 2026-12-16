@@ -304,7 +304,8 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
         _slim(entry)
         return
     if try_fallback(plan, rec, entry, v, rgh):
-        add_event(state, now, pid, "the Crusoe run could not tell; re-running the job on ARC",
+        what = "rerun-test" if plan["recipe"]["workflow"] == RERUN_WORKFLOW else "Crusoe"
+        add_event(state, now, pid, f"the {what} run could not tell; re-running the job on ARC",
                   "; ".join(v.get("reasons") or [])[:300])
         return
     end_attempt(state, pid, entry, now, "GPU check failed", "; ".join(v.get("reasons") or [])[:400], gh,
@@ -593,7 +594,7 @@ def smoke_plan(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, b
     own = set(problem.tests)
     repo = workflow_repo(group_jobs[0]["workflow"])[0]
     gh = for_repo(gh, repo)
-    recipes = plan_recipes(group, yaml)
+    recipes = plan_recipes(group, yaml, [t for t in problem_tests(group_jobs) if t in set(problem.tests)])
     extra = {"repo": repo, **mono_run_facts(gh, group_jobs, recipes, yaml)} if repo != REPO else {}
     return {
         "id": pid, "name": problem.name, "tests": [list(t) for t in problem_tests(group_jobs) if t in own],
