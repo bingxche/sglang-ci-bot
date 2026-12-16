@@ -126,9 +126,33 @@ class TestViews(unittest.TestCase):
         self.assertEqual(v["kind"], "continuing")
         (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "passed": [name]}})
         self.assertEqual(v["kind"], "back")
+        # Its suite in another partition or on another pool passed: it ran there.
+        moved = "stage-c-test-large-8-gpu-amd (rocm720, linux-mi300-gpu-8-b, 2)"
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "passed": [moved]}})
+        self.assertEqual(v["kind"], "back")
+        # Its job failed there on another test the ledger read: this one did not fail.
+        red = {9: {**base, "rocm": ["rocm720"], "passed": [], "failed": [name]}}
+        other = job(3, [("test/registered/k/test_other.py", "test_o", "KeyError: 'o'")], when="2026-12-14T22:00:00Z", run=9,
+                    name=name, run_at="2026-12-14T20:00:00Z")
+        (v,) = lr.views(ledger_state(jobs), {**by_id, 3: other}, NOW, red)
+        self.assertEqual(v["kind"], "back")
+        for unknown in ({**other, "failures": []}, {**other, "missing": 2}, {**other, "conclusion": "cancelled"}):
+            (v,) = lr.views(ledger_state(jobs), {**by_id, 3: unknown}, NOW, red)
+            self.assertEqual(v["kind"], "continuing", unknown)  # it may have failed there unread
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, red)
+        self.assertEqual(v["kind"], "continuing")  # a failed job the ledger has not read
         # A PR test's problem: back when a run of that PR passed in between.
         pr_jobs = [{**j, "pr": 266} for j in jobs]
         (v,) = lr.views(ledger_state(pr_jobs), {j["job_id"]: j for j in pr_jobs}, NOW, {9: {**base, "pr": 266}})
+        self.assertEqual(v["kind"], "back")
+        # A run cancelled after the job passed: the job passed.
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "conclusion": "cancelled", "passed": [name]}})
+        self.assertEqual(v["kind"], "back")
+        # sgl-amd-mono's Saturday weekly job is its nightly one with more checks.
+        mono = "sgl-project/sgl-amd-mono/nightly-amd.yml"
+        nightly = [{**j, "workflow": mono, "repo": "sgl-project/sgl-amd-mono", "name": "nightly (common)"} for j in jobs]
+        weekly = {**base, "workflow": mono, "passed": ["weekly (common)"]}
+        (v,) = lr.views(ledger_state(nightly), {j["job_id"]: j for j in nightly}, NOW, {9: weekly})
         self.assertEqual(v["kind"], "back")
 
     def test_problems_sharing_an_id_show_as_one(self):

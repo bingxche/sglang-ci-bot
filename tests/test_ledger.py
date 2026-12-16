@@ -115,10 +115,13 @@ class TestProblems(unittest.TestCase):
         self.assertEqual(signature("Fatal Python error: Segmentation fault"), "")
         self.assertEqual(signature("Exception: retry() exceed maximum number of retries."), "")
         self.assertEqual(signature("Exception: Server process exited with code -9. Check server logs for errors."), "")
-        self.assertEqual(signature("RuntimeError: Server process exited with code -9"), "")
-        self.assertNotEqual(signature("RuntimeError: Server process exited with code 1"), "")  # raised at start
-        self.assertEqual(signature("RuntimeError: Scheduler worker exited (pid=26764); restart the server. "
-                                   "Possible SIGKILL from a host/cgroup OOM: check dmesg"), "")
+        for died in ("RuntimeError: Server process exited with code -9", "RuntimeError: Server process exited with code 1",
+                     "Exception: Server unexpectedly exited (return_code=-9). Check server logs for errors.",
+                     "RuntimeError: Server exited early (code -9).", "RuntimeError: Server at http://127.0.0.1:30000 exited with code -9",
+                     "RuntimeError: Scheduler worker exited (pid=26764); restart the server. Possible SIGKILL from a host/cgroup OOM",
+                     "RuntimeError: Disaggregation router exited; restart the server."):
+            self.assertEqual(signature(died), "", died)
+        self.assertNotEqual(signature("RuntimeError: Server config has no model path"), "")
 
     def test_two_servers_that_died_are_not_one_problem(self):
         died = "RuntimeError: Scheduler worker exited (pid=31773); restart the server. Possible SIGKILL from a host/cgroup OOM"
@@ -372,6 +375,18 @@ class TestJobLevelCauses(unittest.TestCase):
         after = ledger.group_problems(ledger.build_incidents([old] + many), before)
         self.assertEqual(sorted(after[pid]["jobs"]), [10, 11, 12])
 
+    def test_a_job_level_failure_whose_exception_stops_telling_causes_apart_keeps_its_id(self):
+        import ledger
+        rec = {**job(1, []), "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "",
+                                         "exception": "RuntimeError: worker died"}}
+        before = ledger.group_problems(ledger.build_incidents([rec]))
+        (pid,) = before
+        before[pid].update(group="R801", fix_pr={"number": 5, "source": "report"})
+        with mock.patch("ledger.job_signature", return_value=""):  # signature() learned it says nothing
+            after = ledger.group_problems(ledger.build_incidents([rec]), before)
+        self.assertEqual(list(after), [pid])
+        self.assertEqual((after[pid]["group"], after[pid]["fix_pr"]["number"]), ("R801", 5))
+
 
 class TestRunsAndFixes(unittest.TestCase):
     def test_a_window_over_the_api_cap_is_read_in_halves(self):
@@ -619,6 +634,14 @@ class TestReviewCases(unittest.TestCase):
         self.assertEqual((s["jobs"]["passed"], s["jobs"]["failed"], s["jobs"]["running"], s["pr"]), (1, 0, 1, 266))
         self.assertEqual(s["rocm"], ["rocm10", "rocm720"])
         self.assertEqual(s["passed"], ["a (rocm10)"])  # passed on its re-run; b still runs
+        self.assertEqual(s["failed"], [])
+        # Two jobs of one name (a matrix): passed only when both did, whichever the API lists first.
+        bench = [{"name": "bench", "run_attempt": 1, "status": "completed", "conclusion": "success"},
+                 {"name": "bench", "run_attempt": 1, "status": "completed", "conclusion": "skipped"}]
+        for order in (bench, bench[::-1]):
+            self.assertEqual(run_summary("pr-test-amd.yml", run, order)["passed"], [])
+        failed = run_summary("pr-test-amd.yml", run, [{**bench[0], "conclusion": "failure"}, bench[0]])
+        self.assertEqual((failed["passed"], failed["failed"]), ([], ["bench"]))
 
     def test_the_reports_next_free_id(self):
         body = ("<!-- daily-cross-workflow-summary:start -->\n<!-- daily-cross-workflow-summary -->\n# x\n"

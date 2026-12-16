@@ -69,14 +69,19 @@ def views(state: dict, jobs: dict, now: datetime, runs: dict | None = None) -> l
     """The report's problems: the ledger problems that share a display ID, with today's jobs
     and the facts the summary shows. Problems with no job in QUIET_DAYS are left out. Back
     again: today's first run came more than ``BACK_AFTER_HOURS`` after the last failing one, and
-    (with *runs*) a run of its workflow on main between them did not fail it: a weekly workflow's
-    failure that never passed in between continues."""
+    (with *runs*) a run between them ran one of today's failing jobs' suites and did not fail it
+    (``_ran_between()``): a weekly workflow's failure that never passed in between continues."""
     window = now - timedelta(hours=WINDOW_HOURS)
     floor = state.get("day_floor") or {}
     groups: dict[str, list[dict]] = {}
     for p in state["problems"].values():
         if p.get("group"):
             groups.setdefault(p["group"], []).append(p)
+    by_run: dict = {}  # each run's failed jobs the ledger read, by name (their latest attempt)
+    for rec in jobs.values():
+        seen = by_run.setdefault(rec.get("run_id"), {}).get(rec.get("name", ""))
+        if seen is None or rec.get("attempt", 1) >= seen.get("attempt", 1):
+            by_run[rec.get("run_id")][rec.get("name", "")] = rec
     out = []
     for rid, members in groups.items():
         incs = [state["incidents"][k] for p in members for k in p["incidents"] if k in state["incidents"]]
@@ -96,10 +101,10 @@ def views(state: dict, jobs: dict, now: datetime, runs: dict | None = None) -> l
         elif _t(first_seen) >= window and (not from_report or given_today):
             kind = "new"
         elif before and _t(min(map(_run_at, today))) - _t(_run_at(before[-1])) > timedelta(hours=BACK_AFTER_HOURS) \
-                and (runs is None or _ran_between(runs, today, {r["run_id"] for r in recs}, _run_at(before[-1]), min(map(_run_at, today)))):
+                and (runs is None or _ran_between(runs, today, {r["run_id"] for r in recs}, _run_at(before[-1]), min(map(_run_at, today)), by_run)):
             kind = "back"
         elif not before and _t(first_seen) < now - timedelta(days=JOBS_DAYS) \
-                and (runs is None or _ran_between(runs, today, {r["run_id"] for r in recs}, "", min(map(_run_at, today)))):
+                and (runs is None or _ran_between(runs, today, {r["run_id"] for r in recs}, "", min(map(_run_at, today)), by_run)):
             kind = "back"  # its earlier failures are older than the jobs read, and it passed since
         else:
             kind = "continuing"
@@ -122,19 +127,28 @@ def views(state: dict, jobs: dict, now: datetime, runs: dict | None = None) -> l
     return out
 
 
-def _ran_between(runs: dict, today: list[dict], failing: set, after: str, before: str) -> bool:
-    """Whether a run like today's failing ones (their workflow, PR or main, ROCm version), not one
-    of the *failing* runs, completed without being cancelled, was created between two runs and
-    passed one of today's failing jobs: the weekly ROCm 7.2 legs of a daily workflow are not
-    passed by its daily ROCm 10 runs, nor a benchmark point by a run that skipped it. A run
-    recorded before the ledger kept the jobs that passed counts when it completed."""
-    from ledger import job_pr
-    like = {(r["workflow"], job_pr(r), parse_job_name(r.get("name", "")).rocm, r.get("name", "")) for r in today}
-    return any(rid not in failing and r.get("status") == "completed" and r.get("conclusion") not in ("cancelled", "skipped")
-               and after < (r.get("created_at") or "") < before
+def _ran_between(runs: dict, today: list[dict], failing: set, after: str, before: str, by_run: dict | None = None) -> bool:
+    """Whether a run like today's failing jobs (their workflow, PR or main, ROCm version), not one
+    of the *failing* runs, was created between two runs and ran one of their suites without failing
+    them (``job_suite()``: any partition or runner): the suite passed there, or failed only on tests
+    the ledger read in it (*by_run*), none of them this problem's. So the weekly ROCm 7.2 legs of a
+    daily workflow are not passed by its daily ROCm 10 runs, nor a benchmark point by a run that
+    skipped it, while a test that passed in a job another test kept red was. A run recorded before
+    the ledger kept its jobs' outcomes counts when it completed and was not cancelled."""
+    from ledger import job_pr, job_suite
+    like = {(r["workflow"], job_pr(r), parse_job_name(r.get("name", "")).rocm, job_suite(r.get("name", ""))) for r in today}
+
+    def passed(rid, r, suite) -> bool:
+        if "passed" not in r:
+            return r.get("status") == "completed" and r.get("conclusion") not in ("cancelled", "skipped")
+        failed = [n for n in r.get("failed", []) if job_suite(n) == suite]
+        read = (by_run or {}).get(rid, {})
+        ran = bool(failed) or any(job_suite(n) == suite for n in r["passed"])
+        return ran and all((rec := read.get(n)) and rec.get("conclusion") == "failure" and rec.get("failures")
+                           and not rec.get("missing") for n in failed)
+    return any(rid not in failing and after < (r.get("created_at") or "") < before
                and any(r.get("workflow") == wf and (r.get("pr") or 0) == pr and (not rocm or not r.get("rocm") or rocm in r["rocm"])
-                       and ("passed" not in r or name in r["passed"])
-                       for wf, pr, rocm, name in like)
+                       and passed(rid, r, suite) for wf, pr, rocm, suite in like)
                for rid, r in runs.items())
 
 
