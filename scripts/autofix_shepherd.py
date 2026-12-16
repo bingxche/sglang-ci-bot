@@ -35,6 +35,7 @@ NO_REVIEW_DAYS = 2
 # sglang's PR tests end in this check run; sgl-amd-mono's report a commit status.
 CI_CHECK = {REPO: "pr-test-finish"}
 CI_STATUS = "AMD PR test"
+SKIPPED_NOTE = "Tests were skipped"
 
 
 class Budget:
@@ -82,26 +83,26 @@ def test_status(jobs: list[dict], job_log, test: tuple, known: list[str]) -> str
 
 
 def lane_status(gh: GitHub, job_log, budget: "Budget", workflow: str, lane: str, tests: list[tuple],
-                known: dict[tuple, list[str]]) -> tuple[str, dict]:
-    """How *tests* ended in the newest scheduled run of *workflow* whose *lane* jobs have all finished:
-    ``failed`` as soon as one test failed, ``passed`` when each shows a pass, else ``unknown`` (a
-    test the lane no longer runs too). Older runs are read only past runs without the lane."""
+                known: dict[tuple, list[str]]) -> tuple[dict[tuple, str], dict]:
+    """``{test: status}`` (``test_status()``) in the newest scheduled run of *workflow* whose *lane* jobs
+    have all finished, and that run; a test past the budget is ``unknown``. Older runs are read only
+    past runs without the lane."""
     for run in gh.scheduled_runs(workflow, running=True)[:HISTORY_SCAN]:
         budget.check()
         lane_jobs = [x for x in gh.jobs(run["id"]) if lane_of(x["name"]) == lane]
         if not lane_jobs or any(x.get("conclusion") is None for x in lane_jobs):
             continue
         done = [x for x in lane_jobs if x.get("conclusion") not in ("skipped", "cancelled")]
-        statuses = []
+        statuses = {}
         for t in tests:
             try:
-                statuses.append(test_status(done, job_log, t, known.get(t, [])))
+                statuses[t] = test_status(done, job_log, t, known.get(t, []))
             except Budget.Spent:
-                statuses.append("unknown")
-            if statuses[-1] == "failed":
-                return "failed", run
-        return ("passed" if all(s == "passed" for s in statuses) else "unknown"), run
-    return "unknown", {}
+                statuses[t] = "unknown"
+            if statuses[t] == "failed":
+                break
+        return statuses, run
+    return {}, {}
 
 
 def failed_cases(gh: GitHub, job_log, data: dict, tests: list[tuple]) -> dict[tuple, list[str]]:
@@ -120,9 +121,9 @@ def failed_cases(gh: GitHub, job_log, data: dict, tests: list[tuple]) -> dict[tu
 
 
 def main_status(gh: GitHub, job_log, data: dict, budget: "Budget | None" = None) -> tuple[str, dict]:
-    """How the PR's target tests end now in each lane that failed (the bot's marker: ``failed``,
-    else its top level): ``failed`` if they fail in any lane, ``passed`` only if every lane shows
-    each pass, else ``unknown``."""
+    """How the PR's target tests end now in the lanes that failed (the bot's marker: ``failed``, else
+    its top level), each test in the lanes that run it: ``failed`` if one fails in any lane, ``passed``
+    only if each test runs somewhere and shows a pass wherever it runs, else ``unknown``."""
     budget = budget or Budget()
     failed = data.get("failed") if isinstance(data.get("failed"), dict) else data
     lanes = [x for x in dict.fromkeys(failed.get("families") or []) if isinstance(x, str)]
@@ -130,17 +131,26 @@ def main_status(gh: GitHub, job_log, data: dict, budget: "Budget | None" = None)
     if not (isinstance(failed.get("workflow"), str) and lanes and tests):
         return "unknown", {}
     known = failed_cases(gh, job_log, data, tests)
-    results = []
+    seen: dict[tuple, list[str]] = {t: [] for t in tests}
+    runs, unread = [], False
     for lane in lanes:
         try:
-            results.append(lane_status(gh, job_log, budget, failed["workflow"], lane, tests, known))
-        except Exception as exc:  # out of budget, or a read failed: this lane says nothing
+            statuses, run = lane_status(gh, job_log, budget, failed["workflow"], lane, tests, known)
+        except Exception as exc:  # out of time, or a read failed: this lane says nothing
             log.warning("%s: lane %s unreadable (%s)", gh.repo, lane, exc.__class__.__name__)
-            results.append(("unknown", {}))
-        if results[-1][0] == "failed":
-            return results[-1]
-    hit = next((r for r in results if r[0] == "unknown"), None)
-    return hit or ("passed", max((r for _, r in results), key=lambda r: r.get("created_at", "")))
+            unread = True
+            continue
+        if "failed" in statuses.values():
+            return "failed", run
+        if run:
+            runs.append(run)
+        for t, st in statuses.items():
+            if st != "not-run":
+                seen[t].append(st)
+    newest = max(runs, key=lambda r: r.get("created_at", ""), default={})
+    if unread or not all(seen[t] and set(seen[t]) == {"passed"} for t in tests):
+        return "unknown", newest
+    return "passed", newest
 
 
 def next_step(row: dict, now: datetime) -> str:
@@ -153,11 +163,11 @@ def next_step(row: dict, now: datetime) -> str:
         steps.append("its lane is no longer fixed (only " + ", ".join(FIX_ROCM) + "): close or keep by hand")
     if row["fix_kind"] == "workaround":
         steps.append("a workaround: keep only if the external fix is far off")
-    tests_ran = not row["draft"] and (row["repo"] != REPO or row["run_ci"])
+    tests_ran = not row["draft"] and (row["repo"] != REPO or row["run_ci"]) and row["ci"] != "skipped"
     if row["draft"]:
         steps.append("still a draft: mark it ready, or no CI runs")
     elif not tests_ran:
-        steps.append("no `run-ci` yet: comment `/tag-and-rerun-ci`")
+        steps.append("no test ran on its head commit: comment `/tag-and-rerun-ci`")
     if row["conflicts"]:
         steps.append("it conflicts with main: rebase it")
     # Without `run-ci` (or as a draft), sglang's pr-test-finish fails only because no test ran.
@@ -207,6 +217,10 @@ def pr_row(gh: GitHub, job_log, pr: dict, now: datetime, budget: "Budget | None"
         if gh.repo in CI_CHECK:
             ci = gh.check_run(pr["head"]["sha"], CI_CHECK[gh.repo])
             row["ci"] = ci.get("conclusion") or ci.get("status") or ""
+            # sglang's gate fails the check when no test ran (a draft, no `run-ci`, an unapproved head).
+            if row["ci"] == "failure" and any(a.get("message", "").startswith(SKIPPED_NOTE)
+                                              for a in gh.annotations(ci["id"])):
+                row["ci"] = "skipped"
         else:
             row["ci"] = gh.commit_status(pr["head"]["sha"], CI_STATUS)
     except Exception:
@@ -288,9 +302,9 @@ def render(rows: list[dict], unread: list[str], now: datetime) -> str:
         return "\n".join(head + ([] if unread else ["None open."]))
     lines = ["| PR | Open | Lane | Tests on main | CI / review | Next step |", "|---|---|---|---|---|---|"]
     for i, r in enumerate(rows):
-        main = f"[{r['main']}]({r['main_url']})" if r["main_url"] else r["main"]
+        main = f"[{r['main']}]({_quiet(r['main_url'])})" if r["main_url"] else r["main"]
         review = r["review"].lower().replace("_", " ") or "no review"
-        row = (f"| [{r['repo'].split('/')[-1]}#{r['number']}]({r['url']}) {_cell(r['title'][:80])} "
+        row = (f"| [{r['repo'].split('/')[-1]}#{r['number']}]({_quiet(r['url'])}) {_cell(r['title'][:80])} "
                f"| {(now - _time(r['opened'])).days} d | {_cell(', '.join(r['lanes']))} | {main} "
                f"| {r['ci'] or 'no CI'} / {review} | {_cell(r['next'])} |")
         if len("\n".join(head + lines)) + len(row) + 200 > MAX_COMMENT_CHARS:
@@ -298,6 +312,11 @@ def render(rows: list[dict], unread: list[str], now: datetime) -> str:
             break
         lines.append(row)
     return "\n".join(head + lines)
+
+
+def _quiet(url: str) -> str:
+    """A GitHub link that adds no "mentioned this" entry to the linked PR's timeline every day."""
+    return url.replace("https://github.com/", "https://redirect.github.com/", 1)
 
 
 def _time(text: str) -> datetime:

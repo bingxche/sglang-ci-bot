@@ -150,6 +150,9 @@ class GitHub:
         data = self._get(f"commits/{sha}/check-runs", check_name=name) or {}
         return next(iter(data.get("check_runs") or []), {})
 
+    def annotations(self, check_run_id: int) -> list[dict]:
+        return self._get(f"check-runs/{check_run_id}/annotations", per_page=50) or []
+
     def reviews(self, number: int) -> list[dict]:
         out, page = [], 1
         while batch := self._get(f"pulls/{number}/reviews", per_page=100, page=page) or []:

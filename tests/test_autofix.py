@@ -2308,7 +2308,7 @@ class ShepherdTest(unittest.TestCase):
         return row
 
     def status(self, gh, data=None):
-        return af_shepherd.main_status(gh, gh.job_log, data or self.DATA)
+        return af_shepherd.main_status(gh, gh.job_log, self.DATA if data is None else data)
 
     def test_tests_on_main_are_read_from_the_lane_that_failed(self):
         # The lane is the failed one (`failed`), not the Crusoe re-run's; another lane's run says nothing.
@@ -2343,6 +2343,22 @@ class ShepherdTest(unittest.TestCase):
                              ("2026-12-16T01:10:00Z", {SMALL: False})])
         self.assertEqual(self.status(gh)[1]["created_at"], "2026-12-16T01:10:00Z")
 
+    def test_each_test_is_judged_in_the_lanes_that_run_it(self):
+        # One dispatch covers two stages, each running its own file: both pass, so the PR passes;
+        # a test no lane runs any more is not shown to pass.
+        data = {**self.DATA, "tests": [[TEST_FILE, TEST_FUNC], ["test/b.py", "test_b"]],
+                "failed": {"workflow": "pr-test-amd.yml",
+                           "families": [af_ci.job_family(SMALL), af_ci.job_family(self.STAGE_C)]}}
+        gh = TimelineGitHub([("2026-12-16T01:10:00Z", {SMALL: True, self.STAGE_C: True})])
+        where = {(af_ci.job_family(SMALL), TEST_FILE), (af_ci.job_family(self.STAGE_C), "test/b.py")}
+
+        def ran(jobs, job_log, test, known):
+            return "passed" if (af_shepherd.lane_of(jobs[0]["name"]), test[0]) in where else "not-run"
+        with mock.patch.object(af_shepherd, "test_status", side_effect=ran):
+            self.assertEqual(self.status(gh, data)[0], "passed")
+            where.discard((af_ci.job_family(self.STAGE_C), "test/b.py"))
+            self.assertEqual(self.status(gh, data)[0], "unknown")
+
     def test_a_failure_in_any_partition_outweighs_a_pass(self):
         part = SMALL.replace(", 3)", ", 1)")
         for jobs in ({SMALL: True, part: False}, {part: False, SMALL: True}):
@@ -2372,6 +2388,9 @@ class ShepherdTest(unittest.TestCase):
         self.assertNotIn("no longer fixed", step(self.row(lanes=["nightly|deepseek_v41"]), self.NOW))
         self.assertIn("workaround", step(self.row(fix_kind="workaround"), self.NOW))
         self.assertIn("/tag-and-rerun-ci", step(self.row(run_ci=False), self.NOW))
+        # Labelled, but the gate says no test ran on the head commit (rebased, or never approved).
+        self.assertIn("/tag-and-rerun-ci", step(self.row(ci="skipped"), self.NOW))
+        self.assertNotIn("its CI failed", step(self.row(ci="skipped"), self.NOW))
         self.assertIn("mark it ready", step(self.row(run_ci=False, draft=True), self.NOW))
         self.assertNotIn("its CI failed", step(self.row(draft=True, ci="failure"), self.NOW))
         self.assertNotIn("/tag-and-rerun-ci", step(self.row(run_ci=False, draft=True), self.NOW))
@@ -2391,6 +2410,26 @@ class ShepherdTest(unittest.TestCase):
         self.assertEqual(af_shepherd.review_state([{"user": a, "state": "CHANGES_REQUESTED"},
                                                    {"user": a, "state": "APPROVED"}]), "APPROVED")
         self.assertEqual(af_shepherd.review_state([{"user": a, "state": "COMMENTED"}]), "")
+
+    def test_a_gate_that_ran_no_test_is_not_a_ci_failure(self):
+        gh = mock.Mock(repo="sgl-project/sglang", reviews=mock.Mock(return_value=[]),
+                       check_run=mock.Mock(return_value={"id": 5, "conclusion": "failure"}),
+                       annotations=mock.Mock(return_value=[{"message": "Tests were skipped: the PR is a draft, …"}]))
+        pr = {"number": 1, "html_url": "u", "title": "t", "created_at": "2026-12-15T00:00:00Z",
+              "head": {"sha": "s"}, "labels": [{"name": "run-ci"}]}
+        self.assertEqual(af_shepherd.pr_row(gh, gh.job_log, pr, self.NOW)["ci"], "skipped")
+        gh.annotations.return_value = [{"message": "Process completed with exit code 1."}]
+        self.assertEqual(af_shepherd.pr_row(gh, gh.job_log, pr, self.NOW)["ci"], "failure")
+
+    def test_github_reads(self):
+        gh = af_github.GitHub("t")
+        with mock.patch.object(gh, "_get", side_effect=[[{"state": "APPROVED"}] * 100, [{"state": "COMMENTED"}]]):
+            self.assertEqual(len(gh.reviews(1)), 101)
+        with mock.patch.object(gh, "_get", return_value={"statuses": [{"context": "x", "state": "failure"},
+                                                                      {"context": "AMD PR test", "state": "success"}]}):
+            self.assertEqual(gh.commit_status("s", "AMD PR test"), "success")
+        with mock.patch.object(gh, "_get", return_value=None):
+            self.assertEqual((gh.check_run("s", "pr-test-finish"), gh.commit_status("s", "x")), ({}, ""))
 
     def test_a_row_is_kept_when_its_ci_cannot_be_read(self):
         gh = mock.Mock(repo="sgl-project/sglang", check_run=mock.Mock(side_effect=requests.ConnectionError()))
@@ -2436,8 +2475,9 @@ class ShepherdTest(unittest.TestCase):
             body = af_shepherd.update_open_prs(gh, {"problems": {}}, None, self.NOW)
         self.assertTrue(body.startswith(af_shepherd.MARKER + self.NOW.isoformat()))
         self.assertIn("Could not read: sglang#2.", body)
-        self.assertIn("| [sglang#1](https://github.com/sgl-project/sglang/pull/1) [Fix] a \\| b | 1 d "
-                      "| stage-b-test-1-gpu-small-amd\\|rocm10 | [passed](https://github.com/x/runs/1) "
+        # Links through redirect.github.com add no "mentioned this" entry to the PRs every day.
+        self.assertIn("| [sglang#1](https://redirect.github.com/sgl-project/sglang/pull/1) [Fix] a \\| b | 1 d "
+                      "| stage-b-test-1-gpu-small-amd\\|rocm10 | [passed](https://redirect.github.com/x/runs/1) "
                       "| success / no review | close it |", body)
         # A PR that cannot be found is unread, not "none open".
         with mock.patch.object(af_shepherd, "bot_prs", return_value={("sgl-project/sglang", 3): ""}):
