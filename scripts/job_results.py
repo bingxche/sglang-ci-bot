@@ -93,8 +93,10 @@ class JobResult:
 
 def repo_path(path: str) -> str:
     """A test path as the repo has it: CI runs from /sglang-checkout/test, so pytest prints
-    ``registered/x.py`` or ``/sglang-checkout/test/registered/x.py``."""
-    p = path.strip().removeprefix("/sglang-checkout/").removeprefix("/ci/pr/")
+    ``registered/x.py`` or ``/sglang-checkout/test/registered/x.py``; the multimodal tests run from
+    sglang's ``python/`` and print ``sglang/multimodal_gen/…``; Miles prints ``/root/miles/tests/…``."""
+    p = path.strip().removeprefix("/sglang-checkout/").removeprefix("/ci/pr/").removeprefix("/root/miles/")
+    p = re.sub(r"^sglang/", "python/sglang/", p)
     return re.sub(r"^registered/", "test/registered/", p)
 
 

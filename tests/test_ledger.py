@@ -380,6 +380,36 @@ class TestReviewCases(unittest.TestCase):
         assign_groups(again)
         self.assertEqual(len({p["group"] for p in again["problems"].values()}), 2)
 
+    def test_a_problem_keeps_its_ids_when_its_test_path_is_made_the_repos(self):
+        old_job = job(1, [("sglang/multimodal_gen/test/unit/test_s.py", "TestS.test_x", "KeyError: 'k'")])
+        incs = build_incidents([old_job])
+        first = group_problems(incs)
+        # Before repo_path mapped it, the key held pytest's path.
+        (pid, p), = first.items()
+        p["incidents"] = ["sgl-project/sglang::sglang/multimodal_gen/test/unit/test_s.py::TestS.test_x"]
+        p["group"] = "R708"
+        again = group_problems(incs, first)
+        self.assertEqual([(q["id"], q["group"]) for q in again.values()], [(pid, "R708")])
+
+    def test_canonical_keys_of_file_level_and_both_forms(self):
+        from ledger import canonical_key
+        self.assertEqual(canonical_key("sgl-project/sglang::sglang/x/test_s.py #pr15"),
+                         "sgl-project/sglang::python/sglang/x/test_s.py #pr15")
+        self.assertEqual(canonical_key("sgl-project/sglang::job:base (rocm10)::runner-lost"),
+                         "sgl-project/sglang::job:base (rocm10)::runner-lost")
+
+    def test_a_summary_rendered_from_the_ledger_is_not_linked_back(self):
+        from ledger import tick
+        with tempfile.TemporaryDirectory() as d:
+            store = LocalStore(d)
+            with mock.patch("ledger.collect", return_value=0), mock.patch("ledger._daily_issue", return_value=375), \
+                    mock.patch("ledger.report_next_free", return_value=(10005, True)), \
+                    mock.patch("autofix_select.load_problems") as load:
+                state = tick("t", store, datetime(2026, 12, 14, tzinfo=timezone.utc), datetime(2026, 12, 14, 23, tzinfo=timezone.utc),
+                             [], "b/r", fix_lookup=False)
+            load.assert_not_called()
+            self.assertFalse(state["report_numbers"])
+
     def test_yesterdays_report_links_are_not_carried(self):
         incs = build_incidents([job(1, [("test/a.py", "t", "")])])
         first = group_problems(incs)

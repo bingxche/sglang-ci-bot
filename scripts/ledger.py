@@ -28,7 +28,7 @@ import requests
 
 from autofix_ci import classify_infra, parse_job_name
 from autofix_ci import same_file
-from job_results import parse_job_log
+from job_results import parse_job_log, repo_path
 from monitor_ci import MONITORED_WORKFLOWS, PER_PR_WORKFLOWS, workflow_branch_filter, workflow_event_filter
 from utils import (
     GH_TIMEOUT,
@@ -399,6 +399,7 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         job["workflow"] in PER_PR_WORKFLOWS or (job.get("event") or "").startswith("pull_request")) else 0
     scope = f" #pr{pr}" if pr else ""
     for f in job["failures"]:
+        f = {**f, "file": repo_path(f["file"]) if f["file"] else ""}  # records read before the path was made the repo's
         key = "::".join(x for x in (job["repo"], f["file"], f["name"]) if x)
         if f.get("context"):
             key += f" @{f['context']}"
@@ -504,8 +505,14 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
                 union(key, by[a])
             else:
                 by[a] = key
-    old = {k: pid for pid, p in (previous or {}).items() for k in p["incidents"]}
-    old_group = {k: p["group"] for p in (previous or {}).values() if p.get("group") for k in p["incidents"]}
+    # Keys as they are made now: a key from before a test path was made the repo's still finds its
+    # problem (the oldest one, when the old and the new form were both in use).
+    old, old_group = {}, {}
+    for pid, p in sorted((previous or {}).items(), key=lambda kv: (kv[1]["first_seen"], kv[0]), reverse=True):
+        for k in p["incidents"]:
+            old[canonical_key(k)] = pid
+            if p.get("group"):
+                old_group[canonical_key(k)] = p["group"]
     groups: dict[str, list[str]] = {}
     for key in incidents:
         groups.setdefault(find(key), []).append(key)
@@ -536,7 +543,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
         fixes = [p["fix_pr"] for p in olds if p.get("fix_pr")]
         # A check holds only for a group that kept all of each old problem's incidents still seen:
         # after a split, both parts are looked up again.
-        whole = all(set(p["incidents"]) & set(incidents) <= set(keys) for p in olds)
+        whole = all({canonical_key(k) for k in p["incidents"]} & set(incidents) <= set(keys) for p in olds)
         checked = [p["fix_checked"] for p in olds if p.get("fix_checked")] if whole else []
         problems[pid] = {
             "id": pid, "incidents": keys, "merged_ids": mine[1:], "pr": incs[0].get("pr") or 0,
@@ -560,6 +567,15 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             "was_in": sorted({old_group[k] for k in keys if k in old_group} - {group}),
         }
     return problems
+
+
+def canonical_key(key: str) -> str:
+    """An incident key with its test path made the repo's (``repo_path()``), as ``incident_keys()``
+    makes it now: ``repo::sglang/x.py::t`` is ``repo::python/sglang/x.py::t``, and a file-level
+    ``repo::sglang/x.py #pr15`` is ``repo::python/sglang/x.py #pr15``."""
+    repo, _, rest = key.partition("::")
+    m = re.match(r"^(\S+\.py)(.*)$", rest, re.S)
+    return f"{repo}::{repo_path(m.group(1))}{m.group(2)}" if m else key
 
 
 def _new_pid(keys: list[str], taken: set) -> str:
@@ -629,7 +645,7 @@ def update_problems(store, now: datetime) -> dict:
     incidents = build_incidents(load_jobs(store, now))
     state = {"updated": f"{now:%Y-%m-%dT%H:%M:%SZ}", "incidents": incidents,
              "problems": group_problems(incidents, previous), "next_rid": (state or {}).get("next_rid") or 0,
-             "day_floor": (state or {}).get("day_floor")}
+             "day_floor": (state or {}).get("day_floor"), "report_numbers": (state or {}).get("report_numbers", True)}
     state["_version"] = store.put("problems.json", state, version, "ledger: problems") or None
     return state
 
@@ -779,14 +795,16 @@ def tick(token: str, store, since: datetime, until: datetime, workflows, bot_rep
             find_fixes(token, state, until)
         except Exception as e:  # the lookup must not stop the ledger
             log.warning("fix PR lookup failed: %s", e)
-    floor, report_numbers = 0, True
+    # Whether the agent-written report still numbers problems: as last seen when it cannot be read.
+    floor, report_numbers = 0, state.get("report_numbers", True)
     try:  # the link must not stop the ledger
         issue = report_issue or _daily_issue(token, bot_repo, until)
         if issue:
-            from autofix_select import load_problems
-            link_report(state, load_problems(token, bot_repo, issue))
             floor, rendered = report_next_free(token, bot_repo, issue)
-            report_numbers = not rendered
+            report_numbers = state["report_numbers"] = not rendered
+            if not rendered:  # a summary rendered from the ledger has nothing to teach it
+                from autofix_select import load_problems
+                link_report(state, load_problems(token, bot_repo, issue))
         # The report's next free ID at the end of yesterday: an ID of today's report at or above
         # it was given today (a new problem).
         day = f"{until:%Y-%m-%d}"
