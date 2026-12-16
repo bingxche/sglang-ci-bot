@@ -607,9 +607,8 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
     """The summary as ``publish_summary()`` writes it, with its hidden blocks; the job -> display ID
     map it shows (``job-clusters``); and the suspects it hands to the suspect-PR comments.
 
-    *analysed* holds the job IDs the daily issue's per-job analyses cover: the map takes only
-    those (the suspect-PR comments count a job by its analysis), lists the others the ledger has
-    not read yet, and the rest of the analysed jobs as ``unclustered``. Over GitHub's size limit,
+    *analysed* holds the job IDs the daily issue's per-job analyses cover: those the ledger has
+    not read yet are listed, and the analysed jobs in no problem are ``unclustered``. Over GitHub's size limit,
     the drill-down goes first, then the quiet problems, then table rows, then whole sections
     become rows: every problem keeps its hidden ID and test files."""
     window = now - timedelta(hours=WINDOW_HOURS)
@@ -624,12 +623,9 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
     # The agent's status only when its day notes are from today's window.
     status = nday.get("status") if nday.get("status") and _t(notes.get("day_at")) >= window else computed
     emoji = {"RED": "🔴", "YELLOW": "🟡", "GREEN": "🟢"}[status]
-    # None: no daily issue to compare with (every job counts); a set, even empty: only those.
-    clusters = {}
-    for v in today:
-        ids = sorted({r["job_id"] for r in v["today"]} if analysed is None else {r["job_id"] for r in v["today"]} & analysed)
-        if ids:
-            clusters[v["id"]] = ids
+    # Every job of today's problems, analysed by an agent or not: the suspect-PR comments read a
+    # job's workflow and run from the ledger when the summary is the ledger's.
+    clusters = {v["id"]: sorted({r["job_id"] for r in v["today"]}) for v in today}
     analysed = set(analysed) if analysed is not None else set()
     unclustered = sorted(analysed - {j for ids in clusters.values() for j in ids})
     suspects = []

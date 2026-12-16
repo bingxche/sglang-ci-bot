@@ -61,6 +61,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from daily_cross_workflow_summary import (
+    LEDGER_SUMMARY_MARKER,
     collect_workflow_analyses,
     extract_summary_from_body,
     parse_job_cluster_comment,
@@ -292,6 +293,23 @@ def counts_for(repo: str, info: dict) -> bool:
     if repo == MILES_REPO:
         return run_repo == MILES_REPO or info.get("workflow") in MILES_WORKFLOWS
     return run_repo == repo
+
+
+def main_jobs(clusters: dict[str, list[int]], job_info: dict[int, dict]) -> dict[str, list[int]]:
+    """A ledger summary's clusters with only the jobs that can count: failures of main (not a PR's
+    own test), that the ledger has (a job it cannot place is not counted as sglang's), once per
+    run and job (another attempt of a job is not another failure)."""
+    out = {}
+    for cid, jobs in clusters.items():
+        seen, kept = set(), []
+        for j in jobs:
+            info = job_info.get(j)
+            if not info or info.get("pr") or (info["run_url"], info["job_name"]) in seen:
+                continue
+            seen.add((info["run_url"], info["job_name"]))
+            kept.append(j)
+        out[cid] = kept
+    return out
 
 
 def check_suspect(
@@ -635,7 +653,15 @@ def run(
         suspects = [s for s in suspects if suspect_repo(s) != MILES_REPO]
     clusters = parse_job_cluster_comment(summary or "") or {}
     job_info: dict[int, dict] = {}
-    if suspects:
+    if suspects and LEDGER_SUMMARY_MARKER in (summary or ""):
+        # A summary rendered from the CI ledger: every job of it is in the ledger, analysed or not,
+        # read as of the end of the issue's day.
+        import ledger
+        end = min(now, datetime.fromisoformat(f"{date_str}T23:59:59+00:00"))
+        recs = ledger.load_jobs(ledger.GitHubStore(token, bot_repo), end, days=3)
+        job_info = {int(r["job_id"]): {**ledger.job_info(r), "pr": r.get("pr") or 0} for r in recs}
+        clusters = main_jobs(clusters, job_info)
+    elif suspects:
         for wf, jas in collect_workflow_analyses(token, bot_repo, issue_num).items():
             for ja in jas:
                 # The workflow tells sglang's Miles workflows from its other ones.

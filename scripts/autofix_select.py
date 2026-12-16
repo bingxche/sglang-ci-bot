@@ -159,17 +159,19 @@ def problem_repo(jobs: list[dict]) -> str:
 
 
 def load_problems(token: str, bot_repo: str, issue_num: int) -> list[Problem]:
-    summary = extract_summary_from_body(get_issue(token, bot_repo, issue_num).get("body", "")) or ""
+    issue = get_issue(token, bot_repo, issue_num)
+    summary = extract_summary_from_body(issue.get("body", "")) or ""
+    if LEDGER_SUMMARY_MARKER in summary:
+        # Read from the ledger, which needs no analysis; an earlier day's report (a smoke test)
+        # as of the end of its day.
+        day = re.search(r"\d{4}-\d{2}-\d{2}$", issue.get("title") or "")
+        end = datetime.fromisoformat(f"{day.group(0)}T23:59:59+00:00") if day else None
+        now = datetime.now(timezone.utc)
+        return load_ledger_problems(token, bot_repo, min(now, end) if end else None, past=bool(end) and end < now)
     job_info = {}
     for wf, jas in collect_workflow_analyses(token, bot_repo, issue_num).items():
         for ja in jas:
             job_info[ja["job_id"]] = {**ja, "workflow": wf}
-    if LEDGER_SUMMARY_MARKER in summary:
-        # An earlier day's report (a smoke test) is read as of the end of its day.
-        day = re.search(r"\d{4}-\d{2}-\d{2}$", get_issue(token, bot_repo, issue_num).get("title") or "")
-        end = datetime.fromisoformat(f"{day.group(0)}T23:59:59+00:00") if day else None
-        now = datetime.now(timezone.utc)
-        return load_ledger_problems(token, bot_repo, job_info, min(now, end) if end else None, past=bool(end) and end < now)
     clusters = parse_job_cluster_comment(summary) or {}
     suspects = {s["cluster"]: s for s in parse_suspect_prs_comment(summary)}
     sections = problem_sections(summary)
@@ -198,11 +200,12 @@ def load_problems(token: str, bot_repo: str, issue_num: int) -> list[Problem]:
     return problems
 
 
-def load_ledger_problems(token: str, bot_repo: str, job_info: dict[int, dict], now: datetime | None = None,
-                         store=None, past: bool = False) -> list[Problem]:
+def load_ledger_problems(token: str, bot_repo: str, now: datetime | None = None, store=None,
+                         past: bool = False) -> list[Problem]:
     """The problems of a summary rendered from the CI ledger (``ledger_render.py``), read from the
     ledger instead of the text: each display ID's ledger problems with a job in the 24 h before
-    *now* (the report's day) that the issue analysed. Each job brings the tests the ledger read
+    *now* (the report's day), whether or not an agent analysed it (``ledger.job_info()``
+    describes the job). Each job brings the tests the ledger read
     from its own log for this problem (``ledger_tests``, by function as the analyses name them,
     which ``problem_tests()`` returns) and their errors (``ledger_errors``, which
     ``problem_errors()`` returns, for the infrastructure and performance checks). A step that ran
@@ -222,13 +225,11 @@ def load_ledger_problems(token: str, bot_repo: str, job_info: dict[int, dict], n
             continue
         mine, tests = [], []
         for rec in v["today"]:
-            if rec["job_id"] not in job_info:
-                continue
             facts = [f for key, f in ledger.incident_keys(rec)
                      if key in v["incident_keys"] and f["file"] and f["name"] and not f.get("context")]
             own = list(dict.fromkeys((f["file"], f["name"].split("[")[0]) for f in facts))
             errors = [{"test_file": f["file"], "test_function": f["name"].split("[")[0], "error": f["error"]} for f in facts]
-            mine.append({**job_info[rec["job_id"]], "ledger_tests": own, "ledger_errors": errors})
+            mine.append({**ledger.job_info(rec), "ledger_tests": own, "ledger_errors": errors})
             tests += own
         if not mine or not tests:
             continue
@@ -576,7 +577,8 @@ def plan_jobs(gh: GitHub, jobs: list[dict], own: set) -> list[dict]:
     for j in jobs:
         api_job = next((x for x in gh.jobs(run_id_of(j["run_url"])) if x["id"] == j["job_id"]), {})
         out.append({k: j[k] for k in ("job_id", "job_name", "run_url", "workflow")} | {
-            "labels": api_job.get("labels") or [], "sha": j["run"]["head_sha"],
+            # A job of an earlier attempt is not in the API's latest list: the ledger kept its labels.
+            "labels": api_job.get("labels") or j.get("labels") or [], "sha": j["run"]["head_sha"],
             "tests": [list(t) for t in problem_tests([j]) if t in own],
         })
     return out
