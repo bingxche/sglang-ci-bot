@@ -145,6 +145,28 @@ class GitHub:
     def pull(self, number: int) -> dict | None:
         return self._get(f"pulls/{number}")
 
+    def check_run(self, sha: str, name: str) -> dict:
+        """The newest check run called *name* on commit *sha*, or {}."""
+        data = self._get(f"commits/{sha}/check-runs", check_name=name) or {}
+        return next(iter(data.get("check_runs") or []), {})
+
+    def annotations(self, check_run_id: int) -> list[dict]:
+        return self._get(f"check-runs/{check_run_id}/annotations", per_page=50) or []
+
+    def reviews(self, number: int) -> list[dict]:
+        out, page = [], 1
+        while batch := self._get(f"pulls/{number}/reviews", per_page=100, page=page) or []:
+            out += batch
+            if len(batch) < 100:
+                break
+            page += 1
+        return out
+
+    def commit_status(self, sha: str, context: str) -> str:
+        """The state (success, failure, pending, error) of commit *sha*'s status *context*, or ""."""
+        data = self._get(f"commits/{sha}/status", per_page=100) or {}
+        return next((s["state"] for s in data.get("statuses") or [] if s.get("context") == context), "")
+
     def compare(self, base: str, head: str) -> list[dict]:
         data = self._get(f"compare/{base}...{head}") or {}
         return data.get("commits") or []
