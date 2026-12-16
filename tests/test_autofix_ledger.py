@@ -101,8 +101,16 @@ class TestLedgerProblems(unittest.TestCase):
             notes = {"problems": {rid: {"title": "the pool is gone", "suspect": {**sus, "cluster": rid},
                                         "fix": {"repo": "sgl-project/sglang", "number": 58122}}}}
             st.put("notes.json", notes, None, "")
+            (held,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
+            notes["problems"][rid]["jobs"] = [7]
+            st.put("notes.json", notes, None, "")
             (p,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
         self.assertEqual((p.id, p.name, p.fix_pr, p.report_fix, p.suspect["pr"]), (rid, "the pool is gone", 58122, True, 133))
+        self.assertIsNone(held.suspect)  # a job the notes did not cover: held back, as in the summary
+        with tempfile.TemporaryDirectory() as d:
+            st, _ = store_with(d, [ledger_job([(TEST_FILE, TEST_FUNC, "KeyError: 'k'")])], {"problems": {rid: {"suspect": sus}}})
+            (past,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st, past=True)
+        self.assertEqual(past.suspect["pr"], 133)  # a past day's report: today's notes were not written on its jobs
 
     def test_a_step_on_other_code_and_an_unanalysed_job_give_nothing(self):
         jobs = [ledger_job([(TEST_FILE, TEST_FUNC, "KeyError: 'k'")], context="image-baked-mono-unit-tests"),
