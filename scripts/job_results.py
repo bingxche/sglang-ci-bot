@@ -394,6 +394,9 @@ def _read_mono(all_lines: list[str], result: JobResult) -> bool:
     return True
 
 
+# Raised whenever parse_job_log() reads a log differently: the ledger reads its records of older
+# parsers again (ledger.reread()), so a parser fix reaches the failures it would have read otherwise.
+PARSER_VERSION = 1
 EXCERPT_LINES = 50
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _PY_SECTION_RE = re.compile(r"^(?:-+ Captured .* -+|=+ .* =+)$")

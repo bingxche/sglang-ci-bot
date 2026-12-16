@@ -481,6 +481,32 @@ class TestNotesBudget(unittest.TestCase):
         self.assertEqual(self.run_at(LATER), {a, "R800"})
         self.assertIsNone(self.run_at(LATER + timedelta(minutes=5)))
 
+    def test_a_job_read_again_since_the_notes_asks_again_and_holds_the_suspect(self):
+        self.add(*JOBS)
+        a = self.rid("test_a.py")
+        self.assertEqual(self.run_at(NOW), {a, self.rid("test_b.py")})
+        jobs = dict(self.st.get("jobs/2026-12-16.json")[0])
+        jobs["1"] = {**jobs["1"], "reread_at": "2026-12-16T11:00:00Z"}
+        self.st.put("jobs/2026-12-16.json", jobs, None, "")
+        v = next(v for v in lr.views(self.st.get("problems.json")[0], {1: jobs["1"]}, LATER) if v["id"] == a)
+        self.assertFalse(lr.judged(v, {"jobs": [1], "at": "2026-12-16T10:40:00Z"}))
+        self.assertEqual(self.run_at(LATER), {a})
+
+    def test_a_deferred_problem_read_again_stays_changed_and_notes_date_from_the_reading(self):
+        self.add(*JOBS)
+        a = self.rid("test_a.py")
+        self.run_at(NOW)
+        jobs = dict(self.st.get("jobs/2026-12-16.json")[0])
+        jobs["1"] = {**jobs["1"], "reread_at": "2026-12-16T11:00:00Z"}
+        jobs["3"] = {**jobs["3"], "reread_at": "2026-12-16T11:00:00Z"}
+        self.st.put("jobs/2026-12-16.json", jobs, None, "")
+        with mock.patch.object(lr, "NOTES_PROBLEMS_PER_RUN", 1):
+            first = self.run_at(LATER)
+            second = self.run_at(LATER + timedelta(minutes=10))
+        self.assertEqual(len(first | second), 2)  # the one left for later is still asked
+        notes = self.st.get("notes.json")[0]
+        self.assertTrue(all(n["at"] <= f"{LATER + timedelta(minutes=10):%Y-%m-%dT%H:%M:%SZ}" for n in notes["problems"].values()))
+
     def test_a_long_problem_shows_its_newest_rows(self):
         self.add(*[job(100 + i, [("test/registered/m/test_m.py", "test_x", "KeyError: 'm'")], run=100 + i,
                        when=f"2026-12-16T{i // 2:02d}:{30 * (i % 2):02d}:00Z") for i in range(18)])

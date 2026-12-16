@@ -196,6 +196,122 @@ class TestCollect(unittest.TestCase):
 TS_LOG = "2026-12-14T10:00:00Z FAILED test/unit/test_a.py::test_x\n2026-12-14T10:00:00Z ===== 1 failed in 1.0s ====="
 
 
+class TestReread(unittest.TestCase):
+    NOW = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+
+    def store(self, d, recs):
+        import ledger
+        st = ledger.LocalStore(d)
+        st.put("jobs/2026-12-14.json", {str(r["job_id"]): r for r in recs}, None, "")
+        return st
+
+    def logs(self, by_job, meta=None):
+        """GitHub as ``requests.get`` gives it: a job's log, (status, text) by job ID, and the job
+        itself (*meta*, a failed job with no failed step unless given)."""
+        def get(url, headers=None, timeout=None, **kw):
+            jid = int(url.split("/jobs/")[1].split("/")[0])
+            if not url.endswith("/logs"):
+                job_json = (meta or {}).get(jid, {"conclusion": "failure", "steps": []})
+                return mock.Mock(status_code=200, headers={}, json=lambda: job_json, raise_for_status=lambda: None)
+            status, text = by_job[jid]
+            return mock.Mock(status_code=status, text=text, headers={"X-RateLimit-Remaining": "0"} if status == 403 else {})
+        return mock.patch("ledger.requests.get", side_effect=get)
+
+    def test_records_of_an_older_parser_are_read_again_once(self):
+        import ledger
+        old = {**job(1, [("test/registered/a/test_a.py", "test_list_lengths", "")]), "runner": "r1", "repo": "sgl-project/sglang"}
+        gone = {**job(2, [("test/registered/b/test_b.py", "test_b", "KeyError: 'b'")]), "runner": "r1", "repo": "sgl-project/sglang"}
+        current = {**job(3, []), "runner": "r1", "repo": "sgl-project/sglang", "parser": ledger.PARSER_VERSION}
+        legacy = {**job(4, [("test/registered/d/test_d.py", "test_d", "KeyError: 'd'")]), "runner": "r1", "repo": "sgl-project/sglang",
+                  "commit": "c" * 40}
+        del legacy["pr"]  # recorded before the ledger kept the PR
+        with tempfile.TemporaryDirectory() as d:
+            st = self.store(d, [old, gone, current, legacy])
+            with self.logs({1: (200, TS_LOG), 2: (404, ""), 4: (200, TS_LOG)}) as get:
+                self.assertEqual(ledger.reread("t", st, self.NOW), 3)
+                self.assertEqual(ledger.reread("t", st, self.NOW), 0)
+            self.assertEqual(len([c for c in get.call_args_list if c.args[0].endswith("/logs")]), 3)  # each stale one once
+            data, _ = st.get("jobs/2026-12-14.json")
+        self.assertEqual(data["1"]["failures"], ledger.parse_job_log(TS_LOG).to_dict()["failures"])
+        self.assertIn("reread_at", data["1"])  # its failures changed: its notes are asked again
+        self.assertEqual(data["2"]["failures"], gone["failures"])  # its log is gone: what it had stays
+        self.assertNotIn("pr", data["4"])  # still a job of its run's unknown PR, if it was one
+        self.assertEqual(data["4"]["commit"], "c" * 40)  # a log that states no commit keeps the known one
+        self.assertEqual({r.get("parser") for r in data.values()}, {ledger.PARSER_VERSION})
+
+    def test_how_a_job_ended_survives_a_re_read(self):
+        import ledger
+        rec = {**job(5, [("test/registered/a/test_a.py", "test_x", "")]), "runner": "r1", "repo": "sgl-project/sglang",
+               "conclusion": "timed_out"}
+        api_job = {"conclusion": "timed_out", "steps": [{"name": "Run tests", "conclusion": "failure"}], "runner_name": "r1"}
+        with tempfile.TemporaryDirectory() as d:
+            st = self.store(d, [rec, {**job(6, []), "runner": "r1", "repo": "sgl-project/sglang",
+                                      "error": {"kind": "runner-lost", "steps": []}}])
+            with self.logs({5: (200, "nothing named\n##[error]The job running on runner r1 has exceeded the maximum execution time of 60 minutes.")},
+                           {5: api_job}) as get:
+                ledger.reread("t", st, self.NOW)
+            self.assertNotIn(6, [int(c.args[0].split("/jobs/")[1].split("/")[0]) for c in get.call_args_list])  # it lost its runner
+            data, _ = st.get("jobs/2026-12-14.json")
+        self.assertEqual(data["5"]["error"]["kind"], "timed-out")
+        self.assertEqual(data["6"]["parser"], ledger.PARSER_VERSION)
+
+    def test_a_log_not_readable_now_is_tried_later_and_a_rate_limit_or_the_budget_stops(self):
+        import ledger
+        recs = [{**job(i, []), "runner": "r1", "repo": "sgl-project/sglang"} for i in (1, 2)]
+        with tempfile.TemporaryDirectory() as d:
+            st = self.store(d, recs)
+            with self.logs({1: (502, ""), 2: (200, "  ")}):
+                ledger.reread("t", st, self.NOW)
+            data, _ = st.get("jobs/2026-12-14.json")
+            self.assertEqual({ledger._tries(r) for r in data.values()}, {1})  # an empty log counts as not read
+            self.assertNotIn("parser", data["1"])
+            for _ in range(2):
+                with self.logs({1: (502, ""), 2: (502, "")}):
+                    ledger.reread("t", st, self.NOW)
+            data, _ = st.get("jobs/2026-12-14.json")
+            self.assertEqual(data["1"]["parser"], ledger.PARSER_VERSION)  # after REREAD_TRIES, what it had stays
+            st = self.store(d, recs)
+            with self.logs({1: (403, ""), 2: (200, TS_LOG)}) as get:
+                ledger.reread("t", st, self.NOW)
+            self.assertEqual(get.call_count, 1)  # rate-limited: the rest waits for the next tick
+            with self.logs({1: (200, TS_LOG), 2: (200, TS_LOG)}) as get:
+                self.assertEqual(ledger.reread("t", st, self.NOW, budget=0), 0)
+            get.assert_not_called()
+
+
+class TestRereadKeepsWhatItHad(TestReread):
+    def test_a_parse_that_fails_keeps_the_record_and_a_plain_403_is_one_job(self):
+        import ledger
+        recs = [{**job(i, [("test/registered/a/test_a.py", "test_x", "KeyError: 'x'")]), "runner": "r1", "repo": "sgl-project/sglang",
+                 "error": {"kind": "step-failed", "steps": []}} for i in (1, 2)]
+        with tempfile.TemporaryDirectory() as d:
+            st = self.store(d, recs)
+            with self.logs({1: (200, TS_LOG), 2: (200, TS_LOG)}), mock.patch("ledger.parse_job_log", side_effect=ValueError("bad")):
+                ledger.reread("t", st, self.NOW)
+            data, _ = st.get("jobs/2026-12-14.json")
+            self.assertEqual(data["1"]["failures"], recs[0]["failures"])
+            self.assertNotIn("parser", data["1"])
+            self.assertEqual(ledger._tries(data["1"]), 1)
+
+            def forbidden(url, headers=None, timeout=None, **kw):  # one job's 403, with requests left
+                return mock.Mock(status_code=403 if "/1/" in url else 200, text=TS_LOG, headers={"X-RateLimit-Remaining": "4000"})
+            with mock.patch("ledger.requests.get", side_effect=forbidden):
+                ledger.reread("t", st, self.NOW)
+            data, _ = st.get("jobs/2026-12-14.json")
+            self.assertEqual(data["2"]["parser"], ledger.PARSER_VERSION)  # the other job went on
+
+    def test_a_day_file_another_writer_moved_is_merged(self):
+        import ledger
+        with tempfile.TemporaryDirectory() as d:
+            st = ledger.LocalStore(d)
+            st.put("jobs/2026-12-14.json", {"1": {"job_id": 1, "parser": 2}}, None, "")
+            conflict = requests.HTTPError(response=mock.Mock(status_code=409))
+            with mock.patch.object(st, "put", side_effect=[conflict, ""]) as put:
+                held = ledger._put_merged(st, "jobs/2026-12-14.json", [{"2": {"job_id": 2}}, "old"], "m")
+            self.assertEqual(set(held[0]), {"1", "2"})
+            self.assertEqual(put.call_count, 2)
+
+
 class TestRunsAndFixes(unittest.TestCase):
     def test_a_window_over_the_api_cap_is_read_in_halves(self):
         since, until = datetime(2026, 12, 1, tzinfo=timezone.utc), datetime(2026, 12, 15, tzinfo=timezone.utc)

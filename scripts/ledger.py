@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -28,7 +29,7 @@ import requests
 
 from autofix_ci import classify_infra, parse_job_name
 from autofix_ci import same_file
-from job_results import parse_job_log, repo_path
+from job_results import PARSER_VERSION, parse_job_log, repo_path
 from monitor_ci import MONITORED_WORKFLOWS, PER_PR_WORKFLOWS, workflow_branch_filter, workflow_event_filter
 from utils import (
     GH_TIMEOUT,
@@ -128,7 +129,13 @@ class GitHubStore:
                 "content": base64.b64encode(json.dumps(data, indent=1, sort_keys=True).encode()).decode()}
         if version:
             body["sha"] = version
-        resp = requests.put(f"{self.base}/contents/{path}", headers=gh_headers(self.token), json=body, timeout=GH_TIMEOUT)
+        for attempt in range(3):
+            resp = requests.put(f"{self.base}/contents/{path}", headers=gh_headers(self.token), json=body, timeout=GH_TIMEOUT)
+            # 409 also when another file's commit moved the branch meanwhile: the same blob may be
+            # written again (a changed file still fails, its blob no longer the one named).
+            if resp.status_code != 409 or attempt == 2:
+                break
+            time.sleep(3 * (attempt + 1))
         resp.raise_for_status()
         return resp.json()["content"]["sha"]
 
@@ -205,6 +212,12 @@ def run_jobs(token: str, repo: str, run_id: int) -> list[dict]:
         page += 1
 
 
+def run_job(token: str, repo: str, job_id: int) -> dict:
+    resp = gh_get(f"https://api.github.com/repos/{repo}/actions/jobs/{job_id}", headers=gh_headers(token))
+    resp.raise_for_status()
+    return resp.json()
+
+
 def run_pr(run: dict, workflow: str) -> int:
     """The PR a run tests: 0 for main; minus the run's id for a PR whose number the run does not
     give, so two such PRs never share a scope. A per-PR workflow (sgl-amd-mono's PR test, started
@@ -257,32 +270,169 @@ def record_job(token: str, workflow: str, run: dict, job: dict, others_failed: b
         "aggregator": job.get("name") in AGGREGATOR_JOBS.get(workflow, ()) and others_failed,
     }
     raw = ""
-    cache = Path(os.environ["LEDGER_LOG_CACHE"]) / f"{job['id']}.log" if os.environ.get("LEDGER_LOG_CACHE") else None
-    if cache and cache.exists():
-        raw = cache.read_text(encoding="utf-8")
-    elif job.get("runner_name") and not is_runner_lost(job):
+    if job.get("runner_name") and not is_runner_lost(job):
         # A cancelled job that got a runner may have run tests (and failed some) before the cancel.
-        try:
-            raw = download_job_logs(token, job["id"], repo)
-        except requests.RequestException as e:
-            raw = f"{LOG_UNAVAILABLE}: {e}]"
+        raw = job_log(token, job["id"], repo)
         if raw.startswith(LOG_UNAVAILABLE):
             log.warning("no log for job %s yet: %s", job["id"], raw[:200])
             return None
-        if cache:
-            cache.parent.mkdir(parents=True, exist_ok=True)
-            cache.write_text(raw, encoding="utf-8")
-    if raw:
-        res = parse_job_log(raw).to_dict()
-        rec.update({k: res[k] for k in ("failures", "passed_on_retry", "extraction", "missing", "commit", "image")})
-        rec["pr"] = res["pr"] or rec["pr"]
-        if not res["failures"]:
-            errors = [line.split("##[error]", 1)[1].strip() for line in raw.splitlines() if "##[error]" in line]
-            rec["error"] = {**job_error(job, res), "excerpt": errors[-1][:300] if errors else "",
-                            "infra": classify_infra(errors[-5:])}
-    else:
-        rec["error"] = {**job_error(job, None), "excerpt": "", "infra": None}
+    rec["ended"] = job_error(job, None)  # how the job ended, which a re-read of its log cannot tell
+    read_log(rec, raw)
     return rec
+
+
+def job_log(token: str, job_id: int, repo: str) -> str:
+    """A job's log, from ``LEDGER_LOG_CACHE`` when it has it (a replay), else downloaded (and kept
+    there); ``LOG_UNAVAILABLE…`` when it cannot be read now."""
+    cache = Path(os.environ["LEDGER_LOG_CACHE"]) / f"{job_id}.log" if os.environ.get("LEDGER_LOG_CACHE") else None
+    if cache and cache.exists():
+        return cache.read_text(encoding="utf-8")
+    try:
+        raw = download_job_logs(token, job_id, repo)
+    except requests.RequestException as e:
+        return f"{LOG_UNAVAILABLE}: {e}]"
+    if cache and raw and not raw.startswith(LOG_UNAVAILABLE):
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(raw, encoding="utf-8")
+    return raw
+
+
+def read_log(rec: dict, raw: str) -> None:
+    """What the record says the log says, with today's parser: its failures, or (none named) why
+    the job failed: how it ended (``rec["ended"]``, its kind of failure and failed steps). A commit,
+    image or PR the log does not state keeps what the record had."""
+    rec.update({"failures": [], "passed_on_retry": [], "extraction": "none", "missing": 0, "error": None,
+                "parser": PARSER_VERSION})
+    if not raw:
+        rec["error"] = {**rec["ended"], "excerpt": "", "infra": None}
+        return
+    res = parse_job_log(raw).to_dict()
+    rec.update({k: res[k] for k in ("failures", "passed_on_retry", "extraction", "missing")})
+    rec.update({k: res[k] for k in ("commit", "image", "pr") if res[k]})
+    if not res["failures"]:
+        errors = [line.split("##[error]", 1)[1].strip() for line in raw.splitlines() if "##[error]" in line]
+        rec["error"] = {**rec["ended"], "excerpt": errors[-1][:300] if errors else "", "infra": classify_infra(errors[-5:])}
+
+
+REREAD_DAYS = 15  # the days the summary shows
+REREAD_SECS = 120  # a tick's share (in `ledger` mode the monitor waits for it): a backlog takes a few ticks
+
+
+REREAD_TRIES = 3
+
+
+def reread(token: str, store, until: datetime, budget: float = REREAD_SECS) -> int:
+    """Read again, with today's parser, the logs of the jobs of the last ``REREAD_DAYS`` an older
+    parser read (``PARSER_VERSION``), newest day first, within about *budget* seconds (each
+    download is bounded by what is left, without retries): a parser fix reaches the failures it
+    would have read otherwise. A job that never had a log of its own (no runner, or it lost it),
+    whose log is gone, or that could not be read ``REREAD_TRIES`` times keeps what it had; one
+    whose failures change is marked (``reread_at``) so its problem's notes are asked again. A
+    rate limit stops it until the next tick. Returns how many were read again."""
+    stop, done = time.monotonic() + budget, 0
+    for n in range(REREAD_DAYS):
+        if time.monotonic() > stop:
+            break
+        path = f"jobs/{until - timedelta(days=n):%Y-%m-%d}.json"
+        data, version = store.get(path)
+        stale = sorted((r for r in (data or {}).values() if r.get("parser", 0) < PARSER_VERSION),
+                       key=lambda r: _tries(r))  # one that keeps failing goes last
+        changed, limited = 0, False
+        for rec in stale:
+            left = stop - time.monotonic()
+            if left <= 0:
+                break
+            if not rec.get("runner") or (rec.get("error") or {}).get("kind") == "runner-lost":
+                _done(rec)  # it never had a log of its own
+                changed += 1
+                continue
+            try:
+                resp = requests.get(f"https://api.github.com/repos/{rec['repo']}/actions/jobs/{rec['job_id']}/logs",
+                                    headers=gh_headers(token), timeout=max(5, min(120, left)))
+                resp.encoding = "utf-8"
+                if _rate_limited(resp):
+                    limited = True
+                    break
+                if resp.status_code in (404, 410):
+                    _done(rec)  # gone: what the record has stays
+                elif resp.status_code != 200 or not resp.text.strip():
+                    raise RuntimeError(f"HTTP {resp.status_code}" + (" (empty)" if resp.status_code == 200 else ""))
+                else:
+                    new = {**rec, "ended": rec["ended"] if "ended" in rec else ended(rec, token, max(5, min(30, left)))}
+                    read_log(new, resp.text)  # on a copy: a parse that fails keeps the record whole
+                    if (new["failures"], new.get("error")) != (rec.get("failures"), rec.get("error")):
+                        new["reread_at"] = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
+                    rec.clear()
+                    rec.update(new)
+                    _done(rec)
+            except RateLimited:
+                limited = True
+                break
+            except Exception as e:  # one record must not stop the others; it goes last next time
+                log.warning("cannot read job %s again: %s", rec.get("job_id"), e)
+                rec["reread_tries"] = {"parser": PARSER_VERSION, "n": _tries(rec) + 1}
+                if _tries(rec) >= REREAD_TRIES:
+                    _done(rec)  # what it had stays
+            changed += 1
+        if changed:
+            try:
+                store.put(path, data, version, f"ledger: {changed} jobs read again with parser {PARSER_VERSION}")
+                done += changed
+            except Exception as e:  # another writer moved the file: the next tick reads them again
+                log.warning("could not keep the jobs read again in %s: %s", path, e)
+        if limited:
+            break
+    return done
+
+
+class RateLimited(Exception):
+    pass
+
+
+def _rate_limited(resp) -> bool:
+    """A rate limit (429, or 403 with no requests left), not a 403 for want of access to one job."""
+    return resp.status_code == 429 or resp.status_code == 403 and resp.headers.get("X-RateLimit-Remaining") == "0"
+
+
+def _tries(rec: dict) -> int:
+    t = rec.get("reread_tries")
+    return t["n"] if isinstance(t, dict) and t.get("parser") == PARSER_VERSION else 0
+
+
+def _done(rec: dict) -> None:
+    rec["parser"] = PARSER_VERSION
+    rec.pop("reread_tries", None)
+
+
+def ended(rec: dict, token: str, timeout: float = 30) -> dict:
+    """How a job recorded before the ledger kept it ended: from its record's job-level error, else
+    from the API (its failed steps; a job the API no longer has, from its conclusion). A failed or
+    rate-limited request raises, so the job is read again later rather than kept with a guess."""
+    if rec.get("error") and rec["error"].get("kind"):
+        return {"kind": rec["error"]["kind"], "steps": rec["error"].get("steps") or []}
+    resp = requests.get(f"https://api.github.com/repos/{rec['repo']}/actions/jobs/{rec['job_id']}",
+                        headers=gh_headers(token), timeout=timeout)
+    if _rate_limited(resp):
+        raise RateLimited()
+    if resp.status_code in (404, 410):
+        return {"kind": {"cancelled": "cancelled", "timed_out": "timed-out"}.get(rec.get("conclusion"), "step-failed"), "steps": []}
+    resp.raise_for_status()
+    return job_error(resp.json(), None)
+
+
+def _put_merged(store, path: str, held: list, message: str) -> list:
+    """Write *held* ([data, version]); when another writer moved the file meanwhile (a re-read, a
+    backfill), read it again, keep its records and add this tick's new ones, and write once more.
+    Returns the [data, version] written."""
+    data, version = held
+    try:
+        return [data, store.put(path, data, version, message) or None]
+    except requests.HTTPError as e:
+        if e.response is None or e.response.status_code != 409:
+            raise
+    theirs, version = store.get(path)
+    merged = {**data, **(theirs or {})}  # theirs win: a record re-read meanwhile is newer than this tick's copy
+    return [merged, store.put(path, merged, version, message) or None]
 
 
 def collect(token: str, store, since: datetime, until: datetime, workflows=MONITORED_WORKFLOWS) -> int:
@@ -340,8 +490,7 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
                     touched.add(day)
                     added += 1
         for day in sorted(touched):
-            days[day][1] = store.put(f"jobs/{day}.json", days[day][0], days[day][1],
-                                     f"ledger: {workflow} jobs of {day}") or None
+            days[day] = _put_merged(store, f"jobs/{day}.json", days[day], f"ledger: {workflow} jobs of {day}")
         for day in sorted(runs_touched):
             run_days[day][1] = store.put(f"runs/{day}.json", run_days[day][0], run_days[day][1],
                                          f"ledger: {workflow} runs of {day}") or None
@@ -794,16 +943,21 @@ def main() -> int:
     workflows = [w for w in args.workflows.split(",") if w] or MONITORED_WORKFLOWS
     # A backfill (--until) looks up no fix PRs: they are today's, not the window's.
     tick(token, store, since, until, workflows, bot_repo, args.report_issue,
-         fix_lookup=not args.no_fix_lookup and not args.until)
+         fix_lookup=not args.no_fix_lookup and not args.until, reread_logs=not args.until)
     return 0
 
 
 def tick(token: str, store, since: datetime, until: datetime, workflows, bot_repo: str,
-         report_issue: int | None = None, fix_lookup: bool = True) -> dict:
+         report_issue: int | None = None, fix_lookup: bool = True, reread_logs: bool = True) -> dict:
     """One update of the ledger: collect the failed jobs of [since, until], rebuild the problems,
     look up fix PRs, link the daily report's problems and give every problem its display ID.
     Returns problems.json as written."""
     added = collect(token, store, since, until, workflows)
+    try:  # a parser fix reaches the records an older parser read; it must not stop the ledger
+        if reread_logs:  # not in a backfill: problems.json is rebuilt only by a live tick
+            log.info("read %d jobs again with parser %d", reread(token, store, until), PARSER_VERSION)
+    except Exception as e:
+        log.warning("reading jobs again failed: %s", e)
     state = update_problems(store, until)
     if fix_lookup:
         try:

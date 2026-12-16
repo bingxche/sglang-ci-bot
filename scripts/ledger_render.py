@@ -1092,8 +1092,9 @@ def coverage(state: dict, jobs: dict, record: dict, written: set[str], now: date
 def judged(v: dict, note: dict) -> bool:
     """Whether *note* was written on every job of today's problem *v*: its suspect stands on the
     jobs it was judged on, so one with a job the agent did not write about (waiting for its turn,
-    or asked and left without a usable note) is held back."""
-    return {r["job_id"] for r in v["today"]} <= set(note.get("jobs") or [])
+    or asked and left without a usable note), or whose log was read again since, is held back."""
+    return {r["job_id"] for r in v["today"]} <= set(note.get("jobs") or []) \
+        and all((r.get("reread_at") or "") <= (note.get("at") or "") for r in v["today"])
 
 
 def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode: str = "shadow",
@@ -1130,7 +1131,10 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
         # Changed: a job the last notes did not cover (asked once, a problem the agent had nothing
         # to say about is not asked again), or failures they did not know.
         shapes = notes.get("shapes") or {}
-        changed = [v for v in today if not entries(v) <= prev or reshaped(v)]
+
+        def reread(v):  # a parser fix changed what its logs say since the notes
+            return any((r.get("reread_at") or "") > (notes.get("notes_at") or "") for r in v["today"])
+        changed = [v for v in today if not entries(v) <= prev or reshaped(v) or reread(v)]
         # A new or back-again problem never covered first, then the longest waiting: problems
         # that fail again every tick cannot keep one waiting. The batch of a failed run goes
         # last, so a problem the agent cannot finish does not hold up the others' notes.
@@ -1139,8 +1143,11 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
         # Halved for each failed run of the day: a batch the agent cannot finish is not asked whole again.
         per_run = max(1, NOTES_PROBLEMS_PER_RUN >> min(fails.get("count", 0) if fails.get("day") == date else 0, 4))
         asked, deferred = changed[:per_run], {v["id"] for v in changed[per_run:]}
-        # What the notes will cover: a problem left for the next run keeps only what they covered before.
-        inputs = [date] + sorted(e for v in today for e in entries(v) if v["id"] not in deferred or e in prev)
+        # What the notes will cover: a problem left for the next run keeps only what they covered
+        # before, less a job read again since (so it stays changed until the agent is asked).
+        reread_jobs = {r["job_id"] for v in today for r in v["today"] if (r.get("reread_at") or "") > (notes.get("notes_at") or "")}
+        inputs = [date] + sorted(e for v in today for e in entries(v)
+                                 if v["id"] not in deferred or e in prev and int(e.split(":")[1]) not in reread_jobs)
         # The day's status and ask change with a problem gone from today or of another kind.
         if not changed and {v["id"]: v["kind"] for v in today} == notes.get("kinds") and date in prev:
             record["unchanged"] = True
@@ -1252,7 +1259,7 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
     shown = {v["id"] for v in views(state, jobs, now)}
     if new is not None:
         inputs, kinds, shapes = coverage(state, jobs, record, set(new["problems"]), now)
-        merged = merge_notes(notes, new, now, shown)
+        merged = merge_notes(notes, new, _t(record["at"]) if record.get("at") else now, shown)  # when the agent read
         for rid in new["problems"]:  # the jobs the note was written on, which its suspect stands on
             if rid in merged["problems"]:
                 merged["problems"][rid]["jobs"] = [int(e.split(":")[1]) for e in inputs[1:] if e.split(":")[0] == rid]
