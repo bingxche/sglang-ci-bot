@@ -251,6 +251,106 @@ class TestOtherHarnesses(unittest.TestCase):
         })
         self.assertEqual(res.image, "rocm/sgl-dev:v1.0.0-rocm10-mi35x-20261213")
 
+    def test_mono_names_the_tested_commit_and_its_pr(self):
+        res = parse_job_log(log(
+            "[command]/usr/bin/git log -1 --format=%H", "8f03f1e00a8d1f8a3be7ad336991a3ef22d680de",
+            "  CI_PR: 266", "  CI_PR_SHA: c40b4ac29ccf32ddca456441878c652bf89520ea",
+            "[mono-ci 03:10:28] $ python3 -m pytest -v test/e2e  (cwd=/ci/pr, log=server-tests.log)",
+            "FAILED test/e2e/test_a.py::TestA::test_x", "===== 1 failed in 1.00s ====="))
+        self.assertEqual((res.commit, res.pr), ("c40b4ac29ccf32ddca456441878c652bf89520ea", 266))
+
+    def test_pytest_errors_from_the_failure_reports(self):
+        res = parse_job_log(log(
+            "[mono-ci 03:10:28] $ python3 -m pytest -v test/e2e  (cwd=/ci/pr, log=server-tests.log)",
+            "==================================== ERRORS ====================================",
+            "____ ERROR at setup of TestV.test_a ____",
+            "E   Exception: retry() exceed maximum number of retries.",
+            "=================================== FAILURES ===================================",
+            "___ TestF.test_b ____",
+            "E       AssertionError: unexpectedly None : the server kept running",
+            "ERROR test/e2e/test_s.py::TestV::test_a",
+            "ERROR test/e2e/test_s.py::TestV::test_c",
+            "FAILED test/e2e/test_s.py::TestF::test_b",
+            "===== 1 failed, 2 errors in 9.00s ====="))
+        err = {f.name: f.error for f in res.failures}
+        self.assertEqual(err, {"TestV.test_a": "Exception: retry() exceed maximum number of retries.",
+                               "TestV.test_c": "Exception: retry() exceed maximum number of retries.",
+                               "TestF.test_b": "AssertionError: unexpectedly None : the server kept running"})
+
+    def test_a_crash_stack_names_the_test(self):
+        segment = ("Begin (3/4):", "python3 /sglang-checkout/test/registered/k/test_dec.py",
+                   "registered/k/test_dec.py::test_decode[16-4-1-128-0-hca] PASSED [ 28%]",
+                   "Fatal Python error: Aborted", "",
+                   "Current thread 0x00007015a016f140 (most recent call first):",
+                   '  File "/opt/venv/lib/python3.12/site-packages/flydsl/compiler/jit_function.py", line 515 in _run',
+                   '  File "/sglang-checkout/test/registered/k/test_dec.py", line 158 in decode',
+                   '  File "/sglang-checkout/test/registered/k/test_dec.py", line 229 in test_decode',
+                   '  File "/sglang-checkout/test/registered/k/test_dec.py", line 557 in <module>',
+                   "End (3/4):",
+                   "✗ FAILED: /sglang-checkout/test/registered/k/test_dec.py returned exit code -6")
+        res = parse_job_log(log(*segment))
+        self.assertEqual(found(res), {("test/registered/k/test_dec.py", "test_decode", "")})
+        self.assertEqual(res.failures[0].error, "Fatal Python error: Aborted")
+        # A traceback that is no crash's names nothing.
+        res = parse_job_log(log(*[x for x in segment if not x.startswith("Fatal")]))
+        self.assertEqual(found(res), {("test/registered/k/test_dec.py", "", "")})
+
+    def test_report_headers_with_spaces_and_names_in_two_files(self):
+        res = parse_job_log(log(
+            "[mono-ci 03:10:28] $ python3 -m pytest -v test/e2e  (cwd=/ci/pr, log=server-tests.log)",
+            "____ TestA.test_x ____", "E   ValueError: first",
+            "____ TestB.test_y[a b] ____", "E   RuntimeError: second",
+            "_ ERROR at setup of TestLong.test_a_very_long_name_that_fills_the_line _", "E   OSError: long",
+            "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _", "E   ValueError: the cause of OSError",
+            "____ TestC.test_z ____", "E   KeyError: 'a'",
+            "____ TestC.test_z ____", "E   KeyError: 'b'",
+            "FAILED test/e2e/test_a.py::TestA::test_x", "FAILED test/e2e/test_b.py::TestB::test_y[a b]",
+            "FAILED test/e2e/test_c.py::TestC::test_z", "FAILED test/e2e/test_d.py::TestC::test_z",
+            "ERROR test/e2e/test_l.py::TestLong::test_a_very_long_name_that_fills_the_line",
+            "===== 4 failed, 1 error in 9.00s ====="))
+        err = {(f.file, f.name): f.error for f in res.failures}
+        self.assertEqual(err[("test/e2e/test_a.py", "TestA.test_x")], "ValueError: first")
+        self.assertEqual(err[("test/e2e/test_b.py", "TestB.test_y[a b]")], "RuntimeError: second")
+        self.assertEqual(err[("test/e2e/test_l.py", "TestLong.test_a_very_long_name_that_fills_the_line")],
+                         "ValueError: the cause of OSError")
+        self.assertEqual(err[("test/e2e/test_c.py", "TestC.test_z")], "")  # which file's is unknown
+
+    def test_a_crash_in_another_thread_names_no_test(self):
+        res = parse_job_log(log(
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/k/test_dec.py",
+            "Fatal Python error: Segmentation fault", "",
+            "Thread 0x1234 (most recent call first):",
+            '  File "/sglang-checkout/test/registered/k/test_dec.py", line 80 in test_wait', "",
+            "Current thread 0x5678 (most recent call first):",
+            '  File "/sglang-checkout/python/sglang/worker.py", line 42 in execute', "",
+            "End (0/1):", "✗ FAILED: /sglang-checkout/test/registered/k/test_dec.py returned exit code -11"))
+        self.assertEqual(found(res), {("test/registered/k/test_dec.py", "", "")})
+
+    def test_a_c_assert_is_the_error_and_a_hang_names_its_last_started_test(self):
+        res = parse_job_log(log(
+            "Begin (0/2):", "python3 /sglang-checkout/test/registered/e2e/test_u.py",
+            "python3: IRCore.h:534: ~ErrorCapture(): Assertion `errors.empty()' failed.",
+            "End (0/2):", "✗ FAILED: /sglang-checkout/test/registered/e2e/test_u.py returned exit code -6",
+            "Begin (1/2):", "python3 /sglang-checkout/test/registered/e2e/test_h.py",
+            "[CI Test Method] TestH.test_one", "[CI Test Method] TestH.test_two",
+            "End (1/2):", "✗ TIMEOUT: /sglang-checkout/test/registered/e2e/test_h.py after 3600 seconds"))
+        by = {f.file: f for f in res.failures}
+        self.assertIn("Assertion `errors.empty()' failed", by["test/registered/e2e/test_u.py"].error)
+        hang = by["test/registered/e2e/test_h.py"]
+        self.assertEqual((hang.name, hang.last_started), ("", "TestH.test_two"))
+
+    def test_a_test_named_in_the_warnings_summary_did_not_fail(self):
+        res = parse_job_log(log(
+            "sglang/t/unit/test_z.py::TestZ::test_list_lengths PASSED",
+            "sglang/t/unit/test_s.py::TestS::test_tier SUBFAILED(config='V', model_path='o/V') [ 50%]",
+            "=============================== warnings summary ===============================",
+            "sglang/t/unit/test_z.py::TestZ::test_list_lengths",
+            "  /opt/venv/torch/x.py:1: UserWarning: something",
+            "=========================== short test summary info ============================",
+            "SUBFAILED(config='V', model_path='o/V') sglang/t/unit/test_s.py::TestS::test_tier - AssertionError",
+            "= 1 failed, 3008 passed, 47 warnings, 1211 subtests passed in 798.17s (0:13:18) ="))
+        self.assertEqual(found(res), {("sglang/t/unit/test_s.py", "TestS.test_tier", "")})
+
     def test_a_log_with_no_test_result(self):
         res = parse_job_log(log("##[error]Process completed with exit code 1."))
         self.assertEqual((res.failures, res.extraction), ([], "none"))

@@ -1,11 +1,16 @@
 name: CI Ledger (shadow)
 
 # Records every failed job of the monitored workflows, and the tests its log names, on this
-# repo's `ledger` branch (scripts/ledger.py). Shadow: nothing reads it yet but
-# scripts/ledger_compare.py. Its own workflow, so it never delays the CI monitor or autofix.
+# repo's `ledger` branch (scripts/ledger.py), with each problem's fix PR. Shadow: nothing reads it
+# yet but scripts/ledger_compare.py. Its own workflow, so it never delays the CI monitor or autofix.
 # Runs no agent and no code from the monitored repos, so it runs on a GitHub-hosted runner.
 
 on:
+  # After each CI-monitor tick, and hourly in case the monitor stops: GitHub skips scheduled runs
+  # under load (the first day ran 1 of 23).
+  workflow_run:
+    workflows: [Cron CI Monitor]
+    types: [completed]
   schedule:
     - cron: '20 * * * *'
   workflow_dispatch:

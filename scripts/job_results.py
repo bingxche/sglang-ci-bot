@@ -21,8 +21,9 @@ _PY_VERBOSE_RE = re.compile(rf"^(\S+\.py)::(\S+) {_STATUS}(?:\s+\[\s*\d+%\])?$")
 _PY_STARTED_RE = re.compile(r"^(\S+\.py)::(\S+)")
 _PY_LATE_STATUS_RE = re.compile(rf"^{_STATUS}(?:\s+\[\s*\d+%\])?$")
 _PY_XDIST_RE = re.compile(r"^\[gw\d+\] (?:\[\s*\d+%\] )?(PASSED|FAILED|ERROR|SKIPPED) (\S+\.py)::(\S+)")
-_PY_SUMMARY_RE = re.compile(r"^(FAILED|ERROR) (\S+\.py)::(\S+?)(?: - (.*))?$")
-_PY_SUBFAILED_RE = re.compile(r"(\S+\.py)::(\S+?) SUBFAILED\b|^SUBFAILED\S* (\S+\.py)::(\S+)")
+_PY_SUMMARY_RE = re.compile(r"^(FAILED|ERROR) (\S+\.py)::(\S+?(?:\[[^\]]*\])?)(?: - (.*))?$")
+# A subtest's parameters can hold spaces: "SUBFAILED(config='X', model_path='y/z') path::test".
+_PY_SUBFAILED_RE = re.compile(r"(\S+\.py)::(\S+?) SUBFAILED\b|^SUBFAILED(?:\(.*\))?\S* (\S+\.py)::(\S+)")
 # pytest's last line: "==== 4 failed, 89 passed, 104 skipped, 2 errors in 12.86s ===="
 _PY_COUNTS_RE = re.compile(r"^=+ (.*\b(?:passed|failed|error|errors|skipped|deselected)\b.*) in [\d.]+s\b.*=+$")
 _UT_FAIL_RE = re.compile(r"^(FAIL|ERROR): (\w+) \(([\w.]+)\)")
@@ -38,8 +39,21 @@ _END_RE = re.compile(r"^##\[error\](?:The action '(?P<step>.+)' has timed out af
                      r"|(?P<cancel>The operation was canceled)"
                      r"|Process completed with exit code (?P<code>\d+))\.?$")
 _EXC_RE = re.compile(r"^(?:E\s+)?((?:[\w]+\.)*\w*(?:Error|Exception|Exit|Interrupt|Failure|Timeout)\b:?.*)$")
+# A process that died without a Python exception: faulthandler's header, or a C assert.
+_CRASH_RE = re.compile(r"^(Fatal Python error: .*|.*Assertion `.*' failed\.?)$")
+# A frame of faulthandler's dump (``File "x.py", line 3 in f``) or of a traceback (``…, line 3, in f``).
+_FRAME_RE = re.compile(r'^File "([^"]+\.py)", line \d+,? in (\w+)$')
+# pytest's header of one failure's report: "____ TestX.test_y[p] ____", "____ ERROR at setup of TestX.test_y ____".
+# pytest centres the header in 80 columns, so a long name has one underscore on each side; a
+# parameter id can hold spaces. "_ _ _ _" separates chained exceptions inside one report.
+_PY_BLOCK_RE = re.compile(r"^_+ (?:ERROR at (setup|teardown|collection) of )?(?![_ ]+$)(.+?) _+$")
+_CI_METHOD_RE = re.compile(r"^\[CI Test Method\] (\w+\.\w+)")
 _COMMIT_AFTER = "git log -1 --format=%H"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+# sgl-amd-mono's harness tests CI_PR_SHA (a PR's head, or main for the nightly) while actions/checkout
+# checks out main's harness; a PR test also names its PR.
+_MONO_SHA_RE = re.compile(r"^\s*CI_PR_SHA: ([0-9a-f]{40})\s*$")
+_MONO_PR_RE = re.compile(r"^\s*CI_PR: (\d+)\s*$")
 _IMAGE_RE = re.compile(r"(?:Found available image:?|Downloaded newer image for|Image is up to date for|CI_IMAGE:)\s*(\S+)")
 
 
@@ -52,6 +66,9 @@ class TestFailure:
     # "" for the code under test; else the sgl-amd-mono step that ran other code, e.g.
     # "image-baked-mono-unit-tests" (the mono release in the image, not the tested commit)
     context: str = ""
+    # For a file with no test named: the last test the log shows starting in it, which a hang or a
+    # kill may have hit or may have finished before. A lead, not the failing test.
+    last_started: str = ""
 
 
 @dataclass
@@ -64,8 +81,9 @@ class JobResult:
     # harness this parser does not know).
     extraction: str = "none"
     missing: int = 0   # failures the harness counted that no line names
-    commit: str = ""   # the commit actions/checkout checked out first
+    commit: str = ""   # the tested commit: sgl-amd-mono's CI_PR_SHA, else what actions/checkout checked out first
     image: str = ""
+    pr: int = 0        # the PR a PR test ran for (sgl-amd-mono's CI_PR); 0 for main
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -100,6 +118,9 @@ def _first_error(lines: list[str]) -> str:
            and not line.strip().startswith(("Traceback", "During handling"))]
     if exc:
         return exc[-1]
+    crash = [m.group(1) for line in lines if (m := _CRASH_RE.match(line.strip()))]
+    if crash:
+        return crash[0]
     verdict = [line.strip() for line in lines if _FILE_VERDICT_RE.match(line.strip())]
     return verdict[-1] if verdict else ""
 
@@ -108,6 +129,8 @@ def _first_error(lines: list[str]) -> str:
 class _Pytest:
     status: dict = field(default_factory=dict)   # (file, name) -> last status
     errors: dict = field(default_factory=dict)   # (file, name) -> short-summary message
+    block_errors: dict = field(default_factory=dict)  # name as its report header gives it -> last error line
+    setup_errors: dict = field(default_factory=dict)  # class -> the error its setup failed with
     missing: int = 0                             # failures counted but not named
     last_started: tuple | None = None            # the last test id pytest printed
     open: bool = False                           # that test's session never printed its counts line
@@ -124,6 +147,7 @@ def _pytest_results(lines: list[str]) -> _Pytest:
     subfailed: set[tuple[str, str]] = set()
     session: set[tuple[str, str]] = set()
     pending = None
+    block = None
 
     def record(key, word):
         out.status[key] = word
@@ -132,6 +156,16 @@ def _pytest_results(lines: list[str]) -> _Pytest:
 
     for raw in lines:
         line = raw.strip()
+        if line.startswith("====") and line.endswith("===="):
+            pending = None  # a section (warnings summary, short test summary) names tests it did not start
+        if m := _PY_BLOCK_RE.match(line):
+            block, setup = test_name(m.group(2)), m.group(1) == "setup"
+        elif line.startswith("___") and not line.strip("_"):
+            block = None
+        elif block and line.startswith("E ") and (m := _EXC_RE.match(line)):
+            out.block_errors[block] = m.group(1)
+            if setup and "." in block:
+                out.setup_errors[block.split("[")[0].rsplit(".", 1)[0]] = m.group(1)
         if m := _PY_XDIST_RE.match(line):
             record((repo_path(m.group(2)), test_name(m.group(3))), m.group(1))
             pending = None
@@ -154,11 +188,14 @@ def _pytest_results(lines: list[str]) -> _Pytest:
             pending = None
         if "SUBFAILED" in line:
             m = _PY_SUBFAILED_RE.search(line)
-            key = (repo_path(m.group(1) or m.group(3)), test_name(m.group(2) or m.group(4))) if m else pending
+            # A summary line names its test; only a status line after a started test can mean it.
+            key = (repo_path(m.group(1) or m.group(3)), test_name(m.group(2) or m.group(4))) if m \
+                else None if line.startswith("SUBFAILED") else pending
             if key:
                 subfailed.add(key)
                 session.add(key)
         if m := _PY_COUNTS_RE.match(line):
+            block = None
             out.missing += max(0, _count(m.group(1), ("failed", "error", "errors")) - len(session))
             for key in subfailed:  # within its session: a later session's pass can clear it
                 out.status[key] = "FAILED"
@@ -209,7 +246,7 @@ def _killed(lines: list[str]) -> str:
 def parse_job_log(raw_log: str) -> JobResult:
     """Read a job log into a ``JobResult``. A test counts by its last attempt in the job."""
     all_lines = clean_log(raw_log)
-    result = JobResult(commit=_commit(all_lines), image=_image(all_lines))
+    result = JobResult(commit=_commit(all_lines), image=_image(all_lines), pr=_mono_pr(all_lines))
     if not _read_mono(all_lines, result):
         segments = [s for s in file_segments(all_lines) if s.file]
         if segments:
@@ -255,12 +292,16 @@ def _read_suite(lines: list[str], segments, result: JobResult) -> None:
         file_error = _first_error(last.lines) or killed
         for n in names:
             err = next((e for (pf, pn), e in py.errors.items() if pn == n and same_file(pf, f)),
-                       ut_errors.get(n, file_error))
+                       None) or _py_error(py, f, n) or ut_errors.get(n, file_error)
             result.failures.append(TestFailure(f, n, err, retried=len(segs) > 1))
+        if not names and (crashed := _crashed_in(last.lines, f)):
+            names = [crashed]  # the stack of a crash names the test it hit
+            result.failures.append(TestFailure(f, crashed, file_error, retried=len(segs) > 1))
         if not names:
             # A file that failed with no test named (a timeout, a crash, an import error at
             # collection): the file is the failing test.
-            result.failures.append(TestFailure(f, "", file_error, retried=len(segs) > 1))
+            result.failures.append(TestFailure(f, "", file_error, retried=len(segs) > 1,
+                                               last_started=_last_started(last.lines, py, f)))
         result.missing += py.missing + max(0, ut_counted - len(ut_names))
     # A verdict for a file whose segments name no file (a runner that prints it differently).
     for line in lines:
@@ -290,7 +331,7 @@ def _read_plain(lines: list[str], result: JobResult, context: str = "") -> None:
     py = _pytest_results(lines)
     # A test file with no directory is one a test wrote and ran itself (pytester), not the repo's.
     failed = [(f, n) for (f, n), st in py.status.items() if st in ("FAILED", "ERROR") and "/" in f and "pytest-of-" not in f]
-    found = [TestFailure(f, n, py.errors.get((f, n), ""), context=context) for f, n in failed]
+    found = [TestFailure(f, n, _py_error(py, f, n), context=context) for f, n in failed]
     ut_names, ut_counted, ut_errors = _unittest_failures(lines)
     # unittest gives no file; the test is only known by its class and name.
     found += [TestFailure("", n, ut_errors.get(n, ""), context=context) for n in ut_names
@@ -339,6 +380,8 @@ def _read_mono(all_lines: list[str], result: JobResult) -> bool:
 
 
 def _commit(lines: list[str]) -> str:
+    if sha := next((m.group(1) for line in lines if (m := _MONO_SHA_RE.match(line))), ""):
+        return sha
     for i, line in enumerate(lines):
         if line.strip().endswith(_COMMIT_AFTER):
             for nxt in lines[i + 1:i + 3]:
@@ -347,8 +390,62 @@ def _commit(lines: list[str]) -> str:
     return ""
 
 
+def _mono_pr(lines: list[str]) -> int:
+    return next((int(m.group(1)) for line in lines if (m := _MONO_PR_RE.match(line))), 0)
+
+
 def _image(lines: list[str]) -> str:
     for line in lines:
         if m := _IMAGE_RE.search(line):
             return m.group(1).removeprefix("docker.io/")
     return ""
+
+
+def _py_error(py: _Pytest, file: str, name: str) -> str:
+    """A pytest failure's error: its short-summary message, else the last ``E`` line of its report
+    (whose header names it without its file), else its class's failed setup."""
+    if err := py.errors.get((file, name)):
+        return err
+    # A report's header names no file: use it only when no failed test of another file has the name.
+    failed = [(f, n) for (f, n), st in py.status.items() if st in ("FAILED", "ERROR")]
+    if sum(1 for _, n in failed if n == name) > 1:
+        return ""
+    if err := py.block_errors.get(name):
+        return err
+    # pytest reports a class's failed setup once; its other tests error with it.
+    cls = name.split("[")[0].rsplit(".", 1)[0]
+    if py.status.get((file, name)) != "ERROR" or len({f for f, n in failed if n.startswith(cls + ".")}) > 1:
+        return ""
+    return py.setup_errors.get(cls, "")
+
+
+def _crashed_in(lines: list[str], file: str) -> str:
+    """The test a crash stopped in: the one test function of *file* on the crashing thread's
+    stack, which faulthandler dumps after ``Fatal Python error`` as ``Current thread …`` (other
+    threads' stacks, which may hold other tests, come as ``Thread …``). Named ``Class.test`` when a
+    ``[CI Test Method]`` marker gives its class; "" unless exactly one test function is there."""
+    start = max((i for i, line in enumerate(lines) if line.strip().startswith("Fatal Python error")), default=None)
+    if start is None:
+        return ""
+    head = next((i for i in range(start, len(lines)) if lines[i].strip().startswith("Current thread")), None)
+    if head is None:
+        return ""
+    funcs = set()
+    for line in lines[head + 1:]:
+        m = _FRAME_RE.match(line.strip())
+        if not m:
+            break
+        if same_file(repo_path(m.group(1)), file) and m.group(2).startswith("test"):
+            funcs.add(m.group(2))
+    if len(funcs) != 1:
+        return ""
+    func = funcs.pop()
+    marks = [m.group(1) for line in lines[:start] if (m := _CI_METHOD_RE.match(line.strip()))]
+    return next((mk for mk in reversed(marks) if mk.endswith("." + func)), func)
+
+
+def _last_started(lines: list[str], py: _Pytest, file: str) -> str:
+    marks = [m.group(1) for line in lines if (m := _CI_METHOD_RE.match(line.strip()))]
+    if marks:
+        return marks[-1]
+    return py.last_started[1] if py.last_started and same_file(py.last_started[0], file) else ""
