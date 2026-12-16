@@ -7,6 +7,7 @@ import logging
 import re
 import subprocess
 import sys
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from autofix_config import (
     AGENT_MAX_TURNS,
     AGENT_TIMEOUT_SECS,
     BRANCH_PREFIX,
+    FOLLOW_UP_MAX_TURNS,
+    FOLLOW_UP_TIMEOUT_SECS,
     MAX_ATTEMPTS,
     MAX_STATE_DIFF,
     PACKAGES,
@@ -110,9 +113,46 @@ def run_fix_agent(wt: Path, plan: dict, attempt: int, base_sha: str, context: di
         f"Base: main at {base_sha}",
         "Context: " + context_list(files),
     ])
+    session = str(uuid.uuid4())
     text = claude_code_analyze(prompt, work_dir=wt, context_files=files, max_turns=AGENT_MAX_TURNS,
-                               timeout_secs=AGENT_TIMEOUT_SECS, output_must_contain="```json autofix")
-    return parse_fix_report(text)
+                               timeout_secs=AGENT_TIMEOUT_SECS, output_must_contain="```json autofix",
+                               session_id=session)
+    try:
+        fix = parse_fix_report(text)
+        # PR text is worth a follow-up only for a patch the gate would take.
+        problems = [] if fix.get("status") == "no-fix" or gate_patch(staged_diff(wt), fix) else check_pr_text(fix)
+    except ValueError as exc:
+        fix, problems = None, [str(exc)]
+    if not problems:
+        return fix
+    # Only the report is wrong, not the fix: R678 lost an attempt to one extra brace (Dec 10), and
+    # R678 and R701 to a PR text over the word limit (Dec 10, 13). The same session is asked once
+    # for the block again, with nothing but Read, without redoing the work.
+    log.info("%s attempt %d: report rejected (%s); asking for it again", plan["id"], attempt, problems)
+    before = staged_diff(wt)
+    text, again = "", None
+    try:
+        text = claude_code_analyze("\n".join([
+            "Task: CI Autofix", f"Problem: {plan['name']}", "Follow-up: report", "Error: " + "; ".join(problems)]),
+            work_dir=wt, max_turns=FOLLOW_UP_MAX_TURNS, timeout_secs=FOLLOW_UP_TIMEOUT_SECS,
+            output_must_contain="```json autofix", session_id=session, resume=True, tools=("Read",))
+    except ModelUnavailable:
+        raise
+    except RuntimeError as exc:
+        again = exc
+    if staged_diff(wt) != before:  # it has only Read; fail closed rather than go on from a worktree it changed
+        raise RuntimeError("the report follow-up changed files")
+    try:
+        if again:
+            raise ValueError(f"asked again: {again}")
+        new = parse_fix_report(text)
+    except ValueError as exc:
+        if fix:  # the gate rejects its text as before
+            return fix
+        raise ValueError(f"{problems[0]} ({exc})"[:400]) from None
+    if fix:  # a readable report keeps its findings; only its PR text is rewritten, checked for its kind
+        return {**fix, "pr": new["pr"]} if new.get("fix_kind") == fix["fix_kind"] else fix
+    return new
 
 
 def run_review_agent(wt: Path, plan: dict, fix: dict, diff: str, title: str, context: dict[str, str],

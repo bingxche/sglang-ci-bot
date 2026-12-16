@@ -115,16 +115,28 @@ TITLE_RE = re.compile(
 )
 _WORKAROUND_TITLE_RE = re.compile(r"^(?:Skip |Work around )", re.IGNORECASE)
 CONFIDENCE_LABELS = ("FACT", "HIGH", "MEDIUM", "LOW", "SPECULATION")
-_FIX_BLOCK_RE = re.compile(r"^```json[ \t]+autofix[ \t]*\n(.*?)^```", re.DOTALL | re.MULTILINE)
-_REVIEW_BLOCK_RE = re.compile(r"^```json[ \t]+autofix-review[ \t]*\n(.*?)^```", re.DOTALL | re.MULTILINE)
+_FIX_BLOCK_RE = re.compile(r"^```json[ \t]+autofix[ \t]*\n", re.MULTILINE)
+_REVIEW_BLOCK_RE = re.compile(r"^```json[ \t]+autofix-review[ \t]*\n", re.MULTILINE)
+
+
+def last_block(text: str, opening: re.Pattern, what: str):
+    """The JSON value of the last block *opening* starts, stray closing brackets after it ignored:
+    three of R678's four fix reports (Dec 10) closed their object with one brace too many. The
+    block must then close on its own line; no earlier block stands in for a broken last one."""
+    starts = [m.end() for m in opening.finditer(text or "")]
+    if not starts:
+        raise ValueError(f"no ```{what}``` block in the agent's report")
+    body = text[starts[-1]:].lstrip()
+    value, end = json.JSONDecoder().raw_decode(body)
+    rest, fence, after = body[end:].partition("```")
+    if not (fence and re.fullmatch(r"[\s}\]]*", rest) and re.match(r"[ \t]*(?:\n|$)", after)):
+        raise ValueError(f"the ```{what}``` block does not close right after its JSON value")
+    return value
 
 
 def parse_fix_report(text: str) -> dict:
     """The agent's ``autofix`` block, checked; raises ValueError naming what is wrong."""
-    matches = list(_FIX_BLOCK_RE.finditer(text or ""))
-    if not matches:
-        raise ValueError("no ```json autofix``` block in the agent's report")
-    fix = json.loads(matches[-1].group(1))
+    fix = last_block(text, _FIX_BLOCK_RE, "json autofix")
     if not isinstance(fix, dict):
         raise ValueError("the autofix block is not a JSON object")
     if fix.get("status") == "no-fix":
@@ -148,10 +160,7 @@ def parse_fix_report(text: str) -> dict:
 
 
 def parse_review(text: str) -> dict:
-    matches = list(_REVIEW_BLOCK_RE.finditer(text or ""))
-    if not matches:
-        raise ValueError("no ```json autofix-review``` block in the reviewer's report")
-    review = json.loads(matches[-1].group(1))
+    review = last_block(text, _REVIEW_BLOCK_RE, "json autofix-review")
     if not isinstance(review, dict) or review.get("verdict") not in ("PASS", "FAIL"):
         raise ValueError("the review block has no PASS/FAIL verdict")
     return review

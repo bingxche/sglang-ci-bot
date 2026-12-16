@@ -2768,6 +2768,9 @@ def claude_code_analyze(
     max_turns: int = 1000,
     timeout_secs: int = 1800,
     output_must_contain: str | None = None,
+    session_id: str | None = None,
+    resume: bool = False,
+    tools: tuple[str, ...] | None = None,
 ) -> str:
     """Run Claude Code CLI in non-interactive print mode.
 
@@ -2790,6 +2793,11 @@ def claude_code_analyze(
     A ``pinned`` task (``AgentTask``) runs only on its own model: an unserved
     model, or a session log that shows another model, raises
     ``ModelUnavailable``, and a timeout returns nothing.
+
+    *session_id* names the session (``--session-id``); with *resume*, the
+    prompt continues that session instead (``--resume``), and only its stdout
+    counts: the session log holds the earlier answers. *tools* replaces the
+    task's tool allowlist for this run.
 
     Raises ``RuntimeError`` on failure, including an unknown task.
     """
@@ -2835,17 +2843,20 @@ def claude_code_analyze(
             # fixes or rerun CI); none of the bot's tasks use skills.
             "--disable-slash-commands",
         ]
-        if spec.tools:
+        allowed = spec.tools if tools is None else tools
+        if allowed:
             # dontAsk denies every tool call the allowlist does not cover; --restricted keeps
             # the file tools inside the working directory (no ~/.claude, no shared clone's .git).
-            cmd += ["--restricted", "--tools", ",".join(dict.fromkeys(t.split("(")[0] for t in spec.tools)),
-                    "--permission-mode", "dontAsk", "--allowedTools", *spec.tools]
+            cmd += ["--restricted", "--tools", ",".join(dict.fromkeys(t.split("(")[0] for t in allowed)),
+                    "--permission-mode", "dontAsk", "--allowedTools", *allowed]
         else:
             cmd.append("--dangerously-skip-permissions")
         if model:
             cmd += ["--model", model]
         if spec.effort:
             cmd += ["--effort", spec.effort]
+        if session_id:
+            cmd += ["--resume" if resume else "--session-id", session_id]
 
         _agent_log.info(
             "Running Claude Code (task=%s, model=%s, effort=%s, max_turns=%d, timeout=%ds, cwd=%s)...",
@@ -2896,7 +2907,7 @@ def claude_code_analyze(
                 )
         if result.returncode == 0 and result.stdout.strip():
             text = result.stdout.strip()
-            if output_must_contain and output_must_contain not in text:
+            if output_must_contain and output_must_contain not in text and not resume:
                 salvaged = _recover_text_from_session_log(
                     work_dir, must_contain=output_must_contain
                 )
@@ -2909,7 +2920,7 @@ def claude_code_analyze(
                     return salvaged
             return text
 
-        if result.returncode == 0:
+        if result.returncode == 0 and not resume:
             recovered = _recover_text_from_session_log(work_dir)
             if recovered:
                 _agent_log.info(
@@ -2927,7 +2938,7 @@ def claude_code_analyze(
         )
 
     except subprocess.TimeoutExpired:
-        recovered = None if spec.pinned else _recover_text_from_session_log(work_dir)
+        recovered = None if spec.pinned or resume else _recover_text_from_session_log(work_dir)
         if recovered:
             _agent_log.info(
                 "Claude Code timed out after %ds; recovered %d chars from session log",

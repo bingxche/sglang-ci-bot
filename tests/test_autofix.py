@@ -551,6 +551,27 @@ class PrTextTest(unittest.TestCase):
         self.assertEqual(af_pr.parse_fix_report('```json autofix\n{"status": "no-fix", "reason": "x"}\n```\n')["status"],
                          "no-fix")
 
+    def test_report_with_text_after_its_json(self):
+        # R678 (Dec 10): three of four reports ended `…"}}}` for `…"}}`, and json.loads gave up.
+        body = json.dumps(fix_report())
+        for text in (f"```json autofix\n{body}}}\n```\n", f"```json autofix\n{body}```\n\nDone.",
+                     f"Draft:\n```json autofix\n{{\n```\nFinal:\n```json autofix\n  {body}\n```\n"):
+            self.assertEqual(af_pr.parse_fix_report(text)["pr"]["scope"], "attention", text[-40:])
+        # Fail closed: a cut-off block, one closed by another block's opening, or a broken last
+        # verdict after an earlier PASS is no verdict.
+        for bad in ('```json autofix-review\n{"verdict": "PASS", "reasons": []}',
+                    '```json autofix-review\n{"verdict": "PASS", "reasons": []}\n```python\nx()\n```',
+                    '```json autofix-review\n{"verdict": "PASS", "reasons": []}\n```\n'
+                    '```json autofix-review\n{"verdict": "FAIL", "reasons": [],}\n```'):
+            with self.assertRaises(ValueError, msg=bad):
+                af_pr.parse_review(bad)
+        review = '```json autofix-review\n{"verdict": "PASS", "reasons": []}}\n```'
+        self.assertEqual(af_pr.parse_review(review)["verdict"], "PASS")
+        for bad in ("```json autofix\n{\"root_cause\": \n```", "no block", "```json autofix-review\n{}\n```",
+                    f"```json autofix\n{body}\n{body}\n```"):
+            with self.assertRaises(ValueError):
+                af_pr.parse_fix_report(bad)
+
     def test_pr_text_checks(self):
         self.assertEqual(af_pr.check_pr_text(fix_report()), [])
         self.assertTrue(af_pr.check_pr_text(fix_report(motivation="It broke. [HIGH] #1 did it.")))
@@ -2177,6 +2198,96 @@ class ArtifactTest(unittest.TestCase):
         self.assertIn("assert 5 == 10", seen["logs/7.txt"])
 
 
+class FixReportFollowUpTest(unittest.TestCase):
+    """An unreadable report is asked for once more, in the fix agent's own session."""
+
+    PLAN = {"id": "R678", "name": "TileLang crash"}
+    GOOD = "```json autofix\n" + json.dumps(fix_report()) + "\n```"
+
+    def run_agent(self, *replies, diffs=("d", "d", "d"), gate=()):
+        agent = mock.Mock(side_effect=list(replies))
+        with mock.patch.object(af_agents, "claude_code_analyze", agent), \
+                mock.patch.object(af_agents, "gate_patch", mock.Mock(return_value=list(gate))), \
+                mock.patch.object(af_agents, "staged_diff", mock.Mock(side_effect=list(diffs))):
+            try:
+                out = af_agents.run_fix_agent(Path("."), self.PLAN, 1, "base", {"problem.md": "x"})
+            except utils.ModelUnavailable:
+                raise
+            except (ValueError, RuntimeError) as exc:
+                out = exc
+        return out, agent.call_args_list
+
+    def test_a_readable_report_needs_no_follow_up(self):
+        out, calls = self.run_agent(self.GOOD)
+        self.assertEqual(out["fix_kind"], "root-cause")
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0].kwargs["session_id"])
+        self.assertFalse(calls[0].kwargs.get("resume"))
+
+    def test_the_same_session_re_emits_the_block(self):
+        out, calls = self.run_agent("```json autofix\n{\"root_cause\": \"x\",\n```", self.GOOD)
+        self.assertEqual(out["fix_kind"], "root-cause")
+        first, again = calls
+        self.assertEqual(again.kwargs["session_id"], first.kwargs["session_id"])
+        self.assertTrue(again.kwargs["resume"])
+        self.assertNotIn("context_files", again.kwargs)
+        prompt = again.args[0]
+        self.assertTrue(prompt.startswith("Task: CI Autofix\n"))
+        self.assertIn("Follow-up: report", prompt)
+        self.assertIn("Error: ", prompt)
+        self.assertLessEqual(again.kwargs["max_turns"], af_config.FOLLOW_UP_MAX_TURNS)
+
+    def test_only_once(self):
+        out, calls = self.run_agent("no block", "still no block")
+        self.assertIsInstance(out, ValueError)
+        self.assertEqual(len(calls), 2)
+
+    def test_a_pr_text_over_the_limit_is_rewritten_in_the_same_session(self):
+        # R678 (Dec 10) and R701 (Dec 13) gave up on the word count after the fix had passed the gate.
+        long = fix_report(motivation=fix_report()["pr"]["motivation"] + " word" * 300)
+        out, calls = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```", self.GOOD)
+        self.assertEqual(out["fix_kind"], "root-cause")
+        self.assertIn("words", calls[1].args[0])
+        self.assertTrue(calls[1].kwargs["resume"])
+        self.assertEqual(calls[1].kwargs["tools"], ("Read",))
+        # The readable report keeps its findings: only the PR text comes from the follow-up.
+        other = fix_report()
+        other["root_cause"] = "something else"
+        out, _ = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```",
+                                "```json autofix\n" + json.dumps(other) + "\n```")
+        self.assertEqual(out["root_cause"], long["root_cause"])
+        self.assertEqual(out["pr"], other["pr"])
+        # A follow-up of another kind (or a no-fix) changes nothing: the gate judges the original.
+        for reply in (json.dumps(fix_report("workaround")), '{"status": "no-fix", "reason": "x"}'):
+            out, _ = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```",
+                                    "```json autofix\n" + reply + "\n```")
+            self.assertEqual(out, long)
+        # An unreadable follow-up leaves the long text to the gate too.
+        out, _ = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```", "no block")
+        self.assertEqual(out["pr"], long["pr"])
+        # A patch the gate rejects anyway is not worth a follow-up.
+        out, calls = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```", gate=["forbidden path"])
+        self.assertEqual(len(calls), 1)
+        # A follow-up that cannot run leaves the long text to the gate, as before.
+        out, _ = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```", RuntimeError("timed out"))
+        self.assertEqual(af_pr.check_pr_text(out)[0][:16], "the PR text has ")
+
+    def test_a_follow_up_that_changes_files_is_rejected(self):
+        out, _ = self.run_agent("no block", self.GOOD, diffs=("d", "d2"))
+        self.assertIsInstance(out, RuntimeError)  # ends the attempt
+        self.assertIn("changed files", str(out))
+        # Also when the follow-up then failed.
+        out, _ = self.run_agent("no block", RuntimeError("timed out"), diffs=("d", "d2"))
+        self.assertIn("changed files", str(out))
+
+    def test_a_failed_follow_up_is_still_a_report_problem(self):
+        out, _ = self.run_agent("no block", RuntimeError("timed out"))
+        self.assertIsInstance(out, ValueError)
+        self.assertIn("no ```json autofix```", str(out))
+        with self.assertRaises(utils.ModelUnavailable):
+            self.run_agent("no block", utils.ModelUnavailable("gone"))
+
+
 class PushGuardTest(unittest.TestCase):
     def test_push_refuses_a_token_of_another_account(self):
         gh = mock.Mock(write_token="t")
@@ -2467,7 +2578,7 @@ class PinnedModelTest(unittest.TestCase):
             {"type": "assistant", "message": {"role": "assistant", "model": model, "content": []}}) + "\n")
         self.addCleanup(lambda: (project / "s.jsonl").unlink(missing_ok=True))
 
-    def run_task(self, task: str, stdout="done", rc=0, model="Claude-Opus-5.5"):
+    def run_task(self, task: str, stdout="done", rc=0, model="Claude-Opus-5.5", **kwargs):
         seen = []
 
         def fake_run(cmd, **kwargs):
@@ -2481,7 +2592,7 @@ class PinnedModelTest(unittest.TestCase):
             work.mkdir()
             self.session(work, model)
             try:
-                out = utils.claude_code_analyze(f"Task: {task}\nProblem: x", work_dir=work)
+                out = utils.claude_code_analyze(f"Task: {task}\nProblem: x", work_dir=work, **kwargs)
             except utils.ModelUnavailable as exc:
                 out = exc
         return out, seen
@@ -2502,6 +2613,21 @@ class PinnedModelTest(unittest.TestCase):
                 self.assertFalse({"Edit", "Write"} & set(allowed))
             for name in ("GH_PAT", "GH_TOKEN", "GITHUB_TOKEN", "AGENT_GH_TOKEN", "AUTOFIX_TOKEN"):
                 self.assertNotIn(name, env, task)
+
+    def test_a_named_session_and_its_follow_up(self):
+        _, seen = self.run_task("CI Autofix", session_id="s-1")
+        cmd = seen[0][0]
+        self.assertEqual(cmd[cmd.index("--session-id") + 1], "s-1")
+        self.assertNotIn("--resume", cmd)
+        _, seen = self.run_task("CI Autofix", session_id="s-1", resume=True)
+        cmd = seen[0][0]
+        self.assertEqual(cmd[cmd.index("--resume") + 1], "s-1")
+        self.assertNotIn("--session-id", cmd)
+        self.assertIn("--restricted", cmd)
+        _, seen = self.run_task("CI Autofix", session_id="s-1", resume=True, tools=("Read",))
+        cmd = seen[0][0]
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "Read")
+        self.assertEqual(cmd[cmd.index("--allowedTools") + 1], "Read")
 
     def test_unserved_model_fails_without_fallback(self):
         out, seen = self.run_task("CI Autofix", rc=1, stdout='API Error: 400 Deployment of "Claude-Opus-5.5" is not found!')

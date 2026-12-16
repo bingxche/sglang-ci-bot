@@ -103,3 +103,7 @@ Your final message is a few lines on what you found, then exactly one block:
 ````
 
 Or, with no change made: ```` ```json autofix ```` `{"status": "no-fix", "reason": "<why>"}`.
+
+### Follow-up in this session
+
+A later prompt in this same session with `Follow-up: report` means your last message's block could not be read or its PR text failed a check; `Error:` says why. Your work is done and stays as it is: change no file and run nothing. Reply with only the corrected ```` ```json autofix ```` block: valid JSON, with what `Error:` names fixed and everything else as before.
