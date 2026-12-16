@@ -59,8 +59,10 @@ _GENERIC_ERROR_RE = re.compile(
     r"|(?:\w+\.)*(?:KeyboardInterrupt|SystemExit|TimeoutError|CancelledError)(?::.*)?"
     r"|step '.*' timed out.*|the job (?:timed out|was cancelled).*|the process was killed.*"
     r"|(?:subprocess\.)?CalledProcessError: Command .*|Fatal Python error: .*"
-    # A server that did not come up: the cause is in its log, not in this line.
-    r"|Exception: retry\(\) exceed maximum number of retries\.?|Exception: Server process exited with code -?\d+\.?.*|)$")
+    # A server that did not come up or exited, or one of its processes that died, whatever its
+    # exit code (1 is any exception at start): the cause is in its log, not in this line.
+    r"|Exception: retry\(\) exceed maximum number of retries\.?|(?:\w+\.)*\w*(?:Error|Exception): Server\b.*\bexited\b.*"
+    r"|(?:\w+\.)*\w*(?:Error|Exception): (?:Scheduler worker|Disaggregation router|Offline request broker) exited\b.*|)$")
 # Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
 # job of its run did): no failure of their own then. One that is the only failed job of its run
 # failed for itself (the PR test's CODEOWNERS rule) and is an incident.
@@ -502,13 +504,24 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
 def run_summary(workflow: str, run: dict, jobs: list[dict]) -> dict:
     """A run as the daily report's workflow table shows it: its state, and its jobs' outcomes on
     their latest attempt (gate jobs and ``NOT_FAILURES`` left out), with the ROCm versions its job
-    names give."""
+    names give, the names of the jobs that passed and the IDs and names of those that failed (what
+    a failure "passed in between" is read from): a name passed when all its jobs of its latest
+    attempt did (a matrix can give two jobs one name)."""
     latest: dict[str, dict] = {}
     for j in jobs:
         if is_gate_job(j) or j.get("name") in NOT_FAILURES.get(workflow, ()):
             continue
         if j.get("run_attempt", 1) >= latest.get(j.get("name", ""), {}).get("run_attempt", 1):
             latest[j.get("name", "")] = j
+    named: dict[str, list[dict]] = {}
+    for j in jobs:
+        if is_gate_job(j) or j.get("name") in NOT_FAILURES.get(workflow, ()):
+            continue
+        top = named.get(j.get("name", ""))
+        if top is None or j.get("run_attempt", 1) > top[0].get("run_attempt", 1):
+            named[j.get("name", "")] = [j]
+        elif j.get("run_attempt", 1) == top[0].get("run_attempt", 1):
+            top.append(j)
     counts = {"total": len(latest), "passed": 0, "failed": 0, "cancelled": 0, "skipped": 0, "running": 0, "queued": 0}
     for j in latest.values():
         if j.get("status") == "in_progress":
@@ -524,6 +537,9 @@ def run_summary(workflow: str, run: dict, jobs: list[dict]) -> dict:
         "title": run.get("display_title", ""), "attempt": run.get("run_attempt", 1), "url": run.get("html_url"),
         "head_sha": run.get("head_sha"), "pr": run_pr(run, workflow), "jobs": counts,
         "rocm": sorted({r for j in latest.values() if (r := parse_job_name(j.get("name", "")).rocm)}),
+        "passed": sorted(n for n, js in named.items() if all(j.get("status") == "completed" and j.get("conclusion") == "success" for j in js)),
+        "failed": {str(j.get("id")): n for n, js in named.items() for j in js
+                   if j.get("status") == "completed" and j.get("conclusion") in FAILED},
     }
 
 
@@ -582,6 +598,13 @@ def job_base(name: str) -> str:
     j = parse_job_name(name)
     keep = [p for p in j.params if not p.startswith("linux-") and not p.isdigit()]
     return f"{j.base} ({', '.join(keep)})" if keep else j.base
+
+
+def runs_suite(name: str, suite: str) -> bool:
+    """Whether job *name* runs *suite* (a failed job's ``job_base()``), whatever its partition or
+    runner. sgl-amd-mono's Saturday ``weekly (<model>)`` runs its ``nightly (<model>)`` checks and
+    more, so it runs the nightly suite; a nightly job does not run the weekly one."""
+    return suite in (job_base(name), job_base(re.sub(r"^weekly \((?=[\w.-]+\)$)", "nightly (", name or "")))
 
 
 def signature(error: str) -> str:
@@ -667,12 +690,17 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
                 by[a] = key
     # Keys as they are made now: a key from before a test path was made the repo's still finds its
     # problem (the oldest one, when the old and the new form were both in use).
-    old, old_group = {}, {}
+    # A job-level key whose exception no longer tells causes apart (``signature()`` learned that it
+    # says nothing) finds the problems of the keys it had: those keys are gone, and it holds their jobs.
+    old, old_group, lost = {}, {}, {}
     for pid, p in sorted((previous or {}).items(), key=lambda kv: (kv[1]["first_seen"], kv[0]), reverse=True):
         for k in p["incidents"]:
-            old[canonical_key(k)] = pid
+            ck = canonical_key(k)
+            old[ck] = pid
             if p.get("group"):
-                old_group[canonical_key(k)] = p["group"]
+                old_group[ck] = p["group"]
+            if unsigned(ck) != ck and ck not in incidents:
+                lost.setdefault(unsigned(ck), set()).add(pid)
     groups: dict[str, list[str]] = {}
     for key in incidents:
         groups.setdefault(find(key), []).append(key)
@@ -680,15 +708,17 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # An old ID goes to the group that holds most of its incidents (the oldest ID when a group
     # holds several); a group left without one gets a new ID. So a split keeps every incident,
     # and a merge keeps the oldest ID and every old ID's links.
-    def was(k):  # its old problem: by its key, or (a job-level failure split by its exception) its unsigned key
-        return old.get(k) or old.get(unsigned(k))
+    def was(k) -> set:  # its old problems: by its key, or (a job-level failure split by its exception) its unsigned key
+        found = {old[k]} if k in old else {old[unsigned(k)]} if unsigned(k) in old else set()
+        return found | {pid for pid in lost.get(k, ()) if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
+    wases = {k: was(k) for k in incidents}
     split = {unsigned(k) for k in incidents if unsigned(k) != k}  # job-level failures told apart by their exception
     claims: dict[str, list] = {}
     for gi, keys in enumerate(groups.values()):  # in the order their jobs failed: the oldest part first
-        for pid in {was(k) for k in keys} - {None}:
+        for pid in set().union(*(wases[k] for k in keys)):
             # Most of its incidents, then of its jobs (a job-level failure split by its exception:
             # the cause the ID was given for), then the oldest part.
-            mine = [k for k in keys if was(k) == pid]
+            mine = [k for k in keys if pid in wases[k]]
             jobs = sum(len(incidents[k]["jobs"]) for k in mine) if all(unsigned(k) in split for k in mine) else 0
             claims.setdefault(pid, []).append((len(mine), jobs, -gi, gi))
     owner = {pid: max(c)[-1] for pid, c in claims.items()}
@@ -731,7 +761,8 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             "group_at": old_group_at.get(group) if group else None,
             # The display IDs its incidents had: a part split off one never takes it back from
             # the report, which still names the file under that ID.
-            "was_in": sorted({old_group.get(k) or old_group.get(unsigned(k)) for k in keys} - {None, group}),
+            "was_in": sorted(({old_group.get(k) or old_group.get(unsigned(k)) for k in keys}
+                              | {previous[q].get("group") for k in keys for q in wases[k]}) - {None, group}),
         }
     return problems
 

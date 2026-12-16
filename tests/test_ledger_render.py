@@ -120,11 +120,47 @@ class TestViews(unittest.TestCase):
             (v,) = lr.views(ledger_state(jobs), by_id, NOW, {1: {**base, "created_at": "2026-12-12T20:00:00Z"}, 9: other})
             self.assertEqual(v["kind"], "continuing", other)
         (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"]}})
+        self.assertEqual(v["kind"], "back")  # recorded before the ledger kept the jobs that passed
+        # A run that skipped the failing job (a benchmark point not run that day) did not pass it.
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "passed": ["other (rocm720)"]}})
+        self.assertEqual(v["kind"], "continuing")
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "passed": [name]}})
         self.assertEqual(v["kind"], "back")
+        # Its suite in another partition or on another pool passed: it ran there.
+        moved = "stage-c-test-large-8-gpu-amd (rocm720, linux-mi300-gpu-8-b, 2)"
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "passed": [moved]}})
+        self.assertEqual(v["kind"], "back")
+        # Its job failed there on another test the ledger read: this one did not fail.
+        red = {9: {**base, "rocm": ["rocm720"], "passed": [], "failed": {"3": name}}}
+        other = job(3, [("test/registered/k/test_other.py", "test_o", "KeyError: 'o'")], when="2026-12-14T22:00:00Z", run=9,
+                    name=name, run_at="2026-12-14T20:00:00Z")
+        (v,) = lr.views(ledger_state(jobs), {**by_id, 3: other}, NOW, red)
+        self.assertEqual(v["kind"], "back")
+        for unknown in ({**other, "failures": []}, {**other, "missing": 2}, {**other, "conclusion": "cancelled"}):
+            (v,) = lr.views(ledger_state(jobs), {**by_id, 3: unknown}, NOW, red)
+            self.assertEqual(v["kind"], "continuing", unknown)  # it may have failed there unread
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, red)
+        self.assertEqual(v["kind"], "continuing")  # a failed job the ledger has not read
+        # Not finished: the partition that runs it may still fail.
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "status": "in_progress", "passed": [moved]}})
+        self.assertEqual(v["kind"], "continuing")
         # A PR test's problem: back when a run of that PR passed in between.
         pr_jobs = [{**j, "pr": 266} for j in jobs]
         (v,) = lr.views(ledger_state(pr_jobs), {j["job_id"]: j for j in pr_jobs}, NOW, {9: {**base, "pr": 266}})
         self.assertEqual(v["kind"], "back")
+        # A run cancelled after the job passed: the job passed.
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "conclusion": "cancelled", "passed": [name]}})
+        self.assertEqual(v["kind"], "back")
+        # sgl-amd-mono's Saturday weekly job is its nightly one with more checks.
+        mono = "sgl-project/sgl-amd-mono/nightly-amd.yml"
+        nightly = [{**j, "workflow": mono, "repo": "sgl-project/sgl-amd-mono", "name": "nightly (common)"} for j in jobs]
+        weekly = {**base, "workflow": mono, "passed": ["weekly (common)"]}
+        (v,) = lr.views(ledger_state(nightly), {j["job_id"]: j for j in nightly}, NOW, {9: weekly})
+        self.assertEqual(v["kind"], "back")
+        weekly_jobs = [{**j, "name": "weekly (common)"} for j in nightly]
+        (v,) = lr.views(ledger_state(weekly_jobs), {j["job_id"]: j for j in weekly_jobs}, NOW,
+                        {9: {**weekly, "passed": ["nightly (common)"]}})
+        self.assertEqual(v["kind"], "continuing")  # the nightly job does not run the weekly checks
 
     def test_problems_sharing_an_id_show_as_one(self):
         state = ledger_state(JOBS)
@@ -725,6 +761,30 @@ class TestEvidence(unittest.TestCase):
         paths = [c.kwargs["params"]["path"] for c in self.calls("/commits")]
         self.assertEqual(paths[:2], ["python/sglang/srt/pool.py", "test/registered/a/test_a.py"])  # the traceback's first
         self.assertNotIn(group_of(state, "test_b.py"), text)  # only the problems asked
+
+    def test_the_run_before_is_one_that_ran_the_failing_job(self):
+        state = ledger_state(JOBS)
+        vs = lr.views(state, BY_ID, NOW)
+        a = group_of(state, "test_a.py")
+        c = self.commit("c" * 40, "x")
+        skipped = {**self.RUNS, 7: {**self.RUNS[5], "id": 7, "created_at": "2026-12-15T22:00:00Z", "head_sha": "f" * 40,
+                                    "passed": ["other (rocm10)"], "failed": []}}
+        with self.api([c], [c]):
+            lr.evidence_context(vs, {a}, skipped, "t")
+        self.assertIn(f"compare/{'b' * 40}...{SHA}", self.calls("/compare/")[0].args[0])  # not the run that skipped it
+        ran = {**skipped, 7: {**skipped[7], "passed": [JOBS[0]["name"].replace(", 3)", ", 5)")]}}  # its suite, another partition
+        with self.api([c], [c]):
+            lr.evidence_context(vs, {a}, ran, "t")
+        self.assertIn(f"compare/{'f' * 40}...{SHA}", self.calls("/compare/")[0].args[0])
+        # The first failing run's other failing job counts too, whichever of the two ended first.
+        two = [JOBS[0], {**JOBS[0], "job_id": 9, "name": "stage-c-other (rocm10, linux-mi300-1gpu-sglang)"}]
+        state = ledger_state(two)
+        a = group_of(state, "test_a.py")
+        other = {**skipped, 7: {**skipped[7], "passed": ["stage-c-other (rocm10, linux-mi300-1gpu-sglang)"]}}
+        for order in (two, two[::-1]):
+            with self.api([c], [c]):
+                lr.evidence_context(lr.views(state, {j["job_id"]: j for j in order}, NOW), {a}, other, "t")
+            self.assertIn(f"compare/{'f' * 40}...{SHA}", self.calls("/compare/")[0].args[0])
 
     def test_each_log_is_read_once_and_what_could_not_be_read_says_so(self):
         jobs = [job(1, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'"),
