@@ -1,9 +1,11 @@
 """ci-autofix's state, kept in one comment on the daily issue (R8), and the
 queue notice that @-mentions ``NOTIFY_USER``."""
 
+import base64
 import json
 import logging
 import math
+import zlib
 from datetime import datetime, timedelta
 
 from autofix_config import MAX_ATTEMPTS, MAX_COMMENT_CHARS, MAX_PREVIOUS, MAX_STATE_DIFF, NOTIFY_USER
@@ -15,6 +17,8 @@ log = logging.getLogger("autofix")
 
 LOG_MARKER = "<!-- ci-autofix-log -->"
 STATE_PREFIX = "<!-- ci-autofix-state:v1 "
+# A state whose JSON would not fit in the comment: zlib, then base64 (about 2/5 of the JSON).
+PACKED = "z:"
 QUEUE_NOTICE_MARKER = "<!-- ci-autofix-queue-notice -->"
 
 
@@ -28,12 +32,21 @@ def load_state(body: str) -> dict:
     if start < 0:
         return {}
     end = body.find(" -->", start)
+    text = body[start + len(STATE_PREFIX):end]
     try:
-        state = json.loads(body[start + len(STATE_PREFIX):end])
-    except ValueError:
+        if text.startswith(PACKED):
+            text = zlib.decompress(base64.b64decode(text[len(PACKED):], validate=True)).decode()
+        state = json.loads(text)
+    except (ValueError, zlib.error):
         log.warning("autofix state is not valid JSON; starting over")
         return {}
     return state if isinstance(state, dict) else {}
+
+
+def hidden_state(state: dict, packed: bool) -> str:
+    if not packed:
+        return hidden_json(state)
+    return PACKED + base64.b64encode(zlib.compress(json.dumps(state, separators=(",", ":")).encode(), 9)).decode()
 
 
 def new_day_state(state: dict, today: str, now: datetime) -> dict:
@@ -75,35 +88,45 @@ _STATUS_TEXT = {
 
 
 def render_log_comment(state: dict, mode: str, cap: int, now: datetime) -> str:
-    """The log comment with the state; shortened (old events, long texts) to fit GitHub's limit."""
+    """The log comment with the state, under GitHub's limit: the publish job writes it after it has pushed,
+    dispatched and opened PRs, so a refused body would lose the tick's state. Past MAX_COMMENT_CHARS the
+    state is packed, which loses nothing; only past that do the log and the agents' notes shrink."""
     for p in state["problems"].values():
         if p.get("previous"):
             p["previous"] = p["previous"][-MAX_PREVIOUS:]
         if p.get("attempt", {}).get("diff"):
             p["attempt"]["diff"] = p["attempt"]["diff"][-MAX_STATE_DIFF:]
     body = _render_log_comment(state, mode, cap, now)
+    packed = len(body) > MAX_COMMENT_CHARS
+    if packed:
+        body = _render_log_comment(state, mode, cap, now, packed)
     if len(body) > MAX_COMMENT_CHARS:  # shadow details go before any event: the events keep the gist
         for p in state["problems"].values():
             for s in (p.get("shadow") or {}).values():
                 for key in ("objections", "disagreement", "defect", "one_shot"):
                     s.pop(key, None)
-        body = _render_log_comment(state, mode, cap, now)
+        body = _render_log_comment(state, mode, cap, now, packed)
     while len(body) > MAX_COMMENT_CHARS and state["events"]:
         del state["events"][: max(1, len(state["events"]) // 4)]
-        body = _render_log_comment(state, mode, cap, now)
+        body = _render_log_comment(state, mode, cap, now, packed)
     if len(body) > MAX_COMMENT_CHARS:
-        # Second attempts lose their notes and diffs (only shown to the agent), never their state.
+        # Second attempts lose their notes and diffs (only shown to the agent), never their state; a
+        # dispatched fix keeps its diff, which its PR is checked against (``check_dispatched()``).
         for p in state["problems"].values():
             p.pop("previous", None)
-            if p.get("attempt", {}).get("diff"):
+            if p.get("attempt", {}).get("diff") and p.get("status") != "dispatched":
                 p["attempt"]["diff"] = p["attempt"]["diff"][-1_000:]
-        body = _render_log_comment(state, mode, cap, now)
+        body = _render_log_comment(state, mode, cap, now, packed)
+    if len(body) > MAX_COMMENT_CHARS:  # a plan's other failed jobs were its fix agent's context, read no more
+        for p in state["problems"].values():
+            (p.get("plan") or {}).pop("other_jobs", None)
+        body = _render_log_comment(state, mode, cap, now, packed)
     if len(body) > MAX_COMMENT_CHARS:
         log.error("The autofix log comment is %d characters, over GitHub's limit", len(body))
     return body
 
 
-def _render_log_comment(state: dict, mode: str, cap: int, now: datetime) -> str:
+def _render_log_comment(state: dict, mode: str, cap: int, now: datetime, packed: bool = False) -> str:
     lines = [
         LOG_MARKER,
         "## AMD CI autofix",
@@ -122,6 +145,8 @@ def _render_log_comment(state: dict, mode: str, cap: int, now: datetime) -> str:
             detail = p.get("pr") or p.get("run_url") or p.get("reason") or ""
             if detail.startswith("http"):
                 detail = f"[link]({detail})"
+            elif packed and len(detail) > 300:  # a long day: the reason in full is in the state
+                detail = detail[:300] + "…"
             lines.append(f"| <!-- {pid} --> {_cell(p.get('name') or pid)} | {_STATUS_TEXT.get(p.get('status'), p.get('status', ''))} "
                          f"| {p.get('attempts', 0)} | {_cell(detail)} |")
         lines.append("")
@@ -136,7 +161,7 @@ def _render_log_comment(state: dict, mode: str, cap: int, now: datetime) -> str:
             lines.append(f"- {e['at'][11:16]} <!-- {e['id']} --> {_cell(state['problems'].get(e['id'], {}).get('name') or e['id'])}: "
                          f"{e['event']}" + (f" — {_cell(e['detail'])}" if e.get("detail") else ""))
         lines += ["", "</details>", ""]
-    lines.append(f"{STATE_PREFIX}{hidden_json(state)} -->")
+    lines.append(f"{STATE_PREFIX}{hidden_state(state, packed)} -->")
     return "\n".join(lines)
 
 

@@ -422,6 +422,43 @@ class HourlyCapTest(unittest.TestCase):
         body = autofix.render_log_comment(state, "live", 3, NOW)
         self.assertEqual(af_state.load_state(body), state)
 
+    def test_the_state_write_is_retried_on_transient_errors(self):
+        state = self.state()
+
+        def http(code: int, text: str = "", **headers) -> requests.HTTPError:
+            resp = requests.Response()
+            resp.status_code, resp._content, resp.headers = code, text.encode(), requests.structures.CaseInsensitiveDict(headers)
+            return requests.HTTPError(response=resp)
+
+        # A 502; rate limits waited out as GitHub asks: a secondary one a minute, Retry-After, a spent
+        # primary one until it resets.
+        refusals = [http(502), http(403, "You have exceeded a secondary rate limit"), http(429, **{"Retry-After": "600"})]
+        with mock.patch.object(autofix, "update_comment", side_effect=[*refusals, {"id": 1}]) as update, \
+                mock.patch.object(autofix.time, "sleep") as sleep:
+            self.assertEqual(autofix.write_log("t", "o/r", 1, {"id": 1}, state, "live", 3, NOW), {"id": 1})
+        self.assertEqual(update.call_count, 4)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [5, 60, 600])
+        spent = http(403, "API rate limit exceeded", **{"x-ratelimit-remaining": "0", "x-ratelimit-reset": "2000"})
+        with mock.patch.object(autofix, "update_comment", side_effect=[spent, {"id": 1}]), \
+                mock.patch.object(autofix.time, "time", return_value=1000), \
+                mock.patch.object(autofix.time, "sleep") as sleep:
+            autofix.write_log("t", "o/r", 1, {"id": 1}, state, "live", 3, NOW)
+        self.assertEqual(sleep.call_args.args[0], 1001)
+        # A body GitHub refuses (422), or a token without access (403), is not sent again.
+        for refusal in (http(422), http(403, "Resource not accessible by personal access token")):
+            with mock.patch.object(autofix, "update_comment", side_effect=refusal) as update, \
+                    mock.patch.object(autofix.time, "sleep"), self.assertRaises(requests.HTTPError):
+                autofix.write_log("t", "o/r", 1, {"id": 1}, state, "live", 3, NOW)
+            self.assertEqual(update.call_count, 1)
+        # The day's first post timed out but landed: it is looked for until found, and updated, not
+        # posted twice, even when the first look fails.
+        with mock.patch.object(autofix, "post_comment", side_effect=requests.Timeout("read")) as post, \
+                mock.patch.object(autofix, "find_log_comment", side_effect=[requests.ConnectionError("x"), {"id": 7}]), \
+                mock.patch.object(autofix, "update_comment", return_value={"id": 7}) as update, \
+                mock.patch.object(autofix.time, "sleep"):
+            autofix.write_log("t", "o/r", 1, None, state, "live", 3, NOW)
+        self.assertEqual((post.call_count, update.call_args.args[2]), (1, 7))
+
     def test_the_table_lists_only_problems_autofix_worked_on(self):
         state = self.state()
         state["problems"]["R1"] = {"name": "skipped one", "attempts": 0, "skip": "flaky", "updated": NOW.isoformat()}
@@ -442,6 +479,89 @@ class HourlyCapTest(unittest.TestCase):
         body = autofix.render_log_comment(state, "live", 3, NOW)
         self.assertLess(len(body), 65_536)
         self.assertEqual(set(af_state.load_state(body)["problems"]), {f"R{i}" for i in range(8)})
+
+    def test_a_long_state_is_packed_not_cut(self):
+        """Over the limit the state is packed first, which loses nothing: no problem, reason or event goes."""
+        state = self.state()
+        state["problems"] = {f"G{i}": {"name": f"problem {i}", "status": "gave-up", "attempts": 2,
+                                       "updated": (NOW - timedelta(days=1 + i % 20)).isoformat(),
+                                       "reason": f"#{i} came first; " + "why " * 250}
+                             for i in range(60)}
+        state["problems"]["G0"]["updated"] = NOW.isoformat()  # given up today: a row of the table
+        state["problems"]["R1"] = {"name": "in work", "status": "dispatched", "attempts": 1, "updated": NOW.isoformat(),
+                                   "attempt": {"branch": "b", "diff": "+x\n" * 500}}
+        for i in range(40):
+            autofix.add_event(state, NOW, "R1", f"event {i}", "detail " * 20)
+        whole = json.loads(json.dumps(state))
+        body = autofix.render_log_comment(state, "live", 3, NOW)
+        self.assertGreater(len(json.dumps(whole)), af_state.MAX_COMMENT_CHARS)
+        self.assertLessEqual(len(body), af_state.MAX_COMMENT_CHARS)
+        self.assertIn(af_state.STATE_PREFIX + af_state.PACKED, body)
+        self.assertEqual(af_state.load_state(body), whole)
+        log_part = body.split(af_state.STATE_PREFIX)[0]
+        self.assertIn("event 39", log_part)  # the log is kept too, its table cells short
+        self.assertIn("#0 came first; why", log_part)
+        self.assertLess(max(len(row) for row in log_part.splitlines() if row.startswith("| <!--")), 500)
+        # A state that fits stays readable JSON; a broken packed one is not trusted.
+        self.assertNotIn(af_state.PACKED, autofix.render_log_comment(self.state(), "live", 3, NOW))
+        self.assertEqual(af_state.load_state(f"{af_state.STATE_PREFIX}{af_state.PACKED}AAAA -->"), {})
+
+    def test_a_packed_state_stays_packed_while_the_log_shrinks(self):
+        state = self.state()
+        state["problems"] = {f"G{i}": {"name": f"problem {i}", "status": "gave-up", "attempts": 2,
+                                       "updated": (NOW - timedelta(days=1)).isoformat(), "reason": f"#{i} " + "why " * 250}
+                             for i in range(60)}
+        state["problems"]["R1"] = {"name": "in work", "status": "dispatched", "attempts": 1, "updated": NOW.isoformat(),
+                                   "plan": {"tests": [["test/a.py", "t"]], "other_jobs": [{"job_id": i} for i in range(300)]}}
+        for i in range(150):
+            autofix.add_event(state, NOW, "R1", f"event {i}", f"{i} " * 100)
+        packed = len(af_state._render_log_comment(json.loads(json.dumps(state)), "live", 3, NOW, packed=True))
+        with mock.patch.object(af_state, "MAX_COMMENT_CHARS", packed - 5_000):
+            body = autofix.render_log_comment(state, "live", 3, NOW)
+        self.assertLessEqual(len(body), packed - 5_000)
+        self.assertIn(af_state.STATE_PREFIX + af_state.PACKED, body)
+        self.assertTrue(af_state.load_state(body)["events"])
+        # Far over: the in-work plan loses only its other jobs, the fix agent's context of the attempt.
+        with mock.patch.object(af_state, "MAX_COMMENT_CHARS", 2_500):
+            kept = af_state.load_state(autofix.render_log_comment(state, "live", 3, NOW))["problems"]["R1"]
+        self.assertEqual(kept["plan"], {"tests": [["test/a.py", "t"]]})
+
+    def test_a_dispatched_fix_keeps_its_diff(self):
+        """Its PR is checked against the diff: only the notes and diffs of other problems shrink."""
+        state = self.state()
+        state["problems"] = {pid: {"name": pid, "status": status, "attempts": 1, "updated": NOW.isoformat(),
+                                   "previous": "notes", "attempt": {"diff": "".join(f"+{i} {status}\n" for i in range(800))}}
+                             for pid, status in (("R1", "dispatched"), ("R2", "retry"))}
+        whole = json.loads(json.dumps(state))
+        with mock.patch.object(af_state, "MAX_COMMENT_CHARS", 3_000):
+            kept = af_state.load_state(autofix.render_log_comment(state, "live", 3, NOW))["problems"]
+        self.assertEqual(kept["R1"]["attempt"]["diff"], whole["problems"]["R1"]["attempt"]["diff"][-af_state.MAX_STATE_DIFF:])
+        self.assertEqual(len(kept["R2"]["attempt"]["diff"]), 1_000)
+        self.assertNotIn("previous", kept["R2"])
+
+    def test_a_failed_queue_notice_still_writes_the_state(self):
+        posted = []
+
+        def post(token, repo, num, body):
+            if af_state.QUEUE_NOTICE_MARKER in body:
+                raise requests.ConnectionError("reset")
+            posted.append(body)
+            return {"id": 1}
+
+        state = self.state()
+        _, state["pending_notices"] = autofix.plan_hour(state, [plan(f"R{i}", 1, "2026-11-01") for i in range(4)], NOW, 3)
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.multiple(autofix, find_log_comment=mock.Mock(return_value=None), ensure_sglang_repo=mock.Mock(),
+                                    pr_template=mock.Mock(return_value=TEMPLATE), post_comment=post,
+                                    get_issue_comments=mock.Mock(return_value=[]),
+                                    update_open_prs=mock.Mock(return_value=None)):
+            autofix.save_handoff(Path(tmp), 5, state)
+            autofix.publish_phase("t", "o/r", "live", 3, mock.Mock(), Path(tmp), NOW)
+        self.assertEqual(len(posted), 1)
+        self.assertIn(af_state.LOG_MARKER, posted[0])
+        # Not recorded as sent: the next tick sends it.
+        written = af_state.load_state(posted[0])
+        self.assertEqual((written["notified"], written["notices"]), ([], []))
 
     def test_skipped_problems_are_forgotten_after_two_days(self):
         old = {"problems": {"R1": {"name": "a", "attempts": 0, "skip": "flaky",
