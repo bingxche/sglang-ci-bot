@@ -150,8 +150,8 @@ def run_fix_agent(wt: Path, plan: dict, attempt: int, base_sha: str, context: di
         if fix:  # the gate rejects its text as before
             return fix
         raise ValueError(f"{problems[0]} ({exc})"[:400]) from None
-    if fix:  # a readable report keeps its findings; only its PR text is rewritten
-        return {**fix, "pr": new.get("pr", fix["pr"])}
+    if fix:  # a readable report keeps its findings; only its PR text is rewritten, checked for its kind
+        return {**fix, "pr": new["pr"]} if new.get("fix_kind") == fix["fix_kind"] else fix
     return new
 
 

@@ -550,11 +550,14 @@ class PrTextTest(unittest.TestCase):
         for text in (f"```json autofix\n{body}}}\n```\n", f"```json autofix\n{body}```\n\nDone.",
                      f"Draft:\n```json autofix\n{{\n```\nFinal:\n```json autofix\n  {body}\n```\n"):
             self.assertEqual(af_pr.parse_fix_report(text)["pr"]["scope"], "attention", text[-40:])
-        # A later block cut off falls back to the complete one; a lone cut-off block is no block.
-        cut = f"```json autofix\n{body}\n```\nAgain:\n```json autofix\n{{\"root_cause\": \"x"
-        self.assertEqual(af_pr.parse_fix_report(cut)["pr"]["scope"], "attention")
-        with self.assertRaises(ValueError):
-            af_pr.parse_review('```json autofix-review\n{"verdict": "PASS", "reasons": []}')
+        # Fail closed: a cut-off block, one closed by another block's opening, or a broken last
+        # verdict after an earlier PASS is no verdict.
+        for bad in ('```json autofix-review\n{"verdict": "PASS", "reasons": []}',
+                    '```json autofix-review\n{"verdict": "PASS", "reasons": []}\n```python\nx()\n```',
+                    '```json autofix-review\n{"verdict": "PASS", "reasons": []}\n```\n'
+                    '```json autofix-review\n{"verdict": "FAIL", "reasons": [],}\n```'):
+            with self.assertRaises(ValueError, msg=bad):
+                af_pr.parse_review(bad)
         review = '```json autofix-review\n{"verdict": "PASS", "reasons": []}}\n```'
         self.assertEqual(af_pr.parse_review(review)["verdict"], "PASS")
         for bad in ("```json autofix\n{\"root_cause\": \n```", "no block", "```json autofix-review\n{}\n```",
@@ -2247,6 +2250,11 @@ class FixReportFollowUpTest(unittest.TestCase):
                                 "```json autofix\n" + json.dumps(other) + "\n```")
         self.assertEqual(out["root_cause"], long["root_cause"])
         self.assertEqual(out["pr"], other["pr"])
+        # A follow-up of another kind (or a no-fix) changes nothing: the gate judges the original.
+        for reply in (json.dumps(fix_report("workaround")), '{"status": "no-fix", "reason": "x"}'):
+            out, _ = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```",
+                                    "```json autofix\n" + reply + "\n```")
+            self.assertEqual(out, long)
         # An unreadable follow-up leaves the long text to the gate too.
         out, _ = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```", "no block")
         self.assertEqual(out["pr"], long["pr"])
