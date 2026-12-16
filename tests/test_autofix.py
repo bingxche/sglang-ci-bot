@@ -550,6 +550,11 @@ class PrTextTest(unittest.TestCase):
         for text in (f"```json autofix\n{body}}}\n```\n", f"```json autofix\n{body}```\n\nDone.",
                      f"Draft:\n```json autofix\n{{\n```\nFinal:\n```json autofix\n  {body}\n```\n"):
             self.assertEqual(af_pr.parse_fix_report(text)["pr"]["scope"], "attention", text[-40:])
+        # A later block cut off falls back to the complete one; a lone cut-off block is no block.
+        cut = f"```json autofix\n{body}\n```\nAgain:\n```json autofix\n{{\"root_cause\": \"x"
+        self.assertEqual(af_pr.parse_fix_report(cut)["pr"]["scope"], "attention")
+        with self.assertRaises(ValueError):
+            af_pr.parse_review('```json autofix-review\n{"verdict": "PASS", "reasons": []}')
         review = '```json autofix-review\n{"verdict": "PASS", "reasons": []}}\n```'
         self.assertEqual(af_pr.parse_review(review)["verdict"], "PASS")
         for bad in ("```json autofix\n{\"root_cause\": \n```", "no block", "```json autofix-review\n{}\n```",
@@ -2189,13 +2194,16 @@ class FixReportFollowUpTest(unittest.TestCase):
     PLAN = {"id": "R678", "name": "TileLang crash"}
     GOOD = "```json autofix\n" + json.dumps(fix_report()) + "\n```"
 
-    def run_agent(self, *replies, diffs=("d", "d")):
+    def run_agent(self, *replies, diffs=("d", "d", "d"), gate=()):
         agent = mock.Mock(side_effect=list(replies))
         with mock.patch.object(af_agents, "claude_code_analyze", agent), \
+                mock.patch.object(af_agents, "gate_patch", mock.Mock(return_value=list(gate))), \
                 mock.patch.object(af_agents, "staged_diff", mock.Mock(side_effect=list(diffs))):
             try:
                 out = af_agents.run_fix_agent(Path("."), self.PLAN, 1, "base", {"problem.md": "x"})
-            except ValueError as exc:
+            except utils.ModelUnavailable:
+                raise
+            except (ValueError, RuntimeError) as exc:
                 out = exc
         return out, agent.call_args_list
 
@@ -2231,13 +2239,30 @@ class FixReportFollowUpTest(unittest.TestCase):
         self.assertEqual(out["fix_kind"], "root-cause")
         self.assertIn("words", calls[1].args[0])
         self.assertTrue(calls[1].kwargs["resume"])
+        self.assertEqual(calls[1].kwargs["tools"], ("Read",))
+        # The readable report keeps its findings: only the PR text comes from the follow-up.
+        other = fix_report()
+        other["root_cause"] = "something else"
+        out, _ = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```",
+                                "```json autofix\n" + json.dumps(other) + "\n```")
+        self.assertEqual(out["root_cause"], long["root_cause"])
+        self.assertEqual(out["pr"], other["pr"])
+        # An unreadable follow-up leaves the long text to the gate too.
+        out, _ = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```", "no block")
+        self.assertEqual(out["pr"], long["pr"])
+        # A patch the gate rejects anyway is not worth a follow-up.
+        out, calls = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```", gate=["forbidden path"])
+        self.assertEqual(len(calls), 1)
         # A follow-up that cannot run leaves the long text to the gate, as before.
         out, _ = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```", RuntimeError("timed out"))
         self.assertEqual(af_pr.check_pr_text(out)[0][:16], "the PR text has ")
 
     def test_a_follow_up_that_changes_files_is_rejected(self):
         out, _ = self.run_agent("no block", self.GOOD, diffs=("d", "d2"))
-        self.assertIsInstance(out, ValueError)
+        self.assertIsInstance(out, RuntimeError)  # ends the attempt
+        self.assertIn("changed files", str(out))
+        # Also when the follow-up then failed.
+        out, _ = self.run_agent("no block", RuntimeError("timed out"), diffs=("d", "d2"))
         self.assertIn("changed files", str(out))
 
     def test_a_failed_follow_up_is_still_a_report_problem(self):
@@ -2584,6 +2609,10 @@ class PinnedModelTest(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--resume") + 1], "s-1")
         self.assertNotIn("--session-id", cmd)
         self.assertIn("--restricted", cmd)
+        _, seen = self.run_task("CI Autofix", session_id="s-1", resume=True, tools=("Read",))
+        cmd = seen[0][0]
+        self.assertEqual(cmd[cmd.index("--tools") + 1], "Read")
+        self.assertEqual(cmd[cmd.index("--allowedTools") + 1], "Read")
 
     def test_unserved_model_fails_without_fallback(self):
         out, seen = self.run_task("CI Autofix", rc=1, stdout='API Error: 400 Deployment of "Claude-Opus-5.5" is not found!')

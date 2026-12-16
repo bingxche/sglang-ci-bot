@@ -119,30 +119,40 @@ def run_fix_agent(wt: Path, plan: dict, attempt: int, base_sha: str, context: di
                                session_id=session)
     try:
         fix = parse_fix_report(text)
-        problems = [] if fix.get("status") == "no-fix" else check_pr_text(fix)
+        # PR text is worth a follow-up only for a patch the gate would take.
+        problems = [] if fix.get("status") == "no-fix" or gate_patch(staged_diff(wt), fix) else check_pr_text(fix)
     except ValueError as exc:
         fix, problems = None, [str(exc)]
     if not problems:
         return fix
     # Only the report is wrong, not the fix: R678 lost an attempt to one extra brace (Dec 10), and
     # R678 and R701 to a PR text over the word limit (Dec 10, 13). The same session is asked once
-    # for the block again, without redoing the work.
+    # for the block again, with nothing but Read, without redoing the work.
     log.info("%s attempt %d: report rejected (%s); asking for it again", plan["id"], attempt, problems)
     before = staged_diff(wt)
+    text, again = "", None
     try:
         text = claude_code_analyze("\n".join([
             "Task: CI Autofix", f"Problem: {plan['name']}", "Follow-up: report", "Error: " + "; ".join(problems)]),
             work_dir=wt, max_turns=FOLLOW_UP_MAX_TURNS, timeout_secs=FOLLOW_UP_TIMEOUT_SECS,
-            output_must_contain="```json autofix", session_id=session, resume=True)
+            output_must_contain="```json autofix", session_id=session, resume=True, tools=("Read",))
     except ModelUnavailable:
         raise
-    except RuntimeError as again:
+    except RuntimeError as exc:
+        again = exc
+    if staged_diff(wt) != before:  # it has only Read; fail closed rather than go on from a worktree it changed
+        raise RuntimeError("the report follow-up changed files")
+    try:
+        if again:
+            raise ValueError(f"asked again: {again}")
+        new = parse_fix_report(text)
+    except ValueError as exc:
         if fix:  # the gate rejects its text as before
             return fix
-        raise ValueError(f"{problems[0]} (asked again: {again})"[:400]) from None
-    if staged_diff(wt) != before:
-        raise ValueError("the report follow-up changed files")
-    return parse_fix_report(text)
+        raise ValueError(f"{problems[0]} ({exc})"[:400]) from None
+    if fix:  # a readable report keeps its findings; only its PR text is rewritten
+        return {**fix, "pr": new.get("pr", fix["pr"])}
+    return new
 
 
 def run_review_agent(wt: Path, plan: dict, fix: dict, diff: str, title: str, context: dict[str, str],
