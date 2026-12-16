@@ -75,6 +75,10 @@ SPUR_GPU = "mi35x"
 # Workflows whose scheduled failures the bot fixes. sgl-amd-mono's nightly tests mono `main`
 # on the newest SGLang image; its fixes are branches and PRs on sgl-amd-mono.
 AUTOFIX_WORKFLOWS = (PR_TEST_WORKFLOW, NIGHTLY_WORKFLOW, DISAGG_WORKFLOW, MONO_NIGHTLY_WORKFLOW)
+# ROCm versions whose failures the bot fixes. rocm720/rocm724 legs run weekly and their PRs sat
+# unreviewed: of the bot's sglang PRs up to Dec 16, 5 for rocm10 merged, 0 of 8 for rocm720/724 did.
+# Their failures still count in a problem's history; only the re-run (and so the fix) is rocm10's.
+FIX_ROCM = ("rocm10",)
 # Jobs that only list again what the workflow's other jobs failed: sgl-amd-mono's `report`
 # fails with every model job, and its analysis names their tests.
 AGGREGATOR_JOBS = {MONO_NIGHTLY_WORKFLOW: ("report",)}
