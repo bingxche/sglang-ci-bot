@@ -239,6 +239,16 @@ class TestReread(unittest.TestCase):
         self.assertEqual(data["4"]["commit"], "c" * 40)  # a log that states no commit keeps the known one
         self.assertEqual({r.get("parser") for r in data.values()}, {ledger.PARSER_VERSION})
 
+    def test_a_job_level_record_read_again_unchanged_is_not_marked(self):
+        import ledger
+        rec = {**job(7, []), "runner": "r1", "repo": "sgl-project/sglang",
+               "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "Process completed with exit code 1.", "infra": None}}
+        with tempfile.TemporaryDirectory() as d:
+            st = self.store(d, [rec])
+            with self.logs({7: (200, "waiting\n##[error]Process completed with exit code 1.")}):
+                ledger.reread("t", st, self.NOW)
+            self.assertNotIn("reread_at", st.get("jobs/2026-12-14.json")[0]["7"])
+
     def test_how_a_job_ended_survives_a_re_read(self):
         import ledger
         rec = {**job(5, [("test/registered/a/test_a.py", "test_x", "")]), "runner": "r1", "repo": "sgl-project/sglang",
@@ -310,6 +320,47 @@ class TestRereadKeepsWhatItHad(TestReread):
                 held = ledger._put_merged(st, "jobs/2026-12-14.json", [{"2": {"job_id": 2}}, "old"], "m")
             self.assertEqual(set(held[0]), {"1", "2"})
             self.assertEqual(put.call_count, 2)
+
+class TestJobLevelCauses(unittest.TestCase):
+    def test_a_specific_last_exception_tells_two_causes_of_one_failed_step_apart(self):
+        import ledger
+        base = {**job(1, []), "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "", "infra": None}}
+        crash = {**base, "job_id": 2, "error": {**base["error"], "exception": "NameError: name 'register_kernel' is not defined"}}
+        generic = {**base, "job_id": 3, "error": {**base["error"], "exception": "Exception: Server process exited with code -9."}}
+        (k1, _), = ledger.incident_keys(base)
+        (k2, f2), = ledger.incident_keys(crash)
+        (k3, _), = ledger.incident_keys(generic)
+        self.assertNotEqual(k1, k2)
+        self.assertEqual(k1, k3)  # a generic one keeps the key it had
+        self.assertIn("register_kernel", f2["error"])
+        self.assertEqual(ledger.job_signature("torch.OutOfMemoryError: HIP out of memory on GPU 1"),
+                         ledger.job_signature("torch.OutOfMemoryError: HIP out of memory on GPU 2"))
+
+    def test_a_new_cause_split_off_by_its_exception_gets_a_new_id_and_the_old_part_keeps_it(self):
+        import ledger
+        old = {**job(1, [], when="2026-12-03T05:00:00Z"), "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": ""}}
+        new = {**job(2, [], when="2026-12-16T13:00:00Z"), "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": ""}}
+        before = ledger.group_problems(ledger.build_incidents([old, new]))
+        (pid,) = before
+        before[pid]["group"] = "R728"
+        new["error"]["exception"] = "NameError: name 'register_kernel' is not defined"  # read again with parser 2
+        after = ledger.group_problems(ledger.build_incidents([old, new]), before)
+        self.assertEqual(len(after), 2)
+        kept = after[pid]
+        (split,) = [p for q, p in after.items() if q != pid]
+        self.assertEqual((kept["group"], kept["first_seen"]), ("R728", old["completed_at"]))
+        self.assertIsNone(split["group"])
+        self.assertEqual(split["was_in"], ["R728"])  # never takes R728 back from the report
+        # The part with most jobs keeps the ID: the cause it was given for.
+        many = [{**new, "job_id": 10 + i} for i in range(3)]
+        for r in many:
+            r["error"] = {**new["error"]}
+        before = ledger.group_problems(ledger.build_incidents([{**old, "error": {**old["error"]}}] +
+                                                              [{**r, "error": {k: v for k, v in r["error"].items() if k != "exception"}} for r in many]))
+        (pid,) = before
+        before[pid]["group"] = "R728"
+        after = ledger.group_problems(ledger.build_incidents([old] + many), before)
+        self.assertEqual(sorted(after[pid]["jobs"]), [10, 11, 12])
 
 
 class TestRunsAndFixes(unittest.TestCase):

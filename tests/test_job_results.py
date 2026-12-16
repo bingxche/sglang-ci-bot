@@ -492,6 +492,18 @@ class TestExcerptIsTheTestsOwn(unittest.TestCase):
         self.assertIn("3 != 4", ex)
         self.assertNotIn("ConnectionError", ex)  # another test's traceback in the same file
 
+    def test_how_a_job_ended(self):
+        from job_results import job_exception
+        raw = log("Traceback (most recent call last):", "ConnectionError: handled", *["ok"] * 400,
+                  "Traceback (most recent call last):", '  File "/sglang-checkout/python/sglang/kernels/ops/__init__.py", line 9',
+                  "NameError: name 'register_kernel' is not defined",
+                  "Exit code 1 indicates test failure (not network issue), not retrying", "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception(raw), "NameError: name 'register_kernel' is not defined")
+        self.assertEqual(job_exception(log("waiting", "##[error]Process completed with exit code 1.")), "")
+        raw = log("ConnectionError: setup could not reach the cache", "##[error]Cache step failed (allowed to fail)",
+                  "running tests", "NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception(raw), "NameError: name 'register_kernel' is not defined")  # not an earlier step's
+
     def test_a_crash_after_a_recovered_traceback(self):
         raw = log("Begin (0/1):", "python3 /sglang-checkout/test/registered/a/test_a.py",
                   "Traceback (most recent call last):", "ConnectionError: retrying", *["ok"] * 50,
