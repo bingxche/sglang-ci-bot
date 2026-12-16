@@ -19,7 +19,7 @@ Check what the analyses claim before you repeat it: the ledger's facts win over 
 
 ### What to write
 
-For each problem worth a note (every new and back-again problem; others when today changes what is known), and for the day:
+For each problem `problems.md` marks **write a note** (it changed since the last notes; new and back-again problems come first, and a busy day spreads them over several runs), and for the day. A problem marked **keep its note** keeps its earlier note: write one for it only to correct a note that is wrong.
 
 - **title**: the problem in a few plain words.
 - **status**: what today's runs add beyond the counts code shows (e.g. "passed on a re-run", "all 8 ranks assert at `rows=12`"). Leave it out when it would repeat the facts.

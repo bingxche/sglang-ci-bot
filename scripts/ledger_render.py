@@ -730,6 +730,9 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
 SHADOW_TITLE = "[CI Ledger] Daily Report (shadow) - {date}"
 SHADOW_LABEL = "ci-ledger"
 NOTES_TIMEOUT_SECS = 2400  # longer than the summary agent: it reads the ledger's problems too
+# The problems the agent writes notes for in one run: those changed since its last notes, new and
+# back-again ones first; the rest wait for the next tick (a busy day once took it past its timeout).
+NOTES_PROBLEMS_PER_RUN = 15
 
 
 def load_runs(store, now: datetime, days: int = 14) -> dict:
@@ -750,10 +753,11 @@ def load_all(store, now: datetime) -> tuple[dict, dict, dict, dict, str | None]:
     return state, jobs, load_runs(store, now), notes or {}, notes_version
 
 
-def problems_context(vs: list[dict], notes: dict, runs: dict) -> tuple[str, set[str]]:
+def problems_context(vs: list[dict], notes: dict, runs: dict, asked: set[str] | None = None) -> tuple[str, set[str]]:
     """``problems.md``: each problem of today as the agent reads it, one line per row of its
-    table; a quiet problem in one line (its ID and files, for a regroup). Returns the text and the
-    IDs it shows: the only ones the agent's notes may name."""
+    table; a quiet problem in one line (its ID and files, for a regroup). The problems in *asked*
+    (all when None) are marked for a note; the others keep theirs. Returns the text and the IDs it
+    shows: the only ones the agent's notes may name."""
     out, quiet, shown = [], [], set()
     for v in vs:
         note = notes.get(v["id"]) or {}
@@ -764,7 +768,9 @@ def problems_context(vs: list[dict], notes: dict, runs: dict) -> tuple[str, set[
                 shown.add(v["id"])
             continue
         shown.add(v["id"])
-        out.append(f"## {v['id']} ({v['kind']}{', PR tests of ' + ', '.join(f'#{n}' for n in v['prs']) if v['prs'] else ''})")
+        mark = "write a note: changed since the last notes" if asked is None or v["id"] in asked \
+            else "keep its note unless it is wrong"
+        out.append(f"## {v['id']} ({v['kind']}{', PR tests of ' + ', '.join(f'#{n}' for n in v['prs']) if v['prs'] else ''}; {mark})")
         out.append(f"- first seen {v['first_seen']}, last seen {v['last_seen']}"
                    + (f", previously seen {v['last_before']}" if v["kind"] == "back" and v["last_before"] else ""))
         out.append(f"- workflows: {', '.join(v['workflows'])}")
@@ -868,8 +874,18 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
         record["date"] = date
         state, jobs, runs, notes, _ = load_all(store, now)
         vs = views(state, jobs, now)
-        inputs = [date] + sorted(f"{v['id']}:{r['job_id']}" for v in vs if v["kind"] != "quiet" for r in v["today"])
-        if inputs == notes.get("inputs"):
+        today = [v for v in vs if v["kind"] != "quiet"]
+        prev = set(notes.get("inputs") or [])
+
+        def entries(v):
+            return {f"{v['id']}:{r['job_id']}" for r in v["today"]}
+        # Changed: a job the last notes did not cover (asked once, a problem the agent had nothing to say about is not asked again).
+        changed = [v for v in today if not entries(v) <= prev]
+        changed.sort(key=lambda v: (v["kind"] not in ("new", "back"), -len(entries(v))))
+        asked, deferred = changed[:NOTES_PROBLEMS_PER_RUN], {v["id"] for v in changed[NOTES_PROBLEMS_PER_RUN:]}
+        # What the notes will cover: a problem left for the next run stays out, so it is asked then.
+        inputs = [date] + sorted(e for v in today if v["id"] not in deferred for e in entries(v))
+        if not changed and date in prev:
             record["unchanged"] = True
         else:
             analyses = collect_workflow_analyses(token, bot_repo, issue) if issue else {}
@@ -878,7 +894,7 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
                 previous = get_issue(token, bot_repo, number).get("body", "") if number else ""
             else:
                 previous = extract_summary_from_body(get_issue(token, bot_repo, issue).get("body", "")) if issue else ""
-            text, shown_ids = problems_context(vs, notes.get("problems") or {}, runs)
+            text, shown_ids = problems_context(vs, notes.get("problems") or {}, runs, {v["id"] for v in asked})
             context = {"problems.md": text,
                        "per-workflow-analyses.md": build_workflows_block(analyses),
                        "workflow-status.md": status_context(runs, now)}
@@ -977,13 +993,14 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
 
 
 def publish_shadow(token: str, bot_repo: str, date: str, body: str) -> int:
-    """Write the summary as the body of the day's shadow issue (created on first use)."""
+    """Write the summary as the body of the day's shadow issue. The issue is created with a short
+    body first: GitHub refuses a new issue's long body (422), but takes it in an edit."""
     from utils import create_github_issue, update_issue_body
     number = _shadow_issue(token, bot_repo, date)
     if number is None:
-        number = create_github_issue(token, SHADOW_TITLE.format(date=date), body, labels=[SHADOW_LABEL], repo=bot_repo)["number"]
-    else:
-        update_issue_body(token, bot_repo, number, body)
+        number = create_github_issue(token, SHADOW_TITLE.format(date=date), "The summary from the CI ledger follows.",
+                                     labels=[SHADOW_LABEL], repo=bot_repo)["number"]
+    update_issue_body(token, bot_repo, number, body)
     return number
 
 

@@ -364,6 +364,30 @@ class TestSteps(unittest.TestCase):
             self.assertIsNone(st.get("notes.json")[0])
 
 
+class TestNotesBudget(unittest.TestCase):
+    def test_only_changed_problems_are_asked_and_the_rest_wait(self):
+        jobs = [job(i, [(f"test/registered/m/test_{i}.py", "test_x", f"KeyError: '{i}'")], run=i) for i in range(1, 5)]
+        with tempfile.TemporaryDirectory() as d:
+            st = ledger.LocalStore(d)
+            st.put("jobs/2026-12-16.json", {str(j["job_id"]): j for j in jobs}, None, "")
+            st.put("problems.json", ledger_state(jobs), None, "")
+            out = Path(d) / "out.json"
+            with mock.patch.object(lr, "NOTES_PROBLEMS_PER_RUN", 3), mock.patch.object(lr, "run_notes_agent", return_value={"day": {}}) as agent, \
+                    mock.patch.multiple(lr, report_day=mock.Mock(return_value=("2026-12-16", None)),
+                                        _shadow_issue=mock.Mock(return_value=None), pr_state_reader=mock.Mock(return_value=None)):
+                lr.notes_step("t", "b/r", st, NOW, out)
+                first = agent.call_args[0][0]["problems.md"]
+                self.assertEqual(first.count("write a note"), 3)
+                lr.publish_step("t", "b/r", st, NOW, out, "local", "")
+                lr.notes_step("t", "b/r", st, NOW, out)  # the one left over is asked now
+                second = agent.call_args[0][0]["problems.md"]
+                self.assertEqual(second.count("write a note"), 1)
+                lr.publish_step("t", "b/r", st, NOW, out, "local", "")
+                lr.notes_step("t", "b/r", st, NOW, out)
+                self.assertEqual(agent.call_count, 2)  # nothing changed since
+            self.assertTrue(json.loads(out.read_text())["unchanged"])
+
+
 class TestShadowIssue(unittest.TestCase):
     def test_the_days_shadow_issue_is_found_by_title(self):
         listed = mock.Mock(status_code=200, json=lambda: [{"number": 5, "title": "[CI Ledger] Daily Report (shadow) - 2026-12-16"}])
@@ -375,6 +399,9 @@ class TestShadowIssue(unittest.TestCase):
             listed.json = lambda: []
             create.return_value = {"number": 6}
             self.assertEqual(lr.publish_shadow("t", "b/r", "2026-12-16", "body"), 6)
+            # Created with a short body (GitHub refuses a long one there), then edited.
+            self.assertNotEqual(create.call_args[0][2], "body")
+            update.assert_called_with("t", "b/r", 6, "body")
 
 
 class TestAutofixReadsIt(unittest.TestCase):
