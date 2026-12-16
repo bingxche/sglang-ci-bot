@@ -2606,6 +2606,121 @@ class ShepherdTest(unittest.TestCase):
             self.assertEqual(calls[-1], ("update", "table"))
 
 
+class RerunTestTest(unittest.TestCase):
+    """Verification with sglang's rerun-test.yml: only the failing tests, in their suite's container."""
+
+    SUITE = "base-b-test-1-gpu-large-amd"
+    JOB = f"{SUITE} (rocm10, linux-mi300-1gpu-sglang, 2)"
+    TEST = ("test/registered/attention/unittests/gdn/test_aiter.py",
+            "TestAiterGDNVerifyBackendPolicy.test_replayssm_spec_rejects_aiter_verify")
+    YAML = {"pr-test-amd.yml": f"""
+  {SUITE}:
+    steps:
+      - run: bash scripts/ci/amd/amd_ci_exec.sh -w "/sglang-checkout/test" python3 run_suite.py --hw amd --suite {SUITE}
+""", "rerun-test.yml": """
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        options:
+          - cuda
+          - amd
+      suite:
+        type: string
+      runs_on:
+        type: string
+      pr_head_sha:
+        type: string
+"""}
+    SHA = "3c5c09a2e70adc29601f4888b0fe2e4c10f47200"
+
+    def job(self, name=None):
+        return {"workflow": "pr-test-amd.yml", "job_name": name or self.JOB, "job_id": 7,
+                "run_url": "https://github.com/sgl-project/sglang/actions/runs/42", "tests": [list(self.TEST)],
+                "labels": ["linux-mi300-1gpu-sglang"]}
+
+    def recipe(self, jobs=None, tests=None):
+        return af_ci.rerun_recipe(jobs or [self.job()], tests or [self.TEST], self.YAML.get)
+
+    def test_the_recipe_names_the_tests_the_suite_and_the_runner(self):
+        r = self.recipe()
+        self.assertEqual(r["inputs"], {"mode": "amd", "suite": self.SUITE, "runs_on": "linux-mi300-1gpu-sglang",
+                                       "test_command": "registered/attention/unittests/gdn/test_aiter.py "
+                                                       "TestAiterGDNVerifyBackendPolicy.test_replayssm_spec_rejects_aiter_verify"})
+        self.assertEqual((r["dispatch_ref"], r["ref_input"], r["gpu"]), ("main", "pr_head_sha", "mi300"))
+        # Two tests of a file share a line; a parametrized or bare function runs its whole file.
+        tests = [self.TEST, (self.TEST[0], "TestX::test_y"), ("test/registered/b/test_b.py", "test_case[fp8]")]
+        self.assertEqual(self.recipe(tests=tests)["inputs"]["test_command"],
+                         f"registered/attention/unittests/gdn/test_aiter.py {self.TEST[1]} TestX.test_y\n"
+                         "registered/b/test_b.py")
+
+    def test_no_recipe_where_rerun_test_cannot_run_the_tests(self):
+        for jobs, tests in (
+                # The multimodal-gen jobs run their own runner: rerun-test knows no such AMD suite.
+                ([self.job("multimodal-gen-test-1-gpu-amd (rocm10, linux-mi300-1gpu-sglang, 3)")], None),
+                ([self.job(self.JOB.replace("rocm10", "rocm720"))], None),
+                (None, [("python/sglang/multimodal_gen/test/unit/test_x.py", "TestX.test_y")]),
+                ([self.job(), self.job(self.JOB.replace(", 2)", ", 3)").replace("mi300-1gpu", "mi300-2gpu"))], None)):
+            self.assertIsNone(self.recipe(jobs, tests), (jobs, tests))
+        self.assertIsNone(af_ci.rerun_recipe([self.job()], [self.TEST], {**self.YAML, "rerun-test.yml": ""}.get))
+
+    def test_plans_prefer_crusoe_then_rerun_test_then_the_job(self):
+        recipe = af_ci.Recipe("pr-test-amd.yml", ("g",), self.SUITE, "target_stage", ())
+        plan = af_select.plan_recipes([(recipe, self.job())], self.YAML.get, [self.TEST])
+        self.assertEqual((plan["recipe"]["workflow"], plan["fallback_recipe"]["workflow"]),
+                         ("rerun-test.yml", "pr-test-amd.yml"))
+        self.assertNotIn("fallback_recipe", af_select.plan_recipes([(recipe, self.job())], self.YAML.get, []))
+
+    def log(self, sha: str, result: str) -> str:
+        return "\n".join([
+            "##[group]Checking out the ref", f"[command]/usr/bin/git checkout --progress --force {sha}",
+            f"HEAD is now at {sha[:7]} the fix", "##[group]Checking out the ref",
+            "[command]/usr/bin/git checkout --progress --force bb4c995827a0fdc7afe3ccd646d2c98aa106ccd7",
+            "HEAD is now at bb4c995 main", f"Begin (1/1): python3 {self.TEST[0][5:]} {self.TEST[1]}",
+            f"[CI Test Method] {self.TEST[1]}", "----", "Ran 1 test in 0.618s", result, "End (1/1): elapsed=33s"])
+
+    def verify(self, log: str, sha: str = SHA):
+        run = {"id": 9, "html_url": "u", "path": ".github/workflows/rerun-test.yml", "head_sha": "main-sha",
+               "status": "completed"}
+        jobs = [{"id": 10, "name": "rerun-test-amd (partition 1)", "status": "completed", "conclusion": "success",
+                 "labels": ["linux-mi300-1gpu-sglang"], "html_url": "j"},
+                {"id": 11, "name": "rerun-test-cuda (partition ${{ matrix.partition }})", "status": "completed",
+                 "conclusion": "skipped", "labels": [], "html_url": "k"}]
+        plan = {"recipe": self.recipe(), "tests": [list(self.TEST)], "jobs": [self.job()]}
+        failing = self.log("1ad788da8052610f049ce6fa91a58f49ef2ead42", "FAILED (errors=1)")
+        return autofix.verify_run(plan, {"head_sha": sha, "fix": {"fix_kind": "root-cause"}}, run, jobs,
+                                  {7: failing, 10: log, 11: ""}.get)
+
+    def test_the_run_is_read_from_its_first_checkout_and_its_one_line_segments(self):
+        v = self.verify(self.log(self.SHA, "OK"))
+        self.assertEqual((v["ok"], v["results"][0]["status"]), (True, "passed"))
+        self.assertFalse(self.verify(self.log(self.SHA, "FAILED (errors=1)"))["ok"])
+        # The trusted CI files are checked out from main after the commit: that one is not the tested one.
+        v = self.verify(self.log("bb4c995827a0fdc7afe3ccd646d2c98aa106ccd7", "OK"))
+        self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
+
+    def test_the_run_is_found_by_the_commit_in_its_name(self):
+        now = datetime(2026, 12, 16, 17, 18, tzinfo=timezone.utc)
+        runs = [{"id": 1, "created_at": "2026-12-16T17:18:01Z", "actor": {"login": "bingxche"},
+                 "display_title": "[rerun-test] x 1ad788da8052610f049ce6fa91a58f49ef2ead42"},
+                {"id": 2, "created_at": "2026-12-16T17:18:02Z", "actor": {"login": "bingxche"},
+                 "display_title": f"[rerun-test] x {self.SHA}"}]
+        gh = mock.Mock()
+        gh.branch_runs.return_value = runs
+        self.assertEqual(af_github.find_dispatched_run(gh, self.recipe(), "b", self.SHA, now)["id"], 2)
+        self.assertEqual(gh.branch_runs.call_args.args[2], "bingxche")  # others dispatch it on main too
+
+    def test_rerun_test_is_dispatched_without_waiting_for_a_busy_group(self):
+        plan = {"recipe": self.recipe(), "fallback_recipe": {"workflow": "pr-test-amd.yml"}}
+        gh = mock.Mock()
+        gh.dispatch_busy.return_value = True
+        with mock.patch.object(autofix, "dispatch") as dispatch, mock.patch.object(autofix, "clean_checkout"), \
+                mock.patch.object(autofix, "git"), mock.patch.object(autofix, "push_branch", return_value=self.SHA):
+            autofix.push_and_dispatch(plan, {"branch": "bingxche/autofix-r1-x", "base_sha": "b", "message": "m"},
+                                      b"diff", gh)
+        self.assertEqual(dispatch.call_args.args[0]["workflow"], "rerun-test.yml")
+
+
 class PushGuardTest(unittest.TestCase):
     def test_push_refuses_a_token_of_another_account(self):
         gh = mock.Mock(write_token="t")

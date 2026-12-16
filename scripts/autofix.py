@@ -68,6 +68,7 @@ from autofix_config import (  # noqa: E402
     MAX_ATTEMPTS,
     MAX_UNAVAILABLE,
     MODES,
+    RERUN_WORKFLOW,
     SPUR_TIMEOUT_HOURS,
     max_per_hour_from_env,
     mode_from_env,
@@ -186,14 +187,16 @@ def push_and_dispatch(plan: dict, rec: dict, patch: bytes, gh: GitHub) -> None:
             timeout=120, env=env)
         rec["head_sha"] = push_branch(repo, rec["branch"], rec["message"], gh, env=env)
     if plan.get("fallback_recipe"):
+        first = plan["recipe"]["workflow"]
         try:
-            # A run in Crusoe's dispatch group (someone's, or ours from this tick) would be cancelled by ours.
-            if not gh.dispatch_busy(plan["recipe"]["workflow"]):
+            # A run in Crusoe's dispatch group (someone's, or ours from this tick) would be cancelled by
+            # ours; rerun-test's runs share no group.
+            if first == RERUN_WORKFLOW or not gh.dispatch_busy(first):
                 dispatch(plan["recipe"], rec, gh)
                 return
             why = "Crusoe is busy"
-        except Exception as exc:  # e.g. Spur's inputs changed on main: ARC can still run it
-            why = f"the Crusoe dispatch failed ({exc})"[:200]
+        except Exception as exc:  # e.g. the workflow's inputs changed on main: ARC can still run it
+            why = f"the {first} dispatch failed ({exc})"[:200]
         log.info("%s: %s; dispatching on ARC", rec["branch"], why)
         plan["recipe"] = plan.pop("fallback_recipe")
         plan["arc_because"] = why

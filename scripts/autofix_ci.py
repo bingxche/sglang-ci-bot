@@ -15,6 +15,7 @@ from autofix_config import (
     NOT_FIXED,
     PR_TEST_EXTRA_WORKFLOW,
     PR_TEST_WORKFLOW,
+    RERUN_WORKFLOW,
     SPUR_GPU,
     SPUR_WORKFLOW,
 )
@@ -208,6 +209,35 @@ def crusoe_recipe_for(workflow: str, job_name: str, workflow_yaml) -> Recipe | N
                   verify_family=job_family(f"{j.base}-spur"))
 
 
+def rerun_recipe(jobs: list[dict], tests: list, workflow_yaml) -> dict | None:
+    """sglang's rerun-test.yml for *tests*, when it can run them where *jobs* failed: PR Test jobs of
+    one registered AMD suite (a job that runs ``run_suite.py --hw amd --suite <job>``, which is what
+    rerun-test's ``amd_suites.py`` reads), on one runner of a fixed ROCm version, with every test a
+    file under ``test/``. The multimodal-gen jobs run their own runner and are not such a suite.
+    Each line of ``test_command`` is a file and the unittest selectors of its tests (the whole file
+    when a test is a bare or parametrized function)."""
+    names = {parse_job_name(j["job_name"]) for j in jobs}
+    if len(names) != 1 or any(j["workflow"] != PR_TEST_WORKFLOW for j in jobs) or not tests:
+        return None
+    j = next(iter(names))
+    suites = (workflow_yaml(PR_TEST_WORKFLOW) or "") + (workflow_yaml(PR_TEST_EXTRA_WORKFLOW) or "")
+    rerun = workflow_yaml(RERUN_WORKFLOW) or ""
+    if (j.rocm not in FIX_ROCM or not j.runner or not re.search(rf"run_suite\.py --hw amd --suite {re.escape(j.base)}\b", suites)
+            or not all(re.search(rf"^\s+{name}:\s*$", rerun, re.M) for name in ("pr_head_sha", "suite", "runs_on"))
+            or not re.search(r"^\s+- amd\s*$", rerun, re.M) or not all(f.startswith("test/") for f, _ in tests)):
+        return None
+    lines: dict[str, list[str]] = {}
+    for f, fn in tests:
+        selector = fn.replace("::", ".")
+        whole = "[" in fn or "." not in selector
+        lines.setdefault(f.removeprefix("test/"), []).append("" if whole else selector)
+    command = "\n".join(f if "" in sel else " ".join([f, *dict.fromkeys(sel)]) for f, sel in lines.items())
+    return {"workflow": RERUN_WORKFLOW, "inputs": {"mode": "amd", "suite": j.base, "runs_on": j.runner,
+                                                   "test_command": command},
+            "families": ["rerun-test-amd"], "dispatch_ref": "main", "ref_input": "pr_head_sha",
+            "gpu": _runner_gpu(j.runner)[0]}
+
+
 def dispatch_inputs(recipes: list[Recipe]) -> dict:
     """The inputs of one dispatch covering *recipes* (all of one group)."""
     inputs = dict(recipes[0].inputs)
@@ -267,7 +297,9 @@ def is_perf(job_names: list[str], errors: list[str]) -> bool:
 
 
 _TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d:.]+Z ?")
-_BEGIN_RE = re.compile(r"^Begin \(\d+/\d+\):\s*$")
+# run_suite logs `Begin (8/90):` with the file on a later line; sglang's rerun-test.yml logs
+# `Begin (1/1): python3 <file> [selector]` on one line.
+_BEGIN_RE = re.compile(r"^Begin \(\d+/\d+\):\s*(?:python3 (\S+\.py)\b.*)?$")
 _FILE_LINE_RE = re.compile(r"^python3 (\S+\.py)\b")
 _SUMMARY_RE = re.compile(r"^Test Summary: ")
 _RETRY_RE = re.compile(r"^\[CI Retry\] Attempt \d+/\d+ for (\S+)|^✓ PASSED on retry \(attempt \d+\): (\S+)")
@@ -353,8 +385,9 @@ def file_segments(lines: list[str]) -> list[Segment]:
     segments: list[Segment] = []
     current: Segment | None = None
     for i, line in enumerate(lines):
-        if _BEGIN_RE.match(line.strip()):
-            path = next((m.group(1) for m in (_FILE_LINE_RE.match(n.strip()) for n in lines[i + 1:i + 3]) if m), None)
+        if begin := _BEGIN_RE.match(line.strip()):
+            path = begin.group(1) or next((m.group(1) for m in (_FILE_LINE_RE.match(n.strip())
+                                                                  for n in lines[i + 1:i + 3]) if m), None)
             current = Segment(path)
             segments.append(current)
             continue
@@ -727,9 +760,11 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
         out.update(done=True, inconclusive=True, reasons=["the run did not test the pushed commit"])
         return out
     families = set(recipe["families"])
-    mine = [j for j in jobs if job_family(j["name"]) in families]
+    # rerun-test.yml's jobs are `rerun-test-amd (partition N)`: one family, however the tests were split.
+    family = (lambda name: name.split(" (")[0]) if recipe["workflow"] == RERUN_WORKFLOW else job_family
+    mine = [j for j in jobs if family(j["name"]) in families]
     # A family with no job yet may be a later stage still waiting on `needs`: only a finished run says it is absent.
-    all_listed = families <= {job_family(j["name"]) for j in mine}
+    all_listed = families <= {family(j["name"]) for j in mine}
     if any(j.get("status") != "completed" for j in mine) or (not all_listed and run.get("status") != "completed"):
         return out
     before: dict[tuple, str] = {}
@@ -749,8 +784,12 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
     if recipe.get("ref_input"):
         # actions/checkout's checkout is the pushed commit: an earlier line resets a reused workspace to
         # the last job's commit, later ones check out dependencies (aiter, mori) the install script pins.
-        heads = [re.search(r"^HEAD is now at (\S+)", "\n".join(clean_log(job_log(j["id"]))).split(
-            "Checking out the ref")[-1], re.M) for j in mine]
+        # rerun-test.yml checks the commit out first, then its own CI files from main.
+        def checkout(log: str) -> str:
+            parts = log.split("Checking out the ref")
+            return parts[1] if recipe["workflow"] == RERUN_WORKFLOW and len(parts) > 1 else parts[-1]
+        heads = [re.search(r"^HEAD is now at (\S+)", checkout("\n".join(clean_log(job_log(j["id"])))), re.M)
+                 for j in mine]
         if not mine or any(not h or len(h.group(1)) < 7 or not rec["head_sha"].startswith(h.group(1)) for h in heads):
             out.update(inconclusive=True, reasons=["the run did not test the pushed commit"])
             return out
@@ -764,7 +803,7 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
                 and all(any(_same_gpu(x, y) for x in got) for y in want))
 
     for fam in families:
-        got = [j for j in mine if job_family(j["name"]) == fam]
+        got = [j for j in mine if family(j["name"]) == fam]
         if not got:
             out["reasons"].append(f"the run has no `{fam.split('|')[0]}` job")
         elif gpu:

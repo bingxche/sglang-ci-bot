@@ -74,6 +74,10 @@ DISAGG_WORKFLOW = "nightly-amd-mi355x-disagg.yml"
 # Crusoe's Spur workflow: re-runs a suite on Crusoe's MI355X nodes, from `main` with a `ref`
 # input, without the ARC queue. Only MI35x failures use it, for the suites it offers.
 SPUR_WORKFLOW = "test-amd-mi35x-spur.yml"
+# sglang's rerun-test.yml: runs only the named test files and selectors of a registered AMD suite, in that
+# suite's container, on main with the autofix commit in `pr_head_sha` (no Docker Hub secret then). A
+# 2026-12-16 trial: R671's test went red on its base and green on the fix, 3 minutes each, on an MI300.
+RERUN_WORKFLOW = "rerun-test.yml"
 SPUR_GPU = "mi35x"
 # Workflows whose scheduled failures the bot fixes. sgl-amd-mono's nightly tests mono `main`
 # on the newest SGLang image; its fixes are branches and PRs on sgl-amd-mono.
