@@ -213,7 +213,7 @@ def load_ledger_problems(token: str, bot_repo: str, job_info: dict[int, dict], n
     import ledger_render
     now = now or datetime.now(timezone.utc)
     state, jobs, _, notes, _ = ledger_render.load_all(store or ledger.GitHubStore(token, bot_repo), now)
-    pnotes = notes.get("problems") or {}
+    pnotes, covered = notes.get("problems") or {}, set(notes.get("inputs") or [])
     pr_state = ledger_render.pr_state_reader(token)
     problems = []
     for v in ledger_render.views(state, jobs, now):
@@ -235,7 +235,8 @@ def load_ledger_problems(token: str, bot_repo: str, job_info: dict[int, dict], n
         fix, _ = ledger_render._fix(v, note, pr_state)
         repo = problem_repo(mine)
         problems.append(Problem(
-            v["id"], note.get("title") or ledger_render._title(v, {}), mine, note.get("suspect"),
+            v["id"], note.get("title") or ledger_render._title(v, {}), mine,
+            note.get("suspect") if ledger_render.judged(v, covered) else None,  # as the summary holds it back
             fix_pr=fix["number"] if fix and fix["repo"] == repo else None, report_fix=bool(fix),
             fix_elsewhere=bool(fix) and fix["repo"] != repo, tests=list(dict.fromkeys(tests))))
     return problems
