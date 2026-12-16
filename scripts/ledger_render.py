@@ -124,14 +124,17 @@ def views(state: dict, jobs: dict, now: datetime, runs: dict | None = None) -> l
 
 def _ran_between(runs: dict, today: list[dict], failing: set, after: str, before: str) -> bool:
     """Whether a run like today's failing ones (their workflow, PR or main, ROCm version), not one
-    of the *failing* runs, completed without being cancelled and was created between two runs:
-    the weekly ROCm 7.2 legs of a daily workflow are not passed by its daily ROCm 10 runs."""
+    of the *failing* runs, completed without being cancelled, was created between two runs and
+    passed one of today's failing jobs: the weekly ROCm 7.2 legs of a daily workflow are not
+    passed by its daily ROCm 10 runs, nor a benchmark point by a run that skipped it. A run
+    recorded before the ledger kept the jobs that passed counts when it completed."""
     from ledger import job_pr
-    like = {(r["workflow"], job_pr(r), parse_job_name(r.get("name", "")).rocm) for r in today}
+    like = {(r["workflow"], job_pr(r), parse_job_name(r.get("name", "")).rocm, r.get("name", "")) for r in today}
     return any(rid not in failing and r.get("status") == "completed" and r.get("conclusion") not in ("cancelled", "skipped")
                and after < (r.get("created_at") or "") < before
                and any(r.get("workflow") == wf and (r.get("pr") or 0) == pr and (not rocm or not r.get("rocm") or rocm in r["rocm"])
-                       for wf, pr, rocm in like)
+                       and ("passed" not in r or name in r["passed"])
+                       for wf, pr, rocm, name in like)
                for rid, r in runs.items())
 
 

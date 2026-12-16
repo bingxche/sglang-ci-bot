@@ -59,8 +59,10 @@ _GENERIC_ERROR_RE = re.compile(
     r"|(?:\w+\.)*(?:KeyboardInterrupt|SystemExit|TimeoutError|CancelledError)(?::.*)?"
     r"|step '.*' timed out.*|the job (?:timed out|was cancelled).*|the process was killed.*"
     r"|(?:subprocess\.)?CalledProcessError: Command .*|Fatal Python error: .*"
-    # A server that did not come up: the cause is in its log, not in this line.
-    r"|Exception: retry\(\) exceed maximum number of retries\.?|Exception: Server process exited with code -?\d+\.?.*|)$")
+    # A server that did not come up, or was killed: the cause is in its log, not in this line. One
+    # that exited with an error code raised at start, which tells PD tests' broken router apart.
+    r"|Exception: retry\(\) exceed maximum number of retries\.?|Exception: Server process exited with code -?\d+\.?.*"
+    r"|\w*Error: Server process exited with code -\d+.*|\w*Error: Scheduler worker exited\b.*|)$")
 # Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
 # job of its run did): no failure of their own then. One that is the only failed job of its run
 # failed for itself (the PR test's CODEOWNERS rule) and is an incident.
@@ -502,7 +504,7 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
 def run_summary(workflow: str, run: dict, jobs: list[dict]) -> dict:
     """A run as the daily report's workflow table shows it: its state, and its jobs' outcomes on
     their latest attempt (gate jobs and ``NOT_FAILURES`` left out), with the ROCm versions its job
-    names give."""
+    names give and the names of the jobs that passed (what a failure "passed in between" needs)."""
     latest: dict[str, dict] = {}
     for j in jobs:
         if is_gate_job(j) or j.get("name") in NOT_FAILURES.get(workflow, ()):
@@ -524,6 +526,7 @@ def run_summary(workflow: str, run: dict, jobs: list[dict]) -> dict:
         "title": run.get("display_title", ""), "attempt": run.get("run_attempt", 1), "url": run.get("html_url"),
         "head_sha": run.get("head_sha"), "pr": run_pr(run, workflow), "jobs": counts,
         "rocm": sorted({r for j in latest.values() if (r := parse_job_name(j.get("name", "")).rocm)}),
+        "passed": sorted(n for n, j in latest.items() if j.get("status") == "completed" and j.get("conclusion") == "success"),
     }
 
 

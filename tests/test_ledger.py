@@ -115,6 +115,16 @@ class TestProblems(unittest.TestCase):
         self.assertEqual(signature("Fatal Python error: Segmentation fault"), "")
         self.assertEqual(signature("Exception: retry() exceed maximum number of retries."), "")
         self.assertEqual(signature("Exception: Server process exited with code -9. Check server logs for errors."), "")
+        self.assertEqual(signature("RuntimeError: Server process exited with code -9"), "")
+        self.assertNotEqual(signature("RuntimeError: Server process exited with code 1"), "")  # raised at start
+        self.assertEqual(signature("RuntimeError: Scheduler worker exited (pid=26764); restart the server. "
+                                   "Possible SIGKILL from a host/cgroup OOM: check dmesg"), "")
+
+    def test_two_servers_that_died_are_not_one_problem(self):
+        died = "RuntimeError: Scheduler worker exited (pid=31773); restart the server. Possible SIGKILL from a host/cgroup OOM"
+        incs = build_incidents([job(1, [("test/server/test_server_2_gpu.py", "test_gen[wan2_1_i2v]", died)]),
+                                job(2, [("test/server/test_server_1_gpu.py", "test_gen[wan2_2_animate]", died)])])
+        self.assertEqual(len(group_problems(incs)), 2)
 
     def test_a_job_with_no_test_is_a_job_level_incident(self):
         rec = job(5, error={"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None})
@@ -608,6 +618,7 @@ class TestReviewCases(unittest.TestCase):
         s = run_summary("sgl-project/sgl-amd-mono/pr-test-amd.yml", run, jobs)
         self.assertEqual((s["jobs"]["passed"], s["jobs"]["failed"], s["jobs"]["running"], s["pr"]), (1, 0, 1, 266))
         self.assertEqual(s["rocm"], ["rocm10", "rocm720"])
+        self.assertEqual(s["passed"], ["a (rocm10)"])  # passed on its re-run; b still runs
 
     def test_the_reports_next_free_id(self):
         body = ("<!-- daily-cross-workflow-summary:start -->\n<!-- daily-cross-workflow-summary -->\n# x\n"

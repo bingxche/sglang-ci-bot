@@ -120,6 +120,11 @@ class TestViews(unittest.TestCase):
             (v,) = lr.views(ledger_state(jobs), by_id, NOW, {1: {**base, "created_at": "2026-12-12T20:00:00Z"}, 9: other})
             self.assertEqual(v["kind"], "continuing", other)
         (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"]}})
+        self.assertEqual(v["kind"], "back")  # recorded before the ledger kept the jobs that passed
+        # A run that skipped the failing job (a benchmark point not run that day) did not pass it.
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "passed": ["other (rocm720)"]}})
+        self.assertEqual(v["kind"], "continuing")
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "passed": [name]}})
         self.assertEqual(v["kind"], "back")
         # A PR test's problem: back when a run of that PR passed in between.
         pr_jobs = [{**j, "pr": 266} for j in jobs]
