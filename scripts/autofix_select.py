@@ -218,11 +218,11 @@ def load_ledger_problems(token: str, bot_repo: str, now: datetime | None = None,
     import ledger
     import ledger_render
     now = now or datetime.now(timezone.utc)
-    state, jobs, _, notes, _ = ledger_render.load_all(store or ledger.GitHubStore(token, bot_repo), now)
+    state, jobs, runs, notes, _ = ledger_render.load_all(store or ledger.GitHubStore(token, bot_repo), now)
     pnotes = notes.get("problems") or {}
     pr_state = ledger_render.pr_state_reader(token)
     problems = []
-    for v in ledger_render.views(state, jobs, now):
+    for v in ledger_render.views(state, jobs, now, runs):
         if v["kind"] == "quiet":
             continue
         mine, tests = [], []

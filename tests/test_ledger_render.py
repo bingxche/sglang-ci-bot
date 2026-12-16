@@ -78,6 +78,54 @@ class TestViews(unittest.TestCase):
         (v,) = lr.views(ledger_state(jobs), {j["job_id"]: j for j in jobs}, NOW)
         self.assertEqual(v["kind"], "continuing")
 
+    def test_back_again_needs_a_run_in_between_that_did_not_fail_it(self):
+        # The weekly Scout: failed Dec 12 and again Dec 16, no Scout run in between.
+        jobs = [job(1, [("test/registered/k/test_k.py", "test_q", "ValueError: slow")], when="2026-12-12T22:00:00Z",
+                    run=1, workflow="amd-aiter-scout.yml", run_at="2026-12-12T20:00:00Z"),
+                job(2, [("test/registered/k/test_k.py", "test_q", "ValueError: slow")], when="2026-12-16T03:00:00Z",
+                    run=2, workflow="amd-aiter-scout.yml", run_at="2026-12-16T02:00:00Z")]
+        by_id = {j["job_id"]: j for j in jobs}
+        runs = {1: {"workflow": "amd-aiter-scout.yml", "created_at": "2026-12-12T20:00:00Z", "status": "completed"},
+                2: {"workflow": "amd-aiter-scout.yml", "created_at": "2026-12-16T02:00:00Z", "status": "completed"}}
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, runs)
+        self.assertEqual(v["kind"], "continuing")
+        runs[4] = {"workflow": "pr-test-amd.yml", "created_at": "2026-12-14T20:00:00Z", "status": "completed"}
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, runs)
+        self.assertEqual(v["kind"], "continuing")  # another workflow's run says nothing of the Scout's
+        runs[3] = {"workflow": "amd-aiter-scout.yml", "created_at": "2026-12-14T20:00:00Z", "status": "completed"}
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, runs)
+        self.assertEqual(v["kind"], "back")  # a run in between passed it
+        # Its earlier failures older than the jobs read: back only when a run of its workflow passed since.
+        state = ledger_state(jobs)
+        for p in state["problems"].values():
+            p["first_seen"] = "2026-11-25T00:00:00Z"
+        (v,) = lr.views(state, {2: jobs[1]}, NOW, {k: r for k, r in runs.items() if k not in (1, 3)})
+        self.assertEqual(v["kind"], "continuing")
+        (v,) = lr.views(state, {2: jobs[1]}, NOW, {k: r for k, r in runs.items() if k != 1})
+        self.assertEqual(v["kind"], "back")
+
+    def test_only_a_run_like_today_s_failing_one_counts_as_passed_in_between(self):
+        name = "stage-c-test-large-8-gpu-amd (rocm720, linux-mi300-gpu-8, 1)"
+        jobs = [job(1, [("test/registered/k/test_k.py", "test_q", "ValueError: slow")], when="2026-12-12T22:00:00Z", run=1,
+                    name=name, run_at="2026-12-12T20:00:00Z"),
+                job(2, [("test/registered/k/test_k.py", "test_q", "ValueError: slow")], when="2026-12-16T03:00:00Z", run=2,
+                    name=name, run_at="2026-12-16T02:00:00Z")]
+        by_id = {j["job_id"]: j for j in jobs}
+        base = {"workflow": "pr-test-amd.yml", "created_at": "2026-12-14T20:00:00Z", "status": "completed", "conclusion": "success"}
+        for other in ({**base, "rocm": ["rocm10"]},             # the daily ROCm 10 run, not this leg
+                      {**base, "status": "in_progress"},         # not finished
+                      {**base, "conclusion": "cancelled"},       # cancelled
+                      {**base, "pr": 266},                       # a PR's run
+                      {**base, "workflow": "nightly-test-amd.yml"}):
+            (v,) = lr.views(ledger_state(jobs), by_id, NOW, {1: {**base, "created_at": "2026-12-12T20:00:00Z"}, 9: other})
+            self.assertEqual(v["kind"], "continuing", other)
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"]}})
+        self.assertEqual(v["kind"], "back")
+        # A PR test's problem: back when a run of that PR passed in between.
+        pr_jobs = [{**j, "pr": 266} for j in jobs]
+        (v,) = lr.views(ledger_state(pr_jobs), {j["job_id"]: j for j in pr_jobs}, NOW, {9: {**base, "pr": 266}})
+        self.assertEqual(v["kind"], "back")
+
     def test_problems_sharing_an_id_show_as_one(self):
         state = ledger_state(JOBS)
         for p in state["problems"].values():

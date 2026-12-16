@@ -29,7 +29,7 @@ import requests
 
 from autofix_ci import classify_infra, parse_job_name
 from autofix_ci import same_file
-from job_results import PARSER_VERSION, parse_job_log, repo_path
+from job_results import PARSER_VERSION, job_exception, parse_job_log, repo_path
 from monitor_ci import MONITORED_WORKFLOWS, PER_PR_WORKFLOWS, workflow_branch_filter, workflow_event_filter
 from utils import (
     GH_TIMEOUT,
@@ -56,10 +56,11 @@ KEEP_DAYS = 45
 # An error that says nothing about the cause does not join two tests into one problem.
 _GENERIC_ERROR_RE = re.compile(
     r"^(?:AssertionError(?::\s*(?:assert (?:False|True|0|1)|None|))?|✗ .*|FAILED: .*|.*returned exit code \d+"
+    r"|(?:\w+\.)*(?:KeyboardInterrupt|SystemExit|TimeoutError|CancelledError)(?::.*)?"
     r"|step '.*' timed out.*|the job (?:timed out|was cancelled).*|the process was killed.*"
     r"|(?:subprocess\.)?CalledProcessError: Command .*|Fatal Python error: .*"
     # A server that did not come up: the cause is in its log, not in this line.
-    r"|Exception: retry\(\) exceed maximum number of retries\.?|Exception: Server process exited with code -?\d+\..*|)$")
+    r"|Exception: retry\(\) exceed maximum number of retries\.?|Exception: Server process exited with code -?\d+\.?.*|)$")
 # Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
 # job of its run did): no failure of their own then. One that is the only failed job of its run
 # failed for itself (the PR test's CODEOWNERS rule) and is an incident.
@@ -311,7 +312,8 @@ def read_log(rec: dict, raw: str) -> None:
     rec.update({k: res[k] for k in ("commit", "image", "pr") if res[k]})
     if not res["failures"]:
         errors = [line.split("##[error]", 1)[1].strip() for line in raw.splitlines() if "##[error]" in line]
-        rec["error"] = {**rec["ended"], "excerpt": errors[-1][:300] if errors else "", "infra": classify_infra(errors[-5:])}
+        rec["error"] = {**rec["ended"], "excerpt": errors[-1][:300] if errors else "", "infra": classify_infra(errors[-5:]),
+                        **({"exception": e} if (e := job_exception(raw)) else {})}
 
 
 REREAD_DAYS = 15  # the days the summary shows
@@ -360,7 +362,7 @@ def reread(token: str, store, until: datetime, budget: float = REREAD_SECS) -> i
                 else:
                     new = {**rec, "ended": rec["ended"] if "ended" in rec else ended(rec, token, max(5, min(30, left)))}
                     read_log(new, resp.text)  # on a copy: a parse that fails keeps the record whole
-                    if (new["failures"], new.get("error")) != (rec.get("failures"), rec.get("error")):
+                    if [k for k, _ in incident_keys(new)] != [k for k, _ in incident_keys(rec)] or new["failures"] != rec.get("failures"):
                         new["reread_at"] = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
                     rec.clear()
                     rec.update(new)
@@ -566,9 +568,12 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         what = err.get("infra") or err.get("kind") or "failed"
         if err.get("kind") == "step-failed" and err.get("steps"):
             what = f"step {err['steps'][-1]}"
-        key = f"{job['repo']}::job:{job_base(job['name'])}::{what}{scope}"
+        # The job's last exception, when it says something, tells two causes of one failed step apart
+        # (an import crash is not the runner lost the week before).
+        sig = job_signature(err.get("exception") or "")
+        key = f"{job['repo']}::job:{job_base(job['name'])}::{what}" + (f"::{sig}" if sig else "") + scope
         out.append((key, {"file": "", "name": "", "context": "", "pr": pr,
-                          "error": err.get("excerpt", ""), "job_level": what}))
+                          "error": err.get("exception") or err.get("excerpt", ""), "job_level": what}))
     return out
 
 
@@ -675,11 +680,18 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # An old ID goes to the group that holds most of its incidents (the oldest ID when a group
     # holds several); a group left without one gets a new ID. So a split keeps every incident,
     # and a merge keeps the oldest ID and every old ID's links.
+    def was(k):  # its old problem: by its key, or (a job-level failure split by its exception) its unsigned key
+        return old.get(k) or old.get(unsigned(k))
+    split = {unsigned(k) for k in incidents if unsigned(k) != k}  # job-level failures told apart by their exception
     claims: dict[str, list] = {}
-    for gi, keys in enumerate(groups.values()):
-        for pid in {old[k] for k in keys if k in old}:
-            claims.setdefault(pid, []).append((sum(1 for k in keys if old.get(k) == pid), -gi, gi))
-    owner = {pid: max(c)[2] for pid, c in claims.items()}
+    for gi, keys in enumerate(groups.values()):  # in the order their jobs failed: the oldest part first
+        for pid in {was(k) for k in keys} - {None}:
+            # Most of its incidents, then of its jobs (a job-level failure split by its exception:
+            # the cause the ID was given for), then the oldest part.
+            mine = [k for k in keys if was(k) == pid]
+            jobs = sum(len(incidents[k]["jobs"]) for k in mine) if all(unsigned(k) in split for k in mine) else 0
+            claims.setdefault(pid, []).append((len(mine), jobs, -gi, gi))
+    owner = {pid: max(c)[-1] for pid, c in claims.items()}
     old_group_at = {}
     for p in previous.values():
         if p.get("group") and p.get("group_at"):
@@ -719,9 +731,29 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             "group_at": old_group_at.get(group) if group else None,
             # The display IDs its incidents had: a part split off one never takes it back from
             # the report, which still names the file under that ID.
-            "was_in": sorted({old_group[k] for k in keys if k in old_group} - {group}),
+            "was_in": sorted({old_group.get(k) or old_group.get(unsigned(k)) for k in keys} - {None, group}),
         }
     return problems
+
+
+def job_signature(error: str) -> str:
+    """``signature()`` of a job's last exception without what changes from run to run: the GPU or
+    rank it ran on, a temporary file's name."""
+    e = re.sub(r"\b(GPU|rank|device|cuda|hip)\s*:?\s*\d+", r"\1 _", error or "", flags=re.I)
+    return signature(re.sub(r"/tmp/\S+", "/tmp/_", e))
+
+
+def unsigned(key: str) -> str:
+    """A job-level incident key without its exception's signature: the key it had before the
+    ledger kept the exception (``PARSER_VERSION`` 2), which its old problem is found by."""
+    head, sep, rest = key.partition("::job:")
+    if not sep:
+        return key
+    parts = rest.split("::")
+    scope = ""
+    if parts and " #pr" in parts[-1]:
+        parts[-1], scope = parts[-1].split(" #pr", 1)[0], " #pr" + parts[-1].split(" #pr", 1)[1]
+    return f"{head}::job:{'::'.join(parts[:2])}{scope}"
 
 
 def canonical_key(key: str) -> str:

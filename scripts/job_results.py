@@ -396,7 +396,7 @@ def _read_mono(all_lines: list[str], result: JobResult) -> bool:
 
 # Raised whenever parse_job_log() reads a log differently: the ledger reads its records of older
 # parsers again (ledger.reread()), so a parser fix reaches the failures it would have read otherwise.
-PARSER_VERSION = 1
+PARSER_VERSION = 2  # 2: a job-level failure's last exception (job_exception())
 EXCERPT_LINES = 50
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _PY_SECTION_RE = re.compile(r"^(?:-+ Captured .* -+|=+ .* =+)$")
@@ -449,6 +449,25 @@ def failure_lines(raw_log: str, file: str = "", name: str = "", context: str = "
         return []
     first = max((i for i in range(max(0, last - 40), last) if _FILE_VERDICT_RE.match(scope[i].strip())), default=max(0, last - 41))
     return scope[first + 1:last + 1]
+
+
+_RAISED_RE = re.compile(r"^(?:E\s+)?((?:\w+\.)*\w*(?:Error|Exception|Exit|Interrupt|Failure|Timeout)(?::\s.*)?)$")
+
+
+def job_exception(raw_log: str) -> str:
+    """The last exception or crash line before the end of the step that failed the job (its last
+    ``Process completed with exit code`` error; an earlier step's error, one let to fail, is not
+    how it ended), "" when there is none: what tells one job-level failure's cause from another's."""
+    lines = [_ANSI_RE.sub("", line) for line in clean_log(raw_log)]
+    ends = [i for i, line in enumerate(lines) if line.strip().startswith("##[error]Process completed with exit code")]
+    end = ends[-1] if ends else max((i for i, line in enumerate(lines) if line.strip().startswith("##[error]")), default=len(lines) - 1)
+    for line in reversed(lines[max(0, end - 100):end + 1]):  # how it ended, not a retry long before
+        s = line.strip()
+        if m := _RAISED_RE.match(s):  # "NameError: …", not a sentence that starts with "Exit code 1 …"
+            return m.group(1)[:300]
+        if m := _CRASH_RE.match(s):
+            return m.group(1)[:300]
+    return ""
 
 
 def _join(block: list[str], max_lines: int = EXCERPT_LINES) -> str:

@@ -65,9 +65,12 @@ def _rid_number(rid: str) -> int:
 # Problems as the report shows them
 # ---------------------------------------------------------------------------
 
-def views(state: dict, jobs: dict, now: datetime) -> list[dict]:
+def views(state: dict, jobs: dict, now: datetime, runs: dict | None = None) -> list[dict]:
     """The report's problems: the ledger problems that share a display ID, with today's jobs
-    and the facts the summary shows. Problems with no job in QUIET_DAYS are left out."""
+    and the facts the summary shows. Problems with no job in QUIET_DAYS are left out. Back
+    again: today's first run came more than ``BACK_AFTER_HOURS`` after the last failing one, and
+    (with *runs*) a run of its workflow on main between them did not fail it: a weekly workflow's
+    failure that never passed in between continues."""
     window = now - timedelta(hours=WINDOW_HOURS)
     floor = state.get("day_floor") or {}
     groups: dict[str, list[dict]] = {}
@@ -92,10 +95,12 @@ def views(state: dict, jobs: dict, now: datetime) -> list[dict]:
             kind = "quiet"
         elif _t(first_seen) >= window and (not from_report or given_today):
             kind = "new"
-        elif before and _t(min(map(_run_at, today))) - _t(_run_at(before[-1])) > timedelta(hours=BACK_AFTER_HOURS):
+        elif before and _t(min(map(_run_at, today))) - _t(_run_at(before[-1])) > timedelta(hours=BACK_AFTER_HOURS) \
+                and (runs is None or _ran_between(runs, today, {r["run_id"] for r in recs}, _run_at(before[-1]), min(map(_run_at, today)))):
             kind = "back"
-        elif not before and _t(first_seen) < now - timedelta(days=JOBS_DAYS):
-            kind = "back"  # its earlier failures are older than the jobs read
+        elif not before and _t(first_seen) < now - timedelta(days=JOBS_DAYS) \
+                and (runs is None or _ran_between(runs, today, {r["run_id"] for r in recs}, "", min(map(_run_at, today)))):
+            kind = "back"  # its earlier failures are older than the jobs read, and it passed since
         else:
             kind = "continuing"
         prs = sorted({p.get("pr") for p in members if (p.get("pr") or 0) > 0})
@@ -115,6 +120,19 @@ def views(state: dict, jobs: dict, now: datetime) -> list[dict]:
     order = {"new": 0, "back": 1, "continuing": 2, "quiet": 3}
     out.sort(key=lambda v: (order[v["kind"]], -len({r["job_id"] for r in v["today"]}), v["first_seen"], v["id"]))
     return out
+
+
+def _ran_between(runs: dict, today: list[dict], failing: set, after: str, before: str) -> bool:
+    """Whether a run like today's failing ones (their workflow, PR or main, ROCm version), not one
+    of the *failing* runs, completed without being cancelled and was created between two runs:
+    the weekly ROCm 7.2 legs of a daily workflow are not passed by its daily ROCm 10 runs."""
+    from ledger import job_pr
+    like = {(r["workflow"], job_pr(r), parse_job_name(r.get("name", "")).rocm) for r in today}
+    return any(rid not in failing and r.get("status") == "completed" and r.get("conclusion") not in ("cancelled", "skipped")
+               and after < (r.get("created_at") or "") < before
+               and any(r.get("workflow") == wf and (r.get("pr") or 0) == pr and (not rocm or not r.get("rocm") or rocm in r["rocm"])
+                       for wf, pr, rocm in like)
+               for rid, r in runs.items())
 
 
 def rows(view: dict) -> list[dict]:
@@ -612,7 +630,7 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
     the drill-down goes first, then the quiet problems, then table rows, then whole sections
     become rows: every problem keeps its hidden ID and test files."""
     window = now - timedelta(hours=WINDOW_HOURS)
-    vs = views(state, jobs, now)
+    vs = views(state, jobs, now, runs)
     pnotes = notes.get("problems") or {}
     nday = notes.get("day") or {}
     today = [v for v in vs if v["kind"] != "quiet"]
@@ -746,7 +764,7 @@ def load_all(store, now: datetime) -> tuple[dict, dict, dict, dict, str | None]:
     state = {**(state or {"incidents": {}, "problems": {}}), "_version": version}
     jobs = {int(r["job_id"]): r for r in ledger.load_jobs(store, now, days=JOBS_DAYS)}
     notes, notes_version = store.get("notes.json")
-    return state, jobs, load_runs(store, now), notes or {}, notes_version
+    return state, jobs, load_runs(store, now, JOBS_DAYS), notes or {}, notes_version
 
 
 def problems_context(vs: list[dict], notes: dict, runs: dict, asked: set[str] | None = None) -> tuple[str, set[str]]:
@@ -1068,7 +1086,8 @@ def _shadow_issue(token: str, bot_repo: str, date: str) -> int | None:
     return next((i["number"] for i in resp.json() if i["title"] == title and "pull_request" not in i), None)
 
 
-def coverage(state: dict, jobs: dict, record: dict, written: set[str], now: datetime) -> tuple[list[str], dict, dict]:
+def coverage(state: dict, jobs: dict, record: dict, written: set[str], now: datetime,
+             runs: dict | None = None) -> tuple[list[str], dict, dict]:
     """What new notes cover, as ``notes_step()`` compares it, as the ledger stood when the agent
     was asked (what came or left since is for the next run): the day and per display ID its jobs
     ("R5:123"); each of today's problems' kind, whose change (one gone from today, a new one turned
@@ -1079,13 +1098,13 @@ def coverage(state: dict, jobs: dict, record: dict, written: set[str], now: date
     then (after a split, a regrouping or a move of the ledger it is asked again)."""
     old, shapes, at = record.get("inputs") or [], record.get("shapes") or {}, record.get("at") or f"{now:%Y-%m-%dT%H:%M:%SZ}"
     shown, saw = set(old) - {e for e in old if e.split(":")[0] in set(record.get("unread") or [])}, set(record.get("jobs") or [])
-    then = [v for v in views(state, {j: r for j, r in jobs.items() if (r.get("completed_at") or "") <= at}, _t(at))
+    then = [v for v in views(state, {j: r for j, r in jobs.items() if (r.get("completed_at") or "") <= at}, _t(at), runs)
             if v["kind"] != "quiet"]
     held = {v["id"] for v in then if v["id"] in written or shapes.get(v["id"]) == sorted(v["incident_keys"])}
     return old[:1] + [f"{v['id']}:{r['job_id']}" for v in then for r in v["today"]
                       if (v["id"] in written and r["job_id"] in saw)
                       or (v["id"] not in written and v["id"] in held and f"{v['id']}:{r['job_id']}" in shown)], \
-        {v["id"]: v["kind"] for v in then}, \
+        {**{v["id"]: v["kind"] for v in then}, **{i: k for i, k in (record.get("kinds") or {}).items() if i in {v["id"] for v in then}}}, \
         {v["id"]: sorted(v["incident_keys"]) if v["id"] in held else shapes[v["id"]] for v in then if v["id"] in held or v["id"] in shapes}
 
 
@@ -1113,7 +1132,7 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
         date, issue = report_day(token, bot_repo, now)
         record["date"] = date
         state, jobs, runs, notes, _ = load_all(store, now)
-        vs = views(state, jobs, now)
+        vs = views(state, jobs, now, runs)
         today = [v for v in vs if v["kind"] != "quiet"]
         prev = set(notes.get("inputs") or [])
         covered_ids = {e.split(":")[0] for e in prev if ":" in e}
@@ -1169,6 +1188,7 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
                 context["previous-summary.md"] = previous
             # The failures the notes will know: a problem left for the next run keeps what they knew.
             record.update(inputs=inputs, seen={v["id"]: v["problems"] for v in vs if v["id"] in shown_ids},
+                          kinds={v["id"]: v["kind"] for v in today},
                           asked=[v["id"] for v in asked], jobs=sorted({r["job_id"] for v in today for r in v["today"]}),
                           unread=sorted(unread),
                           shapes={**{v["id"]: sorted(v["incident_keys"]) for v in today if v["id"] not in deferred},
@@ -1256,9 +1276,9 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         dropped += skipped + refused
         if done:
             ledger._save(store, state, "ledger: regroup " + "; ".join(done)[:500])
-    shown = {v["id"] for v in views(state, jobs, now)}
+    shown = {v["id"] for v in views(state, jobs, now, runs)}
     if new is not None:
-        inputs, kinds, shapes = coverage(state, jobs, record, set(new["problems"]), now)
+        inputs, kinds, shapes = coverage(state, jobs, record, set(new["problems"]), now, runs)
         merged = merge_notes(notes, new, _t(record["at"]) if record.get("at") else now, shown)  # when the agent read
         for rid in new["problems"]:  # the jobs the note was written on, which its suspect stands on
             if rid in merged["problems"]:
