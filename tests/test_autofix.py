@@ -193,6 +193,11 @@ class JobNameAndRecipeTest(unittest.TestCase):
                                     self.yaml)
         self.assertIsNone(r)
         self.assertEqual(why, "rocm724 is not fixed (only rocm10)")
+        # The version only on the caller says nothing about the job: not re-run.
+        r, why = autofix.recipe_for("pr-test-amd.yml", "call-pr-test-amd-extra (rocm720) / extra-a-test-1-gpu-large-amd "
+                                    "(linux-mi300-1gpu-sglang, 1)", self.yaml)
+        self.assertIsNone(r)
+        self.assertIn("no ROCm version", why)
         r, _ = autofix.recipe_for("nightly-amd-mi355x-disagg.yml",
                                   "nightly-mi355x-2n (glm52-fp4-1k1k-1p1d, glm52-fp4-mi355x-sglang, amd/GLM)", self.yaml)
         self.assertEqual(af_ci.dispatch_inputs([r]), {"configs": "glm52-fp4-1k1k-1p1d"})
