@@ -632,10 +632,10 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
             clusters[v["id"]] = ids
     analysed = set(analysed) if analysed is not None else set()
     unclustered = sorted(analysed - {j for ids in clusters.values() for j in ids})
-    suspects, covered = [], set(notes.get("inputs") or [])
+    suspects = []
     for v in today:
         note = pnotes.get(v["id"]) or {}
-        if note.get("suspect") and v["id"] in clusters and judged(v, covered):
+        if note.get("suspect") and v["id"] in clusters and judged(v, note):
             # Only a fix the agent judged: a PR the code found by file name is a lead, and the
             # suspect's author would be asked to review it.
             fix = note.get("fix")
@@ -784,14 +784,14 @@ def problems_context(vs: list[dict], notes: dict, runs: dict, asked: set[str] | 
             out.append(f"- images: {', '.join(images[-3:])}")
         out += ["", "| Run | Jobs | Test | Error |", "|---|---|---|---|"]
         table = rows(v)
-        for row in table[:15]:
+        if len(table) > 15:  # the newest rows: a changed problem's new job is among them
+            out.append(f"| … {len(table) - 15} earlier rows | | | |")
+        for row in table[-15:]:
             test = f"{row['file']}::{row['name']}" if row["name"] else row["file"] or "(job-level)"
             cases = f" ({len(row['cases'])} cases)" if len(row["cases"]) > 1 else ""
             jobs = ", ".join(f"[{job_label(j['name'])}]({j['url']})" for j in row["jobs"][:3]) \
                 + (f" +{len(row['jobs']) - 3}" if len(row["jobs"]) > 3 else "")
             out.append(f"| {_run_link(row['jobs'], runs)} | {jobs} | `{test}`{cases} | {_cell(row['error'], 160)} |")
-        if len(table) > 15:
-            out.append(f"| … {len(table) - 15} more rows | | | |")
         if note:
             out += ["", "Earlier notes: " + json.dumps({k: v for k, v in note.items() if k != "at"}, ensure_ascii=False)]
         out.append("")
@@ -861,28 +861,32 @@ def _shadow_issue(token: str, bot_repo: str, date: str) -> int | None:
     return next((i["number"] for i in resp.json() if i["title"] == title and "pull_request" not in i), None)
 
 
-def coverage(state: dict, jobs: dict, record: dict, written: set[str], now: datetime) -> tuple[list[str], dict[str, str]]:
+def coverage(state: dict, jobs: dict, record: dict, written: set[str], now: datetime) -> tuple[list[str], dict, dict]:
     """What new notes cover, as ``notes_step()`` compares it, as the ledger stood when the agent
     was asked (what came or left since is for the next run): the day and per display ID its jobs
-    ("R5:123"), and each of today's problems' kind, whose change (one gone from today, a new one
-    turned continuing) asks for new day notes. An ID the agent wrote about covers the jobs it
-    showed the agent, under any ID (a regrouping brings another ID's); another ID, the jobs it was
-    shown under it, while the ID holds the ledger problems the agent saw (after a split, a
-    regrouping or a move of the ledger it is asked again)."""
-    old, seen, at = record.get("inputs") or [], record.get("seen") or {}, record.get("at") or f"{now:%Y-%m-%dT%H:%M:%SZ}"
+    ("R5:123"); each of today's problems' kind, whose change (one gone from today, a new one turned
+    continuing) asks for new day notes; and each one's failures (incident keys) as its notes know
+    them, whose change between runs (the ledger split or merged it) asks for its note again. An ID
+    the agent wrote about covers the jobs it showed the agent, under any ID (a regrouping brings
+    another ID's); another ID, the jobs it was shown under it, while it holds the failures it held
+    then (after a split, a regrouping or a move of the ledger it is asked again)."""
+    old, shapes, at = record.get("inputs") or [], record.get("shapes") or {}, record.get("at") or f"{now:%Y-%m-%dT%H:%M:%SZ}"
     shown, saw = set(old), set(record.get("jobs") or [])
     then = [v for v in views(state, {j: r for j, r in jobs.items() if (r.get("completed_at") or "") <= at}, _t(at))
             if v["kind"] != "quiet"]
+    held = {v["id"] for v in then if v["id"] in written or shapes.get(v["id"]) == sorted(v["incident_keys"])}
     return old[:1] + [f"{v['id']}:{r['job_id']}" for v in then for r in v["today"]
                       if (v["id"] in written and r["job_id"] in saw)
-                      or (f"{v['id']}:{r['job_id']}" in shown and seen.get(v["id"]) == v["problems"])], \
-        {v["id"]: v["kind"] for v in then}
+                      or (v["id"] not in written and v["id"] in held and f"{v['id']}:{r['job_id']}" in shown)], \
+        {v["id"]: v["kind"] for v in then}, \
+        {v["id"]: sorted(v["incident_keys"]) if v["id"] in held else shapes[v["id"]] for v in then if v["id"] in held or v["id"] in shapes}
 
 
-def judged(v: dict, covered: set) -> bool:
-    """Whether notes covering *covered* saw every job of today's problem *v*: its suspect stands
-    on the jobs it was judged on, so one waiting for the agent's turn is held back."""
-    return all(f"{v['id']}:{r['job_id']}" in covered for r in v["today"])
+def judged(v: dict, note: dict) -> bool:
+    """Whether *note* was written on every job of today's problem *v*: its suspect stands on the
+    jobs it was judged on, so one with a job the agent did not write about (waiting for its turn,
+    or asked and left without a usable note) is held back."""
+    return {r["job_id"] for r in v["today"]} <= set(note.get("jobs") or [])
 
 
 def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode: str = "shadow") -> int:
@@ -907,10 +911,16 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
         def entries(v):
             return {f"{v['id']}:{r['job_id']}" for r in v["today"]}
 
+        def reshaped(v):  # the ledger split or merged it since its notes
+            return v["id"] in shapes and shapes[v["id"]] != sorted(v["incident_keys"])
+
         def waiting(v):  # since its oldest job the last notes did not cover
-            return min(r["completed_at"] for r in v["today"] if f"{v['id']}:{r['job_id']}" not in prev)
-        # Changed: a job the last notes did not cover (asked once, a problem the agent had nothing to say about is not asked again).
-        changed = [v for v in today if not entries(v) <= prev]
+            return min((r["completed_at"] for r in v["today"] if f"{v['id']}:{r['job_id']}" not in prev),
+                       default=v["today"][0]["completed_at"])
+        # Changed: a job the last notes did not cover (asked once, a problem the agent had nothing
+        # to say about is not asked again), or failures they did not know.
+        shapes = notes.get("shapes") or {}
+        changed = [v for v in today if not entries(v) <= prev or reshaped(v)]
         # A new or back-again problem never covered first, then the longest waiting: problems
         # that fail again every tick cannot keep one waiting. The batch of a failed run goes
         # last, so a problem the agent cannot finish does not hold up the others' notes.
@@ -937,8 +947,11 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
                        "workflow-status.md": status_context(runs, now)}
             if previous:
                 context["previous-summary.md"] = previous
+            # The failures the notes will know: a problem left for the next run keeps what they knew.
             record.update(inputs=inputs, seen={v["id"]: v["problems"] for v in vs if v["id"] in shown_ids},
-                          asked=[v["id"] for v in asked], jobs=sorted({r["job_id"] for v in today for r in v["today"]}))
+                          asked=[v["id"] for v in asked], jobs=sorted({r["job_id"] for v in today for r in v["today"]}),
+                          shapes={**{v["id"]: sorted(v["incident_keys"]) for v in today if v["id"] not in deferred},
+                                  **{i: shapes[i] for i in deferred if i in shapes}})
             record["raw"] = run_notes_agent(context, date, f"{now:%Y-%m-%d %H:%M} UTC", issue or 0)
             if record["raw"] is None:
                 record["error"] = "the notes agent gave no daily-notes block"
@@ -980,11 +993,13 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
     else:
         record = {"error": "the notes step left no notes"}
     if record.get("at") and record["at"] <= (notes.get("notes_at") or ""):
-        # A re-run of a publish: its notes are kept already (the same run: its day stands) or
-        # older than those kept (the kept ones' day is today's).
-        record = {"unchanged": True, **({"date": record.get("date")} if record["at"] == notes["notes_at"] else {})}
+        # A re-run of a publish whose notes are kept already, or older than those kept (whose
+        # day is today's): it only publishes.
+        record = {"unchanged": True, "at": record["at"], **({"date": record.get("date")} if record["at"] == notes["notes_at"] else {})}
     date, issue = report_day(token, bot_repo, now)
-    if record.get("date") and record["date"] != date:  # the notes are of the day the tick started in
+    # The notes are of the day the tick started in, when the publish follows them; a re-run hours
+    # later publishes today's facts, into today's issue.
+    if record.get("date") and record["date"] != date and now - _t(record.get("at") or f"{now:%Y-%m-%dT%H:%M:%SZ}") < timedelta(hours=2):
         from monitor_ci import find_daily_issue
         date, issue = record["date"], find_daily_issue(token, bot_repo, record["date"])
     dropped, error = [], _text(record.get("error", ""), 600)
@@ -999,13 +1014,18 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         except Exception as e:
             error, new = _text(f"the notes could not be used: {type(e).__name__}: {e}", 600), None
     fails = notes.get("failures") or {}
-    if error and record.get("at") and record["at"] != fails.get("at"):
-        # Kept before publishing, once per notes run (a re-run of its publish is not another
-        # failure): the day's next runs ask fewer problems, and this batch last.
+    if error and "asked" in record and record["at"] > (fails.get("at") or ""):
+        # A run where the agent was asked and failed, counted once (a re-run of its publish, or of
+        # an older one, is not another), before publishing: the day's next runs ask fewer
+        # problems, and this batch last. A failed write only loses the count: the facts still go out.
         day = record.get("date") or date
-        notes = {**notes, "failures": {"day": day, "count": (fails.get("count", 0) if fails.get("day") == day else 0) + 1,
-                                       "at": record["at"], "ids": record.get("asked") or []}}
-        store.put("notes.json", notes, notes_version, "ledger: summary notes failed")
+        counted = {**notes, "failures": {"day": day, "count": (fails.get("count", 0) if fails.get("day") == day else 0) + 1,
+                                         "at": record["at"], "ids": record["asked"]}}
+        try:
+            notes_version = store.put("notes.json", counted, notes_version, "ledger: summary notes failed") or None
+            notes = counted
+        except Exception as e:
+            print(f"could not keep the failed run in notes.json: {type(e).__name__}: {e}")
     if new is not None:
         # A failed write fails the job (and the next tick redoes it): never a summary with IDs
         # the ledger does not hold.
@@ -1017,8 +1037,12 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
             ledger._save(store, state, "ledger: regroup " + "; ".join(done)[:500])
     shown = {v["id"] for v in views(state, jobs, now)}
     if new is not None:
-        inputs, kinds = coverage(state, jobs, record, set(new["problems"]), now)
-        notes = {**merge_notes(notes, new, now, shown), "inputs": inputs, "kinds": kinds,
+        inputs, kinds, shapes = coverage(state, jobs, record, set(new["problems"]), now)
+        merged = merge_notes(notes, new, now, shown)
+        for rid in new["problems"]:  # the jobs the note was written on, which its suspect stands on
+            if rid in merged["problems"]:
+                merged["problems"][rid]["jobs"] = [int(e.split(":")[1]) for e in inputs[1:] if e.split(":")[0] == rid]
+        notes = {**merged, "inputs": inputs, "kinds": kinds, "shapes": shapes,
                  "notes_at": record.get("at"), "failures": {**fails, "ids": []},
                  "changes": ((notes.get("changes") or []) + [{"at": f"{now:%Y-%m-%dT%H:%M:%SZ}", "done": d} for d in done])[-200:]}
         store.put("notes.json", notes, notes_version, "ledger: summary notes")

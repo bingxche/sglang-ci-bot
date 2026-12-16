@@ -168,7 +168,8 @@ def load_problems(token: str, bot_repo: str, issue_num: int) -> list[Problem]:
         # An earlier day's report (a smoke test) is read as of the end of its day.
         day = re.search(r"\d{4}-\d{2}-\d{2}$", get_issue(token, bot_repo, issue_num).get("title") or "")
         end = datetime.fromisoformat(f"{day.group(0)}T23:59:59+00:00") if day else None
-        return load_ledger_problems(token, bot_repo, job_info, min(datetime.now(timezone.utc), end) if end else None)
+        now = datetime.now(timezone.utc)
+        return load_ledger_problems(token, bot_repo, job_info, min(now, end) if end else None, past=bool(end) and end < now)
     clusters = parse_job_cluster_comment(summary) or {}
     suspects = {s["cluster"]: s for s in parse_suspect_prs_comment(summary)}
     sections = problem_sections(summary)
@@ -198,7 +199,7 @@ def load_problems(token: str, bot_repo: str, issue_num: int) -> list[Problem]:
 
 
 def load_ledger_problems(token: str, bot_repo: str, job_info: dict[int, dict], now: datetime | None = None,
-                         store=None) -> list[Problem]:
+                         store=None, past: bool = False) -> list[Problem]:
     """The problems of a summary rendered from the CI ledger (``ledger_render.py``), read from the
     ledger instead of the text: each display ID's ledger problems with a job in the 24 h before
     *now* (the report's day) that the issue analysed. Each job brings the tests the ledger read
@@ -213,7 +214,7 @@ def load_ledger_problems(token: str, bot_repo: str, job_info: dict[int, dict], n
     import ledger_render
     now = now or datetime.now(timezone.utc)
     state, jobs, _, notes, _ = ledger_render.load_all(store or ledger.GitHubStore(token, bot_repo), now)
-    pnotes, covered = notes.get("problems") or {}, set(notes.get("inputs") or [])
+    pnotes = notes.get("problems") or {}
     pr_state = ledger_render.pr_state_reader(token)
     problems = []
     for v in ledger_render.views(state, jobs, now):
@@ -236,7 +237,9 @@ def load_ledger_problems(token: str, bot_repo: str, job_info: dict[int, dict], n
         repo = problem_repo(mine)
         problems.append(Problem(
             v["id"], note.get("title") or ledger_render._title(v, {}), mine,
-            note.get("suspect") if ledger_render.judged(v, covered) else None,  # as the summary holds it back
+            # Held back as the summary holds it back; a past day's report (a smoke test) is read
+            # against today's notes, which were not written on its jobs.
+            note.get("suspect") if past or ledger_render.judged(v, note) else None,
             fix_pr=fix["number"] if fix and fix["repo"] == repo else None, report_fix=bool(fix),
             fix_elsewhere=bool(fix) and fix["repo"] != repo, tests=list(dict.fromkeys(tests))))
     return problems

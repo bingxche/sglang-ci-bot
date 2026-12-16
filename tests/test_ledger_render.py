@@ -240,7 +240,7 @@ class TestRender(unittest.TestCase):
                                     "evidence": [EVIDENCE], "suspect": sus, "at": "2026-12-16T10:00:00Z"}}}
         body, _, _ = lr.render(state, BY_ID, {}, notes, NOW, "2026-12-16", lambda r, n: "open")
         self.assertEqual(parse_suspect_prs_comment(body), [])  # a job the notes did not cover holds it back
-        notes["inputs"] = ["2026-12-16", f"{rid}:1"]
+        notes["problems"][rid]["jobs"] = [1]
         body, clusters, suspects = lr.render(state, BY_ID, {}, notes, NOW, "2026-12-16", lambda r, n: "open")
         sec = problem_sections(body)[rid]
         self.assertEqual((sec["name"], sec["fix"], sec["fix_pr"]), ("accept_lens_pool is gone", True, 58122))
@@ -469,6 +469,29 @@ class TestNotesBudget(unittest.TestCase):
                 self.assertNotEqual(new, a)
                 self.assertEqual(self.run_at(LATER), {new} if written else {new, a})
 
+    def test_a_problem_the_ledger_split_since_its_notes_is_asked_again(self):
+        self.add(*JOBS)
+        a, b = self.rid("test_a.py"), self.rid("test_b.py")
+        state, version = self.st.get("problems.json")
+        lr.apply_regroup(state, [{"from": [b], "into": a}])
+        self.st.put("problems.json", state, version, "")
+        self.assertEqual(self.run_at(NOW), {a})
+        state, version = self.st.get("problems.json")  # a tick gives test_b's failures an ID of their own
+        next(p for p in state["problems"].values() if "test_b.py" in p["incidents"][0])["group"] = "R800"
+        self.st.put("problems.json", state, version, "")
+        self.assertEqual(self.run_at(LATER), {a, "R800"})
+        self.assertIsNone(self.run_at(LATER + timedelta(minutes=5)))
+
+    def test_a_long_problem_shows_its_newest_rows(self):
+        self.add(*[job(100 + i, [("test/registered/m/test_m.py", "test_x", "KeyError: 'm'")], run=100 + i,
+                       when=f"2026-12-16T{i // 2:02d}:{30 * (i % 2):02d}:00Z") for i in range(18)])
+        with mock.patch.object(lr, "run_notes_agent", return_value={"day": {}}) as agent:
+            lr.notes_step("t", "b/r", self.st, NOW, self.out)
+        text = agent.call_args[0][0]["problems.md"]
+        self.assertIn("… 3 earlier rows", text)
+        self.assertIn("runs/117", text)
+        self.assertNotIn("runs/100)", text)
+
     def test_a_written_id_covers_only_the_jobs_the_agent_saw(self):
         self.add(*JOBS)
         a = self.rid("test_a.py")
@@ -482,7 +505,11 @@ class TestNotesBudget(unittest.TestCase):
                      run=9, when="2026-12-16T10:00:00Z"))
         body, _, _ = lr.publish_step("t", "b/r", self.st, NOW, self.out, "local", "")
         self.assertEqual(parse_suspect_prs_comment(body), [])  # held back until the agent saw job 9
-        self.assertEqual(self.run_at(LATER), {a})
+        self.assertEqual(self.st.get("notes.json")[0]["problems"][a]["jobs"], [1])
+        # Asked about job 9, the agent leaves no usable note: the suspect stays held back.
+        self.assertEqual(self.run_at(LATER, {"day": {}, "problems": {}}), {a})
+        body, _, _ = lr.publish_step("t", "b/r", self.st, LATER, self.out, "local", "")
+        self.assertEqual(parse_suspect_prs_comment(body), [])
 
     def test_the_days_notes_are_renewed_when_a_problem_leaves_today_or_turns_continuing(self):
         self.add(*JOBS)
@@ -514,6 +541,38 @@ class TestNotesBudget(unittest.TestCase):
             self.assertEqual(publish.call_args[0][2], "2026-12-16")  # not the older notes' day
             lr.publish_step("t", "b/r", self.st, LATER, newer, "shadow", "")  # the same run again: kept already
             self.assertEqual(self.st.get("notes.json")[0], kept)
+
+    def test_only_a_run_that_asked_the_agent_counts_once_and_never_stops_the_facts(self):
+        self.add(*JOBS)
+        with mock.patch.object(lr, "load_all", side_effect=OSError("ledger unreadable")):
+            lr.notes_step("t", "b/r", self.st, NOW, self.out)  # failed before the agent was asked
+        lr.publish_step("t", "b/r", self.st, NOW, self.out, "local", "")
+        self.assertNotIn("failures", self.st.get("notes.json")[0] or {})
+        for at in ("2026-12-16T11:00:00Z", "2026-12-16T10:00:00Z"):  # the older one is a re-run
+            self.out.write_text(json.dumps({"at": at, "date": "2026-12-16", "asked": [at], "error": "timed out"}))
+            lr.publish_step("t", "b/r", self.st, LATER, self.out, "local", "")
+        fails = self.st.get("notes.json")[0]["failures"]
+        self.assertEqual((fails["count"], fails["ids"]), (1, ["2026-12-16T11:00:00Z"]))
+
+        class Refusing(ledger.LocalStore):
+            def put(self, path, data, version, message):
+                if path == "notes.json":
+                    raise OSError("409")
+                return super().put(path, data, version, message)
+        self.out.write_text(json.dumps({"at": "2026-12-16T11:30:00Z", "date": "2026-12-16", "asked": [], "error": "timed out"}))
+        body, _, error = lr.publish_step("t", "b/r", Refusing(self.st.root), LATER, self.out, "local", "")
+        self.assertIn("did not work", body)  # R6: the facts and the notice still go out
+        self.assertIn("test_a.py", body)
+
+    def test_a_publish_rerun_hours_later_goes_into_todays_issue(self):
+        self.add(*JOBS)
+        self.out.write_text(json.dumps({"at": "2026-12-16T23:00:00Z", "date": "2026-12-16", "unchanged": True}))
+        with mock.patch.object(lr, "publish_shadow") as publish, mock.patch("monitor_ci.find_daily_issue", return_value=None), \
+                mock.patch.object(lr, "report_day", return_value=("2026-12-17", None)):
+            lr.publish_step("t", "b/r", self.st, datetime(2026, 12, 17, 0, 30, tzinfo=timezone.utc), self.out, "shadow", "")
+            self.assertEqual(publish.call_args[0][2], "2026-12-16")  # it follows its notes step
+            lr.publish_step("t", "b/r", self.st, datetime(2026, 12, 17, 9, 0, tzinfo=timezone.utc), self.out, "shadow", "")
+            self.assertEqual(publish.call_args[0][2], "2026-12-17")
 
     def test_failed_runs_ask_fewer_problems_that_day_and_their_batch_last(self):
         self.add(*[job(i, [(f"test/registered/m/test_{i}.py", "test_x", f"KeyError: '{i}'")], run=i,
