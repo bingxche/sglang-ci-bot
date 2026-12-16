@@ -174,8 +174,6 @@ class JobNameAndRecipeTest(unittest.TestCase):
     def test_stages_of_one_rocm_share_one_dispatch(self):
         a, _ = autofix.recipe_for("pr-test-amd.yml", SMALL, self.yaml)
         b, _ = autofix.recipe_for("pr-test-amd.yml", "stage-c-test-large-8-gpu-amd-mi35x (rocm10, linux-mi35x-gpu-8, 1)", self.yaml)
-        c, _ = autofix.recipe_for("pr-test-amd.yml", SMALL.replace("rocm10", "rocm720"), self.yaml)
-        self.assertNotEqual(a.group, c.group)
         # mi35x runners take no runner_arch, so it is a separate dispatch from the mi300 one.
         self.assertNotEqual(a.group, b.group)
         self.assertEqual(af_ci.dispatch_inputs([a, a])["target_stage"], "stage-b-test-1-gpu-small-amd")
@@ -187,10 +185,19 @@ class JobNameAndRecipeTest(unittest.TestCase):
         self.assertEqual(af_ci.dispatch_inputs([r])["rocm_version"], "rocm10")
 
     def test_nightly_and_disagg(self):
-        r, _ = autofix.recipe_for("nightly-test-amd.yml", "nightly-accuracy-2-gpu-vlm (rocm724, linux-mi300-2gpu-sglang)",
+        r, _ = autofix.recipe_for("nightly-test-amd.yml", "nightly-accuracy-2-gpu-vlm (rocm10, linux-mi300-2gpu-sglang)",
                                   self.yaml)
-        self.assertEqual(af_ci.dispatch_inputs([r]), {"rocm_version": "rocm724", "continue_on_error": "true",
+        self.assertEqual(af_ci.dispatch_inputs([r]), {"rocm_version": "rocm10", "continue_on_error": "true",
                                                          "job_filter": "nightly-accuracy-2-gpu-vlm"})
+        r, why = autofix.recipe_for("nightly-test-amd.yml", "nightly-accuracy-2-gpu-vlm (rocm724, linux-mi300-2gpu-sglang)",
+                                    self.yaml)
+        self.assertIsNone(r)
+        self.assertEqual(why, "rocm724 is not fixed (only rocm10)")
+        # The version only on the caller says nothing about the job: not re-run.
+        r, why = autofix.recipe_for("pr-test-amd.yml", "call-pr-test-amd-extra (rocm720) / extra-a-test-1-gpu-large-amd "
+                                    "(linux-mi300-1gpu-sglang, 1)", self.yaml)
+        self.assertIsNone(r)
+        self.assertIn("no ROCm version", why)
         r, _ = autofix.recipe_for("nightly-amd-mi355x-disagg.yml",
                                   "nightly-mi355x-2n (glm52-fp4-1k1k-1p1d, glm52-fp4-mi355x-sglang, amd/GLM)", self.yaml)
         self.assertEqual(af_ci.dispatch_inputs([r]), {"configs": "glm52-fp4-1k1k-1p1d"})
@@ -828,8 +835,8 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual((plan["first_fail"]["at"], plan["last_pass"]["at"], plan["failing_runs"]),
                          ("2026-11-11T13:10:00Z", "2026-11-11T01:10:00Z", 2))
 
-    def test_a_weekly_rocm_version_reaches_the_week_before(self):
-        # The rocm720 leg runs once a week, between 2–3 rocm10 runs a day.
+    def test_a_rocm720_only_failure_is_not_fixed(self):
+        # Only rocm10 is fixed (FIX_ROCM): the bot's rocm720/rocm724 PRs went unreviewed.
         r720 = SMALL.replace("rocm10", "rocm720")
         p = problem()
         p.jobs[0]["job_name"] = r720
@@ -837,8 +844,8 @@ class SelectionTest(unittest.TestCase):
                    {SMALL: True}) for i in range(14)]
         gh = TimelineGitHub([("2026-12-06T04:09:00Z", {r720: False}), *rocm10, ("2026-11-29T04:09:00Z", {r720: False})])
         plan, why = self.build(p, gh)
-        self.assertEqual(why, "")
-        self.assertEqual(plan["failing_runs"], 2)
+        self.assertIsNone(plan)
+        self.assertEqual(why, "no dispatch recipe: rocm720 is not fixed (only rocm10)")
 
     def test_a_later_pass_in_the_other_rocm_version_is_not_sure(self):
         r10, r720 = SMALL, SMALL.replace("rocm10", "rocm720")

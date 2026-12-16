@@ -10,6 +10,8 @@ from dataclasses import dataclass, field, replace
 from autofix_config import (
     AUTOFIX_WORKFLOWS,
     DISAGG_WORKFLOW,
+    FIX_ROCM,
+    NIGHTLY_WORKFLOW,
     NOT_FIXED,
     PR_TEST_EXTRA_WORKFLOW,
     PR_TEST_WORKFLOW,
@@ -128,6 +130,10 @@ def recipe_for(workflow: str, job_name: str, workflow_yaml) -> tuple[Recipe | No
     if workflow not in AUTOFIX_WORKFLOWS:
         return None, f"{workflow} is not an autofix workflow"
     j = parse_job_name(job_name)
+    if workflow in (PR_TEST_WORKFLOW, NIGHTLY_WORKFLOW) and not j.rocm:
+        return None, f"no ROCm version in {job_name!r}"
+    if j.rocm and j.rocm not in FIX_ROCM:
+        return None, f"{j.rocm} is not fixed (only {', '.join(FIX_ROCM)})"
     if workflow == MONO_NIGHTLY_WORKFLOW:
         return mono_recipe(j, workflow_yaml(workflow) or "")
     arch_m = _ARCH_RE.match(j.runner)
