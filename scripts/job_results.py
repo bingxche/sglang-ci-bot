@@ -44,7 +44,8 @@ _CRASH_RE = re.compile(r"^(Fatal Python error: .*|.*Assertion `.*' failed\.?)$")
 # A frame of faulthandler's dump (``File "x.py", line 3 in f``) or of a traceback (``…, line 3, in f``).
 _FRAME_RE = re.compile(r'^File "([^"]+\.py)", line \d+,? in (\w+)$')
 # pytest's header of one failure's report: "____ TestX.test_y[p] ____", "____ ERROR at setup of TestX.test_y ____".
-_PY_BLOCK_RE = re.compile(r"^_{3,} (ERROR at (?:setup|teardown|collection) of )?(\S+) _{3,}$")
+# A parameter id can hold spaces; any other line of underscores also ends the block before it.
+_PY_BLOCK_RE = re.compile(r"^_{3,} (?:ERROR at (setup|teardown|collection) of )?(.+?) _{3,}$")
 _CI_METHOD_RE = re.compile(r"^\[CI Test Method\] (\w+\.\w+)")
 _COMMIT_AFTER = "git log -1 --format=%H"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -157,7 +158,9 @@ def _pytest_results(lines: list[str]) -> _Pytest:
         if line.startswith("====") and line.endswith("===="):
             pending = None  # a section (warnings summary, short test summary) names tests it did not start
         if m := _PY_BLOCK_RE.match(line):
-            block, setup = test_name(m.group(2)), bool(m.group(1))
+            block, setup = test_name(m.group(2)), m.group(1) == "setup"
+        elif line.startswith("___"):
+            block = None
         elif block and line.startswith("E ") and (m := _EXC_RE.match(line)):
             out.block_errors[block] = m.group(1)
             if setup and "." in block:
@@ -400,21 +403,44 @@ def _image(lines: list[str]) -> str:
 def _py_error(py: _Pytest, file: str, name: str) -> str:
     """A pytest failure's error: its short-summary message, else the last ``E`` line of its report
     (whose header names it without its file), else its class's failed setup."""
-    if err := py.errors.get((file, name)) or py.block_errors.get(name):
+    if err := py.errors.get((file, name)):
+        return err
+    # A report's header names no file: use it only when no failed test of another file has the name.
+    failed = [(f, n) for (f, n), st in py.status.items() if st in ("FAILED", "ERROR")]
+    if sum(1 for _, n in failed if n == name) > 1:
+        return ""
+    if err := py.block_errors.get(name):
         return err
     # pytest reports a class's failed setup once; its other tests error with it.
-    return py.setup_errors.get(name.split("[")[0].rsplit(".", 1)[0], "") if py.status.get((file, name)) == "ERROR" else ""
+    cls = name.split("[")[0].rsplit(".", 1)[0]
+    if py.status.get((file, name)) != "ERROR" or len({f for f, n in failed if n.startswith(cls + ".")}) > 1:
+        return ""
+    return py.setup_errors.get(cls, "")
 
 
 def _crashed_in(lines: list[str], file: str) -> str:
-    """The test function a crash stopped in, from the stack faulthandler dumps after its last
-    ``Fatal Python error`` line; "" unless exactly one test function of *file* is on it."""
+    """The test a crash stopped in: the one test function of *file* on the crashing thread's
+    stack, which faulthandler dumps after ``Fatal Python error`` as ``Current thread …`` (other
+    threads' stacks, which may hold other tests, come as ``Thread …``). Named ``Class.test`` when a
+    ``[CI Test Method]`` marker gives its class; "" unless exactly one test function is there."""
     start = max((i for i, line in enumerate(lines) if line.strip().startswith("Fatal Python error")), default=None)
     if start is None:
         return ""
-    funcs = {m.group(2) for line in lines[start:] if (m := _FRAME_RE.match(line.strip()))
-             and same_file(repo_path(m.group(1)), file) and m.group(2).startswith("test")}
-    return funcs.pop() if len(funcs) == 1 else ""
+    head = next((i for i in range(start, len(lines)) if lines[i].strip().startswith("Current thread")), None)
+    if head is None:
+        return ""
+    funcs = set()
+    for line in lines[head + 1:]:
+        m = _FRAME_RE.match(line.strip())
+        if not m:
+            break
+        if same_file(repo_path(m.group(1)), file) and m.group(2).startswith("test"):
+            funcs.add(m.group(2))
+    if len(funcs) != 1:
+        return ""
+    func = funcs.pop()
+    marks = [m.group(1) for line in lines[:start] if (m := _CI_METHOD_RE.match(line.strip()))]
+    return next((mk for mk in reversed(marks) if mk.endswith("." + func)), func)
 
 
 def _last_started(lines: list[str], py: _Pytest, file: str) -> str:

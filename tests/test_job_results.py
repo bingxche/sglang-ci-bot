@@ -295,6 +295,31 @@ class TestOtherHarnesses(unittest.TestCase):
         res = parse_job_log(log(*[x for x in segment if not x.startswith("Fatal")]))
         self.assertEqual(found(res), {("test/registered/k/test_dec.py", "", "")})
 
+    def test_report_headers_with_spaces_and_names_in_two_files(self):
+        res = parse_job_log(log(
+            "[mono-ci 03:10:28] $ python3 -m pytest -v test/e2e  (cwd=/ci/pr, log=server-tests.log)",
+            "____ TestA.test_x ____", "E   ValueError: first",
+            "____ TestB.test_y[a b] ____", "E   RuntimeError: second",
+            "____ TestC.test_z ____", "E   KeyError: 'a'",
+            "____ TestC.test_z ____", "E   KeyError: 'b'",
+            "FAILED test/e2e/test_a.py::TestA::test_x", "FAILED test/e2e/test_b.py::TestB::test_y[a b]",
+            "FAILED test/e2e/test_c.py::TestC::test_z", "FAILED test/e2e/test_d.py::TestC::test_z",
+            "===== 4 failed in 9.00s ====="))
+        err = {(f.file, f.name): f.error for f in res.failures}
+        self.assertEqual(err[("test/e2e/test_a.py", "TestA.test_x")], "ValueError: first")
+        self.assertEqual(err[("test/e2e/test_c.py", "TestC.test_z")], "")  # which file's is unknown
+
+    def test_a_crash_in_another_thread_names_no_test(self):
+        res = parse_job_log(log(
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/k/test_dec.py",
+            "Fatal Python error: Segmentation fault", "",
+            "Thread 0x1234 (most recent call first):",
+            '  File "/sglang-checkout/test/registered/k/test_dec.py", line 80 in test_wait', "",
+            "Current thread 0x5678 (most recent call first):",
+            '  File "/sglang-checkout/python/sglang/worker.py", line 42 in execute', "",
+            "End (0/1):", "✗ FAILED: /sglang-checkout/test/registered/k/test_dec.py returned exit code -11"))
+        self.assertEqual(found(res), {("test/registered/k/test_dec.py", "", "")})
+
     def test_a_c_assert_is_the_error_and_a_hang_names_its_last_started_test(self):
         res = parse_job_log(log(
             "Begin (0/2):", "python3 /sglang-checkout/test/registered/e2e/test_u.py",

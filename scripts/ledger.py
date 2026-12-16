@@ -29,7 +29,7 @@ import requests
 from autofix_ci import classify_infra, parse_job_name
 from autofix_ci import same_file
 from job_results import parse_job_log
-from monitor_ci import MONITORED_WORKFLOWS, workflow_branch_filter, workflow_event_filter
+from monitor_ci import MONITORED_WORKFLOWS, PER_PR_WORKFLOWS, workflow_branch_filter, workflow_event_filter
 from utils import (
     GH_TIMEOUT,
     download_job_logs,
@@ -56,7 +56,7 @@ KEEP_DAYS = 45
 _GENERIC_ERROR_RE = re.compile(
     r"^(?:AssertionError(?::\s*(?:assert (?:False|True|0|1)|None|))?|✗ .*|FAILED: .*|.*returned exit code \d+"
     r"|step '.*' timed out.*|the job (?:timed out|was cancelled).*|the process was killed.*"
-    r"|(?:subprocess\.)?CalledProcessError: Command .*|Fatal Python error: Aborted|)$")
+    r"|(?:subprocess\.)?CalledProcessError: Command .*|Fatal Python error: .*|)$")
 # Jobs that only list other jobs' failures again (sgl-amd-mono's `report`): recorded, but their
 # failures are the source jobs' incidents, not their own.
 AGGREGATOR_JOBS = {"sgl-project/sgl-amd-mono/nightly-amd.yml": ("report",),
@@ -198,18 +198,20 @@ def run_jobs(token: str, repo: str, run_id: int) -> list[dict]:
         page += 1
 
 
-def run_pr(run: dict) -> int:
-    """The PR a run tests, 0 for none, -1 for a PR whose number the run does not give. Only a
-    pull_request(_target) run tests a PR: GitHub also lists PRs on scheduled runs of main. Its
-    number is in ``pull_requests`` (empty for pull_request_target, whose head is the base
-    branch), or in the run's name (sgl-amd-mono's ``PR Test (AMD) #266``); sgl-amd-mono's log
-    names it too (``CI_PR``), which ``record_job()`` prefers."""
+def run_pr(run: dict, workflow: str) -> int:
+    """The PR a run tests: 0 for main; minus the run's id for a PR whose number the run does not
+    give, so two such PRs never share a scope. A per-PR workflow (sgl-amd-mono's PR test, started
+    by a label or by hand) names its PR at the end of the run's name (``PR Test (AMD) #266``);
+    its log names it too (``CI_PR``), which ``record_job()`` prefers. Another workflow tests a PR
+    only in a pull_request(_target) run, whose ``pull_requests`` holds it: GitHub also lists PRs
+    on scheduled runs of main, and a PR's title can name other PRs."""
+    if workflow in PER_PR_WORKFLOWS:
+        m = re.search(r"#(\d+)\s*$", run.get("display_title") or "")
+        return int(m.group(1)) if m else -run["id"]
     if not (run.get("event") or "").startswith("pull_request"):
         return 0
-    if prs := run.get("pull_requests"):
-        return prs[0]["number"]
-    m = re.search(r"#(\d+)\b", run.get("display_title") or "")
-    return int(m.group(1)) if m else -1
+    prs = run.get("pull_requests") or []
+    return prs[0]["number"] if prs else -run["id"]
 
 
 def job_error(job: dict, result: dict | None) -> dict:
@@ -242,7 +244,9 @@ def record_job(token: str, workflow: str, run: dict, job: dict) -> dict | None:
         "runner": job.get("runner_name"), "labels": job.get("labels") or [],
         "failures": [], "passed_on_retry": [], "extraction": "none", "missing": 0,
         "commit": "", "image": "", "error": None,
-        "pr": run_pr(run),
+        "pr": run_pr(run, workflow),
+        # The code a run tests is fixed when it is created; its jobs can start a day later.
+        "run_created_at": run.get("created_at"),
         "aggregator": job.get("name") in AGGREGATOR_JOBS.get(workflow, ()),
     }
     raw = ""
@@ -338,9 +342,10 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
     out = []
     if job.get("aggregator"):
         return out
-    # A PR test's failures are that PR's: they never join main's incidents. Jobs recorded before
-    # the ledger kept the PR count as a PR whose number is unknown.
-    pr = job.get("pr", -1 if (job.get("event") or "").startswith("pull_request") else 0)
+    # A PR test's failures are that PR's: they never join main's incidents. A job recorded before
+    # the ledger kept the PR counts as one of an unknown PR, its run's.
+    pr = job["pr"] if "pr" in job else -job["run_id"] if (
+        job["workflow"] in PER_PR_WORKFLOWS or (job.get("event") or "").startswith("pull_request")) else 0
     scope = f" #pr{pr}" if pr else ""
     for f in job["failures"]:
         key = "::".join(x for x in (job["repo"], f["file"], f["name"]) if x)
@@ -376,6 +381,11 @@ def signature(error: str) -> str:
     return _VOLATILE_RE.sub("_", e)[:200]
 
 
+def _run_at(job: dict) -> str:
+    """When the code a job tested was fixed: its run's creation (older records: the job's start)."""
+    return job.get("run_created_at") or job.get("started_at") or job["completed_at"]
+
+
 def build_incidents(jobs: list[dict]) -> dict[str, dict]:
     incidents: dict[str, dict] = {}
     for job in sorted(jobs, key=lambda j: j.get("completed_at") or ""):
@@ -383,11 +393,12 @@ def build_incidents(jobs: list[dict]) -> dict[str, dict]:
             inc = incidents.setdefault(key, {
                 "key": key, "repo": job["repo"],
                 **{k: v for k, v in facts.items() if k not in ("error", "last_started")},
-                "first_seen": job["completed_at"], "first_started": job.get("started_at") or job["completed_at"],
+                "first_seen": job["completed_at"], "first_run_at": _run_at(job),
                 "jobs": [], "runs": [], "workflows": [], "errors": [], "commits": [], "images": [],
             })
             inc["last_seen"] = job["completed_at"]
-            inc["last_started"] = max(inc.get("last_started") or "", job.get("started_at") or job["completed_at"])
+            inc["first_run_at"] = min(inc["first_run_at"], _run_at(job))
+            inc["last_run_at"] = max(inc.get("last_run_at") or "", _run_at(job))
             if facts.get("last_started"):
                 inc["running_when_killed"] = facts["last_started"]
             for field, value in (("jobs", job["job_id"]), ("runs", job["run_id"]), ("workflows", job["workflow"]),
@@ -452,7 +463,10 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
         olds = [previous[p] for p in mine]
         incs = [incidents[k] for k in keys]
         fixes = [p["fix_pr"] for p in olds if p.get("fix_pr")]
-        checked = [p["fix_checked"] for p in olds if p.get("fix_checked")]
+        # A check holds only for a group that kept all of each old problem's incidents still seen:
+        # after a split, both parts are looked up again.
+        whole = all(set(p["incidents"]) & set(incidents) <= set(keys) for p in olds)
+        checked = [p["fix_checked"] for p in olds if p.get("fix_checked")] if whole else []
         problems[pid] = {
             "id": pid, "incidents": keys, "merged_ids": mine[1:], "pr": incs[0].get("pr") or 0,
             "first_seen": min(i["first_seen"] for i in incs), "last_seen": max(i["last_seen"] for i in incs),
@@ -460,6 +474,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             "fix_pr": next((f for f in fixes if f.get("source") == "code"), fixes[0] if fixes else None),
             # When two merge, the one checked longer ago decides when the merged one is checked.
             "fix_checked": min(checked) if checked and len(checked) == len(olds) else None,
+            "fix_tried": max((p["fix_tried"] for p in olds if p.get("fix_tried")), default=None),
             "suspect": next((p["suspect"] for p in olds if p.get("suspect")), None),
             "report_ids": sorted({r for p in olds for r in p.get("report_ids") or []}),
         }
@@ -493,10 +508,11 @@ def update_problems(store, now: datetime) -> dict:
 # ---------------------------------------------------------------------------
 
 # A problem's fix PR is looked up again this often while it failed in the last FIX_CHECK_DAYS;
-# at most FIX_CHECKS_PER_TICK lookups a tick (each is a few search and commit API calls).
+# at most FIX_CHECKS_PER_TICK lookups a tick. Each makes two searches per test file, and the
+# search API allows 30 a minute (shared with CI autofix, which runs on the same tick).
 FIX_CHECK_HOURS = 6
 FIX_CHECK_DAYS = 3
-FIX_CHECKS_PER_TICK = 20
+FIX_CHECKS_PER_TICK = 8
 
 
 def fix_repo(incidents: list[dict]) -> str:
@@ -511,8 +527,9 @@ def find_fixes(token: str, state: dict, now: datetime) -> int:
     """Look up each recent problem's fix PR the way CI autofix does (``find_fix_pr()``: a PR since
     the first failure that names one of its test files and was not in its newest failing run),
     and record it as ``{"repo", "number", "source": "code"}``. A code-found fix that no longer
-    counts is cleared. PR tests and steps that ran other code (``context``) are left out. Returns
-    how many problems were looked up."""
+    counts is cleared. PR tests and steps that ran other code (``context``) are left out. A rate
+    limit ends the tick's lookups; a failed lookup is tried again after an hour. Returns how
+    many problems were looked up or tried."""
     from autofix_github import GitHub
     from autofix_select import find_fix_pr
     inc = state["incidents"]
@@ -524,21 +541,31 @@ def find_fixes(token: str, state: dict, now: datetime) -> int:
             continue
         if p.get("fix_checked") and _time(p["fix_checked"]) > now - timedelta(hours=FIX_CHECK_HOURS):
             continue
-        due.append((p.get("fix_checked") or "", p["id"], tests, incs))
+        # A lookup that failed waits an hour, so it cannot hold the others back.
+        if p.get("fix_tried") and _time(p["fix_tried"]) > now - timedelta(hours=1):
+            continue
+        due.append((max(p.get("fix_checked") or "", p.get("fix_tried") or ""), p["id"], tests, incs))
+    done = 0
     for _, pid, tests, incs in sorted(due)[:FIX_CHECKS_PER_TICK]:
         p, repo = state["problems"][pid], fix_repo(incs)
         try:
-            number = find_fix_pr(GitHub(token, repo=repo), tests, min(i["first_started"] for i in incs),
-                                 failed_at=max(i["last_started"] for i in incs), scan_open=False)
+            # As CI autofix: a fix merged after the oldest of each test's newest failing run counts.
+            number = find_fix_pr(GitHub(token, repo=repo), tests, min(i["first_run_at"] for i in incs),
+                                 failed_at=min(i["last_run_at"] for i in incs), scan_open=False)
         except requests.RequestException as e:
             log.warning("fix PR lookup for %s failed: %s", pid, e)
+            p["fix_tried"] = f"{now:%Y-%m-%dT%H:%M:%SZ}"
+            done += 1  # to be written
+            if getattr(e.response, "status_code", None) in (403, 429):
+                break
             continue
+        done += 1
         p["fix_checked"] = f"{now:%Y-%m-%dT%H:%M:%SZ}"
         if number:
             p["fix_pr"] = {"repo": repo, "number": number, "source": "code"}
         elif (p.get("fix_pr") or {}).get("source") == "code":
             p["fix_pr"] = None
-    return min(len(due), FIX_CHECKS_PER_TICK)
+    return done
 
 
 # ---------------------------------------------------------------------------
@@ -596,11 +623,11 @@ def main() -> int:
     workflows = [w for w in args.workflows.split(",") if w] or MONITORED_WORKFLOWS
     added = collect(token, store, since, until, workflows)
     state = update_problems(store, until)
-    if not args.no_fix_lookup:
+    # A backfill (--until) looks up nothing: the fix PRs are today's, not the window's.
+    if not args.no_fix_lookup and not args.until:
         try:
             if find_fixes(token, state, until):
-                version = state.pop("_version", None)
-                state["_version"] = store.put("problems.json", state, version, "ledger: fix PRs") or None
+                _save(store, state, "ledger: fix PRs")
         except Exception as e:  # the lookup must not stop the ledger
             log.warning("fix PR lookup failed: %s", e)
     try:  # the link is for comparison only; it must not stop the ledger
@@ -608,12 +635,17 @@ def main() -> int:
         if issue:
             from autofix_select import load_problems
             link_report(state, load_problems(token, bot_repo, issue))
-            version = state.pop("_version", None)
-            store.put("problems.json", state, version, f"ledger: link daily issue #{issue}")
+            _save(store, state, f"ledger: link daily issue #{issue}")
     except Exception as e:
         log.warning("could not link the daily issue: %s", e)
     log.info("added %d jobs; %d incidents, %d problems", added, len(state["incidents"]), len(state["problems"]))
     return 0
+
+
+def _save(store, state: dict, message: str) -> None:
+    """Write problems.json over the version *state* was read at; on success *state* holds the new one."""
+    data = {k: v for k, v in state.items() if k != "_version"}
+    state["_version"] = store.put("problems.json", data, state.get("_version"), message) or None
 
 
 def _parse_when(value: str, now: datetime) -> datetime:

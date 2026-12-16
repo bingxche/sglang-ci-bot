@@ -92,8 +92,24 @@ class TestProblems(unittest.TestCase):
         problems = group_problems(incs)
         self.assertEqual(sorted((p["pr"], len(p["incidents"])) for p in problems.values()), [(0, 1), (266, 1), (267, 1)])
 
+    def test_a_job_recorded_before_the_pr_was_kept_is_its_runs(self):
+        old = job(1, [("test/a.py", "test_x", "")], run=11)
+        del old["pr"]
+        old["workflow"] = "sgl-project/sgl-amd-mono/pr-test-amd.yml"
+        (key, facts), = incident_keys(old)
+        self.assertEqual((key.endswith(" #pr-11"), facts["pr"]), (True, -11))
+
+    def test_a_split_looks_up_both_parts_again(self):
+        incs = build_incidents([job(1, [("test/a.py", "test_x", MISSING_ATTR), ("test/b.py", "test_y", MISSING_ATTR)])])
+        first = group_problems(incs)
+        for p in first.values():
+            p["fix_checked"] = "2026-12-14T11:00:00Z"
+        incs = build_incidents([job(2, [("test/a.py", "test_x", "ImportError: no 'x'"), ("test/b.py", "test_y", "KeyError: 'y'")])])
+        self.assertEqual([p["fix_checked"] for p in group_problems(incs, first).values()], [None, None])
+
     def test_a_wrapped_subprocess_error_joins_nothing(self):
         self.assertEqual(signature("subprocess.CalledProcessError: Command '['bash', '-c', 'x']' returned non-zero exit status 1."), "")
+        self.assertEqual(signature("Fatal Python error: Segmentation fault"), "")
 
     def test_a_job_with_no_test_is_a_job_level_incident(self):
         rec = job(5, error={"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None})
@@ -139,9 +155,12 @@ class TestCollect(unittest.TestCase):
             self.assertEqual(record_job("t", "pr-test-amd.yml", pr_run, failed)["pr"], 57)
             # GitHub lists PRs on scheduled runs of main too; those test main.
             self.assertEqual(record_job("t", "pr-test-amd.yml", {**pr_run, "event": "schedule"}, failed)["pr"], 0)
-            target = {"id": 1, "event": "pull_request_target", "pull_requests": [], "display_title": "PR Test (AMD) #266"}
-            self.assertEqual(record_job("t", "pr-test-amd.yml", target, failed)["pr"], 266)
-            self.assertEqual(record_job("t", "pr-test-amd.yml", {**target, "display_title": "x"}, failed)["pr"], -1)
+            self.assertEqual(record_job("t", "pr-test-amd.yml", {**pr_run, "pull_requests": []}, failed)["pr"], -1)
+            mono = "sgl-project/sgl-amd-mono/pr-test-amd.yml"
+            for event in ("pull_request_target", "workflow_dispatch"):  # labelled or dispatched by hand
+                run = {"id": 7, "event": event, "pull_requests": [], "display_title": "PR Test (AMD) #266"}
+                self.assertEqual(record_job("t", mono, run, failed)["pr"], 266)
+            self.assertEqual(record_job("t", mono, {**run, "display_title": "x"}, failed)["pr"], -7)
 
     def test_one_unreadable_run_does_not_lose_the_others(self):
         good = {"id": 9, "status": "completed", "conclusion": "failure", "name": "base-b (rocm10)",
@@ -200,6 +219,29 @@ class TestRunsAndFixes(unittest.TestCase):
             self.assertEqual(find_fixes("t", state, now), 0)  # checked an hour ago: not yet again
             self.assertEqual(find_fixes("t", state, datetime(2026, 12, 14, 19, tzinfo=timezone.utc)), 1)
         self.assertIsNone(main["fix_pr"])  # the code-found fix no longer counts
+
+    def test_the_fix_window_is_the_runs_not_the_jobs(self):
+        late = job(1, [("test/registered/a/test_a.py", "test_x", "")], when="2026-12-14T22:00:00Z")
+        late.update(run_created_at="2026-12-14T00:10:00Z", started_at="2026-12-14T20:00:00Z")
+        incs = build_incidents([late])
+        state = {"incidents": incs, "problems": group_problems(incs)}
+        with mock.patch("autofix_select.find_fix_pr", return_value=None) as find:
+            find_fixes("t", state, datetime(2026, 12, 14, 23, tzinfo=timezone.utc))
+        (_, _, since), kw = find.call_args
+        self.assertEqual((since, kw["failed_at"]), ("2026-12-14T00:10:00Z", "2026-12-14T00:10:00Z"))
+
+    def test_a_rate_limit_ends_the_lookups(self):
+        incs = build_incidents([job(i, [(f"test/registered/a/test_{i}.py", "test_x", "")]) for i in range(3)])
+        state = {"incidents": incs, "problems": group_problems(incs)}
+        limited = requests.HTTPError(response=SimpleNamespace(status_code=403))
+        with mock.patch("autofix_select.find_fix_pr", side_effect=limited) as find:
+            self.assertEqual(find_fixes("t", state, datetime(2026, 12, 14, 12, tzinfo=timezone.utc)), 1)
+        self.assertEqual(find.call_count, 1)
+        # The one that hit the limit waits an hour; the others go first next tick.
+        state["problems"] = group_problems(incs, state["problems"])
+        with mock.patch("autofix_select.find_fix_pr", return_value=None) as find:
+            find_fixes("t", state, datetime(2026, 12, 14, 12, 30, tzinfo=timezone.utc))
+        self.assertEqual(find.call_count, 2)
 
     def test_a_problems_fix_check_time_carries_over(self):
         state = self._state("2026-12-14T10:00:00Z")
