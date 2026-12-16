@@ -632,10 +632,12 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
             clusters[v["id"]] = ids
     analysed = set(analysed) if analysed is not None else set()
     unclustered = sorted(analysed - {j for ids in clusters.values() for j in ids})
-    suspects = []
+    suspects, covered = [], set(notes.get("inputs") or [])
     for v in today:
         note = pnotes.get(v["id"]) or {}
-        if note.get("suspect") and v["id"] in clusters:
+        # A suspect stands on the jobs the agent judged it on: one with a job its notes did not
+        # cover yet (a problem waiting for its turn) is held back until the agent saw it.
+        if note.get("suspect") and v["id"] in clusters and all(f"{v['id']}:{r['job_id']}" in covered for r in v["today"]):
             # Only a fix the agent judged: a PR the code found by file name is a lead, and the
             # suspect's author would be asked to review it.
             fix = note.get("fix")
@@ -817,6 +819,8 @@ def run_notes_agent(context: dict[str, str], date: str, snapshot: str, issue: in
                                max_turns=int(os.environ.get("AGENT_MAX_TURNS", "200")),
                                timeout_secs=int(os.environ.get("DAILY_SUMMARY_TIMEOUT_SECS", str(NOTES_TIMEOUT_SECS))),
                                output_must_contain="```json daily-notes")
+    if text and "\n*Note: agent timed out after " in text:  # a draft from before the kill, not its answer
+        raise RuntimeError("the notes agent timed out")
     return parse_notes(text)
 
 
@@ -860,6 +864,17 @@ def _shadow_issue(token: str, bot_repo: str, date: str) -> int | None:
     return next((i["number"] for i in resp.json() if i["title"] == title and "pull_request" not in i), None)
 
 
+def coverage(vs: list[dict], record: dict, written: set[str]) -> list[str]:
+    """What new notes cover, as ``notes_step()`` compares it: the day, and per display ID its jobs
+    ("R5:123"). An ID the agent wrote about covers all of today's jobs; another, the jobs it was
+    shown under it, while the ID holds the ledger problems the agent saw (after a split, a
+    regrouping or a move of the ledger it is asked again)."""
+    old, seen = record.get("inputs") or [], record.get("seen") or {}
+    shown = set(old)
+    return old[:1] + [e for v in vs for e in (f"{v['id']}:{r['job_id']}" for r in v["today"])
+                      if v["id"] in written or (e in shown and seen.get(v["id"]) == v["problems"])]
+
+
 def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode: str = "shadow") -> int:
     """Self-hosted, read-only: ask the notes agent about today's problems when they or their jobs
     changed since its last notes, and write its raw notes to *out* with the problems it saw under
@@ -876,16 +891,25 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
         vs = views(state, jobs, now)
         today = [v for v in vs if v["kind"] != "quiet"]
         prev = set(notes.get("inputs") or [])
+        covered_ids = {e.split(":")[0] for e in prev if ":" in e}
 
         def entries(v):
             return {f"{v['id']}:{r['job_id']}" for r in v["today"]}
+
+        def waiting(v):  # since its oldest job the last notes did not cover
+            return min(r["completed_at"] for r in v["today"] if f"{v['id']}:{r['job_id']}" not in prev)
         # Changed: a job the last notes did not cover (asked once, a problem the agent had nothing to say about is not asked again).
         changed = [v for v in today if not entries(v) <= prev]
-        changed.sort(key=lambda v: (v["kind"] not in ("new", "back"), -len(entries(v))))
-        asked, deferred = changed[:NOTES_PROBLEMS_PER_RUN], {v["id"] for v in changed[NOTES_PROBLEMS_PER_RUN:]}
+        # A new or back-again problem never covered first, then the longest waiting: problems
+        # that fail again every tick cannot keep one waiting.
+        changed.sort(key=lambda v: (not (v["kind"] in ("new", "back") and v["id"] not in covered_ids), waiting(v)))
+        # Fewer after a failed run, so a batch the agent cannot finish is not asked whole again.
+        per_run = max(1, NOTES_PROBLEMS_PER_RUN >> min(notes.get("failed") or 0, 4))
+        asked, deferred = changed[:per_run], {v["id"] for v in changed[per_run:]}
         # What the notes will cover: a problem left for the next run stays out, so it is asked then.
         inputs = [date] + sorted(e for v in today if v["id"] not in deferred for e in entries(v))
-        if not changed and date in prev:
+        # A problem gone from today (its jobs left the window) changes the day's status and ask.
+        if not changed and not covered_ids - {v["id"] for v in today} and date in prev:
             record["unchanged"] = True
         else:
             analyses = collect_workflow_analyses(token, bot_repo, issue) if issue else {}
@@ -941,6 +965,9 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         record = json.loads(notes_file.read_text(encoding="utf-8"))
     else:
         record = {"error": "the notes step left no notes"}
+    if record.get("at") and record["at"] <= (notes.get("notes_at") or ""):
+        # A re-run of an older run's publish: the notes it brings are kept already, or older than those kept.
+        record = {"unchanged": True, "date": record.get("date")}
     date, issue = report_day(token, bot_repo, now)
     if record.get("date") and record["date"] != date:  # the notes are of the day the tick started in
         from monitor_ci import find_daily_issue
@@ -965,9 +992,12 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         dropped += skipped + refused
         if done:
             ledger._save(store, state, "ledger: regroup " + "; ".join(done)[:500])
-    shown = {v["id"] for v in views(state, jobs, now)}
+    vs = views(state, jobs, now)
+    shown = {v["id"] for v in vs}
+    kept = notes
     if new is not None:
-        notes = {**merge_notes(notes, new, now, shown), "inputs": record.get("inputs"),
+        notes = {**merge_notes(notes, new, now, shown), "inputs": coverage(vs, record, set(new["problems"])),
+                 "notes_at": record.get("at"),
                  "changes": ((notes.get("changes") or []) + [{"at": f"{now:%Y-%m-%dT%H:%M:%SZ}", "done": d} for d in done])[-200:]}
         store.put("notes.json", notes, notes_version, "ledger: summary notes")
     else:
@@ -989,6 +1019,8 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
             raise RuntimeError(f"no daily issue for {date} to write the summary into")
         from daily_cross_workflow_summary import publish_summary
         publish_summary(write_token, bot_repo, issue, body, date)
+    if error and notes_file is not None:  # the next run asks fewer problems
+        store.put("notes.json", {**kept, "failed": (kept.get("failed") or 0) + 1}, notes_version, "ledger: summary notes failed")
     return body, dropped, error
 
 
