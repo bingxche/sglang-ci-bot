@@ -351,6 +351,28 @@ class TestOtherHarnesses(unittest.TestCase):
             "= 1 failed, 3008 passed, 47 warnings, 1211 subtests passed in 798.17s (0:13:18) ="))
         self.assertEqual(found(res), {("sglang/t/unit/test_s.py", "TestS.test_tier", "")})
 
+    def test_run_suites_own_verdicts_decide(self):
+        res = parse_job_log(log(
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/c/test_e.py",
+            "AssertionError: expandable segments", "End (0/1):",
+            "✗ FAILED: /sglang-checkout/test/registered/c/test_e.py returned exit code 1",
+            "Begin (1/1):", "python3 /sglang-checkout/test/registered/c/test_d.py", "End (1/1):",
+            "Test Summary: 1/2 passed",
+            '{"file": "/sglang-checkout/test/registered/c/test_e.py", "passed": false, "elapsed": 42}',
+            '{"file": "/sglang-checkout/test/registered/c/test_d.py", "passed": true, "elapsed": 36}',
+            "##[error]Process completed with exit code 255."))
+        self.assertEqual(found(res), {("test/registered/c/test_e.py", "", "")})
+        self.assertEqual((res.extraction, res.missing), ("complete", 0))
+
+    def test_an_earlier_verdict_does_not_hide_a_later_failure(self):
+        res = parse_job_log(log(
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/c/test_x.py", "OK", "End (0/1):",
+            '{"file": "/sglang-checkout/test/registered/c/test_x.py", "passed": true, "elapsed": 3}',
+            "Begin (0/1):", "python3 /sglang-checkout/test/registered/c/test_x.py",
+            "FAIL: test_a (__main__.TestX.test_a)", "AssertionError: no", "FAILED (failures=1)",
+            "##[error]The operation was canceled."))
+        self.assertEqual(found(res), {("test/registered/c/test_x.py", "TestX.test_a", "")})
+
     def test_a_log_with_no_test_result(self):
         res = parse_job_log(log("##[error]Process completed with exit code 1."))
         self.assertEqual((res.failures, res.extraction), ([], "none"))

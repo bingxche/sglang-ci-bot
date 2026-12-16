@@ -138,6 +138,8 @@ jobs:
           # run while AUTO_RERUN_TOKEN (Actions write on sglang) is unset.
           AUTO_RERUN: ${{ vars.AUTO_RERUN || 'on' }}
           AUTO_RERUN_TOKEN: ${{ secrets.AUTO_RERUN_TOKEN }}
+          # With the summary rendered from the ledger, the monitor jobs write none.
+          BUILD_DAILY_SUMMARY: ${{ vars.DAILY_SUMMARY_SOURCE == 'ledger' && 'false' || 'true' }}
         run: |
           HOURS="${{ github.event.inputs.hours_back || '24' }}"
           OUTPUT="${{ github.event.inputs.output_mode || 'daily-issue' }}"
@@ -158,8 +160,51 @@ jobs:
           path: .state/
           key: ci-monitor-state-${{ steps.cachekey.outputs.key }}-${{ github.run_id }}
 
-  finalize:
+  # With DAILY_SUMMARY_SOURCE=ledger, the daily summary is rendered from the CI ledger before
+  # finalize reads it: the ledger tick (GitHub-hosted, code only, this job's token), then the
+  # notes agent and the publish step (ledger-summary.yml). The monitor jobs then write none. In
+  # the other modes the ledger runs after this workflow, from ci-ledger.yml, off this path.
+  ledger:
     needs: monitor
+    if: ${{ !cancelled() && vars.DAILY_SUMMARY_SOURCE == 'ledger' && github.event.inputs.output_mode != 'stdout' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Update the ledger
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+          LEDGER_TOKEN: ${{ github.token }}
+          BOT_REPO: ${{ github.repository }}
+        run: python scripts/ledger.py
+
+  summary:
+    needs: ledger
+    if: ${{ !cancelled() && needs.ledger.result == 'success' }}
+    permissions:
+      contents: write
+      issues: write
+    uses: ./.github/workflows/ledger-summary.yml
+    with:
+      mode: ledger
+      use_agent: ${{ github.event.inputs.use_agent != 'false' }}
+    secrets: inherit
+
+  finalize:
+    needs: [monitor, summary]
     if: always()
     runs-on: [self-hosted, amd-internal]
     permissions:

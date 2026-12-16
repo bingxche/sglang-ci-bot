@@ -32,6 +32,8 @@ _UT_COUNTS_RE = re.compile(r"^FAILED \((.*)\)$")
 # without the mark.
 _FILE_VERDICT_RE = re.compile(r"^(?:✗ )?(FAILED|TIMEOUT): (\S+\.py)\b")
 _SUITE_SUMMARY_RE = re.compile(r"^Test Summary: (\d+)/(\d+) passed")
+# run_suite's own verdict per file, in its TIMINGS block: {"file": "/…/test_x.py", "passed": true, "elapsed": 36}
+_SUITE_VERDICT_RE = re.compile(r'^\{"file": "([^"]+\.py)", "passed": (true|false)\b')
 # How a step or job ends when it is killed: a step timeout, the job's timeout, a cancel, or a
 # process killed by a signal (exit code 128 + signal: 134 abort, 137 kill, 139 segfault).
 _END_RE = re.compile(r"^##\[error\](?:The action '(?P<step>.+)' has timed out after (?P<min>\d+) minutes"
@@ -237,7 +239,7 @@ def _killed(lines: list[str]) -> str:
             return f"the job timed out after {m.group('jmin')} minutes"
         if m.group("cancel"):
             return "the job was cancelled"
-        if int(m.group("code")) > 128:
+        if 128 < int(m.group("code")) <= 192:  # 128 + a signal; 255 is a plain exit(-1)
             return f"the process was killed (exit code {m.group('code')})"
         return ""
     return ""
@@ -268,6 +270,14 @@ def _read_suite(lines: list[str], segments, result: JobResult) -> None:
     for seg in segments:
         by_file.setdefault(repo_path(seg.file), []).append(seg)
     summary = next((m for line in lines if (m := _SUITE_SUMMARY_RE.match(line.strip()))), None)
+    # run_suite's own verdicts, once it finished: they decide over what the segments suggest, but
+    # only a verdict printed after a file's last segment (a suite run again can fail it later).
+    verdicts, started = {}, {}
+    for i, line in enumerate(lines):
+        if m := _SUITE_VERDICT_RE.match(line.strip()):
+            verdicts[repo_path(m.group(1))] = (i, m.group(2) == "true")
+        elif m := re.match(r"^python3 (\S+\.py)\b", line.strip()):
+            started[repo_path(m.group(1))] = i  # where run_suite last started the file
     killed = _killed(lines)
     failed_files = 0
     for f, segs in by_file.items():
@@ -275,8 +285,10 @@ def _read_suite(lines: list[str], segments, result: JobResult) -> None:
         # The last attempt decides; its verdict line falls inside its segment (after "End").
         failed = _segment_failed(last.lines)
         py = _pytest_results(last.lines)
-        if failed is None and (killed and last is segments[-1]
-                               or any(st in ("FAILED", "ERROR") for st in py.status.values())):
+        if f in verdicts and verdicts[f][0] > started.get(f, -1):
+            failed = not verdicts[f][1]
+        elif failed is None and (killed and last is segments[-1]
+                                 or any(st in ("FAILED", "ERROR") for st in py.status.values())):
             failed = True  # killed while this file ran, or cut off after naming failures
         if not failed:
             if len(segs) > 1 and any(_segment_failed(s.lines) for s in segs[:-1]):

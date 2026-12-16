@@ -10,6 +10,9 @@ from unittest import mock
 
 from ledger import (
     LocalStore,
+    assign_groups,
+    report_next_free,
+    run_summary,
     build_incidents,
     collect,
     find_fixes,
@@ -110,6 +113,8 @@ class TestProblems(unittest.TestCase):
     def test_a_wrapped_subprocess_error_joins_nothing(self):
         self.assertEqual(signature("subprocess.CalledProcessError: Command '['bash', '-c', 'x']' returned non-zero exit status 1."), "")
         self.assertEqual(signature("Fatal Python error: Segmentation fault"), "")
+        self.assertEqual(signature("Exception: retry() exceed maximum number of retries."), "")
+        self.assertEqual(signature("Exception: Server process exited with code -9. Check server logs for errors."), "")
 
     def test_a_job_with_no_test_is_a_job_level_incident(self):
         rec = job(5, error={"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None})
@@ -121,6 +126,12 @@ class TestProblems(unittest.TestCase):
         rec = job(6, [("test/unit/test_a.py", "test_x", "")], name="report")
         rec["aggregator"] = True
         self.assertEqual(incident_keys(rec), [])
+
+    def test_the_mono_pr_tests_gate_is_no_failure_of_its_own(self):
+        gate = job(7, error={"kind": "step-failed", "steps": ["Check the labels"], "excerpt": "", "infra": None},
+                   name="gate", repo="sgl-project/sgl-amd-mono")
+        gate["workflow"] = "sgl-project/sgl-amd-mono/pr-test-amd.yml"  # recorded before it counted as one
+        self.assertEqual(incident_keys(gate), [])
 
     def test_job_base_keeps_the_model_and_stage(self):
         self.assertEqual(job_base("nightly (common)"), "nightly (common)")
@@ -284,6 +295,133 @@ class TestStoreAndLinks(unittest.TestCase):
         self.assertEqual(p["report_ids"], ["R706"])
         self.assertEqual(p["suspect"]["source"], "report")
         self.assertEqual(p["fix_pr"], {"number": 456, "source": "report"})
+
+
+class TestDisplayIds(unittest.TestCase):
+    def test_a_report_problem_naming_no_file_claims_no_test(self):
+        state = {"incidents": build_incidents([job(1, [("test/a.py", "test_x", "")]),
+                                               job(1, error={"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None},
+                                                   name="nightly (glm53)")])}
+        state["problems"] = group_problems(state["incidents"])
+        vague = SimpleNamespace(id="R678", jobs=[{"job_id": 1}], tests=[], suspect=None, fix_pr=None)
+        link_report(state, [vague])
+        linked = {p["incidents"][0].split("::")[1]: p.get("report_ids") for p in state["problems"].values()}
+        self.assertEqual(linked, {"test/a.py": [], "job:nightly (glm53)": ["R678"]})
+
+    def test_ids_come_from_the_report_then_the_next_free_one(self):
+        state = {"incidents": build_incidents([job(1, [("test/a.py", "test_x", MISSING_ATTR)]),
+                                               job(2, [("test/b.py", "test_y", "KeyError: 'y'")], when="2026-12-14T11:00:00Z")]),
+                 "next_rid": 0, "updated": "2026-12-14T12:00:00Z"}
+        state["problems"] = group_problems(state["incidents"])
+        rp = SimpleNamespace(id="R706", jobs=[{"job_id": 1}], tests=[("test/a.py", "test_x")], suspect=None, fix_pr=None)
+        link_report(state, [rp])
+        assign_groups(state, floor=728)
+        got = {p["incidents"][0].split("::")[1]: (p["group"], p["group_at"]) for p in state["problems"].values()}
+        self.assertEqual(got, {"test/a.py": ("R706", "report"), "test/b.py": ("R728", "2026-12-14T12:00:00Z")})
+        self.assertEqual(state["next_rid"], 729)
+        # The next tick keeps them, and a test of b.py's error elsewhere joins its ID.
+        incs = build_incidents([job(1, [("test/a.py", "test_x", MISSING_ATTR)]),
+                                job(2, [("test/b.py", "test_y", "KeyError: 'y'")], when="2026-12-14T11:00:00Z"),
+                                job(3, [("test/c.py", "test_z", "KeyError: 'y'")], when="2026-12-14T13:00:00Z")])
+        again = {"incidents": incs, "problems": group_problems(incs, state["problems"]), "next_rid": state["next_rid"]}
+        assign_groups(again)
+        self.assertEqual(sorted(p["group"] for p in again["problems"].values()), ["R706", "R728"])
+        self.assertEqual(again["next_rid"], 729)
+
+
+class TestReviewCases(unittest.TestCase):
+    def test_a_split_never_reuses_an_id_in_use(self):
+        incs = build_incidents([job(1, [("test/f.py", "t1", "")])])
+        first = group_problems(incs)
+        incs = build_incidents([job(1, [("test/f.py", "t1", "")]), job(2, [("test/f.py", "t0", ""), ("test/f.py", "t2", "")])])
+        second = group_problems(incs, first)
+        incs = build_incidents([job(3, [("test/f.py", "t0", "ImportError: no 'x'"), ("test/f.py", "t2", "ImportError: no 'x'"),
+                                        ("test/f.py", "t1", "KeyError: 'k'")])])
+        third = group_problems(incs, second)
+        self.assertEqual(sorted(k for p in third.values() for k in p["incidents"]), sorted(incs))
+        self.assertEqual(len(third), 2)
+
+    def test_a_split_by_error_gives_the_other_part_a_new_display_id(self):
+        incs = build_incidents([job(1, [("test/c.py", "test_a", ""), ("test/c.py", "test_b", "")])])
+        state = {"incidents": incs, "problems": group_problems(incs), "next_rid": 0, "updated": "2026-12-14T12:00:00Z"}
+        assign_groups(state, floor=700)
+        incs = build_incidents([job(2, [("test/c.py", "test_a", "KeyError: 'x'"), ("test/c.py", "test_b", "ImportError: y")])])
+        again = {"incidents": incs, "problems": group_problems(incs, state["problems"]), "next_rid": state["next_rid"]}
+        assign_groups(again)
+        self.assertEqual(len({p["group"] for p in again["problems"].values()}), 2)
+
+    def test_a_report_id_held_by_another_problem_is_not_taken(self):
+        incs = build_incidents([job(1, [("test/x.py", "t", "KeyError: 'x'")])])
+        state = {"incidents": incs, "problems": group_problems(incs), "next_rid": 0, "updated": "2026-12-14T12:00:00Z"}
+        assign_groups(state, floor=100)  # the ledger gives test_x R100
+        incs = build_incidents([job(1, [("test/x.py", "t", "KeyError: 'x'")]), job(2, [("test/y.py", "t", "ValueError: y")])])
+        again = {"incidents": incs, "problems": group_problems(incs, state["problems"]), "next_rid": state["next_rid"],
+                 "updated": "2026-12-14T13:00:00Z"}
+        new = next(p for p in again["problems"].values() if "test/y.py" in p["incidents"][0])
+        new["report_ids"] = ["R100"]  # the report, still numbering, gave test_y the same number
+        assign_groups(again, floor=100)
+        self.assertEqual(sorted(p["group"] for p in again["problems"].values()), ["R100", "R101"])
+
+    def test_the_ledgers_own_ids_stay_clear_of_the_reports_while_it_numbers(self):
+        incs = build_incidents([job(1, [("test/x.py", "t", "KeyError: 'x'")])])
+        state = {"incidents": incs, "problems": group_problems(incs), "next_rid": 0, "updated": "2026-12-14T12:00:00Z"}
+        assign_groups(state, floor=728, report_numbers=True)
+        self.assertEqual([p["group"] for p in state["problems"].values()], ["R10000"])
+
+    def test_a_split_off_part_does_not_take_its_old_id_back_from_the_report(self):
+        incs = build_incidents([job(1, [("test/c.py", "test_a", ""), ("test/c.py", "test_b", "")])])
+        state = {"incidents": incs, "problems": group_problems(incs), "next_rid": 0, "updated": "2026-12-14T12:00:00Z"}
+        rp = SimpleNamespace(id="R700", jobs=[{"job_id": 1}], tests=[("test/c.py", "test_a")], suspect=None, fix_pr=None)
+        link_report(state, [rp])
+        assign_groups(state)
+        incs = build_incidents([job(1, [("test/c.py", "test_a", "KeyError: 'x'"), ("test/c.py", "test_b", "ImportError: y")])])
+        again = {"incidents": incs, "problems": group_problems(incs, state["problems"]), "next_rid": state["next_rid"]}
+        link_report(again, [rp])  # the report still names the file under R700
+        assign_groups(again)
+        self.assertEqual(len({p["group"] for p in again["problems"].values()}), 2)
+
+    def test_yesterdays_report_links_are_not_carried(self):
+        incs = build_incidents([job(1, [("test/a.py", "t", "")])])
+        first = group_problems(incs)
+        next(iter(first.values()))["report_ids"] = ["R678", "R690"]
+        self.assertEqual(next(iter(group_problems(incs, first).values()))["report_ids"], [])
+
+    def test_a_report_is_its_own_failure_only_when_alone(self):
+        failed = {"id": 9, "status": "completed", "conclusion": "failure", "name": "report", "runner_name": "r1",
+                  "steps": [{"conclusion": "failure", "name": "Judge"}], "completed_at": "2026-12-14T10:00:00Z", "html_url": ""}
+        log = "2026-12-14T10:00:00Z ##[error]fail: changes existing owner lines\n"
+        mono = "sgl-project/sgl-amd-mono/pr-test-amd.yml"
+        with mock.patch("ledger.download_job_logs", return_value=log):
+            alone = record_job("t", mono, {"id": 1}, failed, others_failed=False)
+            with_others = record_job("t", mono, {"id": 1}, failed, others_failed=True)
+        self.assertEqual(len(incident_keys(alone)), 1)  # the CODEOWNERS rule
+        self.assertEqual(incident_keys(with_others), [])  # it only lists the others' failures'
+
+    def test_a_relative_path_names_the_cause(self):
+        self.assertNotEqual(signature("AssertionError: SGLang no longer provides what sgl_amd_mono/glm53/draft.py reads"),
+                            signature("AssertionError: SGLang no longer provides what sgl_amd_mono/kimi_k31/draft.py reads"))
+        self.assertEqual(signature("OSError: /opt/venv/lib/x.so: bad"), signature("OSError: /usr/lib/x.so: bad"))
+
+    def test_run_summary_counts_the_latest_attempt_and_no_gate(self):
+        jobs = [{"name": "a (rocm10)", "run_attempt": 1, "status": "completed", "conclusion": "failure"},
+                {"name": "a (rocm10)", "run_attempt": 2, "status": "completed", "conclusion": "success"},
+                {"name": "b (rocm720)", "run_attempt": 1, "status": "in_progress", "conclusion": None},
+                {"name": "gate", "run_attempt": 1, "status": "completed", "conclusion": "failure"}]
+        run = {"id": 5, "created_at": "x", "event": "pull_request_target", "display_title": "PR Test (AMD) #266"}
+        s = run_summary("sgl-project/sgl-amd-mono/pr-test-amd.yml", run, jobs)
+        self.assertEqual((s["jobs"]["passed"], s["jobs"]["failed"], s["jobs"]["running"], s["pr"]), (1, 0, 1, 266))
+        self.assertEqual(s["rocm"], ["rocm10", "rocm720"])
+
+    def test_the_reports_next_free_id(self):
+        body = ("<!-- daily-cross-workflow-summary:start -->\n<!-- daily-cross-workflow-summary -->\n# x\n"
+                "<!-- next-free-id: R728 -->\n<!-- daily-cross-workflow-summary:end -->")
+        with mock.patch("utils.get_issue", return_value={"body": body}):
+            self.assertEqual(report_next_free("t", "b/r", 1), (728, False))
+        rendered = body.replace("# x", "<!-- daily-summary-source: ledger -->\n# x")
+        with mock.patch("utils.get_issue", return_value={"body": rendered}):
+            self.assertEqual(report_next_free("t", "b/r", 1), (728, True))
+        with mock.patch("utils.get_issue", return_value={"body": ""}):
+            self.assertEqual(report_next_free("t", "b/r", 1), (0, False))
 
 
 class TestCompare(unittest.TestCase):

@@ -1,0 +1,96 @@
+name: Ledger summary
+
+# The daily summary rendered from the CI ledger (scripts/ledger_render.py), called after a
+# ledger tick: by ci-monitor.yml before finalize (DAILY_SUMMARY_SOURCE=ledger, into the daily
+# issue) and by ci-ledger.yml (shadow, into a separate shadow issue). The notes agent runs on a
+# self-hosted runner, with no write token, and hands its notes over as an artifact; the publish
+# job runs no agent, on a GitHub-hosted runner, and does every write (R1).
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: 'shadow | ledger'
+        required: true
+        type: string
+      use_agent:
+        description: 'false renders the facts with the notes the agent wrote before'
+        required: false
+        default: true
+        type: boolean
+
+jobs:
+  notes:
+    if: ${{ inputs.use_agent }}
+    runs-on: [self-hosted, amd-internal]
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Reads the ledger and the daily issue, writes only the artifact; fails when the agent
+      # did, so "Re-run failed jobs" runs it again. A read-only token when one is set.
+      - name: Summary agent's notes
+        env:
+          GH_PAT: ${{ secrets.AGENT_GH_TOKEN || secrets.GH_PAT }}
+          LLM_GATEWAY_KEY: ${{ secrets.LLM_GATEWAY_KEY }}
+          LLM_GATEWAY_URL: ${{ secrets.LLM_GATEWAY_URL }}
+          BOT_REPO: ${{ github.repository }}
+          AGENT_MAX_TURNS: '200'
+          DAILY_SUMMARY_TIMEOUT_SECS: '2400'
+        run: python scripts/ledger_render.py notes --mode "${{ inputs.mode }}" --notes-file ledger-notes.json
+
+      # One name per run: a re-run of the publish job alone still finds the notes, and a re-run
+      # of this job replaces them.
+      - name: Hand the notes to the publish job
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ledger-notes-${{ inputs.mode }}
+          path: ledger-notes.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: notes
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Get the agent's notes
+        if: ${{ inputs.use_agent }}
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ledger-notes-${{ inputs.mode }}
+
+      # No notes file (the notes job died) is published as an agent failure; the job fails then (R6).
+      - name: Check the notes, render and publish the summary
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+          LEDGER_TOKEN: ${{ github.token }}
+          BOT_REPO: ${{ github.repository }}
+        run: python scripts/ledger_render.py publish --mode "${{ inputs.mode }}" --notes-file ledger-notes.json ${{ inputs.use_agent && ' ' || '--no-notes' }}

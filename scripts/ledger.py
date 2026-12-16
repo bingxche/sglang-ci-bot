@@ -56,13 +56,20 @@ KEEP_DAYS = 45
 _GENERIC_ERROR_RE = re.compile(
     r"^(?:AssertionError(?::\s*(?:assert (?:False|True|0|1)|None|))?|✗ .*|FAILED: .*|.*returned exit code \d+"
     r"|step '.*' timed out.*|the job (?:timed out|was cancelled).*|the process was killed.*"
-    r"|(?:subprocess\.)?CalledProcessError: Command .*|Fatal Python error: .*|)$")
-# Jobs that only list other jobs' failures again (sgl-amd-mono's `report`): recorded, but their
-# failures are the source jobs' incidents, not their own.
+    r"|(?:subprocess\.)?CalledProcessError: Command .*|Fatal Python error: .*"
+    # A server that did not come up: the cause is in its log, not in this line.
+    r"|Exception: retry\(\) exceed maximum number of retries\.?|Exception: Server process exited with code -?\d+\..*|)$")
+# Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
+# job of its run did): no failure of their own then. One that is the only failed job of its run
+# failed for itself (the PR test's CODEOWNERS rule) and is an incident.
 AGGREGATOR_JOBS = {"sgl-project/sgl-amd-mono/nightly-amd.yml": ("report",),
                    "sgl-project/sgl-amd-mono/pr-test-amd.yml": ("report",)}
+# Jobs that only check that a run may go on (sgl-amd-mono's PR-test `gate`, which fails by design
+# on a PR without `run-ci`): recorded, but never a failure.
+NOT_FAILURES = {"sgl-project/sgl-amd-mono/pr-test-amd.yml": ("gate",)}
 # Values that change from run to run; quoted names (a module, an attribute) are the cause and stay.
-_VOLATILE_RE = re.compile(r"0x[0-9a-fA-F]+|\b\d+\.\d+\b|\b\d{3,}\b|(?:/[\w.-]+)+/|\bline \d+")
+# A path is volatile only when absolute (``/opt/venv/…/``); a relative one (a plugin file) names the cause.
+_VOLATILE_RE = re.compile(r"0x[0-9a-fA-F]+|\b\d+\.\d+\b|\b\d{3,}\b|(?<![\w.-])(?:/[\w.-]+)+/|\bline \d+")
 
 
 # ---------------------------------------------------------------------------
@@ -231,7 +238,7 @@ def job_error(job: dict, result: dict | None) -> dict:
 LOG_UNAVAILABLE = "[Failed to fetch logs"  # what utils.download_job_logs returns on an HTTP error
 
 
-def record_job(token: str, workflow: str, run: dict, job: dict) -> dict | None:
+def record_job(token: str, workflow: str, run: dict, job: dict, others_failed: bool = True) -> dict | None:
     """A failed job as the ledger keeps it, or None when its log could not be read now: the job
     is left unrecorded, so a later tick reads it again."""
     repo = workflow_repo(workflow)[0]
@@ -247,7 +254,7 @@ def record_job(token: str, workflow: str, run: dict, job: dict) -> dict | None:
         "pr": run_pr(run, workflow),
         # The code a run tests is fixed when it is created; its jobs can start a day later.
         "run_created_at": run.get("created_at"),
-        "aggregator": job.get("name") in AGGREGATOR_JOBS.get(workflow, ()),
+        "aggregator": job.get("name") in AGGREGATOR_JOBS.get(workflow, ()) and others_failed,
     }
     raw = ""
     cache = Path(os.environ["LEDGER_LOG_CACHE"]) / f"{job['id']}.log" if os.environ.get("LEDGER_LOG_CACHE") else None
@@ -283,6 +290,7 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
     jobs were added. Each workflow's jobs are written as soon as it is read, and a run or job
     that cannot be read is skipped (and read again next tick), so one error loses nothing else."""
     days: dict[str, list] = {}  # day -> [jobs, version]
+    run_days: dict[str, list] = {}  # day the run was created -> [runs, version]
     added = 0
     for workflow in workflows:
         repo = workflow_repo(workflow)[0]
@@ -291,7 +299,7 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
         except requests.RequestException as e:
             log.error("cannot list runs of %s: %s", workflow, e)
             continue
-        touched = set()
+        touched, runs_touched = set(), set()
         for run in runs:
             if _time(run.get("updated_at")) < since:
                 continue  # nothing in it changed since the window opened
@@ -300,6 +308,14 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
             except requests.RequestException as e:
                 log.error("cannot list the jobs of run %s: %s", run["id"], e)
                 continue
+            rday = f"{_time(run.get('created_at')):%Y-%m-%d}"
+            if rday not in run_days:
+                data, version = store.get(f"runs/{rday}.json")
+                run_days[rday] = [data or {}, version]
+            summary = run_summary(workflow, run, jobs)
+            if run_days[rday][0].get(str(run["id"])) != summary:
+                run_days[rday][0][str(run["id"])] = summary
+                runs_touched.add(rday)
             for job in jobs:
                 if job.get("status") != "completed" or job.get("conclusion") not in FAILED or is_gate_job(job):
                     continue
@@ -312,8 +328,10 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
                     days[day] = [data or {}, version]
                 if str(job["id"]) in days[day][0]:
                     continue
+                others = any(o is not job and o.get("conclusion") in FAILED and not is_gate_job(o)
+                             and o.get("name") not in NOT_FAILURES.get(workflow, ()) for o in jobs)
                 try:
-                    rec = record_job(token, workflow, run, job)
+                    rec = record_job(token, workflow, run, job, others)
                 except Exception as e:  # one unreadable job must not lose the others
                     log.exception("cannot record job %s: %s", job["id"], e)
                     continue
@@ -324,7 +342,38 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
         for day in sorted(touched):
             days[day][1] = store.put(f"jobs/{day}.json", days[day][0], days[day][1],
                                      f"ledger: {workflow} jobs of {day}") or None
+        for day in sorted(runs_touched):
+            run_days[day][1] = store.put(f"runs/{day}.json", run_days[day][0], run_days[day][1],
+                                         f"ledger: {workflow} runs of {day}") or None
     return added
+
+
+def run_summary(workflow: str, run: dict, jobs: list[dict]) -> dict:
+    """A run as the daily report's workflow table shows it: its state, and its jobs' outcomes on
+    their latest attempt (gate jobs and ``NOT_FAILURES`` left out), with the ROCm versions its job
+    names give."""
+    latest: dict[str, dict] = {}
+    for j in jobs:
+        if is_gate_job(j) or j.get("name") in NOT_FAILURES.get(workflow, ()):
+            continue
+        if j.get("run_attempt", 1) >= latest.get(j.get("name", ""), {}).get("run_attempt", 1):
+            latest[j.get("name", "")] = j
+    counts = {"total": len(latest), "passed": 0, "failed": 0, "cancelled": 0, "skipped": 0, "running": 0, "queued": 0}
+    for j in latest.values():
+        if j.get("status") == "in_progress":
+            counts["running"] += 1
+        elif j.get("status") != "completed":
+            counts["queued"] += 1
+        else:
+            counts[{"success": "passed", "failure": "failed", "timed_out": "failed", "cancelled": "cancelled"}
+                   .get(j.get("conclusion"), "skipped")] += 1
+    return {
+        "id": run["id"], "workflow": workflow, "created_at": run.get("created_at"), "updated_at": run.get("updated_at"),
+        "status": run.get("status"), "conclusion": run.get("conclusion"), "event": run.get("event"),
+        "title": run.get("display_title", ""), "attempt": run.get("run_attempt", 1), "url": run.get("html_url"),
+        "head_sha": run.get("head_sha"), "pr": run_pr(run, workflow), "jobs": counts,
+        "rocm": sorted({r for j in latest.values() if (r := parse_job_name(j.get("name", "")).rocm)}),
+    }
 
 
 def _time(value: str | None) -> datetime:
@@ -340,6 +389,8 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
     job itself when its log names no test (keyed by the job's name without its partition and
     by what went wrong)."""
     out = []
+    if job.get("name") in NOT_FAILURES.get(job.get("workflow"), ()):
+        return out
     if job.get("aggregator"):
         return out
     # A PR test's failures are that PR's: they never join main's incidents. A job recorded before
@@ -411,10 +462,12 @@ def build_incidents(jobs: list[dict]) -> dict[str, dict]:
 
 
 def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None = None) -> dict[str, dict]:
-    """Group incidents into problems: tests of one file are one problem, and so are tests that
-    fail with the same specific error (a missing attribute, a bad import) anywhere. Job-level
-    incidents group by what went wrong and where. A problem keeps the ID it had before (the
-    oldest one when two merge), so its ID holds from tick to tick."""
+    """Group incidents into problems: tests of one file that fail with one error (or none that
+    says anything) are one problem, and so are tests that fail with the same specific error (a
+    missing attribute, a bad import) anywhere. Job-level incidents group by what went wrong and
+    where. A problem keeps the ID it had before (the oldest one when two merge), so its ID holds
+    from tick to tick, and the display ID (``group``) of the old problems most of its incidents
+    were in."""
     parent = {k: k for k in incidents}
 
     def find(k):
@@ -428,13 +481,22 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
         if ra != rb:
             parent[max(ra, rb)] = min(ra, rb)
 
+    sigs = {k: next((s for e in inc["errors"] if (s := signature(e))), "") for k, inc in incidents.items()}
+    # Tests of one file that fail with different specific errors are different problems (one
+    # parametrized contract test per plugin file). Those whose error says nothing join the
+    # file's one specific error, or stay one problem of their own when it has several.
+    file_sigs: dict[tuple, set] = {}
+    for k, inc in incidents.items():
+        if inc.get("file") and sigs[k]:
+            file_sigs.setdefault((inc["repo"], inc["file"], inc.get("context", ""), inc.get("pr") or 0), set()).add(sigs[k])
     by: dict[tuple, str] = {}
     for key, inc in incidents.items():
         anchors = []
         scope = (inc.get("context", ""), inc.get("pr") or 0)
+        sig = sigs[key]
         if inc.get("file"):
-            anchors.append(("file", inc["repo"], inc["file"], *scope))
-        sig = next((s for e in inc["errors"] if (s := signature(e))), "")
+            own = file_sigs.get((inc["repo"], inc["file"], *scope), set())
+            anchors.append(("file", inc["repo"], inc["file"], sig or (next(iter(own)) if len(own) == 1 else ""), *scope))
         if sig and inc.get("file"):
             anchors.append(("error", inc["repo"], sig, *scope))
         for a in anchors:
@@ -443,6 +505,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             else:
                 by[a] = key
     old = {k: pid for pid, p in (previous or {}).items() for k in p["incidents"]}
+    old_group = {k: p["group"] for p in (previous or {}).values() if p.get("group") for k in p["incidents"]}
     groups: dict[str, list[str]] = {}
     for key in incidents:
         groups.setdefault(find(key), []).append(key)
@@ -455,11 +518,19 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
         for pid in {old[k] for k in keys if k in old}:
             claims.setdefault(pid, []).append((sum(1 for k in keys if old.get(k) == pid), -gi, gi))
     owner = {pid: max(c)[2] for pid, c in claims.items()}
+    old_group_at = {}
+    for p in previous.values():
+        if p.get("group") and p.get("group_at"):
+            # "report" (an ID the daily report gave) wins over a time: the ID is older than the ledger.
+            if old_group_at.get(p["group"]) != "report":
+                old_group_at[p["group"]] = p["group_at"] if p["group_at"] == "report" else \
+                    min(old_group_at.get(p["group"]) or p["group_at"], p["group_at"])
     problems = {}
+    taken = set(owner) | set(previous)
     for gi, keys in enumerate(groups.values()):
         keys.sort()
         mine = sorted((pid for pid, g in owner.items() if g == gi), key=lambda pid: (previous[pid]["first_seen"], pid))
-        pid = mine[0] if mine else "P" + hashlib.sha1(keys[0].encode()).hexdigest()[:6]
+        pid = mine[0] if mine else _new_pid(keys, taken)
         olds = [previous[p] for p in mine]
         incs = [incidents[k] for k in keys]
         fixes = [p["fix_pr"] for p in olds if p.get("fix_pr")]
@@ -476,9 +547,68 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             "fix_checked": min(checked) if checked and len(checked) == len(olds) else None,
             "fix_tried": max((p["fix_tried"] for p in olds if p.get("fix_tried")), default=None),
             "suspect": next((p["suspect"] for p in olds if p.get("suspect")), None),
-            "report_ids": sorted({r for p in olds for r in p.get("report_ids") or []}),
+            # Today's links only (link_report() sets them each tick): they matter only to a
+            # problem that has no display ID yet.
+            "report_ids": [],
+            # The display ID goes with the problem ID: after a split, the part that keeps the old
+            # problem's ID keeps its display ID and the other part gets a new one (a split by
+            # error is a different cause); after a merge, the oldest problem's.
+            "group": (group := next((previous[q]["group"] for q in mine if previous[q].get("group")), None)),
+            "group_at": old_group_at.get(group) if group else None,
+            # The display IDs its incidents had: a part split off one never takes it back from
+            # the report, which still names the file under that ID.
+            "was_in": sorted({old_group[k] for k in keys if k in old_group} - {group}),
         }
     return problems
+
+
+def _new_pid(keys: list[str], taken: set) -> str:
+    """An ID for a problem that inherits none: from all its incidents, and never one in use (a
+    part of a split can have the same first incident the old problem's ID was made from)."""
+    digest = hashlib.sha1("\n".join(keys).encode()).hexdigest()
+    pid = next(f"P{digest[i:i + 6]}" for i in range(0, 35) if f"P{digest[i:i + 6]}" not in taken)
+    taken.add(pid)
+    return pid
+
+
+def _rid(group: str) -> int:
+    return int(group[1:]) if re.fullmatch(r"R\d+", group or "") else 1 << 30
+
+
+# While the agent-written report numbers the problems, the ledger numbers its own from here up, so
+# that a number the report gives later never means another problem in the ledger. IDs are hidden
+# from readers; only code keys on them.
+SHADOW_ID_BASE = 10_000
+
+
+def assign_groups(state: dict, floor: int = 0, report_numbers: bool = False) -> None:
+    """Give each problem without a display ID one: the daily report's problem it is linked to
+    (``report_ids``, most shared jobs first), else the next free ``R…`` (never below *floor*, the
+    report's own next free ID). Problems that share a display ID show as one problem: the
+    report's grouping of several files under one cause is kept. An ID another problem holds
+    that the report does not link to this one's is not taken: while the report still numbers
+    problems (shadow), it can give a number the ledger already gave to something else. With
+    *report_numbers* (the report still numbers problems), the ledger's own start at
+    ``SHADOW_ID_BASE``. A part split off a problem does not take that problem's ID back."""
+    problems = state["problems"]
+    held: dict[str, set] = {}
+    for p in problems.values():
+        if p.get("group"):
+            held.setdefault(p["group"], set()).add(p["id"])
+    nxt = max(state.get("next_rid") or 0, floor, SHADOW_ID_BASE if report_numbers else 0,
+              1 + max((_rid(g) for g in held if _rid(g) < 1 << 30), default=0))
+    for p in sorted(problems.values(), key=lambda p: (p["first_seen"], p["id"])):
+        if p.get("group"):
+            continue
+        rid = next((r for r in p.get("report_ids") or [] if r not in (p.get("was_in") or [])
+                    and all(r in (problems[q].get("report_ids") or []) for q in held.get(r, ()))), None)
+        if rid:
+            p["group"], p["group_at"] = rid, "report"
+            nxt = max(nxt, _rid(rid) + 1 if _rid(rid) < 1 << 30 else nxt)
+        else:
+            p["group"], p["group_at"], nxt = f"R{nxt}", state.get("updated"), nxt + 1
+        held.setdefault(p["group"], set()).add(p["id"])
+    state["next_rid"] = nxt
 
 
 def load_jobs(store, until: datetime, days: int = KEEP_DAYS) -> list[dict]:
@@ -498,7 +628,8 @@ def update_problems(store, now: datetime) -> dict:
     previous = (state or {}).get("problems", {})
     incidents = build_incidents(load_jobs(store, now))
     state = {"updated": f"{now:%Y-%m-%dT%H:%M:%SZ}", "incidents": incidents,
-             "problems": group_problems(incidents, previous)}
+             "problems": group_problems(incidents, previous), "next_rid": (state or {}).get("next_rid") or 0,
+             "day_floor": (state or {}).get("day_floor")}
     state["_version"] = store.put("problems.json", state, version, "ledger: problems") or None
     return state
 
@@ -579,24 +710,28 @@ def find_fixes(token: str, state: dict, now: datetime) -> int:
 
 def link_report(state: dict, report_problems) -> None:
     """Record, for each ledger problem, the daily report's problems that share a job and name
-    one of its test files (or name none), with their suspect and fix PR, marked as coming
-    from the report: the agents' interpretation is not the ledger's own yet."""
+    one of its test files (or, for a job-level problem, name none either), with their suspect
+    and fix PR, marked as coming from the report."""
     inc = state["incidents"]
     for p in state["problems"].values():
         files = {inc[k]["file"] for k in p["incidents"] if inc[k].get("file")}
         jobs = set(p["jobs"])
         hits = []
         for rp in report_problems:
-            if not jobs & {j["job_id"] for j in rp.jobs}:
+            shared = len(jobs & {j["job_id"] for j in rp.jobs})
+            if not shared:
                 continue
             named = {f for f, _ in rp.tests}
-            # A job-level problem matches only a report problem that names no test either.
-            if (not files and not named) or (files and not named) or any(
-                    same_file(a, b) for a in files for b in named):
-                hits.append(rp)
+            # A job-level problem matches only a report problem that names no test either; a
+            # problem with tests only one that names one of its files. A report problem that
+            # names none shares jobs with every failure in them: which is its own is not known.
+            if (not files and not named) or any(same_file(a, b) for a in files for b in named):
+                hits.append((shared, rp))
         if not hits:
             continue
-        p["report_ids"] = sorted({rp.id for rp in hits} | set(p.get("report_ids") or []))
+        # Most shared jobs first, the newest ID on a tie: assign_groups() takes the first.
+        hits = [rp for _, rp in sorted(hits, key=lambda h: (-h[0], -_rid(h[1].id)))]
+        p["report_ids"] = list(dict.fromkeys([rp.id for rp in hits] + list(p.get("report_ids") or [])))
         sus = [rp.suspect for rp in hits if rp.suspect]
         if sus:
             p["suspect"] = {**sus[0], "source": "report"}
@@ -626,25 +761,54 @@ def main() -> int:
         store = GitHubStore(os.environ.get("LEDGER_TOKEN") or token, bot_repo)
         store.ensure_branch()
     workflows = [w for w in args.workflows.split(",") if w] or MONITORED_WORKFLOWS
+    # A backfill (--until) looks up no fix PRs: they are today's, not the window's.
+    tick(token, store, since, until, workflows, bot_repo, args.report_issue,
+         fix_lookup=not args.no_fix_lookup and not args.until)
+    return 0
+
+
+def tick(token: str, store, since: datetime, until: datetime, workflows, bot_repo: str,
+         report_issue: int | None = None, fix_lookup: bool = True) -> dict:
+    """One update of the ledger: collect the failed jobs of [since, until], rebuild the problems,
+    look up fix PRs, link the daily report's problems and give every problem its display ID.
+    Returns problems.json as written."""
     added = collect(token, store, since, until, workflows)
     state = update_problems(store, until)
-    # A backfill (--until) looks up nothing: the fix PRs are today's, not the window's.
-    if not args.no_fix_lookup and not args.until:
+    if fix_lookup:
         try:
-            if find_fixes(token, state, until):
-                _save(store, state, "ledger: fix PRs")
+            find_fixes(token, state, until)
         except Exception as e:  # the lookup must not stop the ledger
             log.warning("fix PR lookup failed: %s", e)
-    try:  # the link is for comparison only; it must not stop the ledger
-        issue = args.report_issue or _daily_issue(token, bot_repo, until)
+    floor, report_numbers = 0, True
+    try:  # the link must not stop the ledger
+        issue = report_issue or _daily_issue(token, bot_repo, until)
         if issue:
             from autofix_select import load_problems
             link_report(state, load_problems(token, bot_repo, issue))
-            _save(store, state, f"ledger: link daily issue #{issue}")
+            floor, rendered = report_next_free(token, bot_repo, issue)
+            report_numbers = not rendered
+        # The report's next free ID at the end of yesterday: an ID of today's report at or above
+        # it was given today (a new problem).
+        day = f"{until:%Y-%m-%d}"
+        if (state.get("day_floor") or {}).get("day") != day:
+            yesterday = _daily_issue(token, bot_repo, until - timedelta(days=1))
+            state["day_floor"] = {"day": day, "floor": (report_next_free(token, bot_repo, yesterday)[0] if yesterday else 0) or floor}
     except Exception as e:
         log.warning("could not link the daily issue: %s", e)
+    assign_groups(state, floor, report_numbers)
+    _save(store, state, "ledger: fix PRs, report links and display IDs")
     log.info("added %d jobs; %d incidents, %d problems", added, len(state["incidents"]), len(state["problems"]))
-    return 0
+    return state
+
+
+def report_next_free(token: str, bot_repo: str, issue: int) -> tuple[int, bool]:
+    """The daily report's next free problem ID (``<!-- next-free-id: R728 -->``, 0 when it has
+    none), and whether the summary was rendered from the ledger (which then numbers problems)."""
+    from daily_cross_workflow_summary import LEDGER_SUMMARY_MARKER, extract_summary_from_body
+    from utils import get_issue
+    summary = extract_summary_from_body(get_issue(token, bot_repo, issue).get("body", "")) or ""
+    m = re.search(r"<!--\s*next-free-id:\s*R(\d+)\s*-->", summary)
+    return (int(m.group(1)) if m else 0), LEDGER_SUMMARY_MARKER in summary
 
 
 def _save(store, state: dict, message: str) -> None:

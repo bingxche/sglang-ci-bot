@@ -4,7 +4,7 @@
 Every non-GET request through ``requests`` is refused, so reports are printed
 instead of posted. Used to validate a branch on a runner container:
 
-    python scripts/validate_live.py monitor|crossrun|daily|tracker|cistatus|review
+    python scripts/validate_live.py monitor|crossrun|daily|ledgersummary|tracker|cistatus|review
 """
 
 import logging
@@ -79,6 +79,33 @@ def daily():
     print("SUSPECTS:", s.parse_suspect_prs_comment(s.render_summary_body(snapshot, text, True, analyses)))
 
 
+def ledgersummary():
+    """The summary from the ledger: a copy of the ledger branch updated in a local directory
+    (VALIDATE_LEDGER_DIR), the notes agent on it, and the summary printed, not published."""
+    import tempfile
+    from datetime import timedelta
+    import ledger
+    import ledger_render as lr
+    from monitor_ci import MONITORED_WORKFLOWS
+    now = datetime.now(timezone.utc)
+    d = Path(os.environ.get("VALIDATE_LEDGER_DIR") or tempfile.mkdtemp(prefix="ledger-"))
+    src, local = ledger.GitHubStore(TOKEN, BOT_REPO), ledger.LocalStore(d)
+    for path in ["problems.json", "notes.json"] + [f"{kind}/{now - timedelta(days=n):%Y-%m-%d}.json"
+                                                   for kind in ("jobs", "runs") for n in range(lr.QUIET_DAYS + 7)]:
+        data, _ = src.get(path)
+        if data is not None and not (d / path).exists():
+            local.put(path, data, None, "")
+    ledger.tick(TOKEN, local, now - timedelta(hours=26), now, MONITORED_WORKFLOWS, BOT_REPO)
+    out = d / "ledger-notes.json"
+    print("NOTES STEP:", lr.notes_step(TOKEN, BOT_REPO, local, now, out))
+    body, dropped, error = lr.publish_step(TOKEN, BOT_REPO, local, now, out, "print", "")
+    (d / "summary.md").write_text(body, encoding="utf-8")
+    print(body)
+    print("DROPPED:", dropped)
+    print("AGENT ERROR:", error or "none")
+    print("LEDGER DIR:", d)
+
+
 def tracker():
     import failure_tracker as t
     from monitor_ci import find_daily_issue
@@ -102,7 +129,7 @@ def review():
     review_pr.review_pr(TOKEN, int(os.environ.get("VALIDATE_PR", "47179")), post_comment_flag=False)
 
 
-CASES = {f.__name__: f for f in (monitor, crossrun, daily, tracker, cistatus, review)}
+CASES = {f.__name__: f for f in (monitor, crossrun, daily, ledgersummary, tracker, cistatus, review)}
 
 if __name__ == "__main__":
     logging.basicConfig(format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
