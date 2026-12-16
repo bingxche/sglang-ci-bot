@@ -84,6 +84,18 @@ class TestLedgerProblems(unittest.TestCase):
                     (p,) = af_select.load_ledger_problems("t", "b/r", NOW, st)
                 self.assertEqual(p.fix_pr, want)
 
+    def test_a_fix_in_another_repo_holds_the_dispatch_back(self):
+        # The fix PR keeps its repo: AITER's #2071 is no sglang PR to look up, it is a fix elsewhere.
+        with tempfile.TemporaryDirectory() as d:
+            st, state = store_with(d, [ledger_job([(TEST_FILE, TEST_FUNC, "KeyError: 'k'")])])
+            (pr,) = state["problems"].values()
+            st.put("notes.json", {"problems": {pr["group"]: {"fix": {"repo": "ROCm/aiter", "number": 2071}}}}, None, "")
+            with mock.patch("ledger_render.pr_state_reader", return_value=lambda r, n: "open"):
+                (p,) = af_select.load_ledger_problems("t", "b/r", NOW, st)
+        self.assertEqual((p.fix_pr, p.fix_repo), (2071, "ROCm/aiter"))
+        self.assertEqual(autofix.build_plan(p, FakeGitHub(["failed", "failed", "passed"]), YAMLS.get, AF_NOW)[1],
+                         "the report shows a fix in another repo")
+
     def test_each_problem_takes_only_its_own_tests_of_a_shared_job(self):
         jobs = [ledger_job([(TEST_FILE, TEST_FUNC, "KeyError: 'k'"),
                             ("test/registered/amd/test_other.py", "TestO.test_o", "ImportError: cannot import name 'z'")])]

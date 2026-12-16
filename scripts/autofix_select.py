@@ -147,9 +147,10 @@ class Problem:
     name: str
     jobs: list[dict]                 # per-job analyses, with "workflow"
     suspect: dict | None = None
-    fix_pr: int | None = None        # the report's fix PR, in the problem's repo
+    fix_pr: int | None = None        # the report's fix PR, in fix_repo
     report_fix: bool = False
     fix_elsewhere: bool = False      # the report's fix is a PR in another repo (AITER, Miles, SGLang)
+    fix_repo: str | None = None      # the repo of fix_pr; build_plan() compares it with the dispatch's
     # The failing tests that are this problem's (``own_tests()``); a job's other failures are not.
     tests: list[tuple[str, str]] = field(default_factory=list)
 
@@ -190,7 +191,7 @@ def load_problems(token: str, bot_repo: str, issue_num: int) -> list[Problem]:
         fixes += [tuple(section["fix_ref"])] if section.get("fix_ref") else []
         problems.append(Problem(
             pid, section.get("name") or pid, jobs, suspect,
-            fix_pr=next((n for r, n in fixes if r == repo), None),
+            fix_pr=next((n for r, n in fixes if r == repo), None), fix_repo=repo,
             report_fix=section.get("fix", False),
             fix_elsewhere=any(r != repo for r, _ in fixes),
             tests=own_tests(jobs, "\n".join(section.get("text") or []),
@@ -236,14 +237,14 @@ def load_ledger_problems(token: str, bot_repo: str, now: datetime | None = None,
             continue
         note = pnotes.get(v["id"]) or {}
         fix, _ = ledger_render._fix(v, note, pr_state)
-        repo = problem_repo(mine)
         problems.append(Problem(
             v["id"], note.get("title") or ledger_render._title(v, {}), mine,
             # Held back as the summary holds it back; a past day's report (a smoke test) is read
             # against today's notes, which were not written on its jobs.
             note.get("suspect") if past or ledger_render.judged(v, note) else None,
-            fix_pr=fix["number"] if fix and fix["repo"] == repo else None, report_fix=bool(fix),
-            fix_elsewhere=bool(fix) and fix["repo"] != repo, tests=list(dict.fromkeys(tests))))
+            # Its repo decides only once the dispatch is chosen: a problem can span sglang and mono.
+            fix_pr=fix["number"] if fix else None, fix_repo=fix["repo"] if fix else None, report_fix=bool(fix),
+            tests=list(dict.fromkeys(tests))))
     return problems
 
 
@@ -434,7 +435,7 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
     repo = workflow_repo(group_jobs[0]["workflow"])[0]
     gh = for_repo(gh, repo)
 
-    if p.fix_elsewhere:
+    if p.fix_elsewhere or (p.fix_pr and (p.fix_repo or repo) != repo):
         return None, "the report shows a fix in another repo"
     # A report fix PR that cannot be read is taken at the report's word.
     report_pr = gh.pull(p.fix_pr) if p.fix_pr else None
@@ -454,7 +455,22 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
     for j in sorted(newest, key=lambda j: job_family(j["job_name"]) not in dispatched):
         by_family.setdefault(job_family(j["job_name"]), j)
     histories: list[tuple[list, list]] = []  # (the problem's tests in the job, its statuses)
+    # Each failing partition of the family's newest run is a history of its own tests: two partitions
+    # failing tests A and B are two histories (each with its own window), not one of A that rejects B.
+    # A test none of them failed (its partition still running) takes the newest job that did. At most
+    # four families, each with all its partitions.
+    readers: dict[tuple, dict] = {}
     for j in list(by_family.values())[:4]:
+        fam = job_family(j["job_name"])
+        mine = [x for x in newest if job_family(x["job_name"]) == fam]
+        for x in [x for x in mine if x["run_url"] == j["run_url"]]:
+            readers.setdefault((x["run_url"], x["job_name"]), x)
+        seen = {t for x in readers.values() if job_family(x["job_name"]) == fam for t in problem_tests([x])}
+        for x in mine:
+            if (set(problem_tests([x])) & own) - seen:
+                readers.setdefault((x["run_url"], x["job_name"]), x)
+                seen |= set(problem_tests([x]))
+    for j in readers.values():
         job_tests = [t for t in problem_tests([j]) if t in own]
         if job_tests:
             histories.append((job_tests, job_history(gh, workflow, j, job_tests)))

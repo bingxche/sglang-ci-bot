@@ -589,12 +589,19 @@ def smoke_plan(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, b
     if not groups:
         log.error("%s has no dispatch recipe", pid)
         return None
+    own = set(problem.tests)
+    # Only a dispatch that re-runs one of the problem's tests can show the fix works, in the repo the
+    # smoke test cloned at its base.
+    groups = {k: g for k, g in groups.items() if own & set(problem_tests([j for _, j in g]))
+              and workflow_repo(g[0][1]["workflow"])[0] == problem_repo(jobs)}
+    if not groups:
+        log.error("%s: no dispatch re-runs any of its tests", pid)
+        return None
     group = max(groups.values(), key=len)
     group_jobs = [j for _, j in group]
-    own = set(problem.tests)
     repo = workflow_repo(group_jobs[0]["workflow"])[0]
     gh = for_repo(gh, repo)
-    recipes = plan_recipes(group, yaml, [t for t in problem_tests(group_jobs) if t in set(problem.tests)])
+    recipes = plan_recipes(group, yaml, [t for t in problem_tests(group_jobs) if t in own])
     extra = {"repo": repo, **mono_run_facts(gh, group_jobs, recipes, yaml)} if repo != REPO else {}
     return {
         "id": pid, "name": problem.name, "tests": [list(t) for t in problem_tests(group_jobs) if t in own],
@@ -641,7 +648,7 @@ def smoke_fix(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, ba
     instead of ``smoke_plan()``, which skips those for problems already fixed.
     """
     problem = smoke_problem(token, bot_repo, date_str, pid)
-    repo = problem_repo(problem.jobs) if problem else REPO
+    repo = problem_repo([j for j in problem.jobs if job_filter in j["job_name"]] or problem.jobs) if problem else REPO
     if repo != REPO:
         ensure_sglang_repo()
     clone_up_to(base_sha, repo)
