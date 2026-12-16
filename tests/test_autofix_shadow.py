@@ -329,8 +329,9 @@ class StateTest(unittest.TestCase):
                                                              "shadow": {"1": {**self.VERDICT, "defect": "x" * 200,
                                                                               "one_shot": {"verdict": "PASS"}}}}},
                  "events": [{"at": NOW.isoformat(), "id": "R671", "event": "e", "detail": ""}]}
-        body = af_state.render_log_comment(state, "live", 3, NOW)
-        with mock.patch.object(af_state, "MAX_COMMENT_CHARS", len(body) - 10):
+        # Packing the state comes first; past that, shadow details go before any event.
+        packed = af_state._render_log_comment(state, "live", 3, NOW, packed=True)
+        with mock.patch.object(af_state, "MAX_COMMENT_CHARS", len(packed) - 10):
             af_state.render_log_comment(state, "live", 3, NOW)
         self.assertEqual(sorted(state["problems"]["R671"]["shadow"]["1"]),
                          ["agrees", "claude", "cost", "model", "patch_verdict", "secs", "verdict"])

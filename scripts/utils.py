@@ -300,7 +300,8 @@ def gh_headers(token: str) -> dict:
 
 # GitHub's API returns the odd 502/503/504 under load; on 2026-10-29 and -30
 # a single 502 failed a whole monitor job. Reads are retried; writes are not,
-# because a write that timed out may still have happened (a duplicate comment).
+# because a write that timed out may still have happened (a duplicate comment);
+# autofix's state comment is, after it looks for one that landed (``write_log()``).
 GH_RETRY_STATUSES = frozenset({500, 502, 503, 504})
 GH_RETRY_DELAYS = (5, 15, 45)
 # (connect, read) seconds. Without one, a stalled connection hung a CI-status

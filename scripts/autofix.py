@@ -114,6 +114,9 @@ from autofix_state import (  # noqa: E402
 )
 from monitor_ci import get_issue_comments  # noqa: E402
 from utils import (  # noqa: E402
+    GH_RETRY_DELAYS,
+    GH_RETRY_ERRORS,
+    GH_RETRY_STATUSES,
     REPO,
     ensure_sglang_repo,
     ensure_source_repo,
@@ -373,10 +376,46 @@ def record_attempt(state: dict, pid: str, plan: dict, n: int, result: AttemptRes
 
 def write_log(token: str, bot_repo: str, issue_num: int, comment: dict | None, state: dict,
               mode: str, cap: int, now: datetime) -> dict:
+    """The log comment with the state, retried on 5xx, rate limits and connection errors: the publish job
+    writes it after it has pushed, dispatched and opened PRs, and a lost write loses the tick's state."""
     body = render_log_comment(state, mode, cap, now)
-    if comment:
-        return update_comment(token, bot_repo, comment["id"], body)
-    return post_comment(token, bot_repo, issue_num, body)
+    unsure = False  # a post failed, and may have landed: look before posting again
+    for delay in (*GH_RETRY_DELAYS, None):
+        try:
+            if unsure and not comment:
+                comment = find_log_comment(token, bot_repo, issue_num)
+                unsure = False
+            if comment:
+                return update_comment(token, bot_repo, comment["id"], body)
+            unsure = True
+            return post_comment(token, bot_repo, issue_num, body)
+        except (requests.HTTPError, *GH_RETRY_ERRORS) as exc:
+            wait = 0
+            if isinstance(exc, requests.HTTPError):
+                wait = _refusal_wait(exc.response) if exc.response is not None else None
+            if delay is None or wait is None:
+                raise
+            delay = max(delay, wait)
+            log.warning("Writing the autofix log failed (%s); retrying in %d s", exc, delay)
+        time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
+def _refusal_wait(resp: requests.Response) -> float | None:
+    """Seconds to wait before writing again after *resp*, or None when waiting will not help: a 5xx
+    (0: the usual delays), or a rate limit, waited out as GitHub asks: its Retry-After, a spent primary
+    limit until it resets, else a minute (at most an hour)."""
+    if resp.status_code in GH_RETRY_STATUSES:
+        return 0
+    headers = resp.headers
+    if not (resp.status_code == 429 or resp.status_code == 403 and (
+            "rate limit" in resp.text.lower() or "Retry-After" in headers or headers.get("x-ratelimit-remaining") == "0")):
+        return None
+    if headers.get("Retry-After", "").isdigit():
+        return min(int(headers["Retry-After"]), 3600)
+    if headers.get("x-ratelimit-remaining") == "0" and headers.get("x-ratelimit-reset", "").isdigit():
+        return min(max(0.0, int(headers["x-ratelimit-reset"]) - time.time()) + 1, 3600)
+    return 60
 
 
 def drop_same_tests(state: dict, eligible: list[dict], now: datetime) -> list[dict]:
@@ -512,7 +551,13 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
 
     waiting = state.pop("pending_notices", [])
     if waiting:
-        post_comment(token, bot_repo, issue_num, render_queue_notice(waiting, cap, now, issue_url))
+        try:  # a notice: its failure must not keep the state from being written; the next tick sends it
+            post_comment(token, bot_repo, issue_num, render_queue_notice(waiting, cap, now, issue_url))
+        except requests.RequestException:
+            log.exception("Posting the queue notice failed")
+            ids = {q["id"] for q in waiting}
+            state["notified"] = [i for i in state["notified"] if i not in ids]
+            state["notices"] = [n for n in state["notices"] if not ids & set(n["ids"])]
 
     for pid, entry in state["problems"].items():
         try:
