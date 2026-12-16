@@ -312,7 +312,7 @@ Each decision is kept in the monitor state under `auto_rerun`, keyed `<run_id>:<
    - **Who is mentioned** ([`pr_people()`](scripts/suspect_pr_comments.py)): the PR's author, then a `cc` line naming, with their role, whoever merged the PR, the authors of its commits and of `Co-authored-by` trailers with a GitHub noreply address, and everyone who submitted a review. Bots (account type `Bot`, `[bot]` logins, AI-tool trailers) are dropped, and the cc stops at 6 people. Mentions inside the agent's evidence stay neutralized.
 3. **Log**: one comment on the daily issue records every decision and why.
 
-Each job of a suspect's problem is counted by its repo and workflow: from its per-job analysis, or with a summary rendered from the [CI ledger](#510-ci-ledger-shadow) from the ledger, which has every failed job whether or not an agent analysed it ([`job_info()`](scripts/ledger.py)).
+Each job of a suspect's problem is counted by its repo and workflow: from its per-job analysis, or with a summary rendered from the [CI ledger](#510-ci-ledger-shadow) from the ledger, which has every failed job whether or not an agent analysed it ([`job_info()`](scripts/ledger.py)), read as of the end of the issue's day; there only failures of main count, once per run and job, and a job the ledger does not have is not counted ([`main_jobs()`](scripts/suspect_pr_comments.py)).
 
 **Modes**, set by the repository variable `SUSPECT_PR_COMMENTS`: `dry-run` (the default: nothing is posted upstream, only the log), `post`, or `off`. radixark/miles PRs also need `SUSPECT_PR_COMMENTS_MILES` (same values, `dry-run` by default, R2): until it is `post`, their comments only appear in the log, as "would comment".
 

@@ -49,7 +49,7 @@ class TestLedgerProblems(unittest.TestCase):
         error = "AttributeError: 'KDAAttnBackend' object has no attribute 'accept_lens_pool'"
         with tempfile.TemporaryDirectory() as d:
             st, state = store_with(d, [ledger_job([(TEST_FILE, TEST_FUNC, error)])])
-            (p,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
+            (p,) = af_select.load_ledger_problems("t", "b/r", NOW, st)
         self.assertEqual(p.tests, [(TEST_FILE, TEST_FUNC)])
         self.assertEqual(af_select.problem_tests(p.jobs), [(TEST_FILE, TEST_FUNC)])
         plan, why = autofix.build_plan(p, FakeGitHub(["failed", "failed", "passed"]), YAMLS.get, AF_NOW)
@@ -60,7 +60,7 @@ class TestLedgerProblems(unittest.TestCase):
         # The analysis has no row for the test: the error comes from the ledger, not from nowhere.
         with tempfile.TemporaryDirectory() as d:
             st, _ = store_with(d, [ledger_job([(TEST_FILE, TEST_FUNC, "OSError: [Errno 28] No space left on device")])])
-            (p,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
+            (p,) = af_select.load_ledger_problems("t", "b/r", NOW, st)
         self.assertEqual(autofix.build_plan(p, FakeGitHub(["failed", "failed", "passed"]), YAMLS.get, AF_NOW)[1],
                          "infrastructure (disk full)")
 
@@ -68,7 +68,7 @@ class TestLedgerProblems(unittest.TestCase):
         failures = [(TEST_FILE, f"{TEST_FUNC}[{c}]", "KeyError: 'k'") for c in ("a", "b", "c")]
         with tempfile.TemporaryDirectory() as d:
             st, _ = store_with(d, [ledger_job(failures)])
-            (p,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
+            (p,) = af_select.load_ledger_problems("t", "b/r", NOW, st)
         self.assertEqual(p.tests, [(TEST_FILE, TEST_FUNC)])
 
     def test_the_fix_is_the_one_the_summary_shows(self):
@@ -81,7 +81,7 @@ class TestLedgerProblems(unittest.TestCase):
             st.put("notes.json", notes, None, "")
             for states, want in (({7: "open", 8: "closed"}, 7), ({7: "missing", 8: "missing"}, None), ({7: "open", 8: "open"}, 8)):
                 with mock.patch("ledger_render.pr_state_reader", return_value=lambda r, n, s=states: s[n]):
-                    (p,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
+                    (p,) = af_select.load_ledger_problems("t", "b/r", NOW, st)
                 self.assertEqual(p.fix_pr, want)
 
     def test_each_problem_takes_only_its_own_tests_of_a_shared_job(self):
@@ -89,7 +89,7 @@ class TestLedgerProblems(unittest.TestCase):
                             ("test/registered/amd/test_other.py", "TestO.test_o", "ImportError: cannot import name 'z'")])]
         with tempfile.TemporaryDirectory() as d:
             st, _ = store_with(d, jobs)
-            problems = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
+            problems = af_select.load_ledger_problems("t", "b/r", NOW, st)
         self.assertEqual(sorted(p.tests for p in problems),
                          sorted([[("test/registered/amd/test_other.py", "TestO.test_o")], [(TEST_FILE, TEST_FUNC)]]))
 
@@ -101,15 +101,15 @@ class TestLedgerProblems(unittest.TestCase):
             notes = {"problems": {rid: {"title": "the pool is gone", "suspect": {**sus, "cluster": rid},
                                         "fix": {"repo": "sgl-project/sglang", "number": 58122}}}}
             st.put("notes.json", notes, None, "")
-            (held,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
+            (held,) = af_select.load_ledger_problems("t", "b/r", NOW, st)
             notes["problems"][rid]["jobs"] = [7]
             st.put("notes.json", notes, None, "")
-            (p,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
+            (p,) = af_select.load_ledger_problems("t", "b/r", NOW, st)
         self.assertEqual((p.id, p.name, p.fix_pr, p.report_fix, p.suspect["pr"]), (rid, "the pool is gone", 58122, True, 133))
         self.assertIsNone(held.suspect)  # a job the notes did not cover: held back, as in the summary
         with tempfile.TemporaryDirectory() as d:
             st, _ = store_with(d, [ledger_job([(TEST_FILE, TEST_FUNC, "KeyError: 'k'")])], {"problems": {rid: {"suspect": sus}}})
-            (past,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st, past=True)
+            (past,) = af_select.load_ledger_problems("t", "b/r", NOW, st, past=True)
         self.assertEqual(past.suspect["pr"], 133)  # a past day's report: today's notes were not written on its jobs
 
     def test_a_step_on_other_code_gives_nothing_and_an_unanalysed_job_counts(self):
@@ -117,20 +117,28 @@ class TestLedgerProblems(unittest.TestCase):
                 ledger_job([("test/registered/amd/test_b.py", "test_b", "KeyError: 'b'")], jid=8)]
         with tempfile.TemporaryDirectory() as d:
             st, _ = store_with(d, jobs)
-            (p,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
+            (p,) = af_select.load_ledger_problems("t", "b/r", NOW, st)
         # No agent analysed job 8: the ledger describes it, so autofix does not wait for one.
         self.assertEqual(p.tests, [("test/registered/amd/test_b.py", "test_b")])
         (j,) = p.jobs
         self.assertEqual((j["job_id"], j["job_name"], j["run_url"], j["workflow"]),
                          (8, SMALL, RUN, "pr-test-amd.yml"))
 
-    def test_a_ledger_summary_is_read_from_the_ledger(self):
+    def test_a_ledger_summary_is_read_from_the_ledger_without_the_analyses(self):
         body = f"<!-- daily-cross-workflow-summary:start -->\n{LEDGER_SUMMARY_MARKER}\n# x\n<!-- daily-cross-workflow-summary:end -->"
-        with mock.patch.object(af_select, "get_issue", return_value={"body": body}), \
-                mock.patch.object(af_select, "collect_workflow_analyses", return_value={"pr-test-amd.yml": [analysis()]}), \
+        with mock.patch.object(af_select, "get_issue", return_value={"body": body, "title": "[CI Monitor] Daily Report - 2026-11-09"}), \
+                mock.patch.object(af_select, "collect_workflow_analyses") as analyses, \
                 mock.patch.object(af_select, "load_ledger_problems", return_value=["from the ledger"]) as from_ledger:
             self.assertEqual(af_select.load_problems("t", "b/r", 1), ["from the ledger"])
-        self.assertIn(7, from_ledger.call_args[0][2])
+        analyses.assert_not_called()  # a failed read of the analysis comments cannot stop it
+        self.assertEqual(from_ledger.call_args[0][2], datetime(2026, 11, 9, 23, 59, 59, tzinfo=timezone.utc))
+
+    def test_an_earlier_attempts_job_keeps_its_labels(self):
+        with tempfile.TemporaryDirectory() as d:
+            rec = {**ledger_job([(TEST_FILE, TEST_FUNC, "KeyError: 'k'")]), "labels": ["linux-mi300-1gpu-sglang"]}
+            st, _ = store_with(d, [rec])
+            (p,) = af_select.load_ledger_problems("t", "b/r", NOW, st)
+        self.assertEqual((p.jobs[0]["labels"], p.jobs[0]["run_url"]), (["linux-mi300-1gpu-sglang"], RUN))
 
 
 class TestSameTest(unittest.TestCase):

@@ -633,7 +633,7 @@ def job_info(rec: dict) -> dict:
     comments): the ledger has every failed job, analysed by an agent or not."""
     return {"job_id": rec["job_id"], "job_name": rec.get("name", ""), "workflow": rec["workflow"],
             "run_url": f"https://github.com/{rec['repo']}/actions/runs/{rec['run_id']}",
-            "started_at": rec.get("started_at"), "analysis": ""}
+            "started_at": rec.get("started_at"), "labels": rec.get("labels") or [], "analysis": ""}
 
 
 def load_jobs(store, until: datetime, days: int = KEEP_DAYS) -> list[dict]:
