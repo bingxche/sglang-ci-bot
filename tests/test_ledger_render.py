@@ -131,7 +131,7 @@ class TestViews(unittest.TestCase):
         (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "passed": [moved]}})
         self.assertEqual(v["kind"], "back")
         # Its job failed there on another test the ledger read: this one did not fail.
-        red = {9: {**base, "rocm": ["rocm720"], "passed": [], "failed": [name]}}
+        red = {9: {**base, "rocm": ["rocm720"], "passed": [], "failed": {"3": name}}}
         other = job(3, [("test/registered/k/test_other.py", "test_o", "KeyError: 'o'")], when="2026-12-14T22:00:00Z", run=9,
                     name=name, run_at="2026-12-14T20:00:00Z")
         (v,) = lr.views(ledger_state(jobs), {**by_id, 3: other}, NOW, red)
@@ -141,6 +141,9 @@ class TestViews(unittest.TestCase):
             self.assertEqual(v["kind"], "continuing", unknown)  # it may have failed there unread
         (v,) = lr.views(ledger_state(jobs), by_id, NOW, red)
         self.assertEqual(v["kind"], "continuing")  # a failed job the ledger has not read
+        # Not finished: the partition that runs it may still fail.
+        (v,) = lr.views(ledger_state(jobs), by_id, NOW, {9: {**base, "rocm": ["rocm720"], "status": "in_progress", "passed": [moved]}})
+        self.assertEqual(v["kind"], "continuing")
         # A PR test's problem: back when a run of that PR passed in between.
         pr_jobs = [{**j, "pr": 266} for j in jobs]
         (v,) = lr.views(ledger_state(pr_jobs), {j["job_id"]: j for j in pr_jobs}, NOW, {9: {**base, "pr": 266}})
@@ -154,6 +157,10 @@ class TestViews(unittest.TestCase):
         weekly = {**base, "workflow": mono, "passed": ["weekly (common)"]}
         (v,) = lr.views(ledger_state(nightly), {j["job_id"]: j for j in nightly}, NOW, {9: weekly})
         self.assertEqual(v["kind"], "back")
+        weekly_jobs = [{**j, "name": "weekly (common)"} for j in nightly]
+        (v,) = lr.views(ledger_state(weekly_jobs), {j["job_id"]: j for j in weekly_jobs}, NOW,
+                        {9: {**weekly, "passed": ["nightly (common)"]}})
+        self.assertEqual(v["kind"], "continuing")  # the nightly job does not run the weekly checks
 
     def test_problems_sharing_an_id_show_as_one(self):
         state = ledger_state(JOBS)
@@ -769,6 +776,15 @@ class TestEvidence(unittest.TestCase):
         with self.api([c], [c]):
             lr.evidence_context(vs, {a}, ran, "t")
         self.assertIn(f"compare/{'f' * 40}...{SHA}", self.calls("/compare/")[0].args[0])
+        # The first failing run's other failing job counts too, whichever of the two ended first.
+        two = [JOBS[0], {**JOBS[0], "job_id": 9, "name": "stage-c-other (rocm10, linux-mi300-1gpu-sglang)"}]
+        state = ledger_state(two)
+        a = group_of(state, "test_a.py")
+        other = {**skipped, 7: {**skipped[7], "passed": ["stage-c-other (rocm10, linux-mi300-1gpu-sglang)"]}}
+        for order in (two, two[::-1]):
+            with self.api([c], [c]):
+                lr.evidence_context(lr.views(state, {j["job_id"]: j for j in order}, NOW), {a}, other, "t")
+            self.assertIn(f"compare/{'f' * 40}...{SHA}", self.calls("/compare/")[0].args[0])
 
     def test_each_log_is_read_once_and_what_could_not_be_read_says_so(self):
         jobs = [job(1, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'"),
