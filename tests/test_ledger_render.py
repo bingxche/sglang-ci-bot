@@ -755,6 +755,21 @@ class TestEvidence(unittest.TestCase):
         self.assertEqual(paths[:2], ["python/sglang/srt/pool.py", "test/registered/a/test_a.py"])  # the traceback's first
         self.assertNotIn(group_of(state, "test_b.py"), text)  # only the problems asked
 
+    def test_the_run_before_is_one_that_ran_the_failing_job(self):
+        state = ledger_state(JOBS)
+        vs = lr.views(state, BY_ID, NOW)
+        a = group_of(state, "test_a.py")
+        c = self.commit("c" * 40, "x")
+        skipped = {**self.RUNS, 7: {**self.RUNS[5], "id": 7, "created_at": "2026-12-15T22:00:00Z", "head_sha": "f" * 40,
+                                    "passed": ["other (rocm10)"], "failed": []}}
+        with self.api([c], [c]):
+            lr.evidence_context(vs, {a}, skipped, "t")
+        self.assertIn(f"compare/{'b' * 40}...{SHA}", self.calls("/compare/")[0].args[0])  # not the run that skipped it
+        ran = {**skipped, 7: {**skipped[7], "passed": [JOBS[0]["name"].replace(", 3)", ", 5)")]}}  # its suite, another partition
+        with self.api([c], [c]):
+            lr.evidence_context(vs, {a}, ran, "t")
+        self.assertIn(f"compare/{'f' * 40}...{SHA}", self.calls("/compare/")[0].args[0])
+
     def test_each_log_is_read_once_and_what_could_not_be_read_says_so(self):
         jobs = [job(1, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'"),
                         ("test/registered/c/test_c.py", "test_z", "KeyError: 'k'")])]

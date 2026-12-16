@@ -77,11 +77,11 @@ def views(state: dict, jobs: dict, now: datetime, runs: dict | None = None) -> l
     for p in state["problems"].values():
         if p.get("group"):
             groups.setdefault(p["group"], []).append(p)
-    by_run: dict = {}  # each run's failed jobs the ledger read, by name (their latest attempt)
+    read: dict = {}  # each run's failed jobs the ledger read, by name (their latest attempt)
     for rec in jobs.values():
-        seen = by_run.setdefault(rec.get("run_id"), {}).get(rec.get("name", ""))
+        seen = read.setdefault(rec.get("run_id"), {}).get(rec.get("name", ""))
         if seen is None or rec.get("attempt", 1) >= seen.get("attempt", 1):
-            by_run[rec.get("run_id")][rec.get("name", "")] = rec
+            read[rec.get("run_id")][rec.get("name", "")] = rec
     out = []
     for rid, members in groups.items():
         incs = [state["incidents"][k] for p in members for k in p["incidents"] if k in state["incidents"]]
@@ -101,10 +101,10 @@ def views(state: dict, jobs: dict, now: datetime, runs: dict | None = None) -> l
         elif _t(first_seen) >= window and (not from_report or given_today):
             kind = "new"
         elif before and _t(min(map(_run_at, today))) - _t(_run_at(before[-1])) > timedelta(hours=BACK_AFTER_HOURS) \
-                and (runs is None or _ran_between(runs, today, {r["run_id"] for r in recs}, _run_at(before[-1]), min(map(_run_at, today)), by_run)):
+                and (runs is None or _ran_between(runs, today, {r["run_id"] for r in recs}, _run_at(before[-1]), min(map(_run_at, today)), read)):
             kind = "back"
         elif not before and _t(first_seen) < now - timedelta(days=JOBS_DAYS) \
-                and (runs is None or _ran_between(runs, today, {r["run_id"] for r in recs}, "", min(map(_run_at, today)), by_run)):
+                and (runs is None or _ran_between(runs, today, {r["run_id"] for r in recs}, "", min(map(_run_at, today)), read)):
             kind = "back"  # its earlier failures are older than the jobs read, and it passed since
         else:
             kind = "continuing"
@@ -121,34 +121,39 @@ def views(state: dict, jobs: dict, now: datetime, runs: dict | None = None) -> l
             "fix": next((p["fix_pr"] for p in members if (p.get("fix_pr") or {}).get("source") == "code"), None),
             # A PR test's problem names its PRs; one that also fails on main is main's.
             "pr_test": pr_test, "prs": prs if pr_test else [],
+            "read": read,  # what the runs' failed jobs were, for whether a run passed it (_did_not_fail())
         })
     order = {"new": 0, "back": 1, "continuing": 2, "quiet": 3}
     out.sort(key=lambda v: (order[v["kind"]], -len({r["job_id"] for r in v["today"]}), v["first_seen"], v["id"]))
     return out
 
 
-def _ran_between(runs: dict, today: list[dict], failing: set, after: str, before: str, by_run: dict | None = None) -> bool:
+def _did_not_fail(rid: int, r: dict, suite: str, read: dict) -> bool:
+    """Whether run *r* ran *suite* (``job_suite()``: any partition or runner) and did not fail a
+    problem that its caller knows did not fail in that run: the suite passed there, or failed only
+    on tests the ledger read in it (*read*: each run's failed jobs by name). A benchmark point the
+    run skipped, or a failed job the ledger did not read, is no such run. A run recorded before the
+    ledger kept its jobs' outcomes is one when it completed and was not cancelled."""
+    from ledger import job_suite
+    if "passed" not in r:
+        return r.get("status") == "completed" and r.get("conclusion") not in ("cancelled", "skipped")
+    failed = [n for n in r.get("failed", []) if job_suite(n) == suite]
+    ran = bool(failed) or any(job_suite(n) == suite for n in r["passed"])
+    return ran and all((rec := read.get(rid, {}).get(n)) and rec.get("conclusion") == "failure" and rec.get("failures")
+                       and not rec.get("missing") for n in failed)
+
+
+def _ran_between(runs: dict, today: list[dict], failing: set, after: str, before: str, read: dict | None = None) -> bool:
     """Whether a run like today's failing jobs (their workflow, PR or main, ROCm version), not one
     of the *failing* runs, was created between two runs and ran one of their suites without failing
-    them (``job_suite()``: any partition or runner): the suite passed there, or failed only on tests
-    the ledger read in it (*by_run*), none of them this problem's. So the weekly ROCm 7.2 legs of a
-    daily workflow are not passed by its daily ROCm 10 runs, nor a benchmark point by a run that
-    skipped it, while a test that passed in a job another test kept red was. A run recorded before
-    the ledger kept its jobs' outcomes counts when it completed and was not cancelled."""
+    it (``_did_not_fail()``): the weekly ROCm 7.2 legs of a daily workflow are not passed by its
+    daily ROCm 10 runs, nor a benchmark point by a run that skipped it, while a test that passed in
+    a job another test kept red was."""
     from ledger import job_pr, job_suite
     like = {(r["workflow"], job_pr(r), parse_job_name(r.get("name", "")).rocm, job_suite(r.get("name", ""))) for r in today}
-
-    def passed(rid, r, suite) -> bool:
-        if "passed" not in r:
-            return r.get("status") == "completed" and r.get("conclusion") not in ("cancelled", "skipped")
-        failed = [n for n in r.get("failed", []) if job_suite(n) == suite]
-        read = (by_run or {}).get(rid, {})
-        ran = bool(failed) or any(job_suite(n) == suite for n in r["passed"])
-        return ran and all((rec := read.get(n)) and rec.get("conclusion") == "failure" and rec.get("failures")
-                           and not rec.get("missing") for n in failed)
     return any(rid not in failing and after < (r.get("created_at") or "") < before
                and any(r.get("workflow") == wf and (r.get("pr") or 0) == pr and (not rocm or not r.get("rocm") or rocm in r["rocm"])
-                       and passed(rid, r, suite) for wf, pr, rocm, suite in like)
+                       and _did_not_fail(rid, r, suite, read or {}) for wf, pr, rocm, suite in like)
                for rid, r in runs.items())
 
 
@@ -896,9 +901,10 @@ def _evidence_jobs(v: dict) -> list[tuple[dict, dict]]:
 
 
 def _window(v: dict, runs: dict) -> tuple[dict | None, dict | None, str]:
-    """(the first failing run on main with its job and tested commit, the run of its workflow on
-    main before it, why there is no window) from the jobs and ``runs/`` the ledger keeps. The
-    first failure is the earliest run created, of main only; a back-again problem's is today's."""
+    """(the first failing run on main with its job and tested commit, the last run of its workflow
+    on main before it that ran that job's suite and did not fail it (``_did_not_fail()``), why
+    there is no window) from the jobs and ``runs/`` the ledger keeps. The first failure is the
+    earliest run created, of main only; a back-again problem's is today's."""
     from ledger import job_pr
     from utils import is_miles_workflow
     main = [r for r in (v["today"] if v["kind"] == "back" else v["jobs"]) if not job_pr(r)]
@@ -915,10 +921,11 @@ def _window(v: dict, runs: dict) -> tuple[dict | None, dict | None, str]:
     since = min((i["first_run_at"] for i in incs if i.get("first_run_at")), default=_run_at(job))
     if v["kind"] != "back" and _t(since) < _t(_run_at(job)) - timedelta(hours=1):
         return first, None, f"it first failed {_when(since)}, before the runs read"
-    rocm = parse_job_name(job.get("name", "")).rocm
-    before = [r for r in runs.values() if r.get("workflow") == job["workflow"] and not r.get("pr")
-              and (r.get("created_at") or "") < first["created_at"] and r.get("status") == "completed"
-              and r.get("conclusion") != "cancelled" and (not rocm or not r.get("rocm") or rocm in r["rocm"])]
+    from ledger import job_suite
+    rocm, suite, failing = parse_job_name(job.get("name", "")).rocm, job_suite(job.get("name", "")), {r["run_id"] for r in v["jobs"]}
+    before = [r for rid, r in runs.items() if r.get("workflow") == job["workflow"] and not r.get("pr")
+              and (r.get("created_at") or "") < first["created_at"] and rid not in failing
+              and (not rocm or not r.get("rocm") or rocm in r["rocm"]) and _did_not_fail(rid, r, suite, v.get("read") or {})]
     return first, max(before, key=lambda r: r["created_at"], default=None), "no earlier run of it read"
 
 
