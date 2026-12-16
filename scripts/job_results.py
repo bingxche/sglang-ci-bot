@@ -21,7 +21,7 @@ _PY_VERBOSE_RE = re.compile(rf"^(\S+\.py)::(\S+) {_STATUS}(?:\s+\[\s*\d+%\])?$")
 _PY_STARTED_RE = re.compile(r"^(\S+\.py)::(\S+)")
 _PY_LATE_STATUS_RE = re.compile(rf"^{_STATUS}(?:\s+\[\s*\d+%\])?$")
 _PY_XDIST_RE = re.compile(r"^\[gw\d+\] (?:\[\s*\d+%\] )?(PASSED|FAILED|ERROR|SKIPPED) (\S+\.py)::(\S+)")
-_PY_SUMMARY_RE = re.compile(r"^(FAILED|ERROR) (\S+\.py)::(\S+?)(?: - (.*))?$")
+_PY_SUMMARY_RE = re.compile(r"^(FAILED|ERROR) (\S+\.py)::(\S+?(?:\[[^\]]*\])?)(?: - (.*))?$")
 # A subtest's parameters can hold spaces: "SUBFAILED(config='X', model_path='y/z') path::test".
 _PY_SUBFAILED_RE = re.compile(r"(\S+\.py)::(\S+?) SUBFAILED\b|^SUBFAILED(?:\(.*\))?\S* (\S+\.py)::(\S+)")
 # pytest's last line: "==== 4 failed, 89 passed, 104 skipped, 2 errors in 12.86s ===="
@@ -44,8 +44,9 @@ _CRASH_RE = re.compile(r"^(Fatal Python error: .*|.*Assertion `.*' failed\.?)$")
 # A frame of faulthandler's dump (``File "x.py", line 3 in f``) or of a traceback (``…, line 3, in f``).
 _FRAME_RE = re.compile(r'^File "([^"]+\.py)", line \d+,? in (\w+)$')
 # pytest's header of one failure's report: "____ TestX.test_y[p] ____", "____ ERROR at setup of TestX.test_y ____".
-# A parameter id can hold spaces; any other line of underscores also ends the block before it.
-_PY_BLOCK_RE = re.compile(r"^_{3,} (?:ERROR at (setup|teardown|collection) of )?(.+?) _{3,}$")
+# pytest centres the header in 80 columns, so a long name has one underscore on each side; a
+# parameter id can hold spaces. "_ _ _ _" separates chained exceptions inside one report.
+_PY_BLOCK_RE = re.compile(r"^_+ (?:ERROR at (setup|teardown|collection) of )?(?![_ ]+$)(.+?) _+$")
 _CI_METHOD_RE = re.compile(r"^\[CI Test Method\] (\w+\.\w+)")
 _COMMIT_AFTER = "git log -1 --format=%H"
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -159,7 +160,7 @@ def _pytest_results(lines: list[str]) -> _Pytest:
             pending = None  # a section (warnings summary, short test summary) names tests it did not start
         if m := _PY_BLOCK_RE.match(line):
             block, setup = test_name(m.group(2)), m.group(1) == "setup"
-        elif line.startswith("___"):
+        elif line.startswith("___") and not line.strip("_"):
             block = None
         elif block and line.startswith("E ") and (m := _EXC_RE.match(line)):
             out.block_errors[block] = m.group(1)

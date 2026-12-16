@@ -300,13 +300,19 @@ class TestOtherHarnesses(unittest.TestCase):
             "[mono-ci 03:10:28] $ python3 -m pytest -v test/e2e  (cwd=/ci/pr, log=server-tests.log)",
             "____ TestA.test_x ____", "E   ValueError: first",
             "____ TestB.test_y[a b] ____", "E   RuntimeError: second",
+            "_ ERROR at setup of TestLong.test_a_very_long_name_that_fills_the_line _", "E   OSError: long",
+            "_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _", "E   ValueError: the cause of OSError",
             "____ TestC.test_z ____", "E   KeyError: 'a'",
             "____ TestC.test_z ____", "E   KeyError: 'b'",
             "FAILED test/e2e/test_a.py::TestA::test_x", "FAILED test/e2e/test_b.py::TestB::test_y[a b]",
             "FAILED test/e2e/test_c.py::TestC::test_z", "FAILED test/e2e/test_d.py::TestC::test_z",
-            "===== 4 failed in 9.00s ====="))
+            "ERROR test/e2e/test_l.py::TestLong::test_a_very_long_name_that_fills_the_line",
+            "===== 4 failed, 1 error in 9.00s ====="))
         err = {(f.file, f.name): f.error for f in res.failures}
         self.assertEqual(err[("test/e2e/test_a.py", "TestA.test_x")], "ValueError: first")
+        self.assertEqual(err[("test/e2e/test_b.py", "TestB.test_y[a b]")], "RuntimeError: second")
+        self.assertEqual(err[("test/e2e/test_l.py", "TestLong.test_a_very_long_name_that_fills_the_line")],
+                         "ValueError: the cause of OSError")
         self.assertEqual(err[("test/e2e/test_c.py", "TestC.test_z")], "")  # which file's is unknown
 
     def test_a_crash_in_another_thread_names_no_test(self):
