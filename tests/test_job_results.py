@@ -308,6 +308,18 @@ class TestOtherHarnesses(unittest.TestCase):
         hang = by["test/registered/e2e/test_h.py"]
         self.assertEqual((hang.name, hang.last_started), ("", "TestH.test_two"))
 
+    def test_a_test_named_in_the_warnings_summary_did_not_fail(self):
+        res = parse_job_log(log(
+            "sglang/t/unit/test_z.py::TestZ::test_list_lengths PASSED",
+            "sglang/t/unit/test_s.py::TestS::test_tier SUBFAILED(config='V', model_path='o/V') [ 50%]",
+            "=============================== warnings summary ===============================",
+            "sglang/t/unit/test_z.py::TestZ::test_list_lengths",
+            "  /opt/venv/torch/x.py:1: UserWarning: something",
+            "=========================== short test summary info ============================",
+            "SUBFAILED(config='V', model_path='o/V') sglang/t/unit/test_s.py::TestS::test_tier - AssertionError",
+            "= 1 failed, 3008 passed, 47 warnings, 1211 subtests passed in 798.17s (0:13:18) ="))
+        self.assertEqual(found(res), {("sglang/t/unit/test_s.py", "TestS.test_tier", "")})
+
     def test_a_log_with_no_test_result(self):
         res = parse_job_log(log("##[error]Process completed with exit code 1."))
         self.assertEqual((res.failures, res.extraction), ([], "none"))

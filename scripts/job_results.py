@@ -22,7 +22,8 @@ _PY_STARTED_RE = re.compile(r"^(\S+\.py)::(\S+)")
 _PY_LATE_STATUS_RE = re.compile(rf"^{_STATUS}(?:\s+\[\s*\d+%\])?$")
 _PY_XDIST_RE = re.compile(r"^\[gw\d+\] (?:\[\s*\d+%\] )?(PASSED|FAILED|ERROR|SKIPPED) (\S+\.py)::(\S+)")
 _PY_SUMMARY_RE = re.compile(r"^(FAILED|ERROR) (\S+\.py)::(\S+?)(?: - (.*))?$")
-_PY_SUBFAILED_RE = re.compile(r"(\S+\.py)::(\S+?) SUBFAILED\b|^SUBFAILED\S* (\S+\.py)::(\S+)")
+# A subtest's parameters can hold spaces: "SUBFAILED(config='X', model_path='y/z') path::test".
+_PY_SUBFAILED_RE = re.compile(r"(\S+\.py)::(\S+?) SUBFAILED\b|^SUBFAILED(?:\(.*\))?\S* (\S+\.py)::(\S+)")
 # pytest's last line: "==== 4 failed, 89 passed, 104 skipped, 2 errors in 12.86s ===="
 _PY_COUNTS_RE = re.compile(r"^=+ (.*\b(?:passed|failed|error|errors|skipped|deselected)\b.*) in [\d.]+s\b.*=+$")
 _UT_FAIL_RE = re.compile(r"^(FAIL|ERROR): (\w+) \(([\w.]+)\)")
@@ -153,6 +154,8 @@ def _pytest_results(lines: list[str]) -> _Pytest:
 
     for raw in lines:
         line = raw.strip()
+        if line.startswith("====") and line.endswith("===="):
+            pending = None  # a section (warnings summary, short test summary) names tests it did not start
         if m := _PY_BLOCK_RE.match(line):
             block, setup = test_name(m.group(2)), bool(m.group(1))
         elif block and line.startswith("E ") and (m := _EXC_RE.match(line)):
@@ -181,7 +184,9 @@ def _pytest_results(lines: list[str]) -> _Pytest:
             pending = None
         if "SUBFAILED" in line:
             m = _PY_SUBFAILED_RE.search(line)
-            key = (repo_path(m.group(1) or m.group(3)), test_name(m.group(2) or m.group(4))) if m else pending
+            # A summary line names its test; only a status line after a started test can mean it.
+            key = (repo_path(m.group(1) or m.group(3)), test_name(m.group(2) or m.group(4))) if m \
+                else None if line.startswith("SUBFAILED") else pending
             if key:
                 subfailed.add(key)
                 session.add(key)
