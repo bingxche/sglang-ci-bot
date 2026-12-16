@@ -796,6 +796,217 @@ def problems_context(vs: list[dict], notes: dict, runs: dict, asked: set[str] | 
     return "\n".join(out), shown
 
 
+EVIDENCE_JOBS = 4
+EVIDENCE_COMMITS = 8
+EVIDENCE_SECS = 600  # for the logs and the commits; what is left after it is marked not read
+EVIDENCE_LOG_CHARS = 50_000_000  # of a longer log (Miles' run to 300 MB) its end only
+_TB_FILE_RE = re.compile(r'File "([^"]+\.py)", line \d+|^(\S+\.py):\d+: ')
+
+
+def _traceback_files(text: str) -> list[str]:
+    """The repo files a traceback or pytest report goes through (not installed packages), the
+    frame nearest the error first."""
+    import posixpath
+    from job_results import repo_path
+    out = []
+    for line in text.splitlines():
+        m = _TB_FILE_RE.search(line.strip())
+        f = (m.group(1) or m.group(2)) if m else ""
+        if f.startswith("../"):  # pytest prints paths from the CI's working directory, /sglang-checkout/test
+            f = posixpath.normpath("test/" + f)
+        f = repo_path(f) if f else ""
+        if f and not f.startswith("/") and ".." not in f and "site-packages" not in f and f not in out:
+            out.append(f)
+    return out[::-1]
+
+
+def _log_part(raw: str, file: str) -> str:
+    """At most ``EVIDENCE_LOG_CHARS`` of a log: all of a shorter one; of a longer one (Miles' run to
+    300 MB) the run_suite attempt that last names *file*, else the end."""
+    if len(raw) <= EVIDENCE_LOG_CHARS or not file:
+        return raw[-EVIDENCE_LOG_CHARS:]
+    name = Path(file).name
+    starts = [m.start() for m in re.finditer(r"Begin \(\d+/\d+\):", raw)]
+    for start, end in reversed(list(zip(starts, starts[1:] + [len(raw)]))):
+        part = raw[start:end]
+        head = "\n".join(part[:2000].split("\n")[:3])  # run_suite names the file right after Begin
+        if "python3 " in head and name in head or re.search(rf"filename='[^']*{re.escape(name)}'", part):
+            return part[-EVIDENCE_LOG_CHARS:]
+    return raw[-EVIDENCE_LOG_CHARS:]
+
+
+def _where(job: dict) -> str:
+    from ledger import job_pr
+    pr = job_pr(job)
+    return wf_name(job["workflow"]) + (f" (PR test of #{pr})" if pr > 0 else " (PR test, PR not known)" if pr < 0 else " (main)")
+
+
+def _evidence_jobs(v: dict) -> list[tuple[dict, dict]]:
+    """(job, the failure of this problem it shows) to quote: the newest job of today of each
+    workflow, its PR tests apart from main (one cause reads differently in each), then today's
+    first when it failed another way; at most ``EVIDENCE_JOBS``."""
+    from ledger import incident_keys
+    from ledger import job_pr
+    newest = {}
+    for r in v["today"]:
+        newest[(r["workflow"], bool(job_pr(r)))] = r
+    picked, seen = [], set()
+    for r in [*sorted(newest.values(), key=lambda r: r["completed_at"], reverse=True), v["today"][0]]:
+        facts = next((f for key, f in incident_keys(r) if key in v["incident_keys"]), {})
+        sig = (r["workflow"], bool(job_pr(r)), facts.get("file"), facts.get("error"))
+        if len(picked) < EVIDENCE_JOBS and r["job_id"] not in {j["job_id"] for j, _ in picked} and sig not in seen:
+            picked.append((r, facts))
+            seen.add(sig)
+    return picked
+
+
+def _window(v: dict, runs: dict) -> tuple[dict | None, dict | None, str]:
+    """(the first failing run on main with its job and tested commit, the run of its workflow on
+    main before it, why there is no window) from the jobs and ``runs/`` the ledger keeps. The
+    first failure is the earliest run created, of main only; a back-again problem's is today's."""
+    from ledger import job_pr
+    from utils import is_miles_workflow
+    main = [r for r in (v["today"] if v["kind"] == "back" else v["jobs"]) if not job_pr(r)]
+    incs = [i for i in v["incidents"] if not i.get("pr")]
+    if not main:
+        return None, None, "PR tests only"
+    job = min(main, key=_run_at)
+    if is_miles_workflow(job["workflow"]):
+        return None, None, "the Miles tests run the image's radixark/miles and sglang, not this workflow's commit"
+    if incs and all(i.get("context") for i in incs):
+        return None, None, "the failing step ran the code baked into the image, not this commit"
+    run = runs.get(job["run_id"]) or {"created_at": _run_at(job), "url": "", "head_sha": job.get("head_sha")}
+    first = {**run, "commit": job.get("commit") or run.get("head_sha"), "job": job}
+    since = min((i["first_run_at"] for i in incs if i.get("first_run_at")), default=_run_at(job))
+    if v["kind"] != "back" and _t(since) < _t(_run_at(job)) - timedelta(hours=1):
+        return first, None, f"it first failed {_when(since)}, before the runs read"
+    rocm = parse_job_name(job.get("name", "")).rocm
+    before = [r for r in runs.values() if r.get("workflow") == job["workflow"] and not r.get("pr")
+              and (r.get("created_at") or "") < first["created_at"] and r.get("status") == "completed"
+              and r.get("conclusion") != "cancelled" and (not rocm or not r.get("rocm") or rocm in r["rocm"])]
+    return first, max(before, key=lambda r: r["created_at"], default=None), "no earlier run of it read"
+
+
+def _window_commits(token: str, repo: str, base: str, head: str, paths: list[str], left) -> tuple[list[dict], str]:
+    """The commits between *base* and *head* (``git log base..head``) that touched *paths*, newest
+    first, and what could not be read ("" when all of it was)."""
+    import requests
+    from utils import gh_headers
+    if left() <= 0:
+        return [], "not read: the evidence time ran out"
+    try:
+        resp = requests.get(f"https://api.github.com/repos/{repo}/compare/{base}...{head}", headers=gh_headers(token),
+                            timeout=max(5, min(60, left())))
+    except requests.RequestException as e:
+        return [], f"the commits between them could not be read ({type(e).__name__})"
+    if resp.status_code != 200:
+        return [], f"the commits between them could not be read (HTTP {resp.status_code})"
+    data = resp.json()
+    window = {c["sha"]: c for c in data.get("commits") or []}
+    gaps = [f"only {len(window)} of its {data['total_commits']} commits read"] if (data.get("total_commits") or 0) > len(window) else []
+    found: dict[str, dict] = {}
+    for path in paths[:6]:
+        if left() <= 0:
+            gaps.append(f"{Path(path).name} not searched: the evidence time ran out")
+            continue
+        try:
+            r = requests.get(f"https://api.github.com/repos/{repo}/commits", headers=gh_headers(token),
+                             params={"sha": head, "path": path, "per_page": 100}, timeout=max(5, min(30, left())))
+            ok = r.status_code == 200
+        except requests.RequestException:
+            ok = False
+        if not ok:
+            gaps.append(f"{Path(path).name} not searched")
+            continue
+        for c in r.json():
+            if c["sha"] in window:
+                found.setdefault(c["sha"], {**window[c["sha"]], "paths": []})["paths"].append(path)
+    if len(paths) > 6:
+        gaps.append(f"{len(paths) - 6} more files not searched")
+    commits = sorted(found.values(), key=lambda c: c["commit"]["committer"]["date"], reverse=True)
+    return commits[:EVIDENCE_COMMITS], "; ".join(gaps)
+
+
+def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str) -> tuple[str, set[str]]:
+    """``evidence.md``: what code read from the logs and the runs for each problem the agent is
+    asked about, in place of an agent's analysis of every job: the lines of the newest job's log
+    of each workflow that show how it failed (``failure_excerpt()``), and of today's first job
+    when it failed another way; for a problem of main, its first failing run, the run of its
+    workflow on main before it and the commits between the two that touched its test files or
+    the files its traceback goes through. Each log is read once, the reads stop after
+    ``EVIDENCE_SECS``, and what could not be read says so. Returns the text and the problems none
+    of whose logs could be read (not covered unless the agent writes about them)."""
+    import time
+    import requests
+    from job_results import _join, failure_lines
+    from utils import gh_headers
+    deadline = time.monotonic() + EVIDENCE_SECS
+
+    def left():
+        return deadline - time.monotonic()
+    problems = [(v, _evidence_jobs(v)) for v in vs if v["id"] in asked and v["today"]]
+    wanted: dict[int, list] = {}
+    for _, picks in problems:
+        for job, facts in picks:
+            wanted.setdefault(job["job_id"], [job, set()])[1].add((facts.get("file", ""), facts.get("name", ""), facts.get("context", "")))
+    excerpts: dict[tuple, tuple[str, list[str]]] = {}  # the quote, and the files its untrimmed lines go through
+    for jid, (job, keys) in wanted.items():  # one download per job, its excerpts cut, the log let go
+        if left() <= 0:
+            raw = "[not read: the evidence time ran out]"
+        else:  # no retries: a log that cannot be read now is said so, within the time left
+            try:
+                resp = requests.get(f"https://api.github.com/repos/{job['repo']}/actions/jobs/{jid}/logs",
+                                    headers=gh_headers(token), timeout=max(5, min(120, left())))
+                resp.encoding = "utf-8"
+                raw = resp.text if resp.status_code == 200 else f"[Failed to fetch logs: HTTP {resp.status_code}]"
+            except requests.RequestException as e:
+                raw = f"[Failed to fetch logs: {type(e).__name__}]"
+        for key in keys:
+            if left() <= 0 and not raw.startswith(("[Failed to fetch logs", "[not read")):
+                raw = "[not read: the evidence time ran out]"
+            lines = [] if raw.startswith(("[Failed to fetch logs", "[not read")) else failure_lines(_log_part(raw, key[0]), *key)
+            excerpts[(jid, *key)] = (raw if raw.startswith(("[Failed to fetch logs", "[not read")) else _join(lines)
+                                     or "[the log does not show this failure: see the job's log]",
+                                     _traceback_files("\n".join(lines)))
+    out, unread = ["# Evidence read by code, per problem to write a note for", ""], set()
+    for v, picks in problems:
+        if picks and all(excerpts[(j["job_id"], f.get("file", ""), f.get("name", ""), f.get("context", ""))][0]
+                         .startswith(("[Failed to fetch logs", "[not read")) for j, f in picks):
+            unread.add(v["id"])
+        out.append(f"## {v['id']} ({v['kind']})")
+        quotes, traced = [], []
+        for job, facts in picks:
+            text, frames = excerpts[(job["job_id"], facts.get("file", ""), facts.get("name", ""), facts.get("context", ""))]
+            traced += [f for f in frames if f not in traced]
+            test = f"{facts['file']}::{facts['name']}" if facts.get("name") else facts.get("file") or "job-level"
+            step = f" · step `{facts['context']}`" if facts.get("context") else ""
+            quotes += [f"### {_where(job)} · [`{_cell(job_label(job.get('name', '')), 100)}`]({job['url']}) · `{test}`{step} · "
+                       f"{_when(job['completed_at'])} UTC", "```text", text.replace("```", "'''"), "```", ""]
+        files = list(dict.fromkeys(traced + sorted(v["files"])))  # the frames nearest an error first
+        first, before, why = _window(v, runs)
+        if first:
+            out.append(f"- First failure on main: {_run_link([first['job']], runs)}, tested commit `{(first['commit'] or '')[:12]}` "
+                       f"of {first['job']['repo']}")
+        if first and before:
+            out.append(f"- The run before it on main: [{wf_name(before['workflow'])} {_when(before['created_at'])}]"
+                       f"({before.get('url') or ''}) ({before.get('conclusion') or before.get('status')}; "
+                       f"{(before.get('jobs') or {}).get('passed', '?')} of {(before.get('jobs') or {}).get('total', '?')} jobs passed), "
+                       f"commit `{(before.get('head_sha') or '')[:12]}`")
+            if not files:
+                out.append("- Commits between them: no file to look up (a job-level failure)")
+            elif first.get("commit") and before.get("head_sha"):
+                commits, gaps = _window_commits(token, first["job"]["repo"], before["head_sha"], first["commit"], files, left)
+                out.append(f"- Commits of {first['job']['repo']} between them that touched its files:"
+                           + ("" if commits else " none") + (f" ({gaps})" if gaps else ""))
+                out += [f"  - [`{c['sha'][:10]}`]({c['html_url']}) {c['commit']['committer']['date'][:10]} "
+                        f"{_cell((c['commit'].get('message') or '').partition(chr(10))[0] or '(no message)', 120)} "
+                        f"({', '.join(Path(p).name for p in c['paths'])})" for c in commits]
+        else:
+            out.append(f"- No commit window: {why}")
+        out += [""] + quotes
+    return "\n".join(out), unread
+
+
 def status_context(runs: dict, now: datetime) -> str:
     return "\n".join(["| Workflow | Runs | ✅ | ❌ | Trend | Δ |", "|---|---|---|---|---|---|"] + workflow_rows(runs, now, {}))
 
@@ -806,8 +1017,8 @@ def run_notes_agent(context: dict[str, str], date: str, snapshot: str, issue: in
     from utils import claude_code_analyze, ensure_sglang_repo
     prompt = ("Task: Daily Summary Notes\n"
               f"Date: {date}\nSnapshot UTC: {snapshot}\nIssue: #{issue}\n"
-              f"Problems: .ci-context/problems.md\nPer-workflow analyses: .ci-context/per-workflow-analyses.md\n"
-              f"Workflow status: .ci-context/workflow-status.md\nSource: current directory\nGitHub API token: $GH_PAT")
+              + "".join(f"Context: .ci-context/{name}\n" for name in context)
+              + "Source: current directory\nGitHub API token: $GH_PAT")
     text = claude_code_analyze(prompt=prompt, work_dir=ensure_sglang_repo(), context_files=context,
                                max_turns=int(os.environ.get("AGENT_MAX_TURNS", "200")),
                                timeout_secs=int(os.environ.get("DAILY_SUMMARY_TIMEOUT_SECS", str(NOTES_TIMEOUT_SECS))),
@@ -867,7 +1078,7 @@ def coverage(state: dict, jobs: dict, record: dict, written: set[str], now: date
     another ID's); another ID, the jobs it was shown under it, while it holds the failures it held
     then (after a split, a regrouping or a move of the ledger it is asked again)."""
     old, shapes, at = record.get("inputs") or [], record.get("shapes") or {}, record.get("at") or f"{now:%Y-%m-%dT%H:%M:%SZ}"
-    shown, saw = set(old), set(record.get("jobs") or [])
+    shown, saw = set(old) - {e for e in old if e.split(":")[0] in set(record.get("unread") or [])}, set(record.get("jobs") or [])
     then = [v for v in views(state, {j: r for j, r in jobs.items() if (r.get("completed_at") or "") <= at}, _t(at))
             if v["kind"] != "quiet"]
     held = {v["id"] for v in then if v["id"] in written or shapes.get(v["id"]) == sorted(v["incident_keys"])}
@@ -885,11 +1096,14 @@ def judged(v: dict, note: dict) -> bool:
     return {r["job_id"] for r in v["today"]} <= set(note.get("jobs") or [])
 
 
-def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode: str = "shadow") -> int:
+def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode: str = "shadow",
+               analyses: bool = False) -> int:
     """Self-hosted, read-only: ask the notes agent about today's problems when they or their jobs
     changed since its last notes, and write its raw notes to *out* with the problems it saw under
     each display ID, for ``publish_step()`` to check. Writes nothing to GitHub. Whatever fails,
-    *out* says so, so the publish step can say the agent did not work (R6)."""
+    *out* says so, so the publish step can say the agent did not work (R6). The agent gets the
+    evidence code read from the logs (``evidence_context()``); the per-job agents' analyses only
+    with *analyses* (a comparison run)."""
     from utils import redact_secrets
     record: dict = {"at": f"{now:%Y-%m-%dT%H:%M:%SZ}"}
     try:
@@ -931,21 +1145,25 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
         if not changed and {v["id"]: v["kind"] for v in today} == notes.get("kinds") and date in prev:
             record["unchanged"] = True
         else:
-            analyses = collect_workflow_analyses(token, bot_repo, issue) if issue else {}
             if mode == "shadow":  # the shadow issue's body is the summary itself
                 number = _shadow_issue(token, bot_repo, date)
                 previous = get_issue(token, bot_repo, number).get("body", "") if number else ""
             else:
                 previous = extract_summary_from_body(get_issue(token, bot_repo, issue).get("body", "")) if issue else ""
             text, shown_ids = problems_context(vs, notes.get("problems") or {}, runs, {v["id"] for v in asked})
+            evidence, unread = evidence_context(vs, {v["id"] for v in asked}, runs, token)
             context = {"problems.md": text,
-                       "per-workflow-analyses.md": build_workflows_block(analyses),
+                       "evidence.md": evidence,
                        "workflow-status.md": status_context(runs, now)}
+            if analyses:
+                context["per-workflow-analyses.md"] = build_workflows_block(
+                    collect_workflow_analyses(token, bot_repo, issue) if issue else {})
             if previous:
                 context["previous-summary.md"] = previous
             # The failures the notes will know: a problem left for the next run keeps what they knew.
             record.update(inputs=inputs, seen={v["id"]: v["problems"] for v in vs if v["id"] in shown_ids},
                           asked=[v["id"] for v in asked], jobs=sorted({r["job_id"] for v in today for r in v["today"]}),
+                          unread=sorted(unread),
                           shapes={**{v["id"]: sorted(v["incident_keys"]) for v in today if v["id"] not in deferred},
                                   **{i: shapes[i] for i in deferred if i in shapes}})
             record["raw"] = run_notes_agent(context, date, f"{now:%Y-%m-%d %H:%M} UTC", issue or 0)

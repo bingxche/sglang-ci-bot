@@ -384,6 +384,14 @@ def _time(value: str | None) -> datetime:
 # Incidents and problems
 # ---------------------------------------------------------------------------
 
+def job_pr(job: dict) -> int:
+    """The PR a job tested: 0 for main, a negative number for an unknown PR (its run's ID). A job
+    recorded before the ledger kept the PR counts as one of an unknown PR when its run was a PR's."""
+    if "pr" in job:
+        return job["pr"]
+    return -job["run_id"] if job["workflow"] in PER_PR_WORKFLOWS or (job.get("event") or "").startswith("pull_request") else 0
+
+
 def incident_keys(job: dict) -> list[tuple[str, dict]]:
     """(key, facts) for each incident a failed job shows: one per failed test, or one for the
     job itself when its log names no test (keyed by the job's name without its partition and
@@ -393,10 +401,8 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         return out
     if job.get("aggregator"):
         return out
-    # A PR test's failures are that PR's: they never join main's incidents. A job recorded before
-    # the ledger kept the PR counts as one of an unknown PR, its run's.
-    pr = job["pr"] if "pr" in job else -job["run_id"] if (
-        job["workflow"] in PER_PR_WORKFLOWS or (job.get("event") or "").startswith("pull_request")) else 0
+    # A PR test's failures are that PR's: they never join main's incidents.
+    pr = job_pr(job)
     scope = f" #pr{pr}" if pr else ""
     for f in job["failures"]:
         f = {**f, "file": repo_path(f["file"]) if f["file"] else ""}  # records read before the path was made the repo's

@@ -10,6 +10,7 @@ the short summary, the final counts line), unittest (``FAIL: test_x (mod.TestX.t
 
 import re
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from autofix_ci import _MONO_STEP_RE, MONO_TESTED_CWD, clean_log, file_segments, same_file
 
@@ -391,6 +392,184 @@ def _read_mono(all_lines: list[str], result: JobResult) -> bool:
     for ctx, lines in steps:
         _read_plain(lines, result, ctx)
     return True
+
+
+EXCERPT_LINES = 50
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_PY_SECTION_RE = re.compile(r"^(?:-+ Captured .* -+|=+ .* =+)$")
+# Miles' runner names a segment's file only in its end line: "filename='/root/miles/tests/x.py', elapsed=…".
+_SEGMENT_FILE_RE = re.compile(r"filename='([^']+\.py)'")
+_FAILED_WORD_RE = re.compile(r"\b(?:SUB)?(?:FAILED|ERROR)\b")
+
+
+def failure_excerpt(raw_log: str, file: str = "", name: str = "", context: str = "",
+                    max_lines: int = EXCERPT_LINES) -> str:
+    """``failure_lines()`` cut to at most *max_lines*: the start, to just past the first error
+    line, and the end."""
+    return _join(failure_lines(raw_log, file, name, context), max_lines)
+
+
+def failure_lines(raw_log: str, file: str = "", name: str = "", context: str = "") -> list[str]:
+    """The lines of a job log that show how a test failed, for a reader who does not read the
+    whole log; "" when the log does not show it (another test's lines are never given instead).
+    Looked for in the steps that ran it (sgl-amd-mono: the tested commit's, or the step *context*
+    names) and in the file's last run_suite attempt: the test's pytest report or unittest failure
+    block, else its own output up to its failed result, else (no test named, or within the file's
+    own attempt) the last traceback or crash. For a job-level failure (no file or test), the last
+    traceback or crash before the job's first error, else the lines before that error."""
+    lines = [_ANSI_RE.sub("", line) for line in clean_log(raw_log)]
+    steps = _mono_step_lines(lines, context)
+    scope = lines if steps is None else steps
+    if not (file or name):  # how the job ended: its steps, sgl-amd-mono's included
+        scope = lines
+        first = next((i for i, line in enumerate(scope) if line.strip().startswith("##[error]")), len(scope) - 1)
+        near = scope[max(0, first - 300):first + 1]  # an earlier, handled traceback is not how the job ended
+        return _error_block(near) or scope[max(0, first - 40):first + 1]
+    own = False
+    if file:
+        segs = file_segments(scope)
+        if any(_segment_file(s) for s in segs):
+            mine = [s for s in segs if _segment_file(s) and same_file(repo_path(_segment_file(s)), file)]
+            if not mine:
+                return []  # the file's attempt is not in this log, or not in the part read
+            scope, own = mine[-1].lines, True
+    if name:  # its own lines, or its short-summary line; another test's traceback never stands in
+        block = _report_block(scope, name, "" if own else file) or _before_result(scope, name) \
+            or [line for line in scope if (m := _PY_SUMMARY_RE.match(line.strip())) and _same_test(test_name(m.group(3)), name) >= 2][-1:]
+        if block or not own:
+            return block
+    if own:  # within the file's own attempt, the test named by nothing else: how the attempt ended
+        return _error_block(scope) or scope[-EXCERPT_LINES:]  # killed: how its attempt ended
+    # No attempt of its own: up to the last line that names the file, from the previous file's verdict.
+    last = max((i for i, line in enumerate(scope) if Path(file).name in line), default=None)
+    if last is None:
+        return []
+    first = max((i for i in range(max(0, last - 40), last) if _FILE_VERDICT_RE.match(scope[i].strip())), default=max(0, last - 41))
+    return scope[first + 1:last + 1]
+
+
+def _join(block: list[str], max_lines: int = EXCERPT_LINES) -> str:
+    return "\n".join(_trim([line[:300] for line in block], max_lines)).strip("\n")
+
+
+def _mono_step_lines(lines: list[str], context: str) -> list[str] | None:
+    """An sgl-amd-mono log's lines of the steps a failure came from: the tested commit's (no
+    *context*) or the step *context* names; None for any other log."""
+    out, keep, mono = [], False, False
+    for line in lines:
+        if m := _MONO_STEP_RE.match(line.strip()):
+            mono = True
+            keep = ("" if m.group(1) == MONO_TESTED_CWD else m.group(2).removesuffix(".log")) == context
+        if keep:
+            out.append(line)
+    return out if mono else None
+
+
+def _segment_file(seg) -> str | None:
+    return seg.file or next((m.group(1) for line in seg.lines if (m := _SEGMENT_FILE_RE.search(line))), None)
+
+
+def _base(name: str) -> tuple[str, bool]:
+    """A test name without its parameters (``[p]``, a subtest's ``(config='a')``), and whether it had any."""
+    base = re.split(r"[\[ (]", name.strip(), maxsplit=1)[0]
+    return base, base != name.strip()
+
+
+def _same_test(have: str, want: str) -> int:
+    """How surely *have* names the test *want*: 3 the same, 2 the same test with parameters on
+    one side only, 1 the same function where one side names no class, 0 another test."""
+    if have == want:
+        return 3
+    (hb, hp), (wb, wp) = _base(have), _base(want)
+    if hb == wb:
+        return 0 if hp and wp else 2  # another case of the test is another failure
+    (hc, _, hf), (wc, _, wf) = hb.rpartition("."), wb.rpartition(".")
+    return 1 if hf == wf and not (hc and wc) else 0
+
+
+def _report_block(lines: list[str], name: str, file: str = "") -> list[str] | None:
+    """The last pytest report block (to its captured output) or unittest failure block of *name*:
+    one that names it, else the same test with parameters on one side only, else the same
+    function when only one test of that function has a block here. With *file* (a log of several
+    files), only a block whose lines name the file."""
+    found: dict[int, list[str]] = {}
+    funcs: set[str] = set()
+    for i, raw in enumerate(lines):
+        line = raw.strip()
+        if m := _PY_BLOCK_RE.match(line):
+            have = test_name(m.group(2))
+            end = next((j for j in range(i + 1, len(lines)) if (_PY_BLOCK_RE.match(lines[j].strip())
+                        and not lines[j].strip().startswith("_ _")) or _PY_SECTION_RE.match(lines[j].strip())), len(lines))
+        elif m := _UT_FAIL_RE.match(line):
+            have = _unittest_name(m.group(2), m.group(3))
+            end = next((j for j in range(i + 2, len(lines)) if lines[j].strip().startswith(("=" * 20, "-" * 20))), len(lines))
+        else:
+            continue
+        level = _same_test(have, name)
+        if level and file and not any(Path(file).name in line for line in lines[i:end]):
+            continue  # a test of the same name in another file
+        if level:
+            found[level] = lines[i:end]
+            if level == 1:
+                funcs.add(_base(have)[0])
+    if 1 in found and len(funcs) > 1:
+        del found[1]  # tests of several classes share the function's name: which one is unknown
+    return found[max(found)] if found else None
+
+
+def _before_result(lines: list[str], name: str) -> list[str] | None:
+    """The test's own output, from its start line, up to its last failed result (on its own
+    line, after it, or as pytest-xdist prints it), at most 40 lines, never past another test's
+    start; or, when it was the last test to start and has no result (the run was killed while it
+    ran), its output to the step's first error."""
+    start, last, latest = None, None, None
+    for i, raw in enumerate(lines):
+        line = raw.strip()
+        if m := _PY_XDIST_RE.match(line):
+            if m.group(1) in ("FAILED", "ERROR") and _same_test(test_name(m.group(3)), name) >= 2:
+                last = (i, i)  # pytest-xdist interleaves the workers' output: the result line only
+            continue
+        if m := _PY_STARTED_RE.match(line):
+            ours = _same_test(test_name(m.group(2)), name) >= 2
+            if ours and (start is None or lines[start].strip().split(" ")[0] != line.split(" ")[0]):
+                start = i
+            elif not ours:
+                start = None
+            latest = start
+            if ours and _FAILED_WORD_RE.search(line[len(m.group(0)):]):
+                last, latest = (max(start, i - 40), i), None
+        elif start is not None and _PY_LATE_STATUS_RE.match(line):
+            if _FAILED_WORD_RE.match(line):
+                last = (max(start, i - 40), i)
+            latest = None
+    if last:
+        return lines[last[0]:last[1] + 1]
+    if latest is not None:
+        end = next((j for j in range(latest, len(lines)) if lines[j].strip().startswith("##[error]")), len(lines) - 1)
+        return lines[latest:end + 1]
+    return None
+
+
+def _error_block(lines: list[str]) -> list[str] | None:
+    """The last traceback, to its exception line, or the last crash, whichever came later, with
+    what led to it."""
+    tb = max((i for i, line in enumerate(lines) if line.strip().startswith("Traceback (most recent call last)")), default=-1)
+    crash = max((i for i, line in enumerate(lines) if _CRASH_RE.match(line.strip())), default=-1)
+    if crash > tb:
+        return lines[max(0, crash - 5):crash + 40]
+    if tb < 0:
+        return None
+    end = next((j for j in range(tb + 1, len(lines)) if _EXC_RE.match(lines[j].strip())), len(lines) - 1)
+    return lines[max(0, tb - 5):end + 3]
+
+
+def _trim(block: list[str], max_lines: int) -> list[str]:
+    if len(block) <= max_lines:
+        return block
+    first = next((i for i, line in enumerate(block) if _EXC_RE.match(line.strip()) or _CRASH_RE.match(line.strip())), None)
+    head = min(first + 6 if first is not None else max_lines // 5, max_lines * 3 // 5)
+    tail = max_lines - head - 1
+    return block[:head] + [f"… {len(block) - head - tail} lines …"] + block[-tail:]
 
 
 def _commit(lines: list[str]) -> str:

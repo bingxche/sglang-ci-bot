@@ -2,7 +2,7 @@
 
 import unittest
 
-from job_results import parse_job_log
+from job_results import failure_excerpt, parse_job_log
 
 TS = "2026-12-13T04:25:06.2514578Z "
 
@@ -376,6 +376,127 @@ class TestOtherHarnesses(unittest.TestCase):
     def test_a_log_with_no_test_result(self):
         res = parse_job_log(log("##[error]Process completed with exit code 1."))
         self.assertEqual((res.failures, res.extraction), ([], "none"))
+
+
+class TestFailureExcerpt(unittest.TestCase):
+    def test_a_tests_report_block_in_its_files_last_attempt(self):
+        raw = log("Begin (0/2):", "python3 /sglang-checkout/test/registered/a/test_a.py",
+                  "_____ TestA.test_x[p] _____", "    def test_x(self):", "E   KeyError: 'first try'",
+                  "End (0/2):", "Begin (1/2):", "python3 /sglang-checkout/test/registered/a/test_a.py",
+                  "_____ TestA.test_x[p] _____", "    def test_x(self):", "E   KeyError: 'k'",
+                  "test_a.py:5: KeyError", "----- Captured stdout call -----", "server noise",
+                  "End (1/2):")
+        ex = failure_excerpt(raw, "test/registered/a/test_a.py", "TestA.test_x[p]")
+        self.assertIn("KeyError: 'k'", ex)
+        self.assertNotIn("first try", ex)  # the last attempt
+        self.assertNotIn("server noise", ex)  # up to its captured output
+
+    def test_a_subtests_report_and_a_unittest_failure(self):
+        raw = log("_ TestO.test_auto (config='VDN', model_path='o/v') _", "E   ValueError: bad backend", "x/test_o.py:12: ValueError",
+                  "==== short test summary info ====")
+        self.assertIn("ValueError: bad backend", failure_excerpt(raw, "python/sglang/x/test_o.py", "TestO.test_auto"))
+        raw = log("FAIL: test_a (__main__.TestX.test_a)", "-" * 30, "Traceback (most recent call last):",
+                  "AttributeError: no 'accept_lens_pool'", "", "-" * 30, "Ran 3 tests")
+        ex = failure_excerpt(raw, "", "TestX.test_a")
+        self.assertIn("accept_lens_pool", ex)
+        self.assertNotIn("Ran 3 tests", ex)
+
+    def test_with_no_report_its_own_output_not_another_tests_traceback(self):
+        raw = log("x/test_z.py::test_other PASSED", "Traceback (most recent call last):", "ZMQError: in use",
+                  "x/test_y.py::TestY::test_y the server said no", "x/test_y.py::TestY::test_y SUBFAILED(c='a')")
+        ex = failure_excerpt(raw, "x/test_y.py", "TestY.test_y")
+        self.assertTrue(ex.endswith("SUBFAILED(c='a')"))
+        self.assertNotIn("ZMQError", ex)
+        raw = log("noise", "Traceback (most recent call last):", '  File "/sglang-checkout/python/sglang/k.py", line 3, in <module>',
+                  "NameError: name 'register_kernel' is not defined", "more noise", "##[error]Process completed with exit code 1.")
+        self.assertIn("NameError", failure_excerpt(raw))  # a job-level failure: its traceback
+        self.assertIn("rc=1", failure_excerpt(log("waiting", "ERROR: benchmark failed (rc=1)", "##[error]Process completed with exit code 1.")))
+
+    def test_a_long_block_keeps_its_first_error_and_its_end(self):
+        raw = log("_____ test_x _____", "def test_x():", "t/test_x.py:2: in test_x", "E   RuntimeError: Server exited early",
+                  *[f"E   log line {i}" for i in range(200)], "E   RuntimeError: Scheduler worker exited")
+        ex = failure_excerpt(raw, "t/test_x.py", "test_x", max_lines=20).splitlines()
+        self.assertEqual(len(ex), 20)
+        self.assertIn("Server exited early", "\n".join(ex[:10]))
+        self.assertIn("Scheduler worker exited", ex[-1])
+
+
+class TestExcerptIsTheTestsOwn(unittest.TestCase):
+    def test_each_parameter_and_class_gets_its_own_report(self):
+        raw = log("_____ TestA.test_contract[plugin_a] _____", "E   KeyError: 'a'", "t/test_a.py:5: KeyError",
+                  "_____ TestA.test_contract[plugin_b] _____", "E   RuntimeError: b", "t/test_a.py:5: RuntimeError",
+                  "_____ TestB.test_other _____", "E   ValueError: c", "t/test_a.py:9: ValueError",
+                  "==== short test summary info ====")
+        self.assertIn("KeyError", failure_excerpt(raw, "t/test_a.py", "TestA.test_contract[plugin_a]"))
+        self.assertNotIn("KeyError", failure_excerpt(raw, "t/test_a.py", "TestA.test_contract[plugin_b]"))
+        self.assertEqual(failure_excerpt(raw, "t/test_a.py", "TestA.test_contract[plugin_c]"), "")
+        raw = log("_____ TestA.test_x _____", "E   KeyError: 'a'", "t/test_c.py:3: KeyError",
+                  "_____ TestB.test_x _____", "E   KeyError: 'b'", "t/test_c.py:8: KeyError")
+        self.assertEqual(failure_excerpt(raw, "t/test_c.py", "TestC.test_x"), "")  # another class's test
+        raw = log("_____ TestC.test_z _____", "E   KeyError: 'c'", "t/test_c.py:3: KeyError",
+                  "_____ TestC.test_z _____", "E   ValueError: 'd'", "t/test_d.py:3: ValueError")
+        self.assertIn("KeyError", failure_excerpt(raw, "t/test_c.py", "TestC.test_z"))  # the file's own
+        raw = log("[gw0] FAILED t/test_a.py::test_a", "Traceback (most recent call last):", "KeyError: 'a'",
+                  "[gw1] FAILED t/test_a.py::test_b")
+        self.assertNotIn("KeyError", failure_excerpt(raw, "t/test_a.py", "test_b"))  # xdist: the result line only
+
+    def test_its_own_output_its_late_status_and_a_kill_while_it_ran(self):
+        raw = log("t/test_y.py::TestY::test_y ", "server said no", "FAILED", "t/test_z.py::test_z PASSED")
+        self.assertIn("server said no", failure_excerpt(raw, "t/test_y.py", "TestY.test_y"))
+        raw = log("t/test_z.py::test_z PASSED", "Traceback (most recent call last):", "ZMQError: in use",
+                  "t/test_y.py::TestY::test_y ", "loading 40%", "##[error]The action 'Run' has timed out after 30 minutes.")
+        ex = failure_excerpt(raw, "t/test_y.py", "TestY.test_y")
+        self.assertIn("loading 40%", ex)
+        self.assertNotIn("ZMQError", ex)
+
+    def test_a_unittest_named_without_a_file(self):
+        raw = log("FAIL: test_a (__main__.A.test_a)", "-" * 30, "AssertionError: a", "", "=" * 30,
+                  "ERROR: test_b (__main__.B.test_b)", "-" * 30, "RuntimeError: b", "", "-" * 30, "Ran 2 tests")
+        self.assertIn("AssertionError: a", failure_excerpt(raw, "", "A.test_a"))
+        self.assertNotIn("RuntimeError", failure_excerpt(raw, "", "A.test_a"))
+
+    def test_the_step_that_ran_it(self):
+        raw = log("[mono-ci 05:49:30] $ pytest  (cwd=/sgl-workspace, log=image-baked-mono-unit-tests.log)",
+                  "_____ test_reads _____", "E   KeyError: 'image'", "test/test_contract.py:3: KeyError",
+                  "[mono-ci 05:50:30] $ pytest  (cwd=/ci/pr, log=unit.log)",
+                  "_____ test_reads _____", "E   KeyError: 'tested'", "test/test_contract.py:3: KeyError")
+        self.assertIn("'tested'", failure_excerpt(raw, "test/test_contract.py", "test_reads"))
+        self.assertIn("'image'", failure_excerpt(raw, "test/test_contract.py", "test_reads", "image-baked-mono-unit-tests"))
+        self.assertIn("node lost", failure_excerpt(raw + "\n" + log("ERROR: node lost", "##[error]Process completed with exit code 1.")))
+
+    def test_miles_files_and_a_log_without_the_files_attempt(self):
+        raw = log("Begin (0/2):", "Traceback (most recent call last):", "RuntimeError: a broke", "End (0/2):",
+                  "filename='/root/miles/tests/e2e/test_a.py', elapsed=10", "Begin (1/2):",
+                  "Traceback (most recent call last):", "RuntimeError: b broke", "End (1/2):",
+                  "filename='/root/miles/tests/e2e/test_b.py', elapsed=10")
+        self.assertIn("a broke", failure_excerpt(raw, "tests/e2e/test_a.py"))
+        self.assertNotIn("b broke", failure_excerpt(raw, "tests/e2e/test_a.py"))
+        self.assertEqual(failure_excerpt(raw, "tests/e2e/test_c.py"), "")  # not the other files' tracebacks
+
+    def test_a_job_level_failure_and_a_file_without_an_attempt_of_its_own(self):
+        raw = log("Traceback (most recent call last):", "ConnectionError: retrying", *["ok"] * 400,
+                  "ERROR: benchmark failed (rc=1)", "##[error]Process completed with exit code 1.")
+        ex = failure_excerpt(raw)
+        self.assertIn("rc=1", ex)
+        self.assertNotIn("ConnectionError", ex)  # handled long before the job ended
+        raw = log("tests/test_a.py running", "Traceback (most recent call last):", "RuntimeError: a",
+                  "FAILED: tests/test_a.py returned exit code 1", "tests/test_b.py running",
+                  "Traceback (most recent call last):", "RuntimeError: b", "FAILED: tests/test_b.py returned exit code 1")
+        self.assertIn("RuntimeError: a", failure_excerpt(raw, "tests/test_a.py"))
+        self.assertNotIn("RuntimeError: b", failure_excerpt(raw, "tests/test_a.py"))
+        self.assertNotIn("RuntimeError: a", failure_excerpt(raw, "tests/test_b.py"))  # from the previous file's verdict
+        raw = log("Begin (0/1):", "python3 /sglang-checkout/test/registered/a/test_a.py",
+                  "Traceback (most recent call last):", "ConnectionError: handled by test_a", "t PASSED",
+                  "FAILED registered/a/test_a.py::test_b - AssertionError: 3 != 4", "End (0/1):")
+        ex = failure_excerpt(raw, "test/registered/a/test_a.py", "test_b")
+        self.assertIn("3 != 4", ex)
+        self.assertNotIn("ConnectionError", ex)  # another test's traceback in the same file
+
+    def test_a_crash_after_a_recovered_traceback(self):
+        raw = log("Begin (0/1):", "python3 /sglang-checkout/test/registered/a/test_a.py",
+                  "Traceback (most recent call last):", "ConnectionError: retrying", *["ok"] * 50,
+                  "Fatal Python error: Aborted", "Current thread 0x1 (most recent call first):", "End (0/1):")
+        self.assertIn("Fatal Python error: Aborted", failure_excerpt(raw, "test/registered/a/test_a.py"))
 
 
 if __name__ == "__main__":

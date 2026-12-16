@@ -337,7 +337,7 @@ class TestSteps(unittest.TestCase):
         return st
 
     def patched(self):
-        return mock.patch.multiple(lr, report_day=mock.Mock(return_value=("2026-12-16", None)),
+        return mock.patch.multiple(lr, report_day=mock.Mock(return_value=("2026-12-16", None)), evidence_context=mock.Mock(return_value=("", set())),
                                    _shadow_issue=mock.Mock(return_value=None), pr_state_reader=mock.Mock(return_value=None))
 
     def test_the_agent_runs_only_when_todays_jobs_changed(self):
@@ -381,7 +381,7 @@ class TestSteps(unittest.TestCase):
 
 class TestNotesBudget(unittest.TestCase):
     def setUp(self):
-        self.patches = mock.patch.multiple(lr, report_day=mock.Mock(return_value=("2026-12-16", None)),
+        self.patches = mock.patch.multiple(lr, report_day=mock.Mock(return_value=("2026-12-16", None)), evidence_context=mock.Mock(return_value=("", set())),
                                            _shadow_issue=mock.Mock(return_value=None), pr_state_reader=mock.Mock(return_value=None))
         self.patches.start()
         self.addCleanup(self.patches.stop)
@@ -591,6 +591,188 @@ class TestNotesBudget(unittest.TestCase):
             self.assertEqual(len(second), 2)
             self.assertFalse(second & first)  # the failed batch waits
             self.assertEqual(len(self.run_at(LATER + timedelta(hours=1))), 2)  # still that day
+
+
+def _both(compare, paths):
+    from contextlib import ExitStack
+    stack = ExitStack()
+    stack.enter_context(mock.patch("utils.gh_get", compare))
+    stack.enter_context(mock.patch("requests.get", paths))
+    return stack
+
+
+class TestEvidence(unittest.TestCase):
+    LOG = "\n".join(["Begin (0/1):", "python3 /sglang-checkout/test/registered/a/test_a.py", "early noise", *["x"] * 6,
+                     "Traceback (most recent call last):",
+                     '  File "/sglang-checkout/python/sglang/srt/pool.py", line 9, in get',
+                     "AttributeError: no 'accept_lens_pool'", "End (0/1):"])
+
+    RUNS = {1: {"id": 1, "workflow": "pr-test-amd.yml", "created_at": "2026-12-16T02:00:00Z", "url": "u1", "head_sha": SHA},
+            5: {"id": 5, "workflow": "pr-test-amd.yml", "created_at": "2026-12-15T14:00:00Z", "url": "u5", "head_sha": "b" * 40,
+                "status": "completed", "conclusion": "success", "jobs": {"passed": 40, "total": 40}},
+            6: {"id": 6, "workflow": "pr-test-amd.yml", "created_at": "2026-12-15T20:00:00Z", "url": "u6", "head_sha": "e" * 40,
+                "status": "completed", "conclusion": "cancelled", "jobs": {"passed": 0, "total": 40}}}
+
+    @staticmethod
+    def commit(sha, message, date="2026-12-15T20:00:00Z"):
+        return {"sha": sha, "html_url": "https://github.com/sgl-project/sglang/commit/" + sha,
+                "commit": {"message": message, "committer": {"date": date}}}
+
+    def api(self, compare, by_path, compare_status=200, log=None, log_status=200):
+        """GitHub as the evidence reads it, through ``requests.get``: the job logs, the compare API
+        and the commits by path."""
+        log = self.LOG if log is None else log
+
+        def get(url, headers=None, params=None, **kw):
+            if url.endswith("/logs"):
+                return mock.Mock(status_code=log_status, text=log)
+            if "/compare/" in url:
+                return mock.Mock(status_code=compare_status, json=lambda: {"commits": compare, "total_commits": len(compare)})
+            return mock.Mock(status_code=200, json=lambda: by_path)
+        self.get = mock.Mock(side_effect=get)
+        return mock.patch("requests.get", self.get)
+
+    def calls(self, part):
+        return [c for c in self.get.call_args_list if part in c.args[0]]
+
+    def test_the_evidence_quotes_the_log_and_the_commits_between_the_two_runs(self):
+        state = ledger_state(JOBS)
+        vs = lr.views(state, BY_ID, NOW)
+        a = group_of(state, "test_a.py")
+        inside, outside = self.commit("c" * 40, "Rename the pool (#58344)\n\nbody"), self.commit("d" * 40, "Older (#1)")
+        with self.api([inside], [inside, outside]):
+            text, unread = lr.evidence_context(vs, {a}, self.RUNS, "t")
+        self.assertIn("AttributeError: no 'accept_lens_pool'", text)
+        self.assertNotIn("early noise", text)
+        self.assertIn("The run before it on main", text)
+        self.assertIn("Rename the pool (#58344)", text)
+        self.assertNotIn("Older (#1)", text)  # touched the file, but not between the two runs
+        self.assertIn(f"compare/{'b' * 40}...{SHA}", self.calls("/compare/")[0].args[0])  # the run before: not the cancelled one
+        paths = [c.kwargs["params"]["path"] for c in self.calls("/commits")]
+        self.assertEqual(paths[:2], ["python/sglang/srt/pool.py", "test/registered/a/test_a.py"])  # the traceback's first
+        self.assertNotIn(group_of(state, "test_b.py"), text)  # only the problems asked
+
+    def test_each_log_is_read_once_and_what_could_not_be_read_says_so(self):
+        jobs = [job(1, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'"),
+                        ("test/registered/c/test_c.py", "test_z", "KeyError: 'k'")])]
+        state = ledger_state(jobs)
+        vs = lr.views(state, {1: jobs[0]}, NOW)
+        ids = {v["id"] for v in vs}
+        self.assertEqual(len(ids), 2)
+        with self.api([self.commit("c" * 40, "")], [self.commit("c" * 40, "")], compare_status=403):
+            text, unread = lr.evidence_context(vs, ids, self.RUNS, "t")
+        self.assertEqual(len(self.calls("/logs")), 1)  # two problems, one job
+        self.assertIn("could not be read (HTTP 403)", text)
+        self.assertIn("the log does not show this failure", text)  # test_c.py has no attempt in this log
+        with mock.patch.object(lr, "EVIDENCE_SECS", 0), self.api([], []):
+            text, unread = lr.evidence_context(vs, ids, self.RUNS, "t")
+        self.assertEqual(self.calls("/logs"), [])
+        self.assertIn("not read: the evidence time ran out", text)
+        self.assertEqual(unread, ids)  # no log read: not covered unless the agent writes about them
+        with self.api([], [], log_status=403):
+            _, unread = lr.evidence_context(vs, ids, self.RUNS, "t")
+        self.assertEqual(unread, ids)
+
+    def test_a_big_log_gives_the_files_own_attempt(self):
+        raw = "\n".join(["Begin (0/2):", "Traceback (most recent call last):", "RuntimeError: a broke", "End (0/2):",
+                         "filename='/root/miles/tests/e2e/test_a.py', elapsed=10", "Begin (1/2):", "x" * 400,
+                         "Traceback (most recent call last):", "RuntimeError: b broke", "End (1/2):",
+                         "filename='/root/miles/tests/e2e/test_b.py', elapsed=10"])
+        with mock.patch.object(lr, "EVIDENCE_LOG_CHARS", 300):
+            part = lr._log_part(raw, "tests/e2e/test_a.py")
+        self.assertIn("a broke", part)
+        self.assertNotIn("b broke", part)
+
+    def test_frames_cut_from_the_quote_still_count_and_an_old_pr_test_is_a_pr_test(self):
+        state = ledger_state(JOBS)
+        vs = lr.views(state, BY_ID, NOW)
+        a = group_of(state, "test_a.py")
+        frames = [f'  File "/sglang-checkout/python/sglang/srt/m{i}.py", line 1, in f' for i in range(80)]
+        log = "\n".join(["Begin (0/1):", "python3 /sglang-checkout/test/registered/a/test_a.py",
+                         "Traceback (most recent call last):", *frames, "AttributeError: no 'accept_lens_pool'", "End (0/1):"])
+        old = {**BY_ID[1], "event": "pull_request"}
+        del old["pr"]
+        with self.api([], [], log=log):
+            text, _ = lr.evidence_context(lr.views(state, {**BY_ID, 1: old}, NOW), {a}, self.RUNS, "t")
+        self.assertIn("PR test, PR not known", text)
+        self.assertIn("No commit window: PR tests only", text)
+        with self.api([], [], log=log):
+            lr.evidence_context(vs, {a}, self.RUNS, "t")
+        self.assertIn("python/sglang/srt/m79.py", [c.kwargs["params"]["path"] for c in self.calls("/commits")])
+
+    def test_a_big_log_s_attempt_is_found_by_its_begin_not_the_timings_table(self):
+        raw = "\n".join(["Begin (0/2):", "python3 /sglang-checkout/test/registered/a/test_e.py", "RuntimeError: e broke",
+                         "End (0/2):", "Begin (1/2):", "python3 /sglang-checkout/test/registered/a/test_d.py", "x" * 400,
+                         "RuntimeError: d broke", "End (1/2):", "Test Summary: 0/2 passed",
+                         '{"file": "/sglang-checkout/test/registered/a/test_e.py", "passed": false}'])
+        with mock.patch.object(lr, "EVIDENCE_LOG_CHARS", 300):
+            part = lr._log_part(raw, "test/registered/a/test_e.py")
+        self.assertIn("e broke", part)
+        self.assertNotIn("d broke", part)
+
+    def test_no_window_for_the_image_s_code_or_miles_and_a_pr_failure_does_not_hide_main_s(self):
+        baked = job(9, [("test/test_contract.py", "test_reads", "KeyError: 'k'")], run=9,
+                    workflow="sgl-project/sgl-amd-mono/nightly-amd.yml")
+        baked["failures"][0]["context"] = "image-baked-mono-unit-tests"
+        (v,) = lr.views(ledger_state([baked]), {9: baked}, NOW)
+        self.assertIn("image", lr._window(v, self.RUNS)[2])
+        own = job(10, [("tests/test_m.py", "test_m", "KeyError: 'm'")], run=10, workflow="radixark/miles/pr-test-rocm.yml")
+        (v,) = lr.views(ledger_state([own]), {10: own}, NOW)
+        self.assertIsNotNone(lr._window(v, self.RUNS)[0])  # Miles' own tests test the run's commit
+        pr = job(11, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'")], run=11,
+                 when="2026-12-15T13:00:00Z", pr=266)
+        state = ledger_state([JOBS[0], pr])
+        state["problems"] = {pid: {**p, "group": "R1"} for pid, p in state["problems"].items()}
+        (v,) = [v for v in lr.views(state, {1: JOBS[0], 11: pr}, NOW) if v["id"] == "R1"]
+        first, before, why = lr._window(v, self.RUNS)
+        self.assertEqual((first["job"]["job_id"], before["id"]), (1, 5), why)
+
+    def test_a_problem_none_of_whose_logs_were_read_stays_uncovered(self):
+        state = ledger_state(JOBS)
+        a = group_of(state, "test_a.py")
+        record = {"at": "2026-12-16T10:40:00Z", "inputs": ["2026-12-16", f"{a}:1"], "unread": [a],
+                  "shapes": {v["id"]: sorted(v["incident_keys"]) for v in lr.views(state, BY_ID, NOW)}}
+        inputs, _, _ = lr.coverage(state, BY_ID, record, set(), NOW)
+        self.assertNotIn(f"{a}:1", inputs)
+        inputs, _, _ = lr.coverage(state, BY_ID, {**record, "jobs": [1]}, {a}, NOW)  # unless the agent wrote about it
+        self.assertIn(f"{a}:1", inputs)
+
+    def test_traceback_paths_as_pytest_prints_them(self):
+        text = "\n".join(["../python/sglang/srt/managers/scheduler.py:120: in run", "    x()",
+                          "../python/sglang/srt/mem_cache/pool.py:88: AttributeError",
+                          '  File "/usr/lib/python3.12/site-packages/torch/x.py", line 3, in f'])
+        self.assertEqual(lr._traceback_files(text), ["python/sglang/srt/mem_cache/pool.py", "python/sglang/srt/managers/scheduler.py"])
+
+    def test_the_window_is_main_s_first_failing_run_by_creation(self):
+        late = job(7, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'")], run=7,
+                   when="2026-12-16T04:00:00Z", run_at="2026-12-16T01:00:00Z")
+        pr = job(8, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'")], run=8,
+                 when="2026-12-16T00:30:00Z", pr=266)
+        jobs = [JOBS[0], late, pr]
+        state = ledger_state(jobs)
+        v = next(v for v in lr.views(state, {j["job_id"]: j for j in jobs}, NOW) if "test/registered/a/test_a.py" in v["files"])
+        first, before, _ = lr._window(v, self.RUNS)
+        self.assertEqual(first["job"]["job_id"], 7)  # created first, though it finished later; the PR test is not main's
+        self.assertEqual(before["id"], 5)
+        miles = job(9, [("tests/e2e/test_m.py", "", "exit code 1")], run=9, workflow="nightly-test-amd-miles-rocm10.yml")
+        state = ledger_state([miles])
+        (v,) = lr.views(state, {9: miles}, NOW)
+        self.assertEqual(lr._window(v, self.RUNS)[:2], (None, None))
+
+    def test_the_agent_gets_the_evidence_and_the_analyses_only_in_a_comparison(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = TestSteps.store(self, d)
+            for analyses in (False, True):
+                with mock.patch.multiple(lr, report_day=mock.Mock(return_value=("2026-12-16", 5)), _shadow_issue=mock.Mock(return_value=None),
+                                         evidence_context=mock.Mock(return_value=("E", set()))), \
+                        mock.patch("utils.get_issue", return_value={"body": ""}), \
+                        mock.patch("daily_cross_workflow_summary.collect_workflow_analyses", return_value={}) as collect, \
+                        mock.patch.object(lr, "run_notes_agent", return_value={"day": {}}) as agent:
+                    lr.notes_step("t", "b/r", st, NOW, Path(d) / "out.json", analyses=analyses)
+                context = agent.call_args[0][0]
+                self.assertEqual(context["evidence.md"], "E")
+                self.assertEqual("per-workflow-analyses.md" in context, analyses)
+                self.assertEqual(collect.called, analyses)
 
 
 class TestShadowIssue(unittest.TestCase):
