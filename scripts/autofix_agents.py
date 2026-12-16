@@ -331,14 +331,15 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                     problems = check_title(title, fix["fix_kind"]) + check_pr_text(fix)
                 if not problems:
                     problems, checks = run_checks(wt, files, repo)
-                    diff = staged_diff(wt)  # pre-commit may have reformatted
+                    patch = staged_patch(wt)  # pre-commit may have reformatted
+                    diff = patch.decode(errors="replace")
                 if not problems:
                     try:
                         review = run_review_agent(wt, plan, fix, diff, title, context, last_review)
                         last_review = review
                     except ValueError as exc:
                         review = {"verdict": "FAIL", "reasons": [f"the review agent's report: {exc}"]}
-                    shadow.saw(diff, fix, title, review)
+                    shadow.saw(patch, fix, title, review)
                     if review["verdict"] != "PASS":
                         problems = [f"review: {r}" for r in review.get("reasons") or ["FAIL"]]
             if not problems:

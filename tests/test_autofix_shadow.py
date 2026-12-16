@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -35,7 +36,8 @@ def block(name: str, data: dict) -> str:
 
 
 ANSWERS = [
-    block("autofix-shadow-expect", {"defect_location": f"{HOOK}:handle_linear_attn_backend — check order"}),
+    block("autofix-shadow-expect", {"expected_behavior": "ReplaySSM rejects aiter verify",
+                                    "defect_location": f"{HOOK}:handle_linear_attn_backend — check order"}),
     block("autofix-shadow-patch", {"verdict": "FAIL", "objections": [
         {"claim": "stubs around the product's new call order", "evidence": f"{HOOK}:506"}]}),
     block("autofix-shadow-review", {"verdict": "FAIL", "changed": False, "objections": [
@@ -70,12 +72,23 @@ class StagedReviewTest(unittest.TestCase):
         return ask
 
     def review(self, answers, seen=True):
+        """The one-shot review's whole verdict (the record keeps a part); the agent cannot run here.
+        ``self.full`` is the record; without a reviewed patch, that is what is returned."""
+        whole, one_shot = {}, shadow.ShadowReview._one_shot
+
+        def keep(review, *args):
+            whole.update(one_shot(review, *args))
+            return whole
+
         with mock.patch.object(shadow, "ask", self.fake_ask(answers)), \
-                mock.patch.object(shadow, "git", mock.Mock(return_value="old line\n" * 50)):
+                mock.patch.object(shadow, "claude_code_analyze", side_effect=RuntimeError("no gateway")), \
+                mock.patch.object(shadow, "git", mock.Mock(return_value="old line\n" * 50)), \
+                mock.patch.object(shadow.ShadowReview, "_one_shot", keep):
             r = shadow.ShadowReview(self.plan, self.wt, "abc123", self.context)
             if seen:
-                r.saw(DIFF, FIX, "[Test] [AMD] gdn: Give the test a model config", CLAUDE)
-            return r.finish()
+                r.saw(DIFF.encode(), FIX, "[Test] [AMD] gdn: Give the test a model config", CLAUDE)
+            self.full = r.finish()
+            return whole if seen else self.full
 
     def test_each_stage_sees_only_what_it_should(self):
         result = self.review(ANSWERS)
@@ -98,6 +111,9 @@ class StagedReviewTest(unittest.TestCase):
                          ("FAIL", "FAIL", "PASS", False))
         self.assertIn(f"{HOOK}:506", result["objections"][0])
         self.assertEqual((result["cost"], result["model"]), (4.5, "gpt-6.3-astra"))
+        # The record: the agent's (here its error), with the one-shot review's verdicts.
+        self.assertEqual((self.full["error"], self.full["claude"]), ("RuntimeError: no gateway", "PASS"))
+        self.assertEqual(self.full["one_shot"], {k: result[k] for k in shadow.ONE_SHOT_KEYS if k in result})
 
     def test_an_error_is_recorded_and_never_raised(self):
         result = self.review([ANSWERS[0], TimeoutError("no answer in 1200 s")])
@@ -118,12 +134,19 @@ class StagedReviewTest(unittest.TestCase):
     def test_a_verdict_must_be_pass_or_fail(self):
         final = block("autofix-shadow-review", {"objections": []})
         self.assertIn("no PASS/FAIL verdict", self.review([ANSWERS[0], ANSWERS[1], final])["error"])
+        # Stage 1 must say what the test expects and where the defect is, before the patch.
+        self.sent = []
+        empty = block("autofix-shadow-expect", {"expected_behavior": "x", "defect_location": " "})
+        self.assertIn("no expected_behavior or defect_location", self.review([empty])["error"])
 
     def test_no_patch_reviewed_means_no_verdict(self):
         self.assertEqual(self.review(ANSWERS, seen=False), {})
-        # A stage-1 failure is still recorded: a missing key must not go unnoticed.
+        # A stage-1 failure is still recorded, as the one-shot review's: a missing key must not go unnoticed.
         with mock.patch.object(shadow, "render", side_effect=RuntimeError("no template")):
-            self.assertIn("no template", self.review(ANSWERS, seen=False)["error"])
+            result = self.review(ANSWERS, seen=False)
+        self.assertEqual(list(result), ["one_shot"])
+        self.assertIn("no template", result["one_shot"]["error"])
+        self.assertEqual(shadow.summary(result)[0], "GPT shadow review: one-shot no verdict (RuntimeError: no template)")
 
     def test_objections_withdrawn_in_stage_3_are_not_recorded(self):
         final = block("autofix-shadow-review", {"verdict": "PASS", "changed": True, "objections": [],
@@ -135,6 +158,149 @@ class StagedReviewTest(unittest.TestCase):
             self.review(ANSWERS)
             saved = json.loads(next(Path(archive).glob("*Shadow_Review/conversation.json")).read_text())
         self.assertEqual(len(saved["messages"]), 6)
+
+
+def sh(cwd: Path, *args: str) -> str:
+    return git_bytes(cwd, *args).decode()
+
+
+def git_bytes(cwd: Path, *args: str) -> bytes:
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+                          capture_output=True).stdout
+
+
+def put(path: Path, text: str) -> None:
+    path.write_bytes(text.encode())  # LF on every OS, as the patch has it
+
+
+class AgentReviewTest(unittest.TestCase):
+    """The three stages as one read-only agent session in the attempt's worktree."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.wt = wt = Path(self.tmp.name)
+        sh(wt, "init", "-q")
+        sh(wt, "config", "core.autocrlf", "false")
+        (wt / "test").mkdir()
+        put(wt / "test" / "test_x.py", "def test_x():\n    assert f() == 1\n")
+        sh(wt, "add", "-A")
+        sh(wt, "commit", "-qm", "base")
+        self.base = sh(wt, "rev-parse", "HEAD").strip()
+        # The reviewed patch, as staged_patch() takes it, then the fixer's later edits on top.
+        put(wt / "test" / "test_x.py", "def test_x():\n    assert f(MODEL_CONFIG) == 1  # caf\xe9\n")
+        (wt / "test" / "test_x.py").write_bytes((wt / "test" / "test_x.py").read_bytes().replace(b"\xc3\xa9", b"\xe9"))
+        put(wt / "test" / "conftest.py", "MODEL_CONFIG = 1\n")
+        sh(wt, "add", "-A")
+        self.patch = git_bytes(wt, "diff", "--cached", "--binary")  # a Latin-1 byte, as staged_patch() keeps it
+        sh(wt, "reset", "-q")
+        put(wt / "test" / "test_x.py", "THE SECOND TURN'S EDIT\n")
+        put(wt / "scratch.txt", "the fixer's notes")
+        sglang = wt / ".ci-context" / "sglang"  # an attached SGLang checkout, which the fixer edited
+        sglang.mkdir(parents=True)
+        sh(sglang, "init", "-q")
+        put(sglang / "x.py", "AS IN THE IMAGE\n")
+        sh(sglang, "add", "-A")
+        sh(sglang, "commit", "-qm", "image")
+        put(sglang / "x.py", "THE FIXER'S EDIT\n")
+        put(sglang / "new.py", "")
+        put(wt / ".ci-context" / "notes.md", "THE FIXER'S NOTES")
+        fixture = wt / "test" / "fixture"  # a nested checkout a test left, holding the fixed code
+        fixture.mkdir()
+        sh(fixture, "init", "-q")
+        put(fixture / "test_x.py", "THE FIXED CODE\n")
+        self.plan = {"id": "R1", "name": "test_x", "tests": [["test/test_x.py", "test_x"]]}
+        self.context = {"problem.md": "# Problem\n", "logs/1.txt": "AssertionError\n",
+                        "previous-attempt.md": "THE PREVIOUS FIXER'S ROOT CAUSE"}
+        self.calls = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def fake_agent(self, answers):
+        def run(prompt, work_dir, context_files=None, **kwargs):
+            wt = Path(work_dir)
+            self.calls.append({"prompt": prompt, "files": dict(context_files), **kwargs,
+                               "test": (wt / "test" / "test_x.py").read_bytes(),
+                               "staged": sh(wt, "diff", "--cached", "--name-only").split(),
+                               "scratch": any((wt / p).exists() for p in ("scratch.txt", ".ci-context/notes.md", "test/fixture")),
+                               "sglang": [p.name for p in sorted((wt / ".ci-context" / "sglang").glob("*.py"))],
+                               "sglang_x": (wt / ".ci-context" / "sglang" / "x.py").read_text()})
+            answer = answers[len(self.calls) - 1]
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        return run
+
+    def review(self, agent_answers, one_shot=ANSWERS):
+        sent = []
+
+        def ask(messages, timeout=0):
+            sent.append(messages)
+            return one_shot[len(sent) - 1], {"total_cost": 1.0}
+
+        with mock.patch.object(shadow, "ask", ask), \
+                mock.patch.object(shadow, "claude_code_analyze", side_effect=self.fake_agent(agent_answers)):
+            r = shadow.ShadowReview(self.plan, self.wt, self.base, self.context)
+            if r.stage1.ident:
+                r.stage1.join()
+            r.saw(self.patch, FIX, "[AMD] Give the test a model config", CLAUDE)
+            return r.finish()
+
+    def test_each_stage_sees_only_what_it_should(self):
+        result = self.review([ANSWERS[0], ANSWERS[1], ANSWERS[2]])
+        first, second, third = self.calls
+        # Stage 1: the code as it failed, the attached SGLang as the image has it, the evidence only.
+        self.assertEqual(first["test"], b"def test_x():\n    assert f() == 1\n")
+        self.assertEqual((first["staged"], first["scratch"]), ([], False))
+        self.assertEqual((first["sglang"], first["sglang_x"]), (["x.py"], "AS IN THE IMAGE\n"))
+        self.assertEqual(set(first["files"]), {"problem.md", "logs/1.txt"})
+        self.assertEqual(first["prompt"].splitlines()[:2], ["Task: CI Autofix Shadow Review", "Stage: 1 of 3"])
+        self.assertIn("Context: .ci-context/problem.md, .ci-context/logs/ (1 files)", first["prompt"])
+        # Stage 2: the reviewed patch byte for byte, applied and staged; still no account.
+        self.assertIn(b"MODEL_CONFIG) == 1  # caf\xe9", second["test"])
+        self.assertEqual(second["staged"], ["test/conftest.py", "test/test_x.py"])
+        self.assertEqual(set(second["files"]) - set(first["files"]), {"patch.diff"})
+        # Stage 3: the fixer's report, the PR draft and the Claude reviewer's verdict.
+        self.assertEqual(set(third["files"]) - set(second["files"]), {"fix.json", "pr-draft.md", "review.json"})
+        self.assertNotIn('"pr"', third["files"]["fix.json"])
+        self.assertIn("# [AMD] Give the test a model config", third["files"]["pr-draft.md"])
+        # One session, read-only by the task's tools, never the fixer's story.
+        self.assertEqual(len({c["session_id"] for c in self.calls}), 1)
+        self.assertEqual([c["resume"] for c in self.calls], [False, True, True])
+        self.assertFalse(any("THE PREVIOUS FIXER" in json.dumps(c["files"]) for c in self.calls))
+        self.assertEqual((result["verdict"], result["patch_verdict"], result["agrees"]), ("FAIL", "FAIL", False))
+        self.assertNotIn("cost", result)
+        # The one-shot review's verdicts are recorded next to the agent's.
+        self.assertEqual(result["one_shot"], {"verdict": "FAIL", "patch_verdict": "FAIL", "agrees": False,
+                                              "secs": result["one_shot"]["secs"], "cost": 3.0})
+        self.assertEqual(shadow.summary(result), (
+            "GPT shadow review: one-shot FAIL; agent FAIL, disagrees with the Claude reviewer's PASS",
+            "the aiter check belongs above the Mamba2 check"))
+
+    def test_an_agent_failure_is_recorded_and_never_raised(self):
+        for failure in (utils.ModelUnavailable("the session log shows claude-opus-5-5"), "no block here"):
+            self.calls = []
+            result = self.review([ANSWERS[0], failure])
+            self.assertTrue(result["error"].startswith(("ModelUnavailable", "ValueError")))
+            self.assertEqual(result["one_shot"]["verdict"], "FAIL")
+        self.assertEqual(shadow.summary(result), (
+            "GPT shadow review: one-shot FAIL; agent no verdict (ValueError: no ```json autofix-shadow-patch``` block)", ""))
+
+    def test_the_three_stages_share_one_timeout(self):
+        clock, fake = [1000.0], self.fake_agent
+
+        def slow(answers):
+            def run(*args, **kwargs):
+                clock[0] += 50
+                return fake(answers)(*args, **kwargs)
+            return run
+
+        with mock.patch.object(self, "fake_agent", slow), mock.patch.object(shadow, "SHADOW_TIMEOUT_SECS", 150), \
+                mock.patch.object(shadow.time, "monotonic", lambda: clock[0]):
+            result = self.review([ANSWERS[0], ANSWERS[1], ANSWERS[2]])
+        # The fake agent's turns take 50 s each, so stage 3 would have under a minute.
+        self.assertEqual([c["timeout_secs"] for c in self.calls], [150, 100])
+        self.assertEqual(result["error"], "TimeoutError: stage 3: no time left of 150 s")
 
 
 class StateTest(unittest.TestCase):
@@ -160,12 +326,14 @@ class StateTest(unittest.TestCase):
 
     def test_shadow_details_go_before_the_events(self):
         state = {"date": "2026-12-14", "problems": {"R671": {"name": "x", "status": "opened", "updated": NOW.isoformat(),
-                                                             "shadow": {"1": dict(self.VERDICT)}}},
+                                                             "shadow": {"1": {**self.VERDICT, "defect": "x" * 200,
+                                                                              "one_shot": {"verdict": "PASS"}}}}},
                  "events": [{"at": NOW.isoformat(), "id": "R671", "event": "e", "detail": ""}]}
         body = af_state.render_log_comment(state, "live", 3, NOW)
         with mock.patch.object(af_state, "MAX_COMMENT_CHARS", len(body) - 10):
             af_state.render_log_comment(state, "live", 3, NOW)
-        self.assertNotIn("objections", state["problems"]["R671"]["shadow"]["1"])
+        self.assertEqual(sorted(state["problems"]["R671"]["shadow"]["1"]),
+                         ["agrees", "claude", "cost", "model", "patch_verdict", "secs", "verdict"])
         self.assertEqual(len(state["events"]), 1)
 
     def test_paths_outside_the_checkout_are_not_read(self):
@@ -219,6 +387,7 @@ class GatewayTest(unittest.TestCase):
     def test_the_task_and_its_stage_messages_exist(self):
         spec = utils.AGENT_TASKS[shadow.SHADOW_TASK]
         self.assertEqual((spec.model, spec.effort, spec.github_token), ("gpt-6.3-astra", "max", False))
+        self.assertEqual((spec.tools, spec.gateway_path), (utils.AUTOFIX_REVIEW_TOOLS, "/Unified"))
         self.assertIn("## CI Autofix Shadow Review", utils.agent_instructions(shadow.SHADOW_TASK))
         for name in ("ci-autofix-shadow-evidence", "ci-autofix-shadow-patch", "ci-autofix-shadow-rationale"):
             self.assertTrue(utils.load_prompt_template(name), name)
