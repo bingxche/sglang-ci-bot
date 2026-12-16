@@ -92,9 +92,11 @@ from autofix_select import (  # noqa: E402
     plan_hour,
     plan_jobs,
     plan_recipes,
+    problem_errors,
     problem_repo,
     problem_tests,
     run_id_of,
+    same_test,
     suspect_in,
 )
 from autofix_shadow import summary as shadow_summary  # noqa: E402
@@ -108,7 +110,6 @@ from autofix_state import (  # noqa: E402
     render_log_comment,
     render_queue_notice,
 )
-from failure_tracker import deterministic_rows  # noqa: E402
 from monitor_ci import get_issue_comments  # noqa: E402
 from utils import (  # noqa: E402
     REPO,
@@ -357,15 +358,20 @@ def drop_same_tests(state: dict, eligible: list[dict], now: datetime) -> list[di
     carry several problem IDs (R620, R621 and R622 on Dec 4 were one, fixed three times). The
     other problem is one the state holds an attempt of, whatever came of it, or a plan of this
     hour with more failed jobs."""
-    taken = {tuple(t): (pid, entry.get("name") or pid) for pid, entry in state["problems"].items()
-             if entry.get("status") for t in entry.get("tests") or (entry.get("plan") or {}).get("tests") or []}
+    # A test is the same test whatever form names it: ``python/sglang/x.py`` or ``sglang/x.py``,
+    # ``TestX::test_y`` or ``TestX.test_y[p]`` (the analyses' tables and the ledger name them
+    # differently, and the state keeps the tests of earlier attempts as they were named then).
+    # Tests of one repo only: sgl-amd-mono's `test/unit/test_contract.py` is not sglang's.
+    taken = [(t, pid, entry.get("name") or pid, repo_of(entry)) for pid, entry in state["problems"].items()
+             if entry.get("status") for t in entry.get("tests") or (entry.get("plan") or {}).get("tests") or []]
     kept = []
     for plan in sorted(eligible, key=lambda p: -p["failed_jobs"]):
-        other = next((taken[t][1] for t in map(tuple, plan["tests"]) if t in taken and taken[t][0] != plan["id"]),
-                     None)
+        repo = plan.get("repo") or REPO
+        other = next((name for t in plan["tests"] for u, pid, name, r in taken
+                      if pid != plan["id"] and r == repo and same_test(t, u)), None)
         if other is None:
             kept.append(plan)
-            taken.update({tuple(t): (plan["id"], plan["name"]) for t in plan["tests"]})
+            taken += [(t, plan["id"], plan["name"], repo) for t in plan["tests"]]
             continue
         why = f"its tests are those of another problem ({other})"
         entry = state["problems"].setdefault(plan["id"], {"attempts": 0})
@@ -567,7 +573,7 @@ def smoke_plan(token: str, bot_repo: str, gh: GitHub, date_str: str, pid: str, b
     return {
         "id": pid, "name": problem.name, "tests": [list(t) for t in problem_tests(group_jobs) if t in own],
         "jobs": plan_jobs(gh, group_jobs, own), "other_jobs": [],
-        "errors": [r["error"] for r in deterministic_rows("", group_jobs)][:10],
+        "errors": problem_errors(group_jobs, {f for f, _ in problem_tests(group_jobs)})[:10],
         **recipes,
         "first_fail": {"date": min(j["run"]["created_at"][:10] for j in group_jobs),
                        "run_url": group_jobs[0]["run_url"], "sha": group_jobs[0]["run"]["head_sha"]},

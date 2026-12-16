@@ -134,7 +134,7 @@ class TestPytestLogs(unittest.TestCase):
             "sglang/multimodal_gen/test/unit/test_server_args.py::TestOffload::test_auto_tier SUBFAILED(config='V') ",
             "sglang/multimodal_gen/test/unit/test_server_args.py::TestOffload::test_auto_tier PASSED",
             "= 1 failed, 2392 passed, 832 subtests passed in 578.64s (0:09:38) ="))
-        self.assertEqual(found(res), {("sglang/multimodal_gen/test/unit/test_server_args.py", "TestOffload.test_auto_tier", "")})
+        self.assertEqual(found(res), {("python/sglang/multimodal_gen/test/unit/test_server_args.py", "TestOffload.test_auto_tier", "")})
         self.assertEqual(res.extraction, "complete")
 
     def test_a_suite_run_several_times_is_counted_once_per_run(self):
@@ -149,7 +149,7 @@ class TestPytestLogs(unittest.TestCase):
         res = parse_job_log(log(
             "sglang/multimodal_gen/test/unit/test_runtime_utils_regressions.py::test_video_prefix PASSED",
             "##[error]The action 'Run diffusion unit tests' has timed out after 30 minutes."))
-        self.assertEqual(found(res), {("sglang/multimodal_gen/test/unit/test_runtime_utils_regressions.py", "", "")})
+        self.assertEqual(found(res), {("python/sglang/multimodal_gen/test/unit/test_runtime_utils_regressions.py", "", "")})
         self.assertIn("timed out after 30 minutes", res.failures[0].error)
 
     def test_a_crash_blames_the_test_that_was_running(self):
@@ -157,7 +157,7 @@ class TestPytestLogs(unittest.TestCase):
             "sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestTwoGpu::test_gen[a] PASSED",
             "sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestTwoGpu::test_gen[b] ",
             "##[error]Process completed with exit code 134."))
-        self.assertEqual(found(res), {("sglang/multimodal_gen/test/server/test_server_2_gpu.py", "TestTwoGpu.test_gen[b]", "")})
+        self.assertEqual(found(res), {("python/sglang/multimodal_gen/test/server/test_server_2_gpu.py", "TestTwoGpu.test_gen[b]", "")})
         self.assertIn("code 134", res.failures[0].error)
 
     def test_a_status_on_a_later_line_counts(self):
@@ -203,8 +203,8 @@ class TestPytestLogs(unittest.TestCase):
             "sglang/multimodal_gen/test/unit/test_b.py::test_y ",
             "##[error]The action 'Run diffusion unit tests' has timed out after 30 minutes."))
         self.assertEqual({(f, n) for f, n, _ in found(res)}, {
-            ("sglang/multimodal_gen/test/unit/test_a.py", "test_x"),
-            ("sglang/multimodal_gen/test/unit/test_b.py", "test_y")})
+            ("python/sglang/multimodal_gen/test/unit/test_a.py", "test_x"),
+            ("python/sglang/multimodal_gen/test/unit/test_b.py", "test_y")})
 
     def test_a_test_file_a_test_wrote_does_not_count(self):
         # sglang's pytester-based test runs an inner file with no directory, which fails on purpose
@@ -349,7 +349,7 @@ class TestOtherHarnesses(unittest.TestCase):
             "=========================== short test summary info ============================",
             "SUBFAILED(config='V', model_path='o/V') sglang/t/unit/test_s.py::TestS::test_tier - AssertionError",
             "= 1 failed, 3008 passed, 47 warnings, 1211 subtests passed in 798.17s (0:13:18) ="))
-        self.assertEqual(found(res), {("sglang/t/unit/test_s.py", "TestS.test_tier", "")})
+        self.assertEqual(found(res), {("python/sglang/t/unit/test_s.py", "TestS.test_tier", "")})
 
     def test_run_suites_own_verdicts_decide(self):
         res = parse_job_log(log(

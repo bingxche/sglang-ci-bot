@@ -9,7 +9,7 @@ import itertools
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from autofix_ci import (
@@ -28,6 +28,7 @@ from autofix_ci import (
     ran_first,
     recipe_for,
     run_history,
+    same_file,
     same_job,
 )
 from autofix_config import (
@@ -44,6 +45,7 @@ from autofix_config import (
 from autofix_github import GitHub, for_repo
 from autofix_pr import PR_MARKER, TEST_PATH_RE, pr_data
 from daily_cross_workflow_summary import (
+    LEDGER_SUMMARY_MARKER,
     _cluster_ids,
     collect_workflow_analyses,
     extract_summary_from_body,
@@ -158,13 +160,18 @@ def problem_repo(jobs: list[dict]) -> str:
 
 def load_problems(token: str, bot_repo: str, issue_num: int) -> list[Problem]:
     summary = extract_summary_from_body(get_issue(token, bot_repo, issue_num).get("body", "")) or ""
-    clusters = parse_job_cluster_comment(summary) or {}
-    suspects = {s["cluster"]: s for s in parse_suspect_prs_comment(summary)}
-    sections = problem_sections(summary)
     job_info = {}
     for wf, jas in collect_workflow_analyses(token, bot_repo, issue_num).items():
         for ja in jas:
             job_info[ja["job_id"]] = {**ja, "workflow": wf}
+    if LEDGER_SUMMARY_MARKER in summary:
+        # An earlier day's report (a smoke test) is read as of the end of its day.
+        day = re.search(r"\d{4}-\d{2}-\d{2}$", get_issue(token, bot_repo, issue_num).get("title") or "")
+        end = datetime.fromisoformat(f"{day.group(0)}T23:59:59+00:00") if day else None
+        return load_ledger_problems(token, bot_repo, job_info, min(datetime.now(timezone.utc), end) if end else None)
+    clusters = parse_job_cluster_comment(summary) or {}
+    suspects = {s["cluster"]: s for s in parse_suspect_prs_comment(summary)}
+    sections = problem_sections(summary)
     problems = []
     membership = Counter(j for job_ids in clusters.values() for j in job_ids)
     for pid, job_ids in clusters.items():
@@ -187,6 +194,50 @@ def load_problems(token: str, bot_repo: str, issue_num: int) -> list[Problem]:
         ))
     claim_unnamed_tests(problems, [p for p in problems if not p.tests and ".py" not in "\n".join(
         sections.get(p.id, {}).get("text") or [])])
+    return problems
+
+
+def load_ledger_problems(token: str, bot_repo: str, job_info: dict[int, dict], now: datetime | None = None,
+                         store=None) -> list[Problem]:
+    """The problems of a summary rendered from the CI ledger (``ledger_render.py``), read from the
+    ledger instead of the text: each display ID's ledger problems with a job in the 24 h before
+    *now* (the report's day) that the issue analysed. Each job brings the tests the ledger read
+    from its own log for this problem (``ledger_tests``, by function as the analyses name them,
+    which ``problem_tests()`` returns) and their errors (``ledger_errors``, which
+    ``problem_errors()`` returns, for the infrastructure and performance checks). A step that ran
+    other code (``context``) gives none. The fix PR is the one the summary shows (the agent's,
+    else the code-found one, a closed or missing one skipped); the suspect, the agent's as code
+    checked it. A problem with no test of its own is left out: nothing to fix or verify. On this
+    path ``problem_sections()``, ``own_tests()`` and ``claim_unnamed_tests()`` play no part."""
+    import ledger
+    import ledger_render
+    now = now or datetime.now(timezone.utc)
+    state, jobs, _, notes, _ = ledger_render.load_all(store or ledger.GitHubStore(token, bot_repo), now)
+    pnotes = notes.get("problems") or {}
+    pr_state = ledger_render.pr_state_reader(token)
+    problems = []
+    for v in ledger_render.views(state, jobs, now):
+        if v["kind"] == "quiet":
+            continue
+        mine, tests = [], []
+        for rec in v["today"]:
+            if rec["job_id"] not in job_info:
+                continue
+            facts = [f for key, f in ledger.incident_keys(rec)
+                     if key in v["incident_keys"] and f["file"] and f["name"] and not f.get("context")]
+            own = list(dict.fromkeys((f["file"], f["name"].split("[")[0]) for f in facts))
+            errors = [{"test_file": f["file"], "test_function": f["name"].split("[")[0], "error": f["error"]} for f in facts]
+            mine.append({**job_info[rec["job_id"]], "ledger_tests": own, "ledger_errors": errors})
+            tests += own
+        if not mine or not tests:
+            continue
+        note = pnotes.get(v["id"]) or {}
+        fix, _ = ledger_render._fix(v, note, pr_state)
+        repo = problem_repo(mine)
+        problems.append(Problem(
+            v["id"], note.get("title") or ledger_render._title(v, {}), mine, note.get("suspect"),
+            fix_pr=fix["number"] if fix and fix["repo"] == repo else None, report_fix=bool(fix),
+            fix_elsewhere=bool(fix) and fix["repo"] != repo, tests=list(dict.fromkeys(tests))))
     return problems
 
 
@@ -271,8 +322,35 @@ def run_id_of(run_url: str) -> int:
     return int(re.search(r"/runs/(\d+)", run_url).group(1))
 
 
+def same_test(a, b) -> bool:
+    """Whether two (file, function) name one test, whoever wrote them: files by path suffix
+    (``sglang/x.py`` is ``python/sglang/x.py``), classes and parameters only when both name one
+    (``test_y`` is ``TestX::test_y`` and ``TestX.test_y[p]``; ``test_y[a]`` is not ``test_y[b]``)."""
+    if not all(isinstance(t, (list, tuple)) and len(t) >= 2 and isinstance(t[0], str) and isinstance(t[1], str) for t in (a, b)):
+        return False
+
+    def parts(fn: str) -> tuple[str, str, str]:
+        head, _, param = fn.partition("[")
+        names = [x for x in re.split(r"::|\.", head) if x]
+        return (names[-2] if len(names) > 1 else ""), (names[-1] if names else ""), param
+    (ca, fa, pa), (cb, fb, pb) = parts(a[1]), parts(b[1])
+    return bool(fa) and fa == fb and (not ca or not cb or ca == cb) and (not pa or not pb or pa == pb) \
+        and same_file(a[0], b[0])
+
+
+def problem_errors(jobs: list[dict], files: set[str]) -> list[str]:
+    """The errors of the jobs' failing tests in *files*: the ledger's, read from each job's log,
+    for a problem read from the ledger; else the analyses' tables."""
+    if jobs and all("ledger_errors" in j for j in jobs):
+        return [e["error"] for j in jobs for e in j["ledger_errors"] if e["test_file"] in files]
+    return [r["error"] for r in deterministic_rows("", jobs) if r["test_file"].strip("` ") in files]
+
+
 def problem_tests(jobs: list[dict]) -> list[tuple[str, str]]:
-    """Every failing (test file, function) in the jobs' analyses."""
+    """Every failing (test file, function) in the jobs: the ledger's, read from each job's log,
+    for a problem read from the ledger (``load_ledger_problems()``); else the analyses' tables."""
+    if jobs and all("ledger_tests" in j for j in jobs):
+        return list(dict.fromkeys(tuple(t) for j in jobs for t in j["ledger_tests"]))
     tests = []
     for row in deterministic_rows("", jobs):
         f = row["test_file"].strip("` ")
@@ -309,7 +387,7 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
     if not tests:
         return None, "performance regression"
     files = {f for f, _ in tests}
-    errors = [r["error"] for r in deterministic_rows("", jobs) if r["test_file"].strip("` ") in files]
+    errors = problem_errors(jobs, files)
     infra = classify_infra(errors)
     # A server an earlier test of the job leaked looks the same: only a job whose first test
     # file failed this way found the GPUs taken before it started.
@@ -345,7 +423,7 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
     tests = [t for t in tests if t in own]
     if not tests:
         return None, "its tests failed in jobs no dispatch can re-run"
-    errors = [r["error"] for r in deterministic_rows("", jobs) if r["test_file"].strip("` ") in {f for f, _ in tests}]
+    errors = problem_errors(jobs, {f for f, _ in tests})
     # From here on, the repo of the dispatch: where the history, the fix PRs and the fix are.
     repo = workflow_repo(group_jobs[0]["workflow"])[0]
     gh = for_repo(gh, repo)
@@ -375,9 +453,8 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
         if job_tests:
             histories.append((job_tests, job_history(gh, workflow, j, job_tests)))
     history = run_history([statuses for _, statuses in histories])
-    problem_errors = [r["error"] for r in deterministic_rows("", jobs)
-                      if r["test_file"].strip("` ") in {f for f, _ in all_tests}]
-    first_run = broke_in_newest_run(gh, p.suspect, repo, history, histories, problem_errors)
+    errors_of_problem = problem_errors(jobs, {f for f, _ in all_tests})
+    first_run = broke_in_newest_run(gh, p.suspect, repo, history, histories, errors_of_problem)
     if not first_run and not fails_for_sure([s for s, _ in history]):
         seen = ", ".join(f"{s} (`{r['job']}`)" for s, r in history[:3]) or "none"
         return None, f"not failing for sure: its latest scheduled runs were {seen}"
