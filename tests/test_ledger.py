@@ -230,6 +230,19 @@ class TestRunsAndFixes(unittest.TestCase):
         (_, _, since), kw = find.call_args
         self.assertEqual((since, kw["failed_at"]), ("2026-12-14T00:10:00Z", "2026-12-14T00:10:00Z"))
 
+    def test_a_file_level_problem_takes_only_a_fix_titled_pr(self):
+        incs = build_incidents([job(1, [("test/registered/a/test_hang.py", "", "step timed out")])])
+        state = {"incidents": incs, "problems": group_problems(incs)}
+        now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+        for title, found in (("[Refactor] kernels: Share test helpers", None), ("[Fix] [AMD] Stop the hang", 58453)):
+            for p in state["problems"].values():
+                p["fix_checked"] = None
+            with mock.patch("autofix_select.find_fix_pr", return_value=58453), \
+                    mock.patch("autofix_github.GitHub.pull", return_value={"title": title}):
+                find_fixes("t", state, now)
+            (p,) = state["problems"].values()
+            self.assertEqual((p["fix_pr"] or {}).get("number"), found)
+
     def test_a_rate_limit_ends_the_lookups(self):
         incs = build_incidents([job(i, [(f"test/registered/a/test_{i}.py", "test_x", "")]) for i in range(3)])
         state = {"incidents": incs, "problems": group_problems(incs)}

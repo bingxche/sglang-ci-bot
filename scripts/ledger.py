@@ -531,7 +531,7 @@ def find_fixes(token: str, state: dict, now: datetime) -> int:
     limit ends the tick's lookups; a failed lookup is tried again after an hour. Returns how
     many problems were looked up or tried."""
     from autofix_github import GitHub
-    from autofix_select import find_fix_pr
+    from autofix_select import _FIX_TITLE_RE, find_fix_pr
     inc = state["incidents"]
     due = []
     for p in state["problems"].values():
@@ -550,8 +550,13 @@ def find_fixes(token: str, state: dict, now: datetime) -> int:
         p, repo = state["problems"][pid], fix_repo(incs)
         try:
             # As CI autofix: a fix merged after the oldest of each test's newest failing run counts.
-            number = find_fix_pr(GitHub(token, repo=repo), tests, min(i["first_run_at"] for i in incs),
+            gh = GitHub(token, repo=repo)
+            number = find_fix_pr(gh, tests, min(i["first_run_at"] for i in incs),
                                  failed_at=min(i["last_run_at"] for i in incs), scan_open=False)
+            # A problem known only by its files (a hang, a crash) is fixed by a PR that says it
+            # fixes something; any other PR that touched the file (a refactor) is only a lead.
+            if number and not any(n for _, n in tests) and not _FIX_TITLE_RE.search((gh.pull(number) or {}).get("title") or ""):
+                number = None
         except requests.RequestException as e:
             log.warning("fix PR lookup for %s failed: %s", pid, e)
             p["fix_tried"] = f"{now:%Y-%m-%dT%H:%M:%SZ}"
