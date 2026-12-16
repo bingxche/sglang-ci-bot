@@ -120,12 +120,17 @@ _REVIEW_BLOCK_RE = re.compile(r"^```json[ \t]+autofix-review[ \t]*\n", re.MULTIL
 
 
 def last_block(text: str, opening: re.Pattern, what: str):
-    """The JSON value that opens the last block *opening* starts, whatever follows it: three of
-    R678's four fix reports (Dec 10) closed their object with one brace too many."""
+    """The JSON value that opens the last block *opening* starts, stray closing brackets after it
+    ignored: three of R678's four fix reports (Dec 10) closed their object with one brace too many."""
     starts = [m.end() for m in opening.finditer(text or "")]
     if not starts:
         raise ValueError(f"no ```{what}``` block in the agent's report")
-    return json.JSONDecoder().raw_decode(text[starts[-1]:].lstrip())[0]
+    body = text[starts[-1]:].lstrip()
+    value, end = json.JSONDecoder().raw_decode(body)
+    # Stray closing brackets may follow it; another value may not, so a block holds one verdict.
+    if not re.fullmatch(r"[\s}\]]*", body[end:].split("```", 1)[0]):
+        raise ValueError(f"the ```{what}``` block holds more than one JSON value")
+    return value
 
 
 def parse_fix_report(text: str) -> dict:

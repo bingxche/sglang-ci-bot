@@ -552,7 +552,8 @@ class PrTextTest(unittest.TestCase):
             self.assertEqual(af_pr.parse_fix_report(text)["pr"]["scope"], "attention", text[-40:])
         review = '```json autofix-review\n{"verdict": "PASS", "reasons": []}}\n```'
         self.assertEqual(af_pr.parse_review(review)["verdict"], "PASS")
-        for bad in ("```json autofix\n{\"root_cause\": \n```", "no block", "```json autofix-review\n{}\n```"):
+        for bad in ("```json autofix\n{\"root_cause\": \n```", "no block", "```json autofix-review\n{}\n```",
+                    f"```json autofix\n{body}\n{body}\n```"):
             with self.assertRaises(ValueError):
                 af_pr.parse_fix_report(bad)
 
@@ -2188,9 +2189,10 @@ class FixReportFollowUpTest(unittest.TestCase):
     PLAN = {"id": "R678", "name": "TileLang crash"}
     GOOD = "```json autofix\n" + json.dumps(fix_report()) + "\n```"
 
-    def run_agent(self, *replies):
+    def run_agent(self, *replies, diffs=("d", "d")):
         agent = mock.Mock(side_effect=list(replies))
-        with mock.patch.object(af_agents, "claude_code_analyze", agent):
+        with mock.patch.object(af_agents, "claude_code_analyze", agent), \
+                mock.patch.object(af_agents, "staged_diff", mock.Mock(side_effect=list(diffs))):
             try:
                 out = af_agents.run_fix_agent(Path("."), self.PLAN, 1, "base", {"problem.md": "x"})
             except ValueError as exc:
@@ -2221,6 +2223,22 @@ class FixReportFollowUpTest(unittest.TestCase):
         out, calls = self.run_agent("no block", "still no block")
         self.assertIsInstance(out, ValueError)
         self.assertEqual(len(calls), 2)
+
+    def test_a_pr_text_over_the_limit_is_rewritten_in_the_same_session(self):
+        # R678 (Dec 10) and R701 (Dec 13) gave up on the word count after the fix had passed the gate.
+        long = fix_report(motivation=fix_report()["pr"]["motivation"] + " word" * 300)
+        out, calls = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```", self.GOOD)
+        self.assertEqual(out["fix_kind"], "root-cause")
+        self.assertIn("words", calls[1].args[0])
+        self.assertTrue(calls[1].kwargs["resume"])
+        # A follow-up that cannot run leaves the long text to the gate, as before.
+        out, _ = self.run_agent("```json autofix\n" + json.dumps(long) + "\n```", RuntimeError("timed out"))
+        self.assertEqual(af_pr.check_pr_text(out)[0][:16], "the PR text has ")
+
+    def test_a_follow_up_that_changes_files_is_rejected(self):
+        out, _ = self.run_agent("no block", self.GOOD, diffs=("d", "d2"))
+        self.assertIsInstance(out, ValueError)
+        self.assertIn("changed files", str(out))
 
     def test_a_failed_follow_up_is_still_a_report_problem(self):
         out, _ = self.run_agent("no block", RuntimeError("timed out"))

@@ -118,21 +118,31 @@ def run_fix_agent(wt: Path, plan: dict, attempt: int, base_sha: str, context: di
                                timeout_secs=AGENT_TIMEOUT_SECS, output_must_contain="```json autofix",
                                session_id=session)
     try:
-        return parse_fix_report(text)
+        fix = parse_fix_report(text)
+        problems = [] if fix.get("status") == "no-fix" else check_pr_text(fix)
     except ValueError as exc:
-        # Only the report is unreadable, not the fix (R678 lost an attempt to one extra brace on
-        # Dec 10): the same session is asked once for the block again, without redoing the work.
-        log.info("%s attempt %d: report unreadable (%s); asking for it again", plan["id"], attempt, exc)
-        try:
-            text = claude_code_analyze("\n".join([
-                "Task: CI Autofix", f"Problem: {plan['name']}", "Follow-up: report", f"Error: {exc}"]),
-                work_dir=wt, max_turns=FOLLOW_UP_MAX_TURNS, timeout_secs=FOLLOW_UP_TIMEOUT_SECS,
-                output_must_contain="```json autofix", session_id=session, resume=True)
-        except ModelUnavailable:
-            raise
-        except RuntimeError as again:
-            raise ValueError(f"{exc} (asked again: {again})"[:400]) from None
-        return parse_fix_report(text)
+        fix, problems = None, [str(exc)]
+    if not problems:
+        return fix
+    # Only the report is wrong, not the fix: R678 lost an attempt to one extra brace (Dec 10), and
+    # R678 and R701 to a PR text over the word limit (Dec 10, 13). The same session is asked once
+    # for the block again, without redoing the work.
+    log.info("%s attempt %d: report rejected (%s); asking for it again", plan["id"], attempt, problems)
+    before = staged_diff(wt)
+    try:
+        text = claude_code_analyze("\n".join([
+            "Task: CI Autofix", f"Problem: {plan['name']}", "Follow-up: report", "Error: " + "; ".join(problems)]),
+            work_dir=wt, max_turns=FOLLOW_UP_MAX_TURNS, timeout_secs=FOLLOW_UP_TIMEOUT_SECS,
+            output_must_contain="```json autofix", session_id=session, resume=True)
+    except ModelUnavailable:
+        raise
+    except RuntimeError as again:
+        if fix:  # the gate rejects its text as before
+            return fix
+        raise ValueError(f"{problems[0]} (asked again: {again})"[:400]) from None
+    if staged_diff(wt) != before:
+        raise ValueError("the report follow-up changed files")
+    return parse_fix_report(text)
 
 
 def run_review_agent(wt: Path, plan: dict, fix: dict, diff: str, title: str, context: dict[str, str],
