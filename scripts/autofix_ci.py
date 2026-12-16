@@ -789,6 +789,9 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
     """
     out = {"done": False, "ok": False, "reasons": [], "results": [], "unrelated": [], "inconclusive": False,
            "run_id": run.get("id"), "run_url": run.get("html_url", "")}
+    if not plan.get("tests"):  # nothing to show passing: a run with no test results proves nothing
+        out.update(done=True, inconclusive=True, reasons=["the plan names no test"])
+        return out
     recipe = plan["recipe"]
     if not run.get("path", "").endswith("/" + workflow_repo(recipe["workflow"])[1]):
         out.update(done=True, inconclusive=True, reasons=[f"the run is {run.get('path')}, not {recipe['workflow']}"])

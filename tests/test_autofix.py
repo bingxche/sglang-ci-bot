@@ -814,6 +814,52 @@ class SelectionTest(unittest.TestCase):
         self.assertIsNotNone(self.build(problem(fix_pr=48978), FakeGitHub(["failed", "failed"], pulls=before))[0])
         self.assertIn("fix PR #48999", self.build(problem(), FakeGitHub(["failed", "failed"], fix_prs=[48999]))[1])
 
+    def test_the_fix_pr_is_judged_in_its_own_repo(self):
+        # The ledger names the fix with its repo: sgl-amd-mono#48978 is no fix of an sglang dispatch,
+        # whatever sglang#48978 is.
+        fresh = {48978: open_pr(48978, NOW - timedelta(hours=3))}
+        p = problem(fix_pr=48978)
+        p.fix_repo = "sgl-project/sgl-amd-mono"
+        self.assertEqual(self.build(p, FakeGitHub(["failed", "failed"], pulls=fresh))[1],
+                         "the report shows a fix in another repo")
+        p.fix_repo = "sgl-project/sglang"
+        self.assertIn("fix PR (#48978)", self.build(p, FakeGitHub(["failed", "failed"], pulls=fresh))[1])
+
+    def test_two_partitions_failing_two_tests_are_one_history(self):
+        # One suite's partitions 2 and 3 fail test A and test B; the history must hold both.
+        part2 = SMALL.replace(", 3)", ", 2)")
+        other_file, other_func = "test/registered/amd/test_other.py", "TestOther.test_b"
+        other_log = ci_log("FAILED (errors=1)",
+                           "ERROR: test_b (__main__.TestOther.test_b)").replace(TEST_FILE, other_file)
+
+        other_pass = ci_log("OK", "test_b (__main__.TestOther.test_b) ... ok").replace(TEST_FILE, other_file)
+
+        class TwoPartitions(TimelineGitHub):
+            def job_log(self, job_id):
+                i, k = divmod(job_id - 2000, 10)
+                if 0 <= i < len(self.timeline) and k == 1:
+                    return other_pass if list(self.timeline[i][1].values())[k] else other_log
+                return super().job_log(job_id)
+
+        p = problem()
+        analysis = ("### Failed Tests\n| Test File | Test Function | Error |\n|---|---|---|\n"
+                    f"| `{other_file}` | `{other_func}` | AttributeError: no attribute 'x' |\n")
+        p.jobs.append({**p.jobs[0], "job_id": 9, "job_name": part2, "analysis": analysis})
+        p.tests = [(TEST_FILE, TEST_FUNC), (other_file, other_func)]
+        gh = TwoPartitions([(f"2026-11-1{d}T01:10:00Z", {SMALL: False, part2: False}) for d in (1, 0)]
+                           + [("2026-11-09T01:10:00Z", {SMALL: True, part2: True})])
+        plan, why = self.build(p, gh)
+        self.assertEqual(why, "")
+        self.assertEqual(sorted(map(tuple, plan["tests"])), sorted(p.tests))
+        self.assertEqual(plan["last_pass"]["at"], "2026-11-09T01:10:00Z")
+        # Partition 3's test A broke a run earlier than B: the window is A's, the earliest.
+        gh = TwoPartitions([(f"2026-11-1{d}T01:10:00Z", {SMALL: False, part2: False}) for d in (2, 1)]
+                           + [("2026-11-10T01:10:00Z", {SMALL: False, part2: True}),
+                              ("2026-11-09T01:10:00Z", {SMALL: True, part2: True})])
+        plan, why = self.build(p, gh)
+        self.assertEqual((why, plan["first_fail"]["at"], plan["last_pass"]["at"]),
+                         ("", "2026-11-10T01:10:00Z", "2026-11-09T01:10:00Z"))
+
     def test_a_stalled_fix_pr_does_not_hold_autofix_back(self):
         # R427 (Nov 11): the report's fix was a line inside #48701, open since Nov 5 and waiting on AITER.
         stale = {48701: open_pr(48701, NOW - timedelta(days=6))}
@@ -2387,6 +2433,32 @@ class FixReportFollowUpTest(unittest.TestCase):
         self.assertIn("no ```json autofix```", str(out))
         with self.assertRaises(utils.ModelUnavailable):
             self.run_agent("no block", utils.ModelUnavailable("gone"))
+
+
+class SmokePlanTest(unittest.TestCase):
+    def test_a_smoke_plan_needs_a_dispatch_that_re_runs_a_test(self):
+        # Two file-only jobs of one dispatch (no function known) and one named test in another: the plan
+        # takes the dispatch with the test, not the one with more jobs.
+        named = problem().jobs[0]
+        bare = [{**named, "job_id": 20 + i, "analysis": "",
+                 "job_name": f"stage-c-test-large-8-gpu-amd-mi35x (rocm10, linux-mi35x-gpu-8, {i})"} for i in range(2)]
+        p = af_select.Problem("R1", "x", bare + [named], tests=[(TEST_FILE, TEST_FUNC)])
+        gh = mock.Mock()
+        gh.run.return_value = {"created_at": "2026-11-09T01:00:00Z", "head_sha": "s"}
+        gh.jobs.return_value = []
+        with mock.patch.multiple(autofix, workflow_yaml_at=mock.Mock(return_value=YAMLS.get)):
+            plan = autofix.smoke_plan("t", "o/r", gh, "2026-11-09", "R1", "base", problem=p)
+        self.assertEqual(plan["tests"], [[TEST_FILE, TEST_FUNC]])
+        self.assertEqual(plan["recipe"]["inputs"]["target_stage"], "stage-b-test-1-gpu-small-amd")
+        # None at all: no plan, rather than one that passes on any log.
+        p = af_select.Problem("R1", "x", bare, tests=[(TEST_FILE, TEST_FUNC)])
+        with mock.patch.multiple(autofix, workflow_yaml_at=mock.Mock(return_value=YAMLS.get)):
+            self.assertIsNone(autofix.smoke_plan("t", "o/r", gh, "2026-11-09", "R1", "base", problem=p))
+
+    def test_a_plan_without_tests_proves_nothing(self):
+        t = VerifyRunTest()
+        v = autofix.verify_run({**t.PLAN, "tests": []}, t.REC, t.RUN, t.jobs(), lambda _: PASSED_LOG)
+        self.assertEqual((v["ok"], v["inconclusive"], v["reasons"]), (False, True, ["the plan names no test"]))
 
 
 class ShepherdTest(unittest.TestCase):
