@@ -316,6 +316,10 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                 files = list(diff_files(diff))
                 title = build_title(fix, files) if files else ""
                 problems = gate_patch(diff, fix)
+                if turn == 2 and fix.get("fix_kind") == "workaround":
+                    # Told once to fix the cause instead: it is outside sglang, or out of the agent's reach.
+                    return done(AttemptResult("no-fix", "a workaround again, which the bot does not open: "
+                                              + str(fix["pr"].get("workaround") or fix["root_cause"])[:400]))
                 if not problems:
                     problems = check_title(title, fix["fix_kind"]) + check_pr_text(fix)
                 if not problems:

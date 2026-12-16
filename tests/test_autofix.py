@@ -487,10 +487,13 @@ class PatchGateTest(unittest.TestCase):
                       ['register_amd_ci(est_time=60, suite="nightly-amd")']),
             self.diff("python/sglang/test/x.py", [], ["pytest.mark.xfail(reason='x')"]),
         ]
+        # The bot opens no workaround PRs (repo owner, 2026-12-16): labelled or not, each is rejected.
         for d in cases:
             self.assertTrue(af_pr.workaround_signals(d), d)
             self.assertTrue(af_pr.gate_patch(d, self.ROOT_CAUSE), d)
-            self.assertEqual(af_pr.gate_patch(d, {"fix_kind": "workaround"}), [], d)
+            self.assertIn("does not open", af_pr.gate_patch(d, {"fix_kind": "workaround"})[0], d)
+        fine = self.diff("sgl-kernel/csrc/topk.cuh", ["  mask = 0xffffffff;"], ["  mask = warp::kFullMask;"])
+        self.assertTrue(af_pr.gate_patch(fine, {"fix_kind": "workaround"}))
 
     def test_forbidden_paths(self):
         for path in ("docker/rocm.Dockerfile", "python/pyproject_rocm.toml", "pyproject.toml", ".github/CODEOWNERS"):
@@ -533,22 +536,23 @@ class PrTextTest(unittest.TestCase):
         self.assertEqual(af_pr.build_title(fix, ["test/registered/a/test_x.py"])[:13], "[Test] [AMD] ")
         self.assertEqual(af_pr.build_title(fix, [".github/workflows/pr-test-amd.yml"])[:11], "[CI] [AMD] ")
         for title in ("[Fix] [AMD] attention: Use the platform warp mask in topk",
-                      "[Test] [AMD] aiter-backend: Skip the fp8 prefill test when AITER lacks the kernel",
-                      "[CI] [AMD] pr-test-amd: Work around the missing MI35x runner label"):
-            kind = "root-cause" if title.startswith("[Fix]") else "workaround"
-            self.assertEqual(af_pr.check_title(title, kind), [], title)
+                      "[Test] [AMD] multimodal-gen: Isolate the backend lookup in the sizer test",
+                      "[CI] [AMD] pr-test-amd: Use the MI35x runner label"):
+            self.assertEqual(af_pr.check_title(title, "root-cause"), [], title)
 
     def test_bad_titles(self):
-        self.assertTrue(af_pr.check_title("[Fix] [AMD] [Workaround] attention: x", "workaround"))
+        self.assertTrue(af_pr.check_title("[Fix] [AMD] [Workaround] attention: x", "root-cause"))
         self.assertTrue(af_pr.check_title("[Fix] [amd] attention: x", "root-cause"))
-        self.assertTrue(af_pr.check_title("[Test] [AMD] attention: Change the test", "workaround"))
         self.assertTrue(af_pr.check_title("Fix attention", "root-cause"))
 
     def test_report_parsing(self):
         text = "Found it.\n\n```json autofix\n" + json.dumps(fix_report()) + "\n```\n"
         self.assertEqual(af_pr.parse_fix_report(text)["fix_kind"], "root-cause")
+        # A workaround still parses, so the attempt can tell the agent why it is not opened.
+        self.assertEqual(af_pr.parse_fix_report("```json autofix\n" + json.dumps(fix_report("workaround"))
+                                                + "\n```\n")["fix_kind"], "workaround")
         with self.assertRaises(ValueError):
-            af_pr.parse_fix_report("```json autofix\n" + json.dumps(fix_report("workaround")) + "\n```\n")
+            af_pr.parse_fix_report("```json autofix\n" + json.dumps(fix_report("skip")) + "\n```\n")
         self.assertEqual(af_pr.parse_fix_report('```json autofix\n{"status": "no-fix", "reason": "x"}\n```\n')["status"],
                          "no-fix")
 
@@ -615,9 +619,6 @@ class PrTextTest(unittest.TestCase):
                       "broke and has not merged in over 24 hours.", motivation)
         self.assertNotIn("has not merged", self.body())
 
-    def test_workaround_body_has_its_section(self):
-        body = self.body("workaround")
-        self.assertIn("### Workaround", body.split("## Test plan")[0])
 
 
 class FakeGitHub:
@@ -1370,12 +1371,12 @@ class VerifyRunTest(unittest.TestCase):
                                lambda i: log(f"{f}::test_x[a] PASSED", f"{f}::test_x[b] SKIPPED") if i == 10 else "")
         self.assertEqual((v["ok"], v["inconclusive"]), (False, True))
 
-    def test_skip_passes_only_for_a_workaround(self):
+    def test_a_skip_never_passes(self):
         line = "test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool) ... skipped 'x'"
         log = ci_log("OK (skipped=1)", line)
-        self.assertFalse(autofix.verify_run(self.PLAN, self.REC, self.RUN, self.jobs(), lambda _: log)["ok"])
-        rec = {**self.REC, "fix": {"fix_kind": "workaround"}}
-        self.assertTrue(autofix.verify_run(self.PLAN, rec, self.RUN, self.jobs(), lambda _: log)["ok"])
+        for kind in ("root-cause", "workaround"):
+            rec = {**self.REC, "fix": {"fix_kind": kind}}
+            self.assertFalse(autofix.verify_run(self.PLAN, rec, self.RUN, self.jobs(), lambda _: log)["ok"], kind)
 
 
 class ModeOffTest(unittest.TestCase):
@@ -1607,7 +1608,7 @@ class AttemptTest(unittest.TestCase):
     PLAN = {"id": "R386", "name": "topk mask", "tests": [[TEST_FILE, TEST_FUNC]], "jobs": [],
             "recipe": {"workflow": "pr-test-amd.yml", "inputs": {}, "families": []}}
 
-    def attempt(self, reviews):
+    def attempt(self, reviews, fixes=None):
         review = mock.Mock(side_effect=reviews)
         self.shadow = mock.Mock()
         self.shadow.return_value.finish.return_value = {"verdict": "FAIL", "claude": "PASS", "agrees": False}
@@ -1615,7 +1616,7 @@ class AttemptTest(unittest.TestCase):
                 mock.patch.multiple(
                 af_agents, git=mock.Mock(return_value="base\n"), create_agent_worktree=mock.Mock(return_value=Path(tmp)),
                 remove_agent_worktree=mock.Mock(), collect_ci_runtime_env=mock.Mock(return_value=""),
-                run_fix_agent=mock.Mock(return_value=fix_report()), staged_diff=mock.Mock(return_value=self.DIFF),
+                run_fix_agent=mock.Mock(side_effect=fixes or [fix_report()] * 2), staged_diff=mock.Mock(return_value=self.DIFF),
                 staged_patch=mock.Mock(return_value=self.DIFF.encode()),
                 run_checks=mock.Mock(return_value=([], {"pre_commit": True})), run_review_agent=review):
             result = af_agents.start_attempt(self.PLAN, 1, mock.Mock(), "base")
@@ -1633,6 +1634,15 @@ class AttemptTest(unittest.TestCase):
         # The GPT shadow review judges the last reviewed patch; its FAIL does not stop the fix.
         self.assertEqual(self.shadow.return_value.saw.call_args.args[3]["verdict"], "PASS")
         self.assertEqual(result.shadow["verdict"], "FAIL")
+
+    def test_a_workaround_is_sent_back_once_then_not_fixed(self):
+        # R708 (Dec 14): a skip of a subtest whose cause was in the test itself went out as a PR.
+        workaround = fix_report("workaround", workaround="TileLang owns it")
+        result, review = self.attempt([{"verdict": "PASS", "reasons": []}], fixes=[workaround, fix_report()])
+        self.assertEqual(result.status, "ready")  # told why, the agent fixed the cause on its second turn
+        result, review = self.attempt([], fixes=[workaround, workaround])
+        self.assertEqual((result.status, review.call_count), ("no-fix", 0))
+        self.assertIn("TileLang owns it", result.reason)
 
     def test_two_failed_reviews_end_the_attempt_before_any_push(self):
         fail = {"verdict": "FAIL", "reasons": ["root cause not shown"]}

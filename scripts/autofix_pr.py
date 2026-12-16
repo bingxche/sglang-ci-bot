@@ -6,7 +6,6 @@ import json
 import logging
 import re
 
-import requests
 
 from autofix_ci import job_label
 from autofix_ci import job_family
@@ -100,10 +99,13 @@ def gate_patch(diff: str, fix: dict) -> list[str]:
     junk = [f for f in files if re.search(r"(^|/)(__pycache__|\.pytest_cache)/|\.pyc$", f)]
     if junk:
         problems.append(f"includes build or cache files: {', '.join(junk[:5])}")
+    # The bot opens no workaround PRs (repo owner, 2026-12-16): a skip or a looser check hides the
+    # failure from the people who must fix it, and R708's skip dropped coverage on every non-CUDA platform.
     signals = workaround_signals(diff)
-    if signals and fix.get("fix_kind") != "workaround":
-        problems.append("looks like a workaround (" + "; ".join(signals) + ") but fix_kind is "
-                        f"{fix.get('fix_kind')!r}")
+    if fix.get("fix_kind") == "workaround" or signals:
+        problems.append("a workaround" + (" (" + "; ".join(signals) + ")" if signals else "")
+                        + ", which the bot does not open: if only the test is wrong, fix it so it keeps what it"
+                        " covers on every platform; if the cause is outside sglang, report no-fix naming its owner")
     return problems
 
 
@@ -113,7 +115,6 @@ TITLE_RE = re.compile(
     r"^\[(" + "|".join(PR_TYPES) + r")\] (?:\[([A-Za-z0-9][A-Za-z0-9._+-]*)\] )?"
     r"[A-Za-z0-9]+(?:[._/-][A-Za-z0-9]+)*: \S(?:[^\r\n]*\S)?$"
 )
-_WORKAROUND_TITLE_RE = re.compile(r"^(?:Skip |Work around )", re.IGNORECASE)
 CONFIDENCE_LABELS = ("FACT", "HIGH", "MEDIUM", "LOW", "SPECULATION")
 _FIX_BLOCK_RE = re.compile(r"^```json[ \t]+autofix[ \t]*\n", re.MULTILINE)
 _REVIEW_BLOCK_RE = re.compile(r"^```json[ \t]+autofix-review[ \t]*\n", re.MULTILINE)
@@ -151,8 +152,6 @@ def parse_fix_report(text: str) -> dict:
         raise ValueError(f"confidence {fix['confidence']!r} is not a confidence label")
     pr = fix["pr"]
     need = ["scope", "title", "motivation", "modifications", "accuracy", "speed"]
-    if fix["fix_kind"] == "workaround":
-        need.append("workaround")
     missing = [k for k in need if not str(pr.get(k) or "").strip()]
     if missing:
         raise ValueError(f"autofix block's pr lacks {', '.join(missing)}")
@@ -188,8 +187,6 @@ def check_title(title: str, fix_kind: str) -> list[str]:
     if not m or title != title.strip() or m.group(2) != "AMD":
         problems.append(f"title {title!r} fails the sglang PR title check")
     text = title.split(": ", 1)[-1]
-    if fix_kind == "workaround" and not _WORKAROUND_TITLE_RE.match(text):
-        problems.append("a workaround's title must start with 'Skip … when …' or 'Work around …'")
     return problems
 
 
@@ -212,7 +209,7 @@ def check_pr_text(fix: dict) -> list[str]:
     if not re.search(r"would be wrong if", motivation, re.IGNORECASE):
         problems.append("Motivation does not end with 'This would be wrong if …'")
     prose = "\n".join(str(pr.get(k) or "") for k in
-                      ("motivation", "modifications", "workaround", "accuracy", "speed"))
+                      ("motivation", "modifications", "accuracy", "speed"))
     words = count_words(prose)
     if words > MAX_BODY_WORDS:
         problems.append(f"the PR text has {words} words (aim for about 250; at most {MAX_BODY_WORDS})")
@@ -249,8 +246,6 @@ def render_pr_body(template: str, plan: dict, fix: dict, verification: dict, che
                        f"opened before the test broke and {'have' if many else 'has'} not merged in over "
                        f"{FIX_PR_STALE_HOURS} hours.")
     modifications = pr["modifications"].strip()
-    if fix["fix_kind"] == "workaround":
-        modifications += f"\n\n### Workaround\n\n{pr['workaround'].strip()}"
     accuracy = pr["accuracy"].strip()
     if verification.get("accuracy_lines"):
         accuracy += "\n\n```\n" + "\n".join(verification["accuracy_lines"]) + "\n```"
@@ -331,11 +326,6 @@ def open_pr(plan: dict, rec: dict, verification: dict, gh: GitHub, template: str
     if not pr:
         body = render_pr_body(template, plan, rec["fix"], verification, rec["checks"], rec["head_sha"])
         pr = gh.create_pr(rec["title"], body, rec["branch"])
-        if rec["fix"]["fix_kind"] == "workaround":
-            try:
-                gh.add_label_if_exists(pr["number"], "workaround")
-            except requests.RequestException as exc:
-                log.warning("Could not label #%s workaround (%s)", pr["number"], exc)
     # sglang runs no PR tests without run-ci and an approval of the head commit; the PR's author
     # (bingxche, with write access) gives both with this command. A failure raises, so the next
     # tick finds the PR without run-ci and asks again.

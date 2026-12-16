@@ -772,7 +772,6 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
                 out["reasons"].append(f"`{fam.split('|')[0]}` ran on {got[0].get('labels')}, not a {gpu} runner")
         elif want_labels.get(fam) and any(not same_runner(j.get("labels") or [], want_labels[fam]) for j in got):
             out["reasons"].append(f"`{fam.split('|')[0]}` ran on {got[0].get('labels')}, not {want_labels[fam]}")
-    fix_kind = rec["fix"]["fix_kind"]
     accuracy, speed = [], []
     for f, fn in plan["tests"]:
         # The job that ran the file and says how the test ended; a job that died before running
@@ -797,7 +796,7 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log) -> d
         rank = {"failed": 0, "passed": 1, "skipped": 2}
         o, j = min(found, key=lambda x: (not (x[0].status == "failed" or x[0].retried), rank.get(x[0].status, 3),
                                          not x[0].ran_file))
-        ok = (o.status == "passed" or (o.status == "skipped" and fix_kind == "workaround")) and not o.retried
+        ok = o.status == "passed" and not o.retried
         out["results"].append({"file": f, "func": fn, "status": o.status + (" after a retry" if o.retried else ""),
                                "job_url": j["html_url"], "before_url": before.get((f, fn))})
         if not ok:
