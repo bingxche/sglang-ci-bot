@@ -112,13 +112,17 @@ class TestLedgerProblems(unittest.TestCase):
             (past,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st, past=True)
         self.assertEqual(past.suspect["pr"], 133)  # a past day's report: today's notes were not written on its jobs
 
-    def test_a_step_on_other_code_and_an_unanalysed_job_give_nothing(self):
+    def test_a_step_on_other_code_gives_nothing_and_an_unanalysed_job_counts(self):
         jobs = [ledger_job([(TEST_FILE, TEST_FUNC, "KeyError: 'k'")], context="image-baked-mono-unit-tests"),
                 ledger_job([("test/registered/amd/test_b.py", "test_b", "KeyError: 'b'")], jid=8)]
         with tempfile.TemporaryDirectory() as d:
             st, _ = store_with(d, jobs)
-            problems = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
-        self.assertEqual(problems, [])  # nothing of its own to fix or verify
+            (p,) = af_select.load_ledger_problems("t", "b/r", {7: analysis()}, NOW, st)
+        # No agent analysed job 8: the ledger describes it, so autofix does not wait for one.
+        self.assertEqual(p.tests, [("test/registered/amd/test_b.py", "test_b")])
+        (j,) = p.jobs
+        self.assertEqual((j["job_id"], j["job_name"], j["run_url"], j["workflow"]),
+                         (8, SMALL, RUN, "pr-test-amd.yml"))
 
     def test_a_ledger_summary_is_read_from_the_ledger(self):
         body = f"<!-- daily-cross-workflow-summary:start -->\n{LEDGER_SUMMARY_MARKER}\n# x\n<!-- daily-cross-workflow-summary:end -->"

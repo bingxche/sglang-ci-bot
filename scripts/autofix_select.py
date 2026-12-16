@@ -202,7 +202,8 @@ def load_ledger_problems(token: str, bot_repo: str, job_info: dict[int, dict], n
                          store=None, past: bool = False) -> list[Problem]:
     """The problems of a summary rendered from the CI ledger (``ledger_render.py``), read from the
     ledger instead of the text: each display ID's ledger problems with a job in the 24 h before
-    *now* (the report's day) that the issue analysed. Each job brings the tests the ledger read
+    *now* (the report's day), whether or not an agent analysed it yet (*job_info* gives a job's
+    analysis when there is one; ``ledger.job_info()`` the rest). Each job brings the tests the ledger read
     from its own log for this problem (``ledger_tests``, by function as the analyses name them,
     which ``problem_tests()`` returns) and their errors (``ledger_errors``, which
     ``problem_errors()`` returns, for the infrastructure and performance checks). A step that ran
@@ -222,13 +223,11 @@ def load_ledger_problems(token: str, bot_repo: str, job_info: dict[int, dict], n
             continue
         mine, tests = [], []
         for rec in v["today"]:
-            if rec["job_id"] not in job_info:
-                continue
             facts = [f for key, f in ledger.incident_keys(rec)
                      if key in v["incident_keys"] and f["file"] and f["name"] and not f.get("context")]
             own = list(dict.fromkeys((f["file"], f["name"].split("[")[0]) for f in facts))
             errors = [{"test_file": f["file"], "test_function": f["name"].split("[")[0], "error": f["error"]} for f in facts]
-            mine.append({**job_info[rec["job_id"]], "ledger_tests": own, "ledger_errors": errors})
+            mine.append({**(job_info.get(rec["job_id"]) or ledger.job_info(rec)), "ledger_tests": own, "ledger_errors": errors})
             tests += own
         if not mine or not tests:
             continue

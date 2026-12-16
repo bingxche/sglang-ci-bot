@@ -225,11 +225,10 @@ class TestRender(unittest.TestCase):
         self.assertIn("**⚠️ Not in the ledger yet**", body)
         self.assertIn(f"<!-- next-free-id: R{state['next_rid']} -->", body)
 
-    def test_clusters_take_only_analysed_jobs(self):
-        _, _, clusters, _ = self.render(analysed={1})
-        self.assertEqual(sorted(j for ids in clusters.values() for j in ids), [1])
-        _, _, clusters, _ = self.render(analysed=set())  # an issue with no analysis yet: no job to count
-        self.assertEqual(clusters, {})
+    def test_clusters_take_every_job_analysed_or_not(self):
+        _, body, clusters, _ = self.render(analysed={1})
+        self.assertEqual(sorted(j for ids in clusters.values() for j in ids), [1, 3])
+        self.assertIn('"unclustered":[]', body)
 
     def test_a_fix_and_a_suspect_are_shown_where_the_bot_reads_them(self):
         state = ledger_state(JOBS)

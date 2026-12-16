@@ -61,6 +61,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from daily_cross_workflow_summary import (
+    LEDGER_SUMMARY_MARKER,
     collect_workflow_analyses,
     extract_summary_from_body,
     parse_job_cluster_comment,
@@ -635,7 +636,12 @@ def run(
         suspects = [s for s in suspects if suspect_repo(s) != MILES_REPO]
     clusters = parse_job_cluster_comment(summary or "") or {}
     job_info: dict[int, dict] = {}
-    if suspects:
+    if suspects and LEDGER_SUMMARY_MARKER in (summary or ""):
+        # A summary rendered from the CI ledger: every job of it is in the ledger, analysed or not.
+        import ledger
+        store = ledger.GitHubStore(token, bot_repo)
+        job_info = {int(r["job_id"]): ledger.job_info(r) for r in ledger.load_jobs(store, now, days=3)}
+    elif suspects:
         for wf, jas in collect_workflow_analyses(token, bot_repo, issue_num).items():
             for ja in jas:
                 # The workflow tells sglang's Miles workflows from its other ones.

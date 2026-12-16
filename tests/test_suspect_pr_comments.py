@@ -467,3 +467,33 @@ class MilesSuspectTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LedgerSummaryJobsTest(unittest.TestCase):
+    def test_a_ledger_summary_takes_its_jobs_from_the_ledger(self):
+        import tempfile
+        from unittest import mock
+        import ledger
+        from daily_cross_workflow_summary import LEDGER_SUMMARY_MARKER, render_suspect_prs_comment
+        rec = {"job_id": 9, "run_id": 42, "repo": "sgl-project/sglang", "workflow": "nightly-test-amd-miles-rocm10.yml",
+               "name": "test-miles", "completed_at": "2026-12-16T03:00:00Z", "started_at": "2026-12-16T02:00:00Z"}
+        suspect = {"cluster": "R10001", "repo": "radixark/miles", "pr": 7, "sha": "a" * 40, "confidence": "HIGH",
+                   "evidence": "e", "last_pass_sha": None, "first_fail_sha": None, "fix_pr": None, "related_prs": []}
+        summary = (f"<!-- daily-cross-workflow-summary:start -->\n{LEDGER_SUMMARY_MARKER}\n# x\n"
+                   f'<!-- ci-monitor-job-clusters:v1 {{"clusters":{{"R10001":[9]}},"unclustered":[]}} -->\n'
+                   f"{render_suspect_prs_comment([suspect])}\n<!-- daily-cross-workflow-summary:end -->")
+        with tempfile.TemporaryDirectory() as d:
+            ledger.LocalStore(d).put("jobs/2026-12-16.json", {"9": rec}, None, "")
+            with mock.patch.object(spc, "find_daily_issue", return_value=1), \
+                    mock.patch.object(spc, "get_issue", return_value={"body": summary}), \
+                    mock.patch("ledger.GitHubStore", return_value=ledger.LocalStore(d)), \
+                    mock.patch.object(spc, "collect_workflow_analyses") as analyses, \
+                    mock.patch.object(spc, "decide_all", return_value=[]) as decide, \
+                    mock.patch.object(spc, "apply_decisions"), mock.patch.object(spc, "upsert_log_comment"), \
+                    mock.patch.object(spc, "datetime") as dt:
+                dt.now.return_value = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
+                spc.run("t", "b/r", "dry-run", "2026-12-16", miles_mode="dry-run")
+        analyses.assert_not_called()
+        job_info = decide.call_args[0][2]
+        self.assertEqual(job_info[9]["workflow"], "nightly-test-amd-miles-rocm10.yml")
+        self.assertEqual(job_info[9]["run_url"], "https://github.com/sgl-project/sglang/actions/runs/42")

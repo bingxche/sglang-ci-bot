@@ -627,6 +627,15 @@ def assign_groups(state: dict, floor: int = 0, report_numbers: bool = False) -> 
     state["next_rid"] = nxt
 
 
+def job_info(rec: dict) -> dict:
+    """A recorded job as the daily issue's per-job analyses describe it (job ID, name, run link,
+    workflow), for code that used to take those from an analysis (CI autofix, the suspect-PR
+    comments): the ledger has every failed job, analysed by an agent or not."""
+    return {"job_id": rec["job_id"], "job_name": rec.get("name", ""), "workflow": rec["workflow"],
+            "run_url": f"https://github.com/{rec['repo']}/actions/runs/{rec['run_id']}",
+            "started_at": rec.get("started_at"), "analysis": ""}
+
+
 def load_jobs(store, until: datetime, days: int = KEEP_DAYS) -> list[dict]:
     jobs = []
     for n in range(days):
