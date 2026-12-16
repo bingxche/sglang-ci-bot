@@ -13,7 +13,7 @@ import re
 import time
 from datetime import datetime, timedelta
 
-from autofix_ci import _ROCM_RE, find_outcome, job_family, shown_passed
+from autofix_ci import _ROCM_RE, clean_log, func_results, job_family, shown_passed, test_outcome, tested_lines
 from autofix_config import AUTOFIX_LOGIN, BRANCH_PREFIX, FIX_REPOS, FIX_ROCM, HISTORY_SCAN, MAX_COMMENT_CHARS
 from autofix_github import GitHub, for_repo
 from autofix_pr import pr_data
@@ -28,7 +28,7 @@ _PR_URL_RE = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)$")
 REFRESH_HOURS = 6
 # One remake reads at most this many job logs (a PR Test log is up to 20 MB) and takes at most
 # this long; a lane it cannot read then says "unknown".
-MAX_LOGS = 40
+MAX_LOGS = 60
 MAX_SECS = 900
 # A PR with no review this long is waiting on a person, not on CI.
 NO_REVIEW_DAYS = 2
@@ -46,6 +46,11 @@ class Budget:
     def __init__(self):
         self.logs, self.until = 0, time.monotonic() + MAX_SECS
 
+    def check(self) -> None:
+        """Raises ``Spent`` once the time is up (before any further GitHub read)."""
+        if time.monotonic() > self.until:
+            raise Budget.Spent()
+
     def reader(self, gh: GitHub):
         """*gh*'s ``job_log``, counting each log not read yet; raises ``Spent`` past the budget."""
         def job_log(job_id: int) -> str:
@@ -62,45 +67,80 @@ def lane_of(name: str) -> str:
     return job_family(re.sub(r"^weekly \((?=[\w.-]+\)$)", "nightly (", name or ""))
 
 
-def lane_status(gh: GitHub, job_log, workflow: str, lane: str, tests: list[tuple]) -> tuple[str, dict]:
-    """How *tests* ended in the newest scheduled run of *workflow* whose *lane* jobs ran one of them:
-    ``failed`` (one failed), ``passed`` (a line shows each pass, every case of it passing, no retry),
-    else ``unknown``. Older runs are read only while no newer one ran the tests."""
+def test_status(jobs: list[dict], job_log, test: tuple, known: list[str]) -> str:
+    """How *test* ended in the lane's *jobs* of one run, every job read: ``failed`` if any failed,
+    ``unknown`` if any retried it or none shows it pass (with each case of *known*, the cases that
+    failed before), ``passed`` otherwise; ``not-run`` when no job ran it."""
+    outcomes = [o for j in jobs if (o := test_outcome(job_log(j["id"]), *test)).status != "not-run"]
+    if not outcomes:
+        return "not-run"
+    if any(o.status == "failed" for o in outcomes):
+        return "failed"
+    if any(o.retried for o in outcomes):
+        return "unknown"
+    return "passed" if any(shown_passed(o, known).status == "passed" for o in outcomes) else "unknown"
+
+
+def lane_status(gh: GitHub, job_log, budget: "Budget", workflow: str, lane: str, tests: list[tuple],
+                known: dict[tuple, list[str]]) -> tuple[str, dict]:
+    """How *tests* ended in the newest scheduled run of *workflow* whose *lane* jobs have all finished:
+    ``failed`` as soon as one test failed, ``passed`` when each shows a pass, else ``unknown`` (a
+    test the lane no longer runs too). Older runs are read only past runs without the lane."""
     for run in gh.scheduled_runs(workflow, running=True)[:HISTORY_SCAN]:
-        mine = [x for x in gh.jobs(run["id"])
-                if lane_of(x["name"]) == lane and x.get("conclusion") not in (None, "skipped", "cancelled")]
-        found = [r for t in tests if mine and (r := find_outcome(mine, job_log, *t, first_known=True))]
-        if not found:
+        budget.check()
+        lane_jobs = [x for x in gh.jobs(run["id"]) if lane_of(x["name"]) == lane]
+        if not lane_jobs or any(x.get("conclusion") is None for x in lane_jobs):
             continue
-        outcomes = [o for o, _ in found]
-        if any(o.status == "failed" for o in outcomes):
-            return "failed", run
-        if len(found) == len(tests) and all(
-                shown_passed(o, []).status == "passed" and not o.retried for o in outcomes):
-            return "passed", run
-        return "unknown", run
+        done = [x for x in lane_jobs if x.get("conclusion") not in ("skipped", "cancelled")]
+        statuses = []
+        for t in tests:
+            try:
+                statuses.append(test_status(done, job_log, t, known.get(t, [])))
+            except Budget.Spent:
+                statuses.append("unknown")
+            if statuses[-1] == "failed":
+                return "failed", run
+        return ("passed" if all(s == "passed" for s in statuses) else "unknown"), run
     return "unknown", {}
 
 
-def main_status(gh: GitHub, job_log, data: dict) -> tuple[str, dict]:
+def failed_cases(gh: GitHub, job_log, data: dict, tests: list[tuple]) -> dict[tuple, list[str]]:
+    """The parametrized cases of each test that failed in the jobs the marker names (``failed_in``)."""
+    known: dict[tuple, list[str]] = {}
+    for entry in data.get("failed_in") or []:
+        if not (isinstance(entry, list) and len(entry) >= 3 and tuple(entry[:2]) in tests):
+            continue
+        try:
+            lines = tested_lines(clean_log(job_log(int(entry[2]))))
+        except (Budget.Spent, ValueError, TypeError):
+            continue
+        f, fn = entry[0], entry[1]
+        known.setdefault((f, fn), []).extend(p for p, st in func_results(lines, fn, f) if st == "failed")
+    return known
+
+
+def main_status(gh: GitHub, job_log, data: dict, budget: "Budget | None" = None) -> tuple[str, dict]:
     """How the PR's target tests end now in each lane that failed (the bot's marker: ``failed``,
-    else its top level): ``failed`` if any lane fails, ``passed`` only if every lane shows them pass."""
-    failed = data.get("failed") or data
-    lanes = list(dict.fromkeys(failed.get("families") or []))
-    tests = [(t[0], t[1]) for t in data.get("tests") or [] if len(t) >= 2]
-    if not (failed.get("workflow") and lanes and tests):
+    else its top level): ``failed`` if they fail in any lane, ``passed`` only if every lane shows
+    each pass, else ``unknown``."""
+    budget = budget or Budget()
+    failed = data.get("failed") if isinstance(data.get("failed"), dict) else data
+    lanes = [x for x in dict.fromkeys(failed.get("families") or []) if isinstance(x, str)]
+    tests = [(t[0], t[1]) for t in data.get("tests") or [] if isinstance(t, list) and len(t) >= 2]
+    if not (isinstance(failed.get("workflow"), str) and lanes and tests):
         return "unknown", {}
+    known = failed_cases(gh, job_log, data, tests)
     results = []
     for lane in lanes:
         try:
-            results.append(lane_status(gh, job_log, failed["workflow"], lane, tests))
-        except Budget.Spent:
+            results.append(lane_status(gh, job_log, budget, failed["workflow"], lane, tests, known))
+        except Exception as exc:  # out of budget, or a read failed: this lane says nothing
+            log.warning("%s: lane %s unreadable (%s)", gh.repo, lane, exc.__class__.__name__)
             results.append(("unknown", {}))
-    for want in ("failed", "unknown"):
-        hit = next((r for r in results if r[0] == want), None)
-        if hit:
-            return hit
-    return "passed", max((r for _, r in results), key=lambda r: r.get("created_at", ""))
+        if results[-1][0] == "failed":
+            return results[-1]
+    hit = next((r for r in results if r[0] == "unknown"), None)
+    return hit or ("passed", max((r for _, r in results), key=lambda r: r.get("created_at", "")))
 
 
 def next_step(row: dict, now: datetime) -> str:
@@ -113,22 +153,27 @@ def next_step(row: dict, now: datetime) -> str:
         steps.append("its lane is no longer fixed (only " + ", ".join(FIX_ROCM) + "): close or keep by hand")
     if row["fix_kind"] == "workaround":
         steps.append("a workaround: keep only if the external fix is far off")
+    tests_ran = not row["draft"] and (row["repo"] != REPO or row["run_ci"])
     if row["draft"]:
         steps.append("still a draft: mark it ready, or no CI runs")
-    elif row["repo"] == REPO and not row["run_ci"]:
+    elif not tests_ran:
         steps.append("no `run-ci` yet: comment `/tag-and-rerun-ci`")
     if row["conflicts"]:
         steps.append("it conflicts with main: rebase it")
-    # Without `run-ci`, sglang's pr-test-finish fails only because no test ran.
-    if row["ci"] == "failure" and (row["repo"] != REPO or row["run_ci"]):
+    # Without `run-ci` (or as a draft), sglang's pr-test-finish fails only because no test ran.
+    if row["ci"] == "failure" and tests_ran:
         steps.append("its CI failed: check whether the failure is its own")
     if row["review"] == "CHANGES_REQUESTED":
         steps.append("a reviewer asked for changes")
     elif row["review"] == "APPROVED":
         steps.append("approved: waiting to merge")
+    elif row["review"] == "unreadable":
+        steps.append("its reviews could not be read")
     elif now - _time(row["opened"]) > timedelta(days=NO_REVIEW_DAYS):
         steps.append(f"no review in {NO_REVIEW_DAYS}+ days: ask the suspect PR's author or a CODEOWNER")
-    return "; ".join(steps) or "waiting for its CI"
+    elif tests_ran and row["ci"] in ("", "queued", "in_progress", "pending"):
+        steps.append("waiting for its CI")
+    return "; ".join(steps) or "waiting for a review"
 
 
 def review_state(reviews: list[dict]) -> str:
@@ -140,7 +185,7 @@ def review_state(reviews: list[dict]) -> str:
     return next((s for s in ("CHANGES_REQUESTED", "APPROVED") if s in last.values()), "")
 
 
-def pr_row(gh: GitHub, job_log, pr: dict, now: datetime) -> dict:
+def pr_row(gh: GitHub, job_log, pr: dict, now: datetime, budget: "Budget | None" = None) -> dict:
     """One open bot PR (*pr* as ``GET pulls/N`` returns it). A part that cannot be read says so;
     the row is kept."""
     data = pr_data(pr.get("body") or "")
@@ -148,12 +193,13 @@ def pr_row(gh: GitHub, job_log, pr: dict, now: datetime) -> dict:
         "repo": gh.repo, "number": pr["number"], "url": pr["html_url"], "title": pr["title"],
         "opened": pr["created_at"], "draft": bool(pr.get("draft")), "fix_kind": data.get("fix_kind", ""),
         "conflicts": pr.get("mergeable_state") == "dirty",
-        "lanes": list((data.get("failed") or data).get("families") or []),
+        "lanes": [x for x in ((data.get("failed") if isinstance(data.get("failed"), dict) else data)
+                              .get("families") or []) if isinstance(x, str)],
         "run_ci": any(lbl["name"] == "run-ci" for lbl in pr.get("labels") or []),
         "ci": "", "review": "", "main": "unknown", "main_at": "", "main_url": "",
     }
     try:
-        status, run = main_status(gh, job_log, data)
+        status, run = main_status(gh, job_log, data, budget)
         row.update(main=status, main_at=run.get("created_at", ""), main_url=run.get("html_url", ""))
     except Exception:
         log.exception("%s#%s: tests on main unreadable", gh.repo, pr["number"])
@@ -163,10 +209,14 @@ def pr_row(gh: GitHub, job_log, pr: dict, now: datetime) -> dict:
             row["ci"] = ci.get("conclusion") or ci.get("status") or ""
         else:
             row["ci"] = gh.commit_status(pr["head"]["sha"], CI_STATUS)
+    except Exception:
+        log.exception("%s#%s: CI unreadable", gh.repo, pr["number"])
+        row["ci"] = "unreadable"
+    try:
         row["review"] = review_state(gh.reviews(pr["number"]))
     except Exception:
-        log.exception("%s#%s: CI or reviews unreadable", gh.repo, pr["number"])
-        row["ci"] = row["ci"] or "unreadable"
+        log.exception("%s#%s: reviews unreadable", gh.repo, pr["number"])
+        row["review"] = "unreadable"
     row["next"] = next_step(row, now)
     return row
 
@@ -181,7 +231,12 @@ def bot_prs(gh: GitHub, state: dict) -> dict[tuple[str, int], str]:
         if m:
             prs[(m.group(1), int(m.group(2)))] = pid
     for repo in FIX_REPOS:
-        for hit in for_repo(gh, repo).search_prs(f"is:open author:{AUTOFIX_LOGIN} head:{BRANCH_PREFIX}"):
+        try:
+            hits = for_repo(gh, repo).search_prs(f"is:open author:{AUTOFIX_LOGIN} head:{BRANCH_PREFIX}")
+        except Exception:  # the state's PRs still get their rows
+            log.exception("%s: searching the bot's PRs failed", repo)
+            continue
+        for hit in hits:
             prs.setdefault((repo, hit["number"]), "")
     return prs
 
@@ -208,13 +263,15 @@ def update_open_prs(gh: GitHub, state: dict, made_at: datetime | None, now: date
     for (repo, number), _ in sorted(bot_prs(gh, state).items()):
         rgh = for_repo(gh, repo)
         try:
+            budget.check()
             pr = rgh.pull(number)
-        except Exception:
-            log.exception("%s#%s: unreadable", repo, number)
+            if pr is None:
+                raise LookupError("not found")
+            if pr.get("state") == "open" and pr["head"]["ref"].startswith(BRANCH_PREFIX):
+                rows.append(pr_row(rgh, budget.reader(rgh), pr, now, budget))
+        except Exception as exc:  # out of time, or this PR unreadable: the others still get rows
+            log.warning("%s#%s: no row (%s)", repo, number, exc.__class__.__name__)
             unread.append(f"{repo.split('/')[-1]}#{number}")
-            continue
-        if pr and pr.get("state") == "open" and pr["head"]["ref"].startswith(BRANCH_PREFIX):
-            rows.append(pr_row(rgh, budget.reader(rgh), pr, now))
     return render(sorted(rows, key=lambda r: r["opened"]), unread, now)
 
 
@@ -228,7 +285,7 @@ def render(rows: list[dict], unread: list[str], now: datetime) -> str:
     if unread:
         head += [f"Could not read: {', '.join(unread)}.", ""]
     if not rows:
-        return "\n".join(head + ["None open."])
+        return "\n".join(head + ([] if unread else ["None open."]))
     lines = ["| PR | Open | Lane | Tests on main | CI / review | Next step |", "|---|---|---|---|---|---|"]
     for i, r in enumerate(rows):
         main = f"[{r['main']}]({r['main_url']})" if r["main_url"] else r["main"]

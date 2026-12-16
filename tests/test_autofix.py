@@ -2330,26 +2330,42 @@ class ShepherdTest(unittest.TestCase):
             self.assertEqual(self.status(gh, data)[0], "failed", order)
 
     def test_a_pass_must_name_each_test(self):
-        # A test the run did not show (one of two), or a pass no line names, is no pass.
+        # A test the newest run did not show (one of two), or a pass no line names, is no pass;
+        # an older run's pass does not stand in for it.
         data = {**self.DATA, "tests": [[TEST_FILE, TEST_FUNC], ["test/other.py", "test_gone"]]}
-        gh = TimelineGitHub([("2026-12-16T01:10:00Z", {SMALL: True})])
-        self.assertEqual(self.status(gh, data)[0], "unknown")
-        with mock.patch.object(af_shepherd, "find_outcome",
-                               return_value=(af_ci.Outcome("passed", named=False), {})):
+        gh = TimelineGitHub([("2026-12-16T01:10:00Z", {SMALL: True}), ("2026-12-15T01:10:00Z", {SMALL: True})])
+        status, run = self.status(gh, data)
+        self.assertEqual((status, run["created_at"]), ("unknown", "2026-12-16T01:10:00Z"))
+        with mock.patch.object(af_shepherd, "test_outcome", return_value=af_ci.Outcome("passed", named=False)):
             self.assertEqual(self.status(gh)[0], "unknown")
+        # A lane still running is skipped for the newest finished one.
+        gh = TimelineGitHub([("2026-12-16T13:10:00Z", {SMALL: None}, "running"),
+                             ("2026-12-16T01:10:00Z", {SMALL: False})])
+        self.assertEqual(self.status(gh)[1]["created_at"], "2026-12-16T01:10:00Z")
+
+    def test_a_failure_in_any_partition_outweighs_a_pass(self):
+        part = SMALL.replace(", 3)", ", 1)")
+        for jobs in ({SMALL: True, part: False}, {part: False, SMALL: True}):
+            gh = TimelineGitHub([("2026-12-16T01:10:00Z", jobs)])
+            self.assertEqual(self.status(gh)[0], "failed", list(jobs))
 
     def test_the_log_budget_leaves_a_lane_unknown(self):
         gh = TimelineGitHub([("2026-12-16T01:10:00Z", {SMALL: False})])
         budget = af_shepherd.Budget()
         budget.logs = af_shepherd.MAX_LOGS
-        self.assertEqual(af_shepherd.main_status(gh, budget.reader(gh), self.DATA), ("unknown", {}))
+        self.assertEqual(af_shepherd.main_status(gh, budget.reader(gh), self.DATA, budget)[0], "unknown")
+        # A marker of an unexpected shape says nothing; it raises nothing.
+        self.assertEqual(self.status(gh, {**self.DATA, "failed": True, "tests": [["x"]]}), ("unknown", {}))
 
     def test_mono_weekly_is_its_nightly(self):
         self.assertEqual(af_shepherd.lane_of("weekly (deepseek_v41)"), af_ci.job_family("nightly (deepseek_v41)"))
 
     def test_next_step(self):
         step = af_shepherd.next_step
-        self.assertEqual(step(self.row(), self.NOW), "waiting for its CI")
+        self.assertEqual(step(self.row(), self.NOW), "waiting for a review")
+        self.assertEqual(step(self.row(ci="in_progress"), self.NOW), "waiting for its CI")
+        self.assertIn("could not be read", step(self.row(review="unreadable", opened="2026-12-10T00:00:00Z"), self.NOW))
+        self.assertNotIn("no review", step(self.row(review="unreadable", opened="2026-12-10T00:00:00Z"), self.NOW))
         self.assertTrue(step(self.row(main="passed"), self.NOW).startswith("its tests pass on main (2026-12-16)"))
         self.assertIn("no longer fixed", step(self.row(lanes=["x|rocm720"]), self.NOW))
         # A lane without a ROCm version (sgl-amd-mono's model, disagg's config) is still fixed.
@@ -2357,6 +2373,7 @@ class ShepherdTest(unittest.TestCase):
         self.assertIn("workaround", step(self.row(fix_kind="workaround"), self.NOW))
         self.assertIn("/tag-and-rerun-ci", step(self.row(run_ci=False), self.NOW))
         self.assertIn("mark it ready", step(self.row(run_ci=False, draft=True), self.NOW))
+        self.assertNotIn("its CI failed", step(self.row(draft=True, ci="failure"), self.NOW))
         self.assertNotIn("/tag-and-rerun-ci", step(self.row(run_ci=False, draft=True), self.NOW))
         self.assertNotIn("/tag-and-rerun-ci", step(self.row(run_ci=False, repo="sgl-project/sgl-amd-mono"), self.NOW))
         self.assertIn("its CI failed", step(self.row(ci="failure"), self.NOW))
@@ -2379,8 +2396,9 @@ class ShepherdTest(unittest.TestCase):
         gh = mock.Mock(repo="sgl-project/sglang", check_run=mock.Mock(side_effect=requests.ConnectionError()))
         pr = {"number": 1, "html_url": "u", "title": "t", "created_at": "2026-12-15T00:00:00Z",
               "head": {"sha": "s"}, "labels": []}
+        gh.reviews.return_value = [{"user": {"login": "a"}, "state": "CHANGES_REQUESTED"}]
         row = af_shepherd.pr_row(gh, gh.job_log, pr, self.NOW)
-        self.assertEqual((row["ci"], row["main"]), ("unreadable", "unknown"))
+        self.assertEqual((row["ci"], row["main"], row["review"]), ("unreadable", "unknown", "CHANGES_REQUESTED"))
 
     def test_prs_come_from_the_state_and_a_search(self):
         # The state drops a PR when its problem is tried again (R347's #50404); search lags (#58122).
@@ -2390,6 +2408,9 @@ class ShepherdTest(unittest.TestCase):
         gh.at.return_value = mock.Mock(search_prs=mock.Mock(return_value=[]))
         self.assertEqual(af_shepherd.bot_prs(gh, state),
                          {("sgl-project/sglang", 58122): "R708", ("sgl-project/sglang", 50404): ""})
+        # A search that fails leaves the state's PRs.
+        gh.search_prs.side_effect = requests.ConnectionError()
+        self.assertEqual(af_shepherd.bot_prs(gh, state), {("sgl-project/sglang", 58122): "R708"})
 
     def test_the_bots_own_comment_and_its_age(self):
         made = self.NOW - timedelta(hours=1)
@@ -2418,6 +2439,12 @@ class ShepherdTest(unittest.TestCase):
         self.assertIn("| [sglang#1](https://github.com/sgl-project/sglang/pull/1) [Fix] a \\| b | 1 d "
                       "| stage-b-test-1-gpu-small-amd\\|rocm10 | [passed](https://github.com/x/runs/1) "
                       "| success / no review | close it |", body)
+        # A PR that cannot be found is unread, not "none open".
+        with mock.patch.object(af_shepherd, "bot_prs", return_value={("sgl-project/sglang", 3): ""}):
+            body = af_shepherd.update_open_prs(mock.Mock(pull=mock.Mock(return_value=None)), {"problems": {}},
+                                               None, self.NOW)
+        self.assertIn("Could not read: sglang#3.", body)
+        self.assertNotIn("None open.", body)
         self.assertIn("`@triton`", af_shepherd.render([{**row, "title": "Fix @triton.jit kernels"}], [], self.NOW))
         big = af_shepherd.render([{**row, "title": "x" * 80, "next": "y" * 2000}] * 40, [], self.NOW)
         self.assertLessEqual(len(big), af_config.MAX_COMMENT_CHARS)
