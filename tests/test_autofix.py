@@ -26,6 +26,7 @@ import autofix_github as af_github  # noqa: E402
 import autofix_ci as af_ci  # noqa: E402
 import autofix_select as af_select  # noqa: E402
 import autofix_pr as af_pr  # noqa: E402
+import autofix_shepherd as af_shepherd  # noqa: E402
 import autofix_state as af_state  # noqa: E402
 import utils  # noqa: E402
 
@@ -1438,6 +1439,7 @@ class TickTest(unittest.TestCase):
             workflow_yaml_at=mock.Mock(return_value=YAMLS.get), pr_template=mock.Mock(return_value=TEMPLATE),
             post_comment=mock.Mock(side_effect=lambda t, r, n, body: posted.append(body) or {"id": 1}),
             update_comment=mock.Mock(side_effect=lambda t, r, i, body: updated.append(body) or {"id": i}),
+            get_issue_comments=mock.Mock(return_value=[]), update_open_prs=mock.Mock(return_value=None),
         )
         start = mock.Mock(return_value=autofix.AttemptResult("ready", record=record))
         with tempfile.TemporaryDirectory() as tmp:
@@ -1809,7 +1811,8 @@ class ReviewFixesTest(unittest.TestCase):
             autofix.save_handoff(handoff, 5, state)
             with mock.patch.multiple(autofix, push_and_dispatch=push_then_fail, ensure_sglang_repo=mock.Mock(),
                                      pr_template=mock.Mock(return_value=TEMPLATE), find_log_comment=mock.Mock(),
-                                     write_log=mock.Mock()):
+                                     write_log=mock.Mock(), get_issue_comments=mock.Mock(return_value=[]),
+                                     update_open_prs=mock.Mock(return_value=None)):
                 autofix.publish_phase("t", "o/r", "live", 3, gh, handoff, NOW)
         gh.delete_branch.assert_called_once_with("bingxche/autofix-r1-x")
         self.assertEqual(state["problems"]["R1"]["status"], "ready")  # the saved copy; publish read its own
@@ -2286,6 +2289,156 @@ class FixReportFollowUpTest(unittest.TestCase):
         self.assertIn("no ```json autofix```", str(out))
         with self.assertRaises(utils.ModelUnavailable):
             self.run_agent("no block", utils.ModelUnavailable("gone"))
+
+
+class ShepherdTest(unittest.TestCase):
+    """The bot's open PRs and the next step for each (advice only)."""
+
+    NOW = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
+    R720 = SMALL.replace("rocm10", "rocm720")
+    STAGE_C = "stage-c-test-large-8-gpu-amd-mi35x (rocm10, linux-mi35x-gpu-8, 1)"
+    DATA = {"workflow": "test-amd-mi35x-spur.yml", "families": ["x-spur|"], "tests": [[TEST_FILE, TEST_FUNC]],
+            "failed": {"workflow": "pr-test-amd.yml", "families": [af_ci.job_family(SMALL)]}}
+
+    def row(self, **kw):
+        row = {"repo": "sgl-project/sglang", "opened": "2026-12-15T00:00:00Z", "draft": False, "conflicts": False,
+               "fix_kind": "root-cause", "lanes": [af_ci.job_family(SMALL)], "run_ci": True, "ci": "success",
+               "review": "", "main": "failed", "main_at": "2026-12-16T01:00:00Z"}
+        row.update(kw)
+        return row
+
+    def status(self, gh, data=None):
+        return af_shepherd.main_status(gh, gh.job_log, data or self.DATA)
+
+    def test_tests_on_main_are_read_from_the_lane_that_failed(self):
+        # The lane is the failed one (`failed`), not the Crusoe re-run's; another lane's run says nothing.
+        gh = TimelineGitHub([("2026-12-16T01:10:00Z", {self.R720: False}),
+                             ("2026-12-15T13:10:00Z", {SMALL: True})])
+        status, run = self.status(gh)
+        self.assertEqual((status, run["created_at"]), ("passed", "2026-12-15T13:10:00Z"))
+        self.assertEqual(self.status(TimelineGitHub([("2026-12-16T01:10:00Z", {SMALL: False})]))[0], "failed")
+        self.assertEqual(self.status(TimelineGitHub([])), ("unknown", {}))
+        self.assertEqual(self.status(TimelineGitHub([]), {}), ("unknown", {}))
+
+    def test_every_lane_must_pass(self):
+        data = {**self.DATA, "failed": {"workflow": "pr-test-amd.yml",
+                                        "families": [af_ci.job_family(SMALL), af_ci.job_family(self.STAGE_C)]}}
+        for order in ((SMALL, self.STAGE_C), (self.STAGE_C, SMALL)):
+            jobs = dict.fromkeys(order)
+            jobs[SMALL], jobs[self.STAGE_C] = True, False
+            gh = TimelineGitHub([("2026-12-16T01:10:00Z", jobs)])
+            self.assertEqual(self.status(gh, data)[0], "failed", order)
+
+    def test_a_pass_must_name_each_test(self):
+        # A test the run did not show (one of two), or a pass no line names, is no pass.
+        data = {**self.DATA, "tests": [[TEST_FILE, TEST_FUNC], ["test/other.py", "test_gone"]]}
+        gh = TimelineGitHub([("2026-12-16T01:10:00Z", {SMALL: True})])
+        self.assertEqual(self.status(gh, data)[0], "unknown")
+        with mock.patch.object(af_shepherd, "find_outcome",
+                               return_value=(af_ci.Outcome("passed", named=False), {})):
+            self.assertEqual(self.status(gh)[0], "unknown")
+
+    def test_the_log_budget_leaves_a_lane_unknown(self):
+        gh = TimelineGitHub([("2026-12-16T01:10:00Z", {SMALL: False})])
+        budget = af_shepherd.Budget()
+        budget.logs = af_shepherd.MAX_LOGS
+        self.assertEqual(af_shepherd.main_status(gh, budget.reader(gh), self.DATA), ("unknown", {}))
+
+    def test_mono_weekly_is_its_nightly(self):
+        self.assertEqual(af_shepherd.lane_of("weekly (deepseek_v41)"), af_ci.job_family("nightly (deepseek_v41)"))
+
+    def test_next_step(self):
+        step = af_shepherd.next_step
+        self.assertEqual(step(self.row(), self.NOW), "waiting for its CI")
+        self.assertTrue(step(self.row(main="passed"), self.NOW).startswith("its tests pass on main (2026-12-16)"))
+        self.assertIn("no longer fixed", step(self.row(lanes=["x|rocm720"]), self.NOW))
+        # A lane without a ROCm version (sgl-amd-mono's model, disagg's config) is still fixed.
+        self.assertNotIn("no longer fixed", step(self.row(lanes=["nightly|deepseek_v41"]), self.NOW))
+        self.assertIn("workaround", step(self.row(fix_kind="workaround"), self.NOW))
+        self.assertIn("/tag-and-rerun-ci", step(self.row(run_ci=False), self.NOW))
+        self.assertIn("mark it ready", step(self.row(run_ci=False, draft=True), self.NOW))
+        self.assertNotIn("/tag-and-rerun-ci", step(self.row(run_ci=False, draft=True), self.NOW))
+        self.assertNotIn("/tag-and-rerun-ci", step(self.row(run_ci=False, repo="sgl-project/sgl-amd-mono"), self.NOW))
+        self.assertIn("its CI failed", step(self.row(ci="failure"), self.NOW))
+        # Without `run-ci` sglang's gate fails only because no test ran.
+        self.assertNotIn("its CI failed", step(self.row(ci="failure", run_ci=False), self.NOW))
+        self.assertIn("rebase", step(self.row(conflicts=True), self.NOW))
+        self.assertIn("no review in 2+ days", step(self.row(opened="2026-12-10T00:00:00Z"), self.NOW))
+        self.assertEqual(step(self.row(opened="2026-12-10T00:00:00Z", review="APPROVED"), self.NOW),
+                         "approved: waiting to merge")
+
+    def test_a_request_for_changes_outweighs_another_approval(self):
+        a, b = {"login": "a"}, {"login": "b"}
+        self.assertEqual(af_shepherd.review_state([{"user": a, "state": "CHANGES_REQUESTED"},
+                                                   {"user": b, "state": "APPROVED"}]), "CHANGES_REQUESTED")
+        self.assertEqual(af_shepherd.review_state([{"user": a, "state": "CHANGES_REQUESTED"},
+                                                   {"user": a, "state": "APPROVED"}]), "APPROVED")
+        self.assertEqual(af_shepherd.review_state([{"user": a, "state": "COMMENTED"}]), "")
+
+    def test_a_row_is_kept_when_its_ci_cannot_be_read(self):
+        gh = mock.Mock(repo="sgl-project/sglang", check_run=mock.Mock(side_effect=requests.ConnectionError()))
+        pr = {"number": 1, "html_url": "u", "title": "t", "created_at": "2026-12-15T00:00:00Z",
+              "head": {"sha": "s"}, "labels": []}
+        row = af_shepherd.pr_row(gh, gh.job_log, pr, self.NOW)
+        self.assertEqual((row["ci"], row["main"]), ("unreadable", "unknown"))
+
+    def test_prs_come_from_the_state_and_a_search(self):
+        # The state drops a PR when its problem is tried again (R347's #50404); search lags (#58122).
+        state = {"problems": {"R708": {"status": "opened", "pr": "https://github.com/sgl-project/sglang/pull/58122"},
+                              "R1": {"status": "gave-up", "pr": None}}}
+        gh = mock.Mock(search_prs=mock.Mock(return_value=[{"number": 50404}]))  # a fake is sglang's
+        gh.at.return_value = mock.Mock(search_prs=mock.Mock(return_value=[]))
+        self.assertEqual(af_shepherd.bot_prs(gh, state),
+                         {("sgl-project/sglang", 58122): "R708", ("sgl-project/sglang", 50404): ""})
+
+    def test_the_bots_own_comment_and_its_age(self):
+        made = self.NOW - timedelta(hours=1)
+        body = af_shepherd.render([], [], made)
+        comments = [{"id": 80, "user": {"login": "someone"}, "body": body},
+                    {"id": 81, "user": {"login": "amd-bot"}, "body": body},
+                    {"id": 82, "user": {"login": "amd-bot"}, "body": "quote: " + body}]
+        self.assertEqual(af_shepherd.table_comment(comments, "amd-bot"), (comments[1], made))
+        broken = [{"id": 83, "user": {"login": "amd-bot"}, "body": af_shepherd.MARKER + "later -->"}]
+        self.assertEqual(af_shepherd.table_comment(broken, "amd-bot"), (broken[0], None))
+        with mock.patch.object(af_shepherd, "bot_prs") as prs:
+            self.assertIsNone(af_shepherd.update_open_prs(mock.Mock(), {"problems": {}}, made, self.NOW))
+        prs.assert_not_called()
+
+    def test_the_table(self):
+        row = {**self.row(main="passed", main_url="https://github.com/x/runs/1"), "number": 1,
+               "url": "https://github.com/sgl-project/sglang/pull/1", "title": "[Fix] a | b", "next": "close it"}
+        with mock.patch.object(af_shepherd, "bot_prs", return_value={("sgl-project/sglang", 1): "",
+                                                                      ("sgl-project/sglang", 2): ""}), \
+                mock.patch.object(af_shepherd, "pr_row", return_value=row):
+            gh = mock.Mock(pull=mock.Mock(side_effect=[{"state": "open", "head": {"ref": "bingxche/autofix-r1-x"}},
+                                                       requests.ConnectionError()]))
+            body = af_shepherd.update_open_prs(gh, {"problems": {}}, None, self.NOW)
+        self.assertTrue(body.startswith(af_shepherd.MARKER + self.NOW.isoformat()))
+        self.assertIn("Could not read: sglang#2.", body)
+        self.assertIn("| [sglang#1](https://github.com/sgl-project/sglang/pull/1) [Fix] a \\| b | 1 d "
+                      "| stage-b-test-1-gpu-small-amd\\|rocm10 | [passed](https://github.com/x/runs/1) "
+                      "| success / no review | close it |", body)
+        self.assertIn("`@triton`", af_shepherd.render([{**row, "title": "Fix @triton.jit kernels"}], [], self.NOW))
+        big = af_shepherd.render([{**row, "title": "x" * 80, "next": "y" * 2000}] * 40, [], self.NOW)
+        self.assertLessEqual(len(big), af_config.MAX_COMMENT_CHARS)
+        self.assertIn("more not shown", big)
+
+    def test_publish_posts_then_updates_the_table(self):
+        calls = []
+        with mock.patch.multiple(autofix, write_log=mock.Mock(return_value={"user": {"login": "amd-bot"}}),
+                                 get_issue_comments=mock.Mock(return_value=[]),
+                                 update_open_prs=mock.Mock(return_value="table"),
+                                 post_comment=mock.Mock(side_effect=lambda *a: calls.append(("post", a[-1]))),
+                                 update_comment=mock.Mock(side_effect=lambda *a: calls.append(("update", a[-1]))),
+                                 find_issue=mock.Mock(return_value=5), read_state=mock.Mock(return_value=({}, None)),
+                                 ensure_sglang_repo=mock.Mock(), pr_template=mock.Mock(return_value=TEMPLATE)), \
+                tempfile.TemporaryDirectory() as tmp:
+            autofix.publish_phase("t", "o/r", "live", 3, mock.Mock(), Path(tmp), self.NOW)
+            self.assertEqual(calls, [("post", "table")])
+            mine = [{"id": 9, "user": {"login": "amd-bot"}, "body": af_shepherd.render([], [], self.NOW)}]
+            with mock.patch.object(autofix, "get_issue_comments", mock.Mock(return_value=mine)):
+                autofix.publish_phase("t", "o/r", "live", 3, mock.Mock(), Path(tmp), self.NOW)
+            self.assertEqual(calls[-1], ("update", "table"))
 
 
 class PushGuardTest(unittest.TestCase):

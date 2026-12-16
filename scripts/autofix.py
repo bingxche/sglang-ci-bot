@@ -98,6 +98,7 @@ from autofix_select import (  # noqa: E402
     suspect_in,
 )
 from autofix_shadow import summary as shadow_summary  # noqa: E402
+from autofix_shepherd import table_comment, update_open_prs  # noqa: E402
 from autofix_state import (  # noqa: E402
     add_event,
     find_issue,
@@ -108,6 +109,7 @@ from autofix_state import (  # noqa: E402
     render_queue_notice,
 )
 from failure_tracker import deterministic_rows  # noqa: E402
+from monitor_ci import get_issue_comments  # noqa: E402
 from utils import (  # noqa: E402
     REPO,
     ensure_sglang_repo,
@@ -511,7 +513,18 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
         except Exception as exc:  # one problem's error must not lose the others' state
             log.exception("%s: publishing failed", pid)
             add_event(state, now, pid, "publishing failed", str(exc))
-    write_log(token, bot_repo, issue_num, comment, state, mode, cap, now)
+    written = write_log(token, bot_repo, issue_num, comment, state, mode, cap, now)
+    try:  # advice only, after the state is safe
+        mine, made_at = table_comment(get_issue_comments(token, bot_repo, issue_num),
+                                      ((written or {}).get("user") or {}).get("login", ""))
+        body = update_open_prs(gh, state, made_at, now)
+        if body:
+            if mine:
+                update_comment(token, bot_repo, mine["id"], body)
+            else:
+                post_comment(token, bot_repo, issue_num, body)
+    except Exception:
+        log.exception("listing the bot's open PRs failed")
     return 0
 
 
