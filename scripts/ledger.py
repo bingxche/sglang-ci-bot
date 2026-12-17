@@ -75,10 +75,12 @@ _GENERIC_ERROR_RE = re.compile(
 # not start): many causes end that way, so it joins no other job's failure.
 # Matched outside quotes: a quoted name (a module, an attribute) is the cause, whatever it says. An
 # exception with no message says nothing either.
-_JOB_APART_RE = re.compile(r"out of memory|\bOOM\b|OutOfMemory|MemoryError|allocate memory|timed? ?out|deadline exceeded"
-                           r"|connect|RemoteDisconnected|BrokenPipe|Max retries|HTTPError|\bHIP\b|hipError|HSA_STATUS"
-                           r"|\bCUDA\b|memory access fault|[NR]CCL|Segmentation fault|core dump|\bSIG[A-Z]+\b|\bAborted\b"
-                           r"|\bKilled\b|No space left|quota|did not start|failed to start|^[\w.]+:?\s*$", re.I)
+_JOB_APART_RE = re.compile(r"out of memory|\bOOM|OutOfMemory|MemoryError|allocate memory|memory capacity|\btimed?[ -]?out\b"
+                           r"|deadline exceeded|\bconnect|RemoteDisconnected|BrokenPipe|Max retries|HTTPError|(?-i:\bHIP\b)"
+                           r"|hipError|HSA_STATUS|\bCUDA\b|memory access fault|[NR]CCL|Segmentation fault|core dump"
+                           r"|\bSIG[A-Z]+\b|\bAborted\b|\bKilled\b|unexpectedly|\bdead\b|terminated|EOFError"
+                           r"|Initialization failed|messages above|No space left|quota|did not start|failed to start"
+                           r"|AssertionError|^[\w.]+:?\s*$", re.I)
 # Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
 # job of its run did): no failure of their own then. One that is the only failed job of its run
 # failed for itself (the PR test's CODEOWNERS rule) and is an incident.
@@ -946,7 +948,9 @@ def job_exception_of(state: dict, p: dict) -> tuple | None:
     specific exception (not one ``_JOB_APART_RE`` names), or None: the problems of other jobs it is
     one problem with, as tests with one specific error are across files."""
     incs = [state["incidents"][k] for k in p["incidents"] if k in state["incidents"]]
-    if not incs or any(i.get("file") or i.get("name") for i in incs):
+    # Only a step that ended on its exception: a job that timed out, was cancelled or lost its
+    # runner ended for that, whatever exception its log showed last.
+    if not incs or any(i.get("file") or i.get("name") or not (i.get("job_level") or "").startswith("step ") for i in incs):
         return None
     sigs = {i.get("exception_sig") or "" for i in incs}
     if len(sigs) != 1 or not (sig := sigs.pop()) or _JOB_APART_RE.search(re.sub(r"'[^']*'|\"[^\"]*\"", "''", sig)):
@@ -1020,19 +1024,27 @@ def assign_groups(state: dict, floor: int = 0, report_numbers: bool = False) -> 
             held.setdefault(p["group"], set()).add(p["id"])
     nxt = max(state.get("next_rid") or 0, floor, SHADOW_ID_BASE if report_numbers else 0,
               1 + max((_rid(g) for g in held if _rid(g) < 1 << 30), default=0))
-    # Job-level failures of different jobs with one specific exception show under one display ID: the
-    # one the oldest of them that has one holds (a job read late never moves the others), unless the
-    # agent split one off.
-    same: dict[tuple, list] = {}
-    for p in sorted(problems.values(), key=lambda p: (p["first_seen"], p["id"])):
-        if not p.get("apart") and (k := job_exception_of(state, p)):
-            same.setdefault(k, []).append(p)
-    lead = {p["id"]: next((q for q in ps if q.get("group")), ps[0]) for ps in same.values() for p in ps}
-    for p in sorted(problems.values(), key=lambda p: (p["first_seen"], p["id"])):
-        if (q := lead.get(p["id"], p)) is not p and q.get("group") and p.get("group") != q["group"]:
+    # Job-level failures of different jobs with one specific exception show under one display ID: one
+    # that holds only them, of those not split off by the agent first (else the agent's), most of them
+    # first, then the oldest's, so a job read late moves none. One the agent split off, or one that
+    # shares its ID with other problems (the agent's or the report's grouping), stays where it is.
+    order = sorted(problems.values(), key=lambda p: (p["first_seen"], p["id"]))
+    key_of = {p["id"]: k for p in order if (k := job_exception_of(state, p))}
+    pure = lambda g, k: all(key_of.get(q) == k for q in held.get(g, ()))
+    target: dict[tuple, str] = {}
+    for k in set(key_of.values()):
+        ps = [p for p in order if key_of.get(p["id"]) == k and p.get("group") and pure(p["group"], k)]
+        if ps:
+            rank = {g: (any(not q.get("apart") for q in ps if q["group"] == g), sum(q["group"] == g for q in ps),
+                        -next(i for i, q in enumerate(ps) if q["group"] == g)) for g in {q["group"] for q in ps}}
+            target[k] = max(rank, key=rank.get)
+    for p in order:
+        k = key_of.get(p["id"])
+        if k and not p.get("apart") and (t := target.get(k)) and p.get("group") != t and (not p.get("group") or pure(p["group"], k)):
             held.get(p.get("group"), set()).discard(p["id"])
-            p["group"], p["group_at"] = q["group"], q.get("group_at") or state.get("updated")
-            held.setdefault(p["group"], set()).add(p["id"])
+            p["group"] = t
+            p["group_at"] = next((q.get("group_at") for q in order if q.get("group") == t and q is not p), None) or state.get("updated")
+            held.setdefault(t, set()).add(p["id"])
         if p.get("group"):
             continue
         rid = next((r for r in p.get("report_ids") or [] if r not in (p.get("was_in") or [])
@@ -1043,6 +1055,8 @@ def assign_groups(state: dict, floor: int = 0, report_numbers: bool = False) -> 
         else:
             p["group"], p["group_at"], nxt = f"R{nxt}", state.get("updated"), nxt + 1
         held.setdefault(p["group"], set()).add(p["id"])
+        if (k := key_of.get(p["id"])) and not p.get("apart"):
+            target.setdefault(k, p["group"])  # the others of its exception that have no ID yet join it
     state["next_rid"] = nxt
 
 

@@ -247,7 +247,7 @@ class TestNotes(unittest.TestCase):
         state = ledger_state(recs)
         self.assertEqual(len({p["group"] for p in state["problems"].values()}), 1)  # one exception: one problem
         text, _ = lr.problems_context(lr.views(state, {r["job_id"]: r for r in recs}, NOW), {}, {})
-        self.assertIn("none; job-level failures of: nightly-2-gpu (rocm10), nightly-mi355x-2n (dsv4pro, deepseek-ai/De...)", text)
+        self.assertIn("none; job-level failures of: `nightly-2-gpu (rocm10)`, `nightly-mi355x-2n (dsv4pro, deepseek-ai/De...)`", text)
         # Without a note, it is titled by its exception, not by one job and another's step.
         body, _, _ = lr.render(state, {r["job_id"]: r for r in recs}, {}, {}, NOW, "2026-12-16")
         self.assertIn("`NameError: name 'register_kernel' is not defined` in 2 jobs", body)

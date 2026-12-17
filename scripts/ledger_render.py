@@ -931,7 +931,7 @@ def problems_context(vs: list[dict], notes: dict, runs: dict, asked: set[str] | 
         jobs = sorted({i["key"].split("::")[1].removeprefix("job:") for i in v["incidents"] if not i.get("file") and not i.get("name")})
         files = ", ".join(sorted({Path(f).name for f in v["files"]})) or "none"
         files += f"; failed checks: {', '.join(checks)}" if checks else ""
-        files += f"; job-level failures of: {', '.join(jobs)}" if jobs else ""
+        files += f"; job-level failures of: {', '.join(f'`{j}`' for j in jobs)}" if jobs else ""
         if v["kind"] == "quiet":
             if not v["pr_test"]:
                 quiet.append(f"- {v['id']}: {note.get('title') or files}; last seen {v['last_seen'][:16]}")

@@ -969,6 +969,14 @@ class TestDisplayIds(unittest.TestCase):
                     "RuntimeError", "RuntimeError: the server did not start"):
             self.assertIsNone(ledger.job_exception_of(build_state := {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])},
                                                       {"incidents": list(build_state["incidents"])}), exc)
+        # A job that timed out ended for that, whatever exception its log showed last.
+        hung = {**crash(1, "a (rocm10)", name_error), "error": {"kind": "timed-out", "steps": [], "excerpt": "", "exception": name_error}}
+        one = {"incidents": build_incidents([hung])}
+        self.assertIsNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}))
+        for exc in ("EOFError", "ProcessExitedException: process 1 terminated with signal SIGKILL", "AssertionError: accuracy 0.42 < 0.80",
+                    "HfHubHTTPError: 504 Server Error: Gateway Time-out", "RuntimeError: Initialization failed. Please see the error messages above."):
+            one = {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])}
+            self.assertIsNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}), exc)
         # A quoted name is the cause, whatever it says; a step's name is no exception.
         for exc in ("AttributeError: module 'asyncio' has no attribute 'timeout'", "ModuleNotFoundError: No module named 'aiohttp.connector'"):
             one = {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])}
@@ -996,6 +1004,19 @@ class TestDisplayIds(unittest.TestCase):
         crashes = [p for p in later["problems"].values() if (k := ledger.job_exception_of(later, p)) and not k[2] and not p.get("apart")]
         self.assertEqual(len(crashes), 2)
         self.assertEqual({(p["group"], p["group_at"]) for p in crashes}, {(p1["group"], "report")})
+        # The ID most of them hold wins; one the agent or the report put with other problems stays there.
+        more = recs + [late] + [crash(j, f"nightly-{j}-gpu (rocm10)", name_error) for j in (6, 7)]
+        incs = build_incidents(more)
+        st = {**later, "incidents": incs, "problems": group_problems(incs, later["problems"])}
+        assign_groups(st)
+        by = {p["incidents"][0].split("::")[1]: p for p in st["problems"].values()}
+        for n in ("nightly-6-gpu (rocm10)", "nightly-7-gpu (rocm10)"):
+            by[f"job:{n}"]["group"] = "R950"
+        by["job:nightly-1-gpu (rocm10)"]["group"] = "R960"
+        by["job:nightly-4-gpu (rocm10)"]["group"] = "R960"  # with an OOM: the agent's regroup
+        assign_groups(st)
+        self.assertEqual(by["job:nightly-8-gpu-glm53 (rocm10)"]["group"], "R950")
+        self.assertEqual(by["job:nightly-1-gpu (rocm10)"]["group"], "R960")
 
 
 class TestReviewCases(unittest.TestCase):
