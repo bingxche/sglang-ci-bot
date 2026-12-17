@@ -1111,6 +1111,25 @@ class TestEvidence(unittest.TestCase):
             text, unread = lr.evidence_context(lr.views(state, {1: gone}, NOW), ids, self.RUNS, "t")
         self.assertEqual((self.calls("/logs"), unread), ([], set()))
         self.assertIn("[no log: GitHub no longer has it; it ended step-failed in `Run test`]", text)
+        never = {**jobs[0], "runner": None, "error": {"kind": "cancelled", "steps": []}}  # cancelled while queued
+        with self.api([], []):
+            text, _ = lr.evidence_context(lr.views(state, {1: never}, NOW), ids, self.RUNS, "t")
+        self.assertEqual(self.calls("/logs"), [])
+        self.assertIn("[no log: it never got a runner; it ended cancelled]", text)
+        # The newest job with a log is quoted rather than a newer one without, and a log that
+        # could not be read leaves the problem unread whatever job had none.
+        older = {**jobs[0], "job_id": 2, "completed_at": "2026-12-16T02:00:00Z"}
+        both = {1: gone, 2: older}
+        vs2 = lr.views(ledger_state([gone, older]), both, NOW)
+        with self.api([], []):
+            lr.evidence_context(vs2, {v["id"] for v in vs2}, self.RUNS, "t")
+        self.assertEqual([c.args[0].split("/jobs/")[1] for c in self.calls("/logs")], ["2/logs"])
+        with self.api([], [], log_status=503):
+            _, unread = lr.evidence_context(vs2, {v["id"] for v in vs2}, self.RUNS, "t")
+        self.assertEqual(unread, {v["id"] for v in vs2})
+        never = {**never, "failures": []}  # a job-level failure: whether a test ran is not known
+        body, _, _ = lr.render(ledger_state([never]), {1: never}, {}, {}, NOW, "2026-12-16")
+        self.assertEqual(body.count("no log: tests unknown"), 2)  # its section's row and the drill-down
     def test_a_big_log_gives_the_files_own_attempt(self):
         raw = "\n".join(["Begin (0/2):", "Traceback (most recent call last):", "RuntimeError: a broke", "End (0/2):",
                          "filename='/root/miles/tests/e2e/test_a.py', elapsed=10", "Begin (1/2):", "x" * 400,

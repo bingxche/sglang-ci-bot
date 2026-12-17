@@ -305,17 +305,22 @@ UNREAD = object()  # a run's cancels not read yet (superseded())
 SUPERSEDED = ("Canceling since a higher priority waiting request for", "The run was canceled by @github-actions[bot]")
 
 
+# job_results' error for the test a cancel cut short: not a failure of that test.
+CANCEL_CUT = "the job was cancelled"
+
+
 def cancelled_pr_test(rec: dict) -> bool:
-    """A PR test that was cancelled before it failed a test: its run's annotations say whether a
-    newer push or the PR's close cancelled it (``superseded()``)."""
-    return rec.get("conclusion") == "cancelled" and bool(job_pr(rec)) and not rec.get("failures")
+    """A cancelled PR test: its run's annotations say whether a newer push or the PR's close
+    cancelled it (``superseded()``)."""
+    return rec.get("conclusion") == "cancelled" and bool(job_pr(rec))
 
 
-def superseded(token: str, repo: str, jobs: list[dict]) -> dict[int, bool] | None:
+def superseded(token: str, repo: str, jobs: list[dict]) -> dict[int, bool | None] | None:
     """For each cancelled job of a PR run, whether a newer push to the PR or its close cancelled
-    it (``SUPERSEDED``): then it is no failure. A job that was queued or started says so in its own
-    annotations; one that waited on other jobs (no runner name at all) has none, and goes with its
-    run. None when they could not be read."""
+    it (``SUPERSEDED``): then only the tests it failed before count. A job that was queued or
+    started says so in its own annotations; one that waited on other jobs (no runner name at all)
+    has none and goes with its attempt of the run, once that attempt's jobs have all ended (None
+    till then). None when the annotations could not be read."""
     said = {}
     for job in jobs:
         if job.get("conclusion") == "cancelled" and job.get("runner_name") is not None:
@@ -323,9 +328,15 @@ def superseded(token: str, repo: str, jobs: list[dict]) -> dict[int, bool] | Non
             if notes is None:
                 return None
             said[job["id"]] = [a.get("message") or "" for a in notes if a.get("annotation_level") == "failure"]
-    run = any(m.startswith(SUPERSEDED) for ms in said.values() for m in ms)
-    return {job["id"]: any(m.startswith(SUPERSEDED) for m in said[job["id"]]) if said.get(job["id"]) else run
-            for job in jobs if job.get("conclusion") == "cancelled"}
+    out, attempts = {}, {}
+    for job in jobs:
+        attempts.setdefault(job.get("run_attempt", 1), []).append(job)
+    for same in attempts.values():
+        pushed = any(m.startswith(SUPERSEDED) for j in same for m in said.get(j["id"]) or [])
+        ended = all(j.get("status") == "completed" for j in same)
+        out.update({j["id"]: any(m.startswith(SUPERSEDED) for m in said[j["id"]]) if said.get(j["id"])
+                    else pushed if pushed or ended else None for j in same if j.get("conclusion") == "cancelled"})
+    return out
 
 
 def record_job(token: str, workflow: str, run: dict, job: dict, others_failed: bool = True,
@@ -363,10 +374,13 @@ def record_job(token: str, workflow: str, run: dict, job: dict, others_failed: b
     rec["ended"] = job_error(job, None)  # how the job ended, which a re-read of its log cannot tell
     read_log(rec, raw)
     if cancelled_pr_test(rec):  # its run's annotations unread are like its log unread: a later tick asks again
-        if pushed is None:
+        if pushed is not None:
+            rec["superseded"] = pushed
+        elif datetime.now(timezone.utc) - _time(job.get("completed_at")) < timedelta(hours=LOG_GONE_HOURS):
             log.warning("no annotations for the cancelled jobs of run %s yet", run["id"])
             return None
-        rec["superseded"] = pushed
+        else:
+            log.warning("no annotations for job %s %d h after it ended: recorded as cancelled", job["id"], LOG_GONE_HOURS)
     return rec
 
 
@@ -450,6 +464,7 @@ def reread(token: str, store, until: datetime, budget: float = REREAD_SECS) -> i
                 else:
                     new = {**rec, "ended": rec["ended"] if "ended" in rec else ended(rec, token, max(5, min(30, left)))}
                     read_log(new, resp.text)  # on a copy: a parse that fails keeps the record whole
+                    new.pop("log", None)  # read: not gone
                     if [k for k, _ in incident_keys(new)] != [k for k, _ in incident_keys(rec)] or new["failures"] != rec.get("failures"):
                         new["reread_at"] = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
                     rec.clear()
@@ -657,12 +672,15 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         return out
     if job.get("aggregator"):
         return out
-    if job.get("superseded"):  # a PR test a newer push cancelled
-        return out
+    failures = job["failures"]
+    if job.get("superseded"):  # only what it failed before the push or the close cancelled it
+        failures = [f for f in failures if not (f.get("error") or "").startswith(CANCEL_CUT)]
+        if not failures and not job.get("missing") and not job_signature((job.get("error") or {}).get("exception") or ""):
+            return out
     # A PR test's failures are that PR's: they never join main's incidents.
     pr = job_pr(job)
     scope = f" #pr{pr}" if pr else ""
-    for f in job["failures"]:
+    for f in failures:
         f = {**f, "file": repo_path(f["file"]) if f["file"] else ""}  # records read before the path was made the repo's
         key = "::".join(x for x in (job["repo"], f["file"], f["name"]) if x)
         if f.get("context"):
@@ -670,7 +688,7 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         out.append((key + scope, {"file": f["file"], "name": f["name"], "context": f.get("context", ""),
                                   "pr": pr, "error": f.get("error", ""),
                                   "last_started": f.get("last_started", "")}))
-    if not job["failures"]:
+    if not failures:
         err = job.get("error") or {}
         what = err.get("infra") or err.get("kind") or "failed"
         if err.get("kind") == "step-failed" and err.get("steps"):
@@ -738,7 +756,7 @@ def build_incidents(jobs: list[dict]) -> dict[str, dict]:
 
 def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None = None) -> dict[str, dict]:
     """Group incidents into problems: tests of one file that fail with one error (or none that
-    says anything) are one problem, and so are tests that fail with the same specific error (a
+    says anything, in jobs that error failed in) are one problem, and so are tests that fail with the same specific error (a
     missing attribute, a bad import) anywhere. Job-level incidents group by what went wrong and
     where. A problem keeps the ID it had before (the oldest one when two merge), so its ID holds
     from tick to tick, and the display ID (``group``) of the old problems most of its incidents
@@ -811,10 +829,12 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     for gi, keys in enumerate(groups.values()):  # in the order their jobs failed: the oldest part first
         for pid in set().union(*(wases[k] for k in keys)):
             # Most of its incidents, then of its jobs (a job-level failure split by its exception:
-            # the cause the ID was given for), then the oldest part.
+            # the cause the ID was given for), then of tests the part still failing (its note and
+            # fix are about what still fails), then the oldest part.
             mine = [k for k in keys if pid in wases[k]]
             jobs = sum(len(incidents[k]["jobs"]) for k in mine) if all(unsigned(k) in split for k in mine) else 0
-            claims.setdefault(pid, []).append((len(mine), jobs, -gi, gi))
+            last = "" if jobs else max(incidents[k]["last_seen"] for k in mine)
+            claims.setdefault(pid, []).append((len(mine), jobs, last, -gi, gi))
     owner = {pid: max(c)[-1] for pid, c in claims.items()}
     old_group_at = {}
     for p in previous.values():

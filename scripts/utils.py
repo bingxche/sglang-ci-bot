@@ -196,10 +196,11 @@ def get_job_annotations(token: str, job_id: int, repo: str = REPO) -> list[dict]
     """The check-run annotations of a job, or None when they could not be read."""
     url = f"https://api.github.com/repos/{repo}/check-runs/{job_id}/annotations"
     try:
-        resp = gh_get(url, headers=gh_headers(token), timeout=30)
-    except requests.RequestException:
+        resp = gh_get(url, headers=gh_headers(token), params={"per_page": 100}, timeout=30)
+        notes = resp.json() if resp.status_code == 200 else None
+    except (requests.RequestException, ValueError):
         return None
-    return resp.json() if resp.status_code == 200 else None
+    return notes if isinstance(notes, list) else None
 
 
 def _lost_at_step(job: dict) -> str:

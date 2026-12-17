@@ -66,6 +66,17 @@ class TestProblems(unittest.TestCase):
         incs = build_incidents([job(1, rocm720)])  # only where the FP8 error failed too: one cause
         self.assertEqual(len(group_problems(incs)), 1)
 
+    def test_a_split_leaves_the_id_with_the_part_still_failing(self):
+        # R10183: a specific error once, Dec 3, and a test that says nothing, failing till Dec 16.
+        once = [("test/h.py", "TestNoSync.test_a", "AssertionError: AssertionError not raised"), ("test/h.py", "TestSync.test_b", "")]
+        old = group_problems(build_incidents([job(1, once, when="2026-12-03T10:00:00Z")]))
+        (pid,) = old
+        incs = build_incidents([job(1, once, when="2026-12-03T10:00:00Z"),
+                                job(2, [("test/h.py", "TestSync.test_b", "")], when="2026-12-16T10:00:00Z", run=2)])
+        new = group_problems(incs, old)
+        self.assertEqual(len(new), 2)
+        self.assertEqual(new[pid]["incidents"], ["sgl-project/sglang::test/h.py::TestSync.test_b"])
+
     def test_a_problem_keeps_its_id(self):
         incs = build_incidents([job(1, [("test/a.py", "test_x", "")])])
         first = group_problems(incs)
@@ -244,7 +255,8 @@ class TestReread(unittest.TestCase):
 
     def test_records_of_an_older_parser_are_read_again_once(self):
         import ledger
-        old = {**job(1, [("test/registered/a/test_a.py", "test_list_lengths", "")]), "runner": "r1", "repo": "sgl-project/sglang"}
+        old = {**job(1, [("test/registered/a/test_a.py", "test_list_lengths", "")]), "runner": "r1", "repo": "sgl-project/sglang",
+               "log": "gone"}  # recorded without its log, which GitHub serves again
         gone = {**job(2, [("test/registered/b/test_b.py", "test_b", "KeyError: 'b'")]), "runner": "r1", "repo": "sgl-project/sglang"}
         current = {**job(3, []), "runner": "r1", "repo": "sgl-project/sglang", "parser": ledger.PARSER_VERSION}
         legacy = {**job(4, [("test/registered/d/test_d.py", "test_d", "KeyError: 'd'")]), "runner": "r1", "repo": "sgl-project/sglang",
@@ -259,6 +271,7 @@ class TestReread(unittest.TestCase):
             data, _ = st.get("jobs/2026-12-14.json")
         self.assertEqual(data["1"]["failures"], ledger.parse_job_log(TS_LOG).to_dict()["failures"])
         self.assertIn("reread_at", data["1"])  # its failures changed: its notes are asked again
+        self.assertNotIn("log", data["1"])  # read: no longer gone
         self.assertEqual(data["2"]["failures"], gone["failures"])  # its log is gone: what it had stays
         self.assertNotIn("pr", data["4"])  # still a job of its run's unknown PR, if it was one
         self.assertEqual(data["4"]["commit"], "c" * 40)  # a log that states no commit keeps the known one
@@ -458,8 +471,9 @@ class TestPrTestsANewerPushCancelled(unittest.TestCase):
 
     def test_a_runs_cancels_are_told_by_its_jobs_annotations(self):
         import ledger
-        jobs = [{"id": 1, "conclusion": "cancelled", "runner_name": ""}, {"id": 2, "conclusion": "cancelled", "runner_name": None},
-                {"id": 3, "conclusion": "failure", "runner_name": "r2"}]  # queued; waiting on other jobs; failed
+        jobs = [{"id": 1, "conclusion": "cancelled", "runner_name": "", "status": "completed"},
+                {"id": 2, "conclusion": "cancelled", "runner_name": None, "status": "completed"},
+                {"id": 3, "conclusion": "failure", "runner_name": "r2", "status": "completed"}]  # queued; waiting on other jobs; failed
         said = {1: [{"annotation_level": "failure", "message": self.PUSHED}]}
         for notes, want in (({1: [{"annotation_level": "failure", "message": self.PUSHED}]}, {1: True, 2: True}),
                             # The PR was closed (sgl-amd-mono's cancel-pr-runs-on-close.yml).
@@ -471,18 +485,26 @@ class TestPrTestsANewerPushCancelled(unittest.TestCase):
                 self.assertEqual(ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs), want)
             self.assertEqual(asked.call_count, 1)  # a job that waited on others has none
         # A job that timed out keeps its own reason in a run a push cancelled.
-        jobs.append({"id": 4, "conclusion": "cancelled", "runner_name": "r3"})
+        jobs.append({"id": 4, "conclusion": "cancelled", "runner_name": "r3", "status": "completed"})
         said[4] = [{"annotation_level": "failure", "message": "The job running on runner r3 has exceeded the maximum execution time of 360 minutes."}]
         with mock.patch("ledger.get_job_annotations", side_effect=lambda t, jid, repo: said.get(jid, [])):
             self.assertEqual(ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs), {1: True, 2: True, 4: False})
+        # Another attempt goes with its own jobs; one whose jobs have not all ended is not told yet.
+        again = [{"id": 5, "conclusion": "cancelled", "runner_name": None, "status": "completed", "run_attempt": 2},
+                 {"id": 6, "conclusion": None, "runner_name": "r4", "status": "in_progress", "run_attempt": 2}]
+        with mock.patch("ledger.get_job_annotations", side_effect=lambda t, jid, repo: said.get(jid, [])):
+            got = ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs + again)
+        self.assertEqual((got[2], got[5]), (True, None))
         with mock.patch("ledger.get_job_annotations", return_value=None):
             self.assertIsNone(ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs))
 
-    def record(self, pushed, *, failures=False, workflow="sgl-project/sgl-amd-mono/pr-test-amd.yml", pr=266):
+    def record(self, pushed, *, failures=False, workflow="sgl-project/sgl-amd-mono/pr-test-amd.yml", pr=266, hours=1):
         import ledger
+        from datetime import timedelta
         log = "FAILED test/a.py::test_x - ValueError: bad\nThe operation was canceled." if failures else "The operation was canceled."
+        ended = datetime.now(timezone.utc) - timedelta(hours=hours)
         rec = {"id": 7, "name": "test (glm53_flash)", "status": "completed", "conclusion": "cancelled", "runner_name": "r1",
-               "completed_at": "2026-12-17T07:19:00Z", "steps": [{"name": "Run on the CI node", "conclusion": "cancelled"}]}
+               "completed_at": f"{ended:%Y-%m-%dT%H:%M:%SZ}", "steps": [{"name": "Run on the CI node", "conclusion": "cancelled"}]}
         run = {"id": 1, "event": "pull_request" if pr else "schedule", "pull_requests": [{"number": pr}] if pr else [], "head_sha": "abc"}
         with mock.patch("ledger.download_job_logs", return_value=log):
             return ledger.record_job("t", workflow, run, rec, True, pushed)
@@ -497,12 +519,23 @@ class TestPrTestsANewerPushCancelled(unittest.TestCase):
         got = self.record(False)
         self.assertEqual((got["superseded"], len(ledger.incident_keys(got))), (False, 1))
         got = self.record(True, failures=True)  # its failed test is a failure whatever cancelled it
-        self.assertEqual(("superseded" in got, len(ledger.incident_keys(got))), (False, 1))
+        self.assertEqual((got["superseded"], len(ledger.incident_keys(got))), (True, 1))
+        cut = {**got, "failures": [{"file": "test/a.py", "name": "test_y", "error": "the job was cancelled while this test ran"}]}
+        self.assertEqual(ledger.incident_keys(cut), [])  # the test the push cut short did not fail
         got = self.record(True, workflow="sgl-project/sgl-amd-mono/nightly-amd.yml", pr=0)  # main: not a PR's push
         self.assertEqual(("superseded" in got, len(ledger.incident_keys(got))), (False, 1))
 
     def test_annotations_that_cannot_be_read_leave_the_job_for_the_next_tick(self):
+        import ledger
         self.assertIsNone(self.record(None))
+        got = self.record(None, hours=ledger.LOG_GONE_HOURS + 1)  # as with a log: recorded at last, as cancelled
+        self.assertEqual(("superseded" in got, len(ledger.incident_keys(got))), (False, 1))
+
+    def test_a_job_level_failure_before_the_push_stays(self):
+        import ledger
+        got = self.record(True)
+        failed = {**got, "error": {**got["error"], "exception": "TypeError: unsupported operand type(s) for +: 'int' and 'str'"}}
+        self.assertEqual(len(ledger.incident_keys(failed)), 1)  # a check that failed before the push cancelled the job
 
     def test_a_runs_cancels_are_read_once_and_only_for_a_pr_run(self):
         mono, nightly = "sgl-project/sgl-amd-mono/pr-test-amd.yml", "sgl-project/sgl-amd-mono/nightly-amd.yml"
