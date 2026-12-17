@@ -36,6 +36,7 @@ from utils import (
     GH_RETRY_STATUSES,
     GH_TIMEOUT,
     download_job_logs,
+    get_job_annotations,
     gh_get,
     gh_headers,
     is_gate_job,
@@ -297,11 +298,41 @@ def job_error(job: dict, result: dict | None) -> dict:
 LOG_UNAVAILABLE = "[Failed to fetch logs"  # what utils.download_job_logs returns on an HTTP error
 # A log GitHub still answers with 404 or 410 this long after its job ended is gone, not late.
 LOG_GONE_HOURS = 6
+UNREAD = object()  # a run's cancels not read yet (superseded())
+# The annotations on a PR test's job when a newer push to the PR cancelled its run (GitHub, for a
+# newer run of its concurrency group) or the PR's close did (sgl-amd-mono's
+# cancel-pr-runs-on-close.yml). Its log cannot tell either from a time-out.
+SUPERSEDED = ("Canceling since a higher priority waiting request for", "The run was canceled by @github-actions[bot]")
 
 
-def record_job(token: str, workflow: str, run: dict, job: dict, others_failed: bool = True) -> dict | None:
+def cancelled_pr_test(rec: dict) -> bool:
+    """A PR test that was cancelled before it failed a test: its run's annotations say whether a
+    newer push or the PR's close cancelled it (``superseded()``)."""
+    return rec.get("conclusion") == "cancelled" and bool(job_pr(rec)) and not rec.get("failures")
+
+
+def superseded(token: str, repo: str, jobs: list[dict]) -> dict[int, bool] | None:
+    """For each cancelled job of a PR run, whether a newer push to the PR or its close cancelled
+    it (``SUPERSEDED``): then it is no failure. A job that was queued or started says so in its own
+    annotations; one that waited on other jobs (no runner name at all) has none, and goes with its
+    run. None when they could not be read."""
+    said = {}
+    for job in jobs:
+        if job.get("conclusion") == "cancelled" and job.get("runner_name") is not None:
+            notes = get_job_annotations(token, job["id"], repo)
+            if notes is None:
+                return None
+            said[job["id"]] = [a.get("message") or "" for a in notes if a.get("annotation_level") == "failure"]
+    run = any(m.startswith(SUPERSEDED) for ms in said.values() for m in ms)
+    return {job["id"]: any(m.startswith(SUPERSEDED) for m in said[job["id"]]) if said.get(job["id"]) else run
+            for job in jobs if job.get("conclusion") == "cancelled"}
+
+
+def record_job(token: str, workflow: str, run: dict, job: dict, others_failed: bool = True,
+               pushed: bool | None = False) -> dict | None:
     """A failed job as the ledger keeps it, or None when its log could not be read now: the job
-    is left unrecorded, so a later tick reads it again."""
+    is left unrecorded, so a later tick reads it again. *pushed*: whether a newer push to its PR
+    or its close cancelled it (``superseded()``; None when that could not be read)."""
     repo = workflow_repo(workflow)[0]
     rec = {
         "job_id": job["id"], "run_id": run["id"], "attempt": job.get("run_attempt", 1),
@@ -331,6 +362,11 @@ def record_job(token: str, workflow: str, run: dict, job: dict, others_failed: b
             raw, rec["log"] = "", "gone"
     rec["ended"] = job_error(job, None)  # how the job ended, which a re-read of its log cannot tell
     read_log(rec, raw)
+    if cancelled_pr_test(rec):  # its run's annotations unread are like its log unread: a later tick asks again
+        if pushed is None:
+            log.warning("no annotations for the cancelled jobs of run %s yet", run["id"])
+            return None
+        rec["superseded"] = pushed
     return rec
 
 
@@ -516,7 +552,7 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
             if rday not in run_days:
                 data, version = store.get(f"runs/{rday}.json")
                 run_days[rday] = [data or {}, version]
-            summary = run_summary(workflow, run, jobs)
+            summary, pushed = run_summary(workflow, run, jobs), UNREAD
             if run_days[rday][0].get(str(run["id"])) != summary:
                 run_days[rday][0][str(run["id"])] = summary
                 runs_touched.add(rday)
@@ -535,7 +571,10 @@ def collect(token: str, store, since: datetime, until: datetime, workflows=MONIT
                 others = any(o is not job and o.get("conclusion") in FAILED and not is_gate_job(o)
                              and o.get("name") not in NOT_FAILURES.get(workflow, ()) for o in jobs)
                 try:
-                    rec = record_job(token, workflow, run, job, others)
+                    if job.get("conclusion") == "cancelled" and pushed is UNREAD:  # read once a run
+                        pushed = superseded(token, repo, jobs) if run_pr(run, workflow) else {}
+                    verdict = None if pushed is None else False if pushed is UNREAD else pushed.get(job["id"], False)
+                    rec = record_job(token, workflow, run, job, others, verdict)
                 except Exception as e:  # one unreadable job must not lose the others
                     log.exception("cannot record job %s: %s", job["id"], e)
                     continue
@@ -617,6 +656,8 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
     if job.get("name") in NOT_FAILURES.get(job.get("workflow"), ()):
         return out
     if job.get("aggregator"):
+        return out
+    if job.get("superseded"):  # a PR test a newer push cancelled
         return out
     # A PR test's failures are that PR's: they never join main's incidents.
     pr = job_pr(job)
