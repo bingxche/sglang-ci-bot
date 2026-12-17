@@ -460,6 +460,11 @@ class TestFixChecks(unittest.TestCase):
                         7: {"state": "closed", "merged_at": "2026-12-16T01:00:00Z"}, 9: {"state": "open"}})
         fix, state = lr._fix(v, note, prs)
         self.assertEqual((fix["number"], fix["by"], state), (9, "code", "open"))
+        # A found one the agent's fix note names was judged by it: R272's "radixark/miles#5315, which
+        # code matched on its test file, changes a Miles parity test, not this encoder".
+        judged = {"fix_note": "No fix found: [#9](https://github.com/sgl-project/sglang/pull/9), which code matched, "
+                              "changes another test. #90 does not either."}
+        self.assertEqual(lr._fix(v, judged, prs), (None, ""))
 
     def test_what_ties_a_fix_to_its_problem(self):
         state = ledger_state(JOBS)

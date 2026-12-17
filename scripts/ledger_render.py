@@ -485,9 +485,10 @@ def _fix(view: dict, note: dict, pr_state) -> tuple[dict | None, str]:
     """(fix, state) of a problem: the PR the agent named as its fix ("by": "agent", with what ties
     it to the problem, ``link_fixes()``), else the one the ledger found by its test files
     (``ledger.find_fixes()``), a possible fix no agent named ("by": "code"); one that is no fix
-    (``_checked()``) is skipped, and the next tried. state is "open", "merged" or "" (unknown)."""
+    (``_checked()``), or a found one the agent's fix note names (it judged that one), is skipped,
+    and the next tried. state is "open", "merged" or "" (unknown)."""
     for fix, by in ((note.get("fix"), "agent"), *((f, "code") for f in view.get("leads") or [view["fix"]])):
-        if fix:
+        if fix and not (by == "code" and re.search(rf"(?:#|/pull/){fix['number']}(?!\d)", note.get("fix_note") or "")):
             state, why = _checked(view, fix, pr_state)
             if not why:
                 return {"repo": fix.get("repo") or REPO, "number": fix["number"], "by": by, "linked": fix.get("linked")}, state
