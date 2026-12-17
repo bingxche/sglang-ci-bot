@@ -56,6 +56,16 @@ class TestProblems(unittest.TestCase):
         sizes = sorted(len(p["incidents"]) for p in group_problems(incs).values())
         self.assertEqual(sizes, [1, 1, 2])
 
+    def test_a_failure_that_says_nothing_joins_its_files_error_only_where_that_error_failed_too(self):
+        # R694 and R696: a bit-exact mismatch on every ROCm, and an FP8 error on one of them.
+        fp8 = "NotImplementedError: \"index_cpu\" not implemented for 'Float8_e4m3fn'"
+        rocm720 = [("test/k.py", "test_bitwise[a]", "AssertionError: assert False"), ("test/k.py", "test_rows", fp8)]
+        rocm10 = [("test/k.py", "test_bitwise[a]", "AssertionError: assert False")]
+        incs = build_incidents([job(1, rocm720), job(2, rocm10, name="base-b-test-1-gpu-small-amd (rocm10, linux-mi35x-1gpu, 3)")])
+        self.assertEqual(sorted(len(p["incidents"]) for p in group_problems(incs).values()), [1, 1])
+        incs = build_incidents([job(1, rocm720)])  # only where the FP8 error failed too: one cause
+        self.assertEqual(len(group_problems(incs)), 1)
+
     def test_a_problem_keeps_its_id(self):
         incs = build_incidents([job(1, [("test/a.py", "test_x", "")])])
         first = group_problems(incs)

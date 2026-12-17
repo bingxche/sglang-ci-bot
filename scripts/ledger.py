@@ -759,19 +759,22 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     sigs = {k: next((s for e in inc["errors"] if (s := signature(e))), "") for k, inc in incidents.items()}
     # Tests of one file that fail with different specific errors are different problems (one
     # parametrized contract test per plugin file). Those whose error says nothing join the
-    # file's one specific error, or stay one problem of their own when it has several.
-    file_sigs: dict[tuple, set] = {}
+    # file's one specific error when they failed only in jobs that failed with it too; else they
+    # are one problem of their own (a bit-exact mismatch on every ROCm beside an FP8 error on one).
+    file_sigs: dict[tuple, dict] = {}
     for k, inc in incidents.items():
         if inc.get("file") and sigs[k]:
-            file_sigs.setdefault((inc["repo"], inc["file"], inc.get("context", ""), inc.get("pr") or 0), set()).add(sigs[k])
+            file_sigs.setdefault((inc["repo"], inc["file"], inc.get("context", ""), inc.get("pr") or 0), {}) \
+                .setdefault(sigs[k], set()).update(inc["jobs"])
     by: dict[tuple, str] = {}
     for key, inc in incidents.items():
         anchors = []
         scope = (inc.get("context", ""), inc.get("pr") or 0)
         sig = sigs[key]
         if inc.get("file"):
-            own = file_sigs.get((inc["repo"], inc["file"], *scope), set())
-            anchors.append(("file", inc["repo"], inc["file"], sig or (next(iter(own)) if len(own) == 1 else ""), *scope))
+            own = file_sigs.get((inc["repo"], inc["file"], *scope), {})
+            one = next(iter(own)) if len(own) == 1 and set(inc["jobs"]) <= next(iter(own.values())) else ""
+            anchors.append(("file", inc["repo"], inc["file"], sig or one, *scope))
         if sig and inc.get("file"):
             anchors.append(("error", inc["repo"], sig, *scope))
         for a in anchors:
