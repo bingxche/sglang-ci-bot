@@ -3,6 +3,7 @@ notes checked against the ledger, and the markers the rest of the bot reads back
 
 import json
 import re
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -882,55 +883,89 @@ class TestNotesBatches(unittest.TestCase):
 
     def setUp(self):
         TestNotesBudget.setUp(self)
-        p = mock.patch.object(lr, "NOTES_PARALLEL", 3)
-        p.start()
-        self.addCleanup(p.stop)
+        for p in (mock.patch.object(lr, "NOTES_PARALLEL", 3), mock.patch.object(lr, "NOTES_PROBLEMS_PER_RUN", 2),
+                  mock.patch("utils.create_agent_worktree", side_effect=lambda tag, source=None: Path(f"wt-{tag}"))):
+            p.start()
+            self.addCleanup(p.stop)
 
-    def batches_at(self, when, answer):
-        """One tick; the IDs each agent was asked about. *answer*(asked IDs) is its raw notes, or an exception."""
-        calls = []
+        def evidence(vs, asked, runs, token, paths=None, parts=None):  # one part per problem asked
+            parts.update({i: [f"## {i} (new)", "quote"] for i in sorted(asked)})
+            return "", set()
+        lr.evidence_context.side_effect = evidence
 
-        def agent(context, *a, **kw):
+    def tick(self, when, answer):
+        """One tick: {batch index: (the IDs its agent was asked about, its evidence)}, and the summary.
+        *answer*(batch index, asked IDs) is its raw notes, or an exception it raises."""
+        calls = {}
+
+        def agent(context, *a, work_dir=None, **kw):
+            k = 0 if work_dir is None or work_dir == Path("wt") else int(str(work_dir).rsplit("-", 1)[1])
             asked = set(re.findall(r"^## (R\d+) .*notes asked this run", context["problems.md"], re.M))
-            calls.append(asked)
-            out = answer(asked)
+            calls[k] = (asked, set(re.findall(r"^## (R\d+) ", context["evidence.md"], re.M)))
+            out = answer(k, asked)
             if isinstance(out, Exception):
                 raise out
             return out
         with mock.patch.object(lr, "run_notes_agent", side_effect=agent):
             lr.notes_step("t", "b/r", self.st, when, self.out)
-            lr.publish_step("t", "b/r", self.st, when, self.out, "local", "")
-        return calls
+            body, _, _ = lr.publish_step("t", "b/r", self.st, when, self.out, "local", "")
+        return calls, body
+
+    def every(self, n):
+        self.add(*[job(i, [(f"test/registered/m/test_{i}.py", "test_x", f"KeyError: '{i}'")], run=i) for i in range(1, n + 1)])
+        return {self.rid(f"test_{i}.py") for i in range(1, n + 1)}
 
     def test_more_waiting_problems_are_split_among_agents_at_once(self):
-        self.add(*[job(i, [(f"test/registered/m/test_{i}.py", "test_x", f"KeyError: '{i}'")], run=i) for i in range(1, 8)])
-        with mock.patch.object(lr, "NOTES_PROBLEMS_PER_RUN", 2):
-            # Each agent writes a note for every problem it sees: only its own batch's are kept.
-            calls = self.batches_at(NOW, lambda asked: {"day": {"ask": [",".join(sorted(asked))]},
-                                                       "problems": {rid: {"title": f"from {sorted(asked)[0]}"}
-                                                                    for rid in {self.rid(f"test_{i}.py") for i in range(1, 8)}}})
-        self.assertEqual([len(c) for c in calls], [2, 2, 2])  # 3 agents of 2; the 7th waits
-        self.assertFalse(set.intersection(*calls))
+        ids = self.every(7)
+        # Each agent writes a note for every problem it sees: only its own batch's are kept.
+        calls, _ = self.tick(NOW, lambda k, asked: {"day": {"ask": [f"batch {k}"]}, "problems": {i: {"title": f"from {k}"} for i in ids}})
+        self.assertEqual(sorted(len(a) for a, _ in calls.values()), [2, 2, 2])  # 3 agents of 2; the 7th waits
+        self.assertFalse(set.intersection(*(a for a, _ in calls.values())))
+        self.assertTrue(all(a == e for a, e in calls.values()))  # each agent the evidence of its own problems
+        self.assertEqual(lr.evidence_context.call_count, 1)  # each log read once, for all of them
         notes = self.st.get("notes.json")[0]
-        for c in calls:
-            for rid in c:
-                self.assertEqual(notes["problems"][rid]["title"], f"from {sorted(c)[0]}")
-        self.assertEqual(notes["day"]["ask"], [",".join(sorted(calls[0]))])  # the first batch writes the day's notes
+        for k, (asked, _) in calls.items():
+            for i in asked:
+                self.assertEqual(notes["problems"][i]["title"], f"from {k}")
+        self.assertEqual(notes["day"]["ask"], ["batch 0"])  # the first batch writes the day's notes
 
     def test_a_batch_whose_agent_failed_is_asked_again_and_the_others_kept(self):
-        self.add(*[job(i, [(f"test/registered/m/test_{i}.py", "test_x", f"KeyError: '{i}'")], run=i) for i in range(1, 5)])
-        with mock.patch.object(lr, "NOTES_PROBLEMS_PER_RUN", 2):
-            calls = self.batches_at(NOW, lambda asked: RuntimeError("timed out") if self.rid("test_1.py") in asked
-                                    else {"day": {}, "problems": {rid: {"title": "t"} for rid in asked}})
-            record = json.loads(self.out.read_text())
-            failed = next(c for c in calls if self.rid("test_1.py") in c)
-            self.assertEqual(set(record["failed"]), failed)
-            self.assertIn("RuntimeError: timed out", record["error"])
-            notes = self.st.get("notes.json")[0]
-            self.assertEqual(set(notes["problems"]), set().union(*calls) - failed)  # the other batch's notes kept
-            self.assertEqual(set(notes["failures"]["ids"]), failed)  # it goes last next time
-            again = self.batches_at(LATER, lambda asked: {"day": {}, "problems": {rid: {"title": "t"} for rid in asked}})
-        self.assertEqual(set().union(*again), failed)  # asked again, alone
+        self.every(4)
+        calls, body = self.tick(NOW, lambda k, asked: RuntimeError("timed out") if k == 1 else {"day": {}, "problems": {i: {"title": "t"} for i in asked}})
+        record = json.loads(self.out.read_text())
+        failed = calls[1][0]
+        self.assertEqual(set(record["failed"]), failed)
+        self.assertIn("RuntimeError: timed out", record["error"])
+        notes = self.st.get("notes.json")[0]
+        self.assertEqual(set(notes["problems"]), calls[0][0])  # the other batch's notes kept
+        self.assertEqual((notes["failures"]["ids"], notes["failures"]["count"]), (sorted(failed), 1))  # counted; it goes last next time
+        self.assertIn("keep the notes of their last good run", body)
+        again, _ = self.tick(LATER, lambda k, asked: {"day": {}, "problems": {i: {"title": "t"} for i in asked}})
+        self.assertEqual(set().union(*(a for a, _ in again.values())), failed)  # asked again, alone
+
+    def test_notes_of_the_wrong_shape_fail_and_the_day_comes_from_the_first_that_wrote_one(self):
+        self.every(6)
+        answers = {0: {"problems": [{"id": "R1"}]},  # not an object by ID
+                   1: {"problems": {}}, 2: {"day": {"ask": ["from 2"]}, "problems": {}}}
+        calls, _ = self.tick(NOW, lambda k, asked: answers[k])
+        record = json.loads(self.out.read_text())
+        self.assertEqual(set(record["failed"]), calls[0][0])
+        self.assertIn("neither a problems object nor a day object", record["error"])
+        self.assertEqual(self.st.get("notes.json")[0]["day"]["ask"], ["from 2"])
+
+    def test_each_agent_regroups_its_own_batch_and_a_worktree_left_behind_keeps_the_notes(self):
+        ids = self.every(6)
+
+        def answer(k, asked):  # its own two into one, and one of them into another batch's
+            mine, other = sorted(asked), sorted(ids - asked)
+            return {"problems": {i: {"title": "t"} for i in asked}, "split": [{"from": other[0], "files": ["test_x.py"], "why": "w"}],
+                    "regroup": [{"into": mine[0], "from": mine[1:], "why": "w"}, {"into": other[0], "from": [mine[0]], "why": "w"}]}
+        with mock.patch("utils.remove_agent_worktree", side_effect=subprocess.TimeoutExpired("git", 30)):
+            calls, _ = self.tick(NOW, answer)
+        record = json.loads(self.out.read_text())
+        self.assertNotIn("error", record)  # the cleanup failed, the notes stand
+        self.assertEqual(sorted(g["into"] for g in record["raw"]["regroup"]), sorted(min(a) for a, _ in calls.values()))
+        self.assertEqual(record["raw"]["split"], [])  # another batch's problem
 
 
 class TestEvidence(unittest.TestCase):
