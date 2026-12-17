@@ -107,78 +107,61 @@
   {
    "at": "2026-12-17T16:08:49Z",
    "done": "R600 \u2192 R10603 (Same test (`TestMonokernelFault::test_a_stalled_rank_stops_the_server_without_tokens` in `test_qwen35_a17b_fp8_server.py`), same assertion and same log sequence (fault at 0x0 on all four ranks, file-based GPU core dump, no abort) on the branches of [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) and \u2026)"
+  },
+  {
+   "at": "2026-12-17T17:52:40Z",
+   "done": "R11065, R11066, R11067, R11068, R11069, R11070, R11071, R11072, R11073, R11074, R11075, R11076, R11077, R11078, R11079, R11080, R11081, R11082, R11083, R11084, R11085, R11086, R11087 \u2192 R728 (All 24 Nightly Test (AMD) jobs of Dec 17 16:06 and the PR Test (AMD) MI35X 8-GPU extra job ran main at [`0353a669f6`](https://github.com/sgl-project/sglang/commit/0353a669f65f62d5d4373d0130c4037f936da4f8) and stopped before any test with `NameError: name 'register_kernel' is not defined` at `kernels/ops/layernorm/__init__.py:65`, the same traceback as this problem's jobs (e.g. \u2026)"
+  },
+  {
+   "at": "2026-12-17T17:52:40Z",
+   "done": "R11064 \u2192 R10165 (`test (qwen38_flash_next)` of the sgl-amd-mono PR Test of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) ran on image `v1.0.0-rocm10-mi35x-20261216` and its TP1 server died with `TypeError: Downcast from tirx.Sub to ir.IntImm failed.` ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50020255333/job/154294950922#step:4:126)), the TileLang QSA \u2026)"
   }
  ],
  "day": {
   "ask": [
-   "**Merge one fix for the `register_kernel` import break on main**: [#59110](https://github.com/sgl-project/sglang/pull/59110) or [#59131](https://github.com/sgl-project/sglang/pull/59131), which both register the SM103 Sinkhorn op with `register_op` ([#59124](https://github.com/sgl-project/sglang/pull/59124) restores the imports instead), and close the other two. PR Test, Nightly Benchmark and now Nightly Test (AMD) all stop at import. After the merge, run Nightly Test (AMD), PR Test (AMD) and Nightly Benchmark (AMD) by hand, before tomorrow's 09:00 UTC ROCm 10 image build.",
-   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to the `sglang-miles` branch**, or set `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles test environment, before tonight's 22:00 UTC Miles nightly. No port PR is open at 16:34 UTC, so the seven Qwen3.5 Miles files will likely fail their first weight sync again. After a port, run the Miles release workflow by hand.",
+   "**Merge one fix for the `register_kernel` import break on main**: [#59110](https://github.com/sgl-project/sglang/pull/59110) or [#59131](https://github.com/sgl-project/sglang/pull/59131), which both register the SM103 Sinkhorn op with `register_op` ([#59124](https://github.com/sgl-project/sglang/pull/59124) restores the imports instead), and close the other two, before tomorrow's 09:00 UTC ROCm 10 image build. Then start Nightly Test (AMD), PR Test (AMD) and Nightly Benchmark (AMD) by hand on the fixed commit: a re-run of today's runs keeps the broken commit. The 22 queued jobs of [Nightly Test (AMD), Dec 17 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/50096343559) can only fail at import and can be cancelled to free MI35X 8-GPU runners.",
+   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to the `sglang-miles` branch**, or set `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles test environment, before tonight's 22:00 UTC Miles nightly. No PR into `sglang-miles` has been opened since Dec 16 (checked 17:45 UTC), so the seven Qwen3.5 Miles files will likely fail their first weight sync again. After a port, run the Miles release workflow by hand.",
    "**Rename `_track_mamba_state_decode` to `track_mamba_state_decode` in sgl-amd-mono's `glm53_flash/spec.py`** (line 653 and six `SGLANG_READS` entries). No PR makes this change yet, so the GLM-5.3-Flash server crashes at startup in every sgl-amd-mono PR Test and the nightly contract test fails.",
-   "**Review and merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252)**. It turns off the GPU crash dumps in the two Qwen3.5-397B FP8 fault tests, which fail on every sgl-amd-mono PR branch that reaches them, including today's of [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) and [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292). [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) edits the same two test files, so whichever merges second needs a rebase.",
+   "**Review and merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252)**. It turns off the GPU crash dumps in the two Qwen3.5-397B FP8 fault tests, which fail on every sgl-amd-mono PR branch that reaches them. [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) edits the same two test files, so whichever merges second needs a rebase.",
    "**Re-run [`publish (gfx950-rocm720, all)`](https://github.com/sgl-project/sglang/actions/runs/50027935127/job/154217904721)** to publish `v1.0.0-rocm720-mi35x-20261217`, and get [#55471](https://github.com/sgl-project/sglang/pull/55471) reviewed. That PR retries the Triton wheel install and logs the index error.",
    "**Check `test (qwen38_flash_next)` of the [sgl-amd-mono PR Test, Dec 17 14:16, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50073485527) for [sgl-project/sgl-amd-mono#299](https://github.com/sgl-project/sgl-amd-mono/pull/299)** when it runs: it is the first Qwen3.8-Flash-Next server start on the image with the TileLang workaround.",
    "**Review [#59039](https://github.com/sgl-project/sglang/pull/59039)** once main imports again. It bumps the sgl-amd-mono pin to [`a9266f716f`](https://github.com/sgl-project/sgl-amd-mono/commit/a9266f716f1b21ab80010d2daf7e3266fac7d3c4); the images and Nightly Benchmark (AMD) still lack the DeepSeek-V4.1 `fused_accept_tail` fix.",
    "**Review the Miles fixes** [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (MI30X image build, failing 14 days in a row), [radixark/miles#5220](https://github.com/radixark/miles/pull/5220) (fully-async colocate grace steps) and [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) (Qwen3.6 session length cut).",
    "**Raise the 1-hour Slurm limit of the Kimi-K2.6 FP8 1P1D disagg leg, or drop its conc 256 point.** It timed out again today with 5 of 7 points done, and no PR does this yet."
   ],
-  "better": "Both DeepSeek-V4-Pro FP8 2P1D EP16 disagg legs pass GSM8K again (0.947 and 0.956) with the prefill-chunk workaround, after failing since Dec 5. `v1.0.0-rocm10-mi35x-20261217`, which has the Qwen3.8-Flash-Next TileLang workaround, is on Docker Hub. The DeepSeek-V4.1 server starts on sgl-amd-mono branches merged with main. [PR Test (AMD), Dec 17 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/49948087496) passed 41 of 42 jobs, before the import break.",
+  "better": "[Nightly Test (AMD MI355X Disagg), Dec 17 04:08](https://github.com/sgl-project/sglang/actions/runs/49973252784) finished with 1 failed leg instead of 5: both DeepSeek-V4-Pro FP8 2P1D EP16 legs pass GSM8K again (0.947 and 0.956) with the prefill-chunk workaround, after failing since Dec 5. `v1.0.0-rocm10-mi35x-20261217`, which has the Qwen3.8-Flash-Next TileLang workaround, is on Docker Hub. The DeepSeek-V4.1 server starts on sgl-amd-mono branches merged with main. [PR Test (AMD), Dec 17 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/49948087496) passed 41 of 42 jobs, \u2026",
   "more": [
-   "`[FACT]` Today's ROCm 10 images were built from [`f2b45e51cf`](https://github.com/sgl-project/sglang/commit/f2b45e51cf413321d498f14301a479941dbb7fa6) (09:02 UTC), before the import break, so sgl-amd-mono runs, which start the image's SGLang, are not affected by it; only jobs that check out main are.",
+   "`[FACT]` Today's ROCm 10 images were built from [`f2b45e51cf`](https://github.com/sgl-project/sglang/commit/f2b45e51cf413321d498f14301a479941dbb7fa6) (09:02 UTC), before the import break, so sgl-amd-mono runs, which start the image's SGLang, are not affected by it; only jobs that check out main are. Tomorrow's 09:00 UTC build would carry the break if no fix has merged.",
    "`[FACT]` Cluster jobs on `crsuse2-m2m-v3-123` ended with exit 0 mid-test twice today: the GLM-5.3 nightly at 06:14 UTC and the DeepSeek-V4.1 job of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) at 13:52 UTC. A job on `crsuse2-m2m-v3-060` ended `NODE_FAIL` at 13:54 UTC. Worth asking the cluster owners about jobs 432653, 434641 and 434510.",
    "No MI30X Miles test has run since Dec 15 because the newest MI30X Miles image (`-20261208`) is outside the nightly's 7-day lookback. Two intermittent Miles failures came back today: the Qwen3.6 session length cut and the NVMe optimizer page-cache check."
   ],
-  "new": "Nothing new since the 16:08 UTC update: the 24 Nightly Test (AMD) failures are the `register_kernel` import break. Earlier today: `sglang.kernels` has failed to import on main since 12:01 UTC. The GLM-5.3 job of the sgl-amd-mono PR Test of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) lost its cluster node. The Miles fully-async colocate test failed its sample-ownership check, the diffusion residency unit test came out 2 KiB short once on main, and the sgl-amd-mono GLM-5.3 nightly job was stopped from outside.",
+  "new": "Nothing new since the 16:49 UTC update: the one new failure is the `register_kernel` import break in one more PR Test (AMD) job. Earlier today: `sglang.kernels` has failed to import on main since 12:01 UTC. The GLM-5.3 job of the sgl-amd-mono PR Test of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) lost its cluster node. The Miles fully-async colocate test failed its sample-ownership check, the diffusion residency unit test came out 2 KiB short once on main, and the sgl-amd-mono GLM-5.3 nightly job was stopped from outside.",
   "since_last": [
-   "`[FACT]` [Nightly Test (AMD), Dec 17 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/50096343559) failed at import, as expected: all 24 jobs that got a runner stopped at `register_kernel` in `kernels/ops/layernorm/__init__.py` by 16:12 UTC, and its 22 queued MI35X 8-GPU jobs are pinned to the same commit [`0353a669f6`](https://github.com/sgl-project/sglang/commit/0353a669f65f62d5d4373d0130c4037f936da4f8).",
-   "`[FACT]` Main moved at 16:29 UTC to [`80dfd04e14`](https://github.com/sgl-project/sglang/commit/80dfd04e14665431cf41f11d778c295d18681d44) ([#58908](https://github.com/sgl-project/sglang/pull/58908)), which does not touch the file, so main still fails to import. None of [#59110](https://github.com/sgl-project/sglang/pull/59110), [#59131](https://github.com/sgl-project/sglang/pull/59131) and [#59124](https://github.com/sgl-project/sglang/pull/59124) has merged.",
-   "The Qwen3.8-Flash-Next job of the sgl-amd-mono PR Test of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) failed server startup on the TileLang error at 15:55 UTC, on the Dec 16 image its run picked at 09:25 UTC. `[FACT]` The [sgl-amd-mono PR Test, Dec 17 14:16, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50073485527) for [sgl-project/sgl-amd-mono#299](https://github.com/sgl-project/sgl-amd-mono/pull/299) picked `v1.0.0-rocm10-mi35x-20261217`, which has the workaround; its Qwen3.8 job had not started at 16:34 UTC.",
-   "`[FACT]` `v1.0.0-rocm720-mi35x-20261217` is still 404 on Docker Hub at 16:34 UTC."
+   "`[FACT]` The last [PR Test (AMD), Dec 17 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50060362115) job to get a runner, [`extra-b-test-large-8-gpu-amd-mi35x`](https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329445048#step:5:31), waited 4.5 hours for an MI35X 8-GPU runner and stopped at the `register_kernel` import at 17:38 UTC. [`base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329384230) is still queued on the same commit. The 24 Nightly Test (AMD) import failures are \u2026",
+   "`[FACT]` Main moved at 17:43 UTC to [`4b09ed91ae`](https://github.com/sgl-project/sglang/commit/4b09ed91aef26ea5dc3fea9e612c94c2a55e3f52) ([#58493](https://github.com/sgl-project/sglang/pull/58493)), which changes only `scripts/ci/cuda/ci_install_dependency.sh`, so main still fails to import. [#59110](https://github.com/sgl-project/sglang/pull/59110), [#59131](https://github.com/sgl-project/sglang/pull/59131) and [#59124](https://github.com/sgl-project/sglang/pull/59124) are open with only a bot review each.",
+   "`[FACT]` [Nightly Test (AMD MI355X Disagg), Dec 17 04:08](https://github.com/sgl-project/sglang/actions/runs/49973252784) finished at 17:01 UTC with one failed leg, the Kimi-K2.6 FP8 1P1D configuration on its 1-hour Slurm limit, down from 5 failed legs on Dec 16.",
+   "`test (qwen38_flash_next)` of the [sgl-amd-mono PR Test, Dec 17 14:16, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50073485527) for [sgl-project/sgl-amd-mono#299](https://github.com/sgl-project/sgl-amd-mono/pull/299) has been queued since `test (common)` passed at 16:48 UTC, so the TileLang workaround in image 20261217 is still untested. `[FACT]` `v1.0.0-rocm720-mi35x-20261217` is still 404 on Docker Hub at 17:45 UTC."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Both DeepSeek-V4-Pro FP8 4-node legs pass GSM8K with the 32,768 prefill chunk; the Kimi-K2.6 FP8 1P1D leg timed out again",
+   "nightly-amd-mi355x-disagg.yml": "Dec 17 04:08 finished at 17:01 UTC with one failed leg (Kimi-K2.6 FP8 1P1D, 1-hour Slurm limit); both DeepSeek-V4-Pro FP8 2P1D EP16 legs pass GSM8K",
    "nightly-benchmark-amd.yml": "Dec 17 14:05: all 6 fixed-length benchmarks failed at import on `register_kernel`",
-   "nightly-test-amd.yml": "Dec 17 16:06: all 24 jobs that ran failed at import on `register_kernel` (layernorm); its 22 MI35X 8-GPU jobs are queued on the same broken commit",
-   "pr-test-amd.yml": "Dec 17 13:09: all 38 test jobs that ran failed at import on `register_kernel` (layernorm). Dec 17 01:09, before the break, passed 41 of 42",
-   "release-docker-amd-rocm10.yml": "All 4 legs passed, built from `f2b45e51cf` (before the import break); `v1.0.0-rocm10-mi35x-20261217` pushed at 12:18 UTC",
-   "release-docker-amd-rocm720-nightly.yml": "`publish (gfx950-rocm720, all)` failed on the `triton-kernels` index miss and was not re-run; the other 3 images were pushed"
+   "nightly-test-amd.yml": "Dec 17 16:06: all 24 jobs that got a runner failed at import on `register_kernel` (layernorm); its 22 queued MI35X 8-GPU jobs are pinned to the same broken commit",
+   "pr-test-amd.yml": "Dec 17 13:09: every test job that got a runner failed at import on `register_kernel` (layernorm), the last at 17:38 UTC; one MI35X 8-GPU disaggregation job is still queued. Dec 17 01:09, before the break, passed 41 of 42",
+   "release-docker-amd-rocm10.yml": "All 4 legs passed, built from [`f2b45e51cf`](https://github.com/sgl-project/sglang/commit/f2b45e51cf413321d498f14301a479941dbb7fa6) (before the import break); `v1.0.0-rocm10-mi35x-20261217` pushed at 12:18 UTC",
+   "release-docker-amd-rocm720-nightly.yml": "`publish (gfx950-rocm720, all)` failed on the `triton-kernels` index miss and was not re-run; `v1.0.0-rocm720-mi35x-20261217` is still 404 at 17:45 UTC"
   }
  },
- "day_at": "2026-12-17T16:34:00Z",
+ "day_at": "2026-12-17T17:45:28Z",
  "failures": {
   "ids": []
  },
  "inputs": [
   "2026-12-17",
-  "R11073:154455964395",
-  "R11073:154455963222",
-  "R11073:154455963336",
   "R729:153952870578",
   "R11033:154068033802",
   "R11036:153846585748",
   "R11046:154294950737",
-  "R11064:154294950922",
-  "R11065:154455963567",
-  "R11066:154455964114",
-  "R11067:154455963419",
-  "R11068:154455963381",
-  "R11069:154455962923",
-  "R11070:154455964173",
-  "R11071:154455963140",
-  "R11072:154455964480",
-  "R11074:154455963170",
-  "R11075:154455962006",
-  "R11076:154455962693",
-  "R11077:154455963086",
-  "R11078:154455963162",
-  "R11079:154455963233",
-  "R11080:154455963105",
-  "R11081:154455963251",
-  "R11082:154455963702",
-  "R11083:154455963367",
-  "R11084:154455963852",
-  "R11085:154455963205",
-  "R11086:154455963497",
   "R10615:153846585748",
   "R718:153846585748",
   "R728:153443820796",
@@ -226,6 +209,31 @@
   "R728:154366668263",
   "R728:154366668288",
   "R728:154366668141",
+  "R728:154455963419",
+  "R728:154455963567",
+  "R728:154455964114",
+  "R728:154455964173",
+  "R728:154455963381",
+  "R728:154455962923",
+  "R728:154455963140",
+  "R728:154455964480",
+  "R728:154455964395",
+  "R728:154455963170",
+  "R728:154455963222",
+  "R728:154455962006",
+  "R728:154455962693",
+  "R728:154455963336",
+  "R728:154455963086",
+  "R728:154455963162",
+  "R728:154455963233",
+  "R728:154455963105",
+  "R728:154455963251",
+  "R728:154455963702",
+  "R728:154455963367",
+  "R728:154455963852",
+  "R728:154455963205",
+  "R728:154455963497",
+  "R728:154329445048",
   "R713:153485838694",
   "R713:153485839295",
   "R713:153485839066",
@@ -249,8 +257,6 @@
   "R706:154294950865",
   "R10912:153578351183",
   "R10912:153578351279",
-  "R10165:154068034040",
-  "R10165:154133236323",
   "R629:153578351414",
   "R629:154044070473",
   "R630:153817607335",
@@ -289,29 +295,6 @@
   "R11046": "new",
   "R11054": "continuing",
   "R11059": "continuing",
-  "R11064": "new",
-  "R11065": "new",
-  "R11066": "new",
-  "R11067": "new",
-  "R11068": "new",
-  "R11069": "new",
-  "R11070": "new",
-  "R11071": "new",
-  "R11072": "new",
-  "R11073": "new",
-  "R11074": "new",
-  "R11075": "new",
-  "R11076": "new",
-  "R11077": "new",
-  "R11078": "new",
-  "R11079": "new",
-  "R11080": "new",
-  "R11081": "new",
-  "R11082": "new",
-  "R11083": "new",
-  "R11084": "new",
-  "R11085": "new",
-  "R11086": "new",
   "R272": "continuing",
   "R438": "continuing",
   "R480": "continuing",
@@ -329,7 +312,7 @@
   "R728": "continuing",
   "R729": "new"
  },
- "notes_at": "2026-12-17T16:34:00Z",
+ "notes_at": "2026-12-17T17:45:28Z",
  "problems": {
   "R10009": {
    "at": "2026-12-16T21:08:45Z",
@@ -897,6 +880,42 @@
    "status": "In [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50020255333/job/154294950737#step:4:23474) of [sgl-amd-mono PR Test, Dec 17 09:25, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50020255333) for [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292), server start and server tests passed on `crsuse2-m2m-v3-060`. Kernel tests then ran until cluster job 434510 ended `NODE_FAIL` without an exit code at 13:54 UTC. The `Memory access fault` lines come from `TestMonokernelFault::test_a_stalled_rank_stops_the_server_without_tokens`, which [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50020255333/job/154294950737#step:4:149): it faults every rank by design. The run ended at 15:55 UTC and this job was not re-run.",
    "title": "sgl-amd-mono GLM-5.3 PR test lost its cluster node (`NODE_FAIL`) during kernel tests; the GPU fault in its log is the passing fault test",
    "triage": "Re-run `test (glm53)` of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292). Ask the cluster owners what ended jobs 434510 (`crsuse2-m2m-v3-060`, `NODE_FAIL`) and 434641 (`crsuse2-m2m-v3-123`, exit 0) around 13:52\u201313:54 UTC. The GPU fault lines need no investigation."
+  },
+  "R11087": {
+   "at": "2026-12-17T17:45:28Z",
+   "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329445048#step:5:31",
+    "https://github.com/sgl-project/sglang/commit/67f95eeeb5bb0cfcafa0ebdad1a919a46277a717",
+    "https://github.com/sgl-project/sglang/pull/59110"
+   ],
+   "fix": {
+    "number": 59110,
+    "repo": "sgl-project/sglang"
+   },
+   "fix_note": "Open with only a bot review; [#59131](https://github.com/sgl-project/sglang/pull/59131) and [#59124](https://github.com/sgl-project/sglang/pull/59124) fix the same import, and merging any one is enough.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "none found: the traceback ends at the line this commit added, and the commit lies between the passing ([`01af80f515`](https://github.com/sgl-project/sglang/commit/01af80f515d309565e97da4697060f7629c680a4)) and failing ([`0353a669f6`](https://github.com/sgl-project/sglang/commit/0353a669f65f62d5d4373d0130c4037f936da4f8)) tested commits.",
+    "text": "[#56577](https://github.com/sgl-project/sglang/pull/56577) ([`67f95eeeb5`](https://github.com/sgl-project/sglang/commit/67f95eeeb5bb0cfcafa0ebdad1a919a46277a717)) added a `register_kernel(KernelSpec(...))` call to `kernels/ops/layernorm/__init__.py` from a branch based before [#58453](https://github.com/sgl-project/sglang/pull/58453) removed that file's `register_kernel` import, so `sglang.kernels` fails to import on main. Same cause as the other import failures of PR Test (AMD), Nightly Test (AMD) and Nightly Benchmark (AMD) today."
+   },
+   "jobs": [],
+   "status": "[`extra-b-test-large-8-gpu-amd-mi35x`](https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329445048#step:5:31) of [PR Test (AMD), Dec 17 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50060362115) waited 4.5 hours for an MI35X 8-GPU runner, then `run_suite.py` stopped at `kernels/ops/layernorm/__init__.py:65` at 17:38 UTC; no test ran. The job [passed](https://github.com/sgl-project/sglang/actions/runs/49948087496/job/153952916772) in PR Test (AMD), Dec 17 01:09, rocm10.",
+   "suspect": {
+    "cluster": "R11087",
+    "confidence": "HIGH",
+    "evidence": "`extra-b-test-large-8-gpu-amd-mi35x` fails at import with `NameError: name 'register_kernel' is not defined` at `python/sglang/kernels/ops/layernorm/__init__.py:65`, the call this PR added after [#58453](https://github.com/sgl-project/sglang/pull/58453) had removed the import from that file.",
+    "first_fail_sha": "0353a669f65f62d5d4373d0130c4037f936da4f8",
+    "fix_pr": null,
+    "last_pass_sha": "01af80f515d309565e97da4697060f7629c680a4",
+    "pr": 56577,
+    "related_prs": [
+     58453
+    ],
+    "repo": "sgl-project/sglang",
+    "sha": "67f95eeeb5bb0cfcafa0ebdad1a919a46277a717"
+   },
+   "title": "`extra-b-test-large-8-gpu-amd-mi35x` stops at the `register_kernel` import break on main",
+   "triage": "No action for this job alone: once a fix for the import break merges, start PR Test (AMD) by hand on the fixed commit and read this job there."
   },
   "R12": {
    "at": "2026-12-16T20:06:30Z",
@@ -1688,9 +1707,10 @@
    "triage": "Rebase [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) onto main and re-run. For maintainers: the PR harness could take `microbench` commands from the PR's own `models.py`, or test the PR merged onto main, so old branches stop failing this way."
   },
   "R728": {
-   "at": "2026-12-17T15:02:34Z",
+   "at": "2026-12-17T17:45:28Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329383014#step:10:76",
+    "https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329445048#step:5:31",
+    "https://github.com/sgl-project/sglang/actions/runs/50096343559/job/154455963852#step:7:35",
     "https://github.com/sgl-project/sglang/actions/runs/50071139256/job/154366667625#step:4:2195",
     "https://github.com/sgl-project/sglang/commit/67f95eeeb5bb0cfcafa0ebdad1a919a46277a717",
     "https://github.com/sgl-project/sglang/commit/944ac4e132050e81240548eb50fa8ddc54ef9de5",
@@ -1701,11 +1721,11 @@
     "number": 59110,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Open since 12:31 UTC with only a bot review. It registers the op with `register_op` and `spec.CUDA_SM103_ONLY`, like the SM103 entry above it. [#59131](https://github.com/sgl-project/sglang/pull/59131) makes the same change and [#59124](https://github.com/sgl-project/sglang/pull/59124) restores the two imports instead; merging any one fixes the import.",
+   "fix_note": "Open since 12:31 UTC with only a bot review; merging is blocked on review. It registers the op with `register_op` and `spec.CUDA_SM103_ONLY`, like the SM103 entry above it. [#59131](https://github.com/sgl-project/sglang/pull/59131) makes the same change and [#59124](https://github.com/sgl-project/sglang/pull/59124) restores the two imports instead; merging any one fixes the import.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "none found: the traceback ends at the call this commit added, and the Nightly Benchmark (AMD) run before it, at [`a24f64d7e9`](https://github.com/sgl-project/sglang/commit/a24f64d7e9b676c21028c1872f27081e8d61d2e4) (Dec 16 14:10), imported fine.",
-    "text": "[#56577](https://github.com/sgl-project/sglang/pull/56577) ([`67f95eeeb5`](https://github.com/sgl-project/sglang/commit/67f95eeeb5bb0cfcafa0ebdad1a919a46277a717)) added `register_kernel(KernelSpec(...))` for `layernorm.mhc_mix_sinkhorn_sm103`. Its branch was based on [`66935fd0a4`](https://github.com/sgl-project/sglang/commit/66935fd0a41d203f9d7ea9abff21d829782c4998), five commits before [#58453](https://github.com/sgl-project/sglang/pull/58453) dropped the `register_kernel` and `KernelSpec` imports from that file, so the PR's own CI passed and the squash merge broke the import on every platform. Same shape as the Dec 16 break."
+    "disconfirming": "none found: the traceback ends at the call this commit added, and [PR Test (AMD), Dec 17 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/49948087496) at [`01af80f515`](https://github.com/sgl-project/sglang/commit/01af80f515d309565e97da4697060f7629c680a4), 64 commits earlier, imported fine in every job.",
+    "text": "[#56577](https://github.com/sgl-project/sglang/pull/56577) ([`67f95eeeb5`](https://github.com/sgl-project/sglang/commit/67f95eeeb5bb0cfcafa0ebdad1a919a46277a717)) added `register_kernel(KernelSpec(...))` for `layernorm.mhc_mix_sinkhorn_sm103`. Its branch was based on [`66935fd0a4`](https://github.com/sgl-project/sglang/commit/66935fd0a41d203f9d7ea9abff21d829782c4998), before [#58453](https://github.com/sgl-project/sglang/pull/58453) ([`944ac4e132`](https://github.com/sgl-project/sglang/commit/944ac4e132050e81240548eb50fa8ddc54ef9de5)) dropped the `register_kernel` and `KernelSpec` imports from that file, so the PR's own CI passed and the squash merge broke the import on every platform. Same shape as the Dec 16 break."
    },
    "jobs": [
     153443820796,
@@ -1752,16 +1772,41 @@
     154366668159,
     154366668263,
     154366668288,
-    154366668141
+    154366668141,
+    154455963419,
+    154455963567,
+    154455964114,
+    154455964173,
+    154455963381,
+    154455962923,
+    154455963140,
+    154455964480,
+    154455964395,
+    154455963170,
+    154455963222,
+    154455962006,
+    154455962693,
+    154455963336,
+    154455963086,
+    154455963162,
+    154455963233,
+    154455963105,
+    154455963251,
+    154455963702,
+    154455963367,
+    154455963852,
+    154455963205,
+    154455963497,
+    154329445048
    ],
-   "status": "In [`multimodal-gen-test-1-gpu-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329383014#step:10:76), `kernels/ops/__init__.py:39` imports every op group and `ops/layernorm/__init__.py:65` calls `register_kernel`, not imported there. [PR Test (AMD), Dec 17 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50060362115) lost all 38 test jobs that ran, and all 6 benchmarks of [Nightly Benchmark (AMD), Dec 17 14:05, rocm10](https://github.com/sgl-project/sglang/actions/runs/50071139256) stopped in [`run_suite.py`](https://github.com/sgl-project/sglang/actions/runs/50071139256/job/154366667625#step:4:2195). `[FACT]` No commit has reached main since [`0353a669f6`](https://github.com/sgl-project/sglang/commit/0353a669f65f62d5d4373d0130c4037f936da4f8) (12:35 UTC). The Dec 16 break ([#58344](https://github.com/sgl-project/sglang/pull/58344), attention group) was fixed by [#58782](https://github.com/sgl-project/sglang/pull/58782).",
+   "status": "Every AMD job that checks out main stops at `kernels/ops/layernorm/__init__.py:65` before any test: all test jobs of [PR Test (AMD), Dec 17 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50060362115) that got a runner, the last [`extra-b-test-large-8-gpu-amd-mi35x`](https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329445048#step:5:31) at 17:38 UTC, and all 24 of [Nightly Test (AMD), Dec 17 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/50096343559) that got one. `[FACT]` Main moved at 17:43 UTC to [`4b09ed91ae`](https://github.com/sgl-project/sglang/commit/4b09ed91aef26ea5dc3fea9e612c94c2a55e3f52), a CUDA CI script change, and still lacks the import. The Dec 16 break ([#58344](https://github.com/sgl-project/sglang/pull/58344)) was fixed by [#58782](https://github.com/sgl-project/sglang/pull/58782).",
    "suspect": {
     "cluster": "R728",
     "confidence": "HIGH",
     "evidence": "AMD CI jobs on main fail at import with `NameError: name 'register_kernel' is not defined` at `python/sglang/kernels/ops/layernorm/__init__.py:65`, the call this PR added. [#58453](https://github.com/sgl-project/sglang/pull/58453) had removed that import from the file on Dec 16; the PR branch, based before it, still had it.",
     "first_fail_sha": "0353a669f65f62d5d4373d0130c4037f936da4f8",
     "fix_pr": null,
-    "last_pass_sha": "a24f64d7e9b676c21028c1872f27081e8d61d2e4",
+    "last_pass_sha": "01af80f515d309565e97da4697060f7629c680a4",
     "pr": 56577,
     "related_prs": [
      58453
@@ -1769,8 +1814,8 @@
     "repo": "sgl-project/sglang",
     "sha": "67f95eeeb5bb0cfcafa0ebdad1a919a46277a717"
    },
-   "title": "`sglang.kernels` fails to import on main with `NameError: name 'register_kernel' is not defined`, again since Dec 17 12:01 UTC (fix PRs open, none merged)",
-   "triage": "Merge [#59110](https://github.com/sgl-project/sglang/pull/59110) or [#59131](https://github.com/sgl-project/sglang/pull/59131) and close the other two, then run PR Test (AMD) and Nightly Benchmark (AMD) by hand on the fixed commit. Until then every AMD job that imports `sglang.srt` from main fails, including the 16:00 UTC Nightly Test (AMD), and the 09:00 UTC ROCm 10 image build would bake the break in."
+   "title": "`sglang.kernels` fails to import on main with `NameError: name 'register_kernel' is not defined`, since Dec 17 12:01 UTC (fix PRs open, none merged)",
+   "triage": "Merge [#59110](https://github.com/sgl-project/sglang/pull/59110) or [#59131](https://github.com/sgl-project/sglang/pull/59131) and close the other two, before the 09:00 UTC ROCm 10 image build. Then start Nightly Test (AMD), PR Test (AMD) and Nightly Benchmark (AMD) by hand on the fixed commit; re-running today's runs would test the broken commit again. The 22 queued jobs of [Nightly Test (AMD), Dec 17 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/50096343559) can only fail at import and can be cancelled."
   },
   "R729": {
    "at": "2026-12-17T05:01:09Z",
@@ -1898,75 +1943,6 @@
    "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-speed",
    "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed."
   ],
-  "R11064": [
-   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr292"
-  ],
-  "R11065": [
-   "sgl-project/sglang::job:nightly-8-gpu-deepseek-v4-flash (rocm10)::step Accuracy Test ROCm (8-GPU DeepSeek-V4-Flash FP8)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11066": [
-   "sgl-project/sglang::job:nightly-8-gpu-glm53 (rocm10)::step Accuracy Test ROCm (8-GPU GLM-5.3 FP8 DSA)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11067": [
-   "sgl-project/sglang::job:nightly-8-gpu-grok2 (rocm10)::step Accuracy Test ROCm (8-GPU Grok2)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11068": [
-   "sgl-project/sglang::job:nightly-accuracy-8-gpu (rocm10)::step Performance Test ROCm (8-GPU GPT-OSS)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11069": [
-   "sgl-project/sglang::job:nightly-8-gpu-kimi-k26 (rocm10)::step Accuracy Test ROCm (8-GPU Kimi-K2.6)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11070": [
-   "sgl-project/sglang::job:nightly-8-gpu-minimax-m27 (rocm10)::step Accuracy Test ROCm (8-GPU MiniMax-M2.7)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11071": [
-   "sgl-project/sglang::job:nightly-8-gpu-grok1-int4 (rocm10)::step Accuracy Test ROCm (8-GPU Grok1-INT4)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11072": [
-   "sgl-project/sglang::job:nightly-8-gpu-qwen35 (rocm10)::step Accuracy Test ROCm (8-GPU Qwen 3.5)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11073": [
-   "sgl-project/sglang::job:nightly-test-1-gpu-unit (rocm10)::step Nightly Unit Test ROCm (1-GPU)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11074": [
-   "sgl-project/sglang::job:nightly-accuracy-2-gpu-vlm (rocm10)::step Nightly Accuracy Test ROCm (2-GPU VLM MMMU)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11075": [
-   "sgl-project/sglang::job:nightly-accuracy-2-gpu (rocm10)::step Nightly Test ROCm (2-GPU)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11076": [
-   "sgl-project/sglang::job:nightly-perf-2-gpu-vlm (rocm10)::step Performance Test ROCm (2-GPU VLM Models)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11077": [
-   "sgl-project/sglang::job:nightly-2-gpu (rocm10)::step Nightly Test ROCm (2-GPU)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11078": [
-   "sgl-project/sglang::job:nightly-2-gpu-mi30x-qwen38-flash-next-fp8 (rocm10)::step Qwen3.8-Flash-Next-FP8 Accuracy MI30x ROCm::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11079": [
-   "sgl-project/sglang::job:nightly-test-1-gpu-kernel (rocm10)::step Nightly Kernel Benchmark ROCm (1-GPU)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11080": [
-   "sgl-project/sglang::job:nightly-4-gpu (rocm10)::step Nightly Test ROCm (4-GPU)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11081": [
-   "sgl-project/sglang::job:nightly-1-gpu-zimage-turbo (rocm10)::step Z-Image-Turbo Diffusion Test ROCm (1-GPU)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11082": [
-   "sgl-project/sglang::job:nightly-perf-2-gpu-text (rocm10)::step Performance Test (2-GPU Text Models)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11083": [
-   "sgl-project/sglang::job:nightly-2-gpu-mi35x-deepseek-r1-mxfp4-tp2 (rocm10)::step Accuracy Test MI35x ROCm (2-GPU DeepSeek-R1-MXFP4 TP2)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11084": [
-   "sgl-project/sglang::job:nightly-8-gpu (rocm10)::step Accuracy Test ROCm (8-GPU)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11085": [
-   "sgl-project/sglang::job:nightly-test-1-gpu-mi35x (rocm10)::step Nightly Test MI35x ROCm (1-GPU)::NameError: name 'register_kernel' is not defined"
-  ],
-  "R11086": [
-   "sgl-project/sglang::job:nightly-1-gpu-mi35x-qwen38-flash-next-fp8 (rocm10)::step Qwen3.8-Flash-Next-FP8 Accuracy MI35x ROCm::NameError: name 'register_kernel' is not defined"
-  ],
   "R272": [
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[dtype]",
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mixed]",
@@ -2074,10 +2050,33 @@
    "sgl-project/sglang::job:extra-a-test-1-gpu-small-amd (rocm10)::step Run test::NameError: name 'register_kernel' is not defined",
    "sgl-project/sglang::job:extra-a-test-2-gpu-large-amd (rocm10)::step Run test::NameError: name 'register_kernel' is not defined",
    "sgl-project/sglang::job:extra-b-test-4-gpu-amd (rocm10)::step Run test::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:extra-b-test-large-8-gpu-amd-mi35x::step Run test::NameError: name 'register_kernel' is not defined",
    "sgl-project/sglang::job:minimax-m3-mxfp4-fixed-length-bench-mi35x::step Upload result::NameError: name 'register_kernel' is not defined",
    "sgl-project/sglang::job:minimax-m3-mxfp8-fixed-length-bench-mi35x::step Upload result::NameError: name 'register_kernel' is not defined",
    "sgl-project/sglang::job:multimodal-gen-test-1-gpu-amd (rocm10)::step Run diffusion unit tests::NameError: name 'register_kernel' is not defined",
    "sgl-project/sglang::job:multimodal-gen-test-2-gpu-amd (rocm10)::step Run diffusion server tests (2-GPU)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-1-gpu-mi35x-qwen38-flash-next-fp8 (rocm10)::step Qwen3.8-Flash-Next-FP8 Accuracy MI35x ROCm::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-1-gpu-zimage-turbo (rocm10)::step Z-Image-Turbo Diffusion Test ROCm (1-GPU)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-2-gpu (rocm10)::step Nightly Test ROCm (2-GPU)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-2-gpu-mi30x-qwen38-flash-next-fp8 (rocm10)::step Qwen3.8-Flash-Next-FP8 Accuracy MI30x ROCm::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-2-gpu-mi35x-deepseek-r1-mxfp4-tp2 (rocm10)::step Accuracy Test MI35x ROCm (2-GPU DeepSeek-R1-MXFP4 TP2)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-4-gpu (rocm10)::step Nightly Test ROCm (4-GPU)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-8-gpu (rocm10)::step Accuracy Test ROCm (8-GPU)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-8-gpu-deepseek-v4-flash (rocm10)::step Accuracy Test ROCm (8-GPU DeepSeek-V4-Flash FP8)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-8-gpu-glm53 (rocm10)::step Accuracy Test ROCm (8-GPU GLM-5.3 FP8 DSA)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-8-gpu-grok1-int4 (rocm10)::step Accuracy Test ROCm (8-GPU Grok1-INT4)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-8-gpu-grok2 (rocm10)::step Accuracy Test ROCm (8-GPU Grok2)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-8-gpu-kimi-k26 (rocm10)::step Accuracy Test ROCm (8-GPU Kimi-K2.6)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-8-gpu-minimax-m27 (rocm10)::step Accuracy Test ROCm (8-GPU MiniMax-M2.7)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-8-gpu-qwen35 (rocm10)::step Accuracy Test ROCm (8-GPU Qwen 3.5)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-accuracy-2-gpu (rocm10)::step Nightly Test ROCm (2-GPU)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-accuracy-2-gpu-vlm (rocm10)::step Nightly Accuracy Test ROCm (2-GPU VLM MMMU)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-accuracy-8-gpu (rocm10)::step Performance Test ROCm (8-GPU GPT-OSS)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-perf-2-gpu-text (rocm10)::step Performance Test (2-GPU Text Models)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-perf-2-gpu-vlm (rocm10)::step Performance Test ROCm (2-GPU VLM Models)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-test-1-gpu-kernel (rocm10)::step Nightly Kernel Benchmark ROCm (1-GPU)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-test-1-gpu-mi35x (rocm10)::step Nightly Test MI35x ROCm (1-GPU)::NameError: name 'register_kernel' is not defined",
+   "sgl-project/sglang::job:nightly-test-1-gpu-unit (rocm10)::step Nightly Unit Test ROCm (1-GPU)::NameError: name 'register_kernel' is not defined",
    "sgl-project/sglang::job:qwen35-fp8-fixed-length-bench-mi35x::step Upload result::NameError: name 'register_kernel' is not defined",
    "sgl-project/sglang::job:qwen35-mxfp4-fixed-length-bench-mi35x::step Upload result::NameError: name 'register_kernel' is not defined"
   ],
