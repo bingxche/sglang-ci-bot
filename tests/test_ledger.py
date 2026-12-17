@@ -760,6 +760,18 @@ class TestJobLevelCauses(unittest.TestCase):
         after = ledger.group_problems(incs, before)
         self.assertEqual(len(after), 2)
         self.assertIn(pid, after)  # one part keeps the old ID, the other is new
+        # The daily report's problem a crashed job is under is its, though that problem names tests elsewhere;
+        # a lost runner's is not.
+        state = {"incidents": incs, "problems": after}
+        rp = SimpleNamespace(id="R733", jobs=[{"job_id": 2}, {"job_id": 9}], tests=[("test/perf/test_p.py", "test_server_batch")],
+                             suspect=None, fix_pr=None)
+        ledger.link_report(state, [rp])
+        self.assertEqual([p.get("report_ids") for p in after.values() if 2 in p["jobs"]], [["R733"]])
+        lost = {**job(2, [], run=2), "error": {"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None}}
+        st = {"incidents": ledger.build_incidents([lost])}
+        st["problems"] = ledger.group_problems(st["incidents"])
+        ledger.link_report(st, [rp])
+        self.assertEqual([p.get("report_ids") for p in st["problems"].values()], [[]])
         # The file it was raised in is no message: one raised in a connector module still joins.
         conn = {**crash(3, "srt/connector/__init__.py", 17), "error": {**crash(3, "", 17)["error"], "exception_at": "srt/connector/__init__.py",
                                                                        "exception": "ImportError: cannot import name 'x' from 'y'"}}

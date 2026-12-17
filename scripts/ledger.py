@@ -1193,16 +1193,20 @@ def link_report(state: dict, report_problems) -> None:
     for p in state["problems"].values():
         files = {inc[k]["file"] for k in p["incidents"] if inc[k].get("file")}
         jobs = set(p["jobs"])
+        # A job whose step ended on an exception failed for that alone: the report problem it put
+        # the job under is its, whatever tests that problem names in other jobs.
+        crash = not files and all(inc[k].get("exception_sig") for k in p["incidents"] if k in inc)
         hits = []
         for rp in report_problems:
             shared = len(jobs & {j["job_id"] for j in rp.jobs})
             if not shared:
                 continue
             named = {f for f, _ in rp.tests}
-            # A job-level problem matches only a report problem that names no test either; a
-            # problem with tests only one that names one of its files. A report problem that
-            # names none shares jobs with every failure in them: which is its own is not known.
-            if (not files and not named) or any(same_file(a, b) for a in files for b in named):
+            # A job-level problem matches only a report problem that names no test either (a lost
+            # runner is no test's failure); a problem with tests only one that names one of its
+            # files. A report problem that names none shares jobs with every failure in them:
+            # which is its own is not known.
+            if (not files and (not named or crash)) or any(same_file(a, b) for a in files for b in named):
                 hits.append((shared, rp))
         found.append((p, not files, hits))
     # A report problem that names no test, met by two problems that name none and share a job (two
