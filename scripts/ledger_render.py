@@ -114,6 +114,7 @@ def views(state: dict, jobs: dict, now: datetime, runs: dict | None = None) -> l
             "workflows": list(dict.fromkeys(r["workflow"] for r in (today or recs))),
             "files": sorted({i["file"] for i in incs if i.get("file")}),
             "fix": next((p["fix_pr"] for p in members if (p.get("fix_pr") or {}).get("source") == "code"), None),
+            "leads": [p["fix_pr"] for p in members if (p.get("fix_pr") or {}).get("source") == "code"],
             # A PR test's problem names its PRs; one that also fails on main is main's.
             "pr_test": pr_test, "prs": prs if pr_test else [],
             "read": jobs,  # every job the ledger read, for whether a run passed it (_did_not_fail())
@@ -454,17 +455,104 @@ def _pr_link(repo: str, number: int) -> str:
         f"[{repo}#{number}](https://github.com/{repo}/pull/{number})"
 
 
+def _merged_before_failure(view: dict, repo: str, merged_at: str) -> bool:
+    """Whether a fix merged into *repo* at *merged_at* was in a run that still failed: each of the
+    problem's failures on main came again in a run created after it merged, as CI autofix and
+    ``ledger.find_fixes()`` judge it. Told only of code the runs check out of *repo*: not of a PR
+    test (its branch can lack a fix main had first), a step that ran the code baked into the image,
+    the Miles tests (the image's radixark/miles) or a fix in another repo."""
+    from utils import is_miles_workflow
+    incs = [i for i in view["incidents"] if not i.get("pr") and not i.get("context") and i.get("last_run_at")
+            and i.get("repo") == repo and not any(is_miles_workflow(w) for w in i.get("workflows") or [])]
+    return bool(incs) and merged_at < min(i["last_run_at"] for i in incs)
+
+
+def _checked(view: dict, fix: dict, pr_state) -> tuple[str, str]:
+    """(state, why it is no fix or "") of a fix PR: it is closed, does not exist, or was merged
+    before a run that still failed (``_merged_before_failure()``). state is "open", "merged" or ""
+    (unknown)."""
+    repo = fix.get("repo") or REPO
+    state = pr_state(repo, fix["number"]) if pr_state else ""
+    if state in ("closed", "missing"):
+        return state, {"closed": "is closed", "missing": "does not exist"}[state]
+    pull = pr_state.pull(repo, fix["number"]) if state == "merged" and isinstance(pr_state, _PRs) else None
+    if pull and _merged_before_failure(view, repo, pull.get("merged_at") or ""):
+        return state, "was merged before a run that still failed"
+    return state or "", ""
+
+
 def _fix(view: dict, note: dict, pr_state) -> tuple[dict | None, str]:
-    """(fix, state) of a problem: the agent's, which it judged, else the ledger's code-found one;
-    one that is closed or does not exist is skipped. state is "open", "merged" or "" (unknown)."""
-    for fix in (note.get("fix"), view["fix"]):
-        if not fix:
-            continue
-        repo = fix.get("repo") or REPO
-        state = pr_state(repo, fix["number"]) if pr_state else ""
-        if state not in ("closed", "missing"):
-            return {"repo": repo, "number": fix["number"]}, state or ""
+    """(fix, state) of a problem: the PR the agent named as its fix ("by": "agent", with what ties
+    it to the problem, ``link_fixes()``), else the one the ledger found by its test files
+    (``ledger.find_fixes()``), a possible fix no agent named ("by": "code"); one that is no fix
+    (``_checked()``), or a found one the agent's fix note names (it judged that one), is skipped,
+    and the next tried. state is "open", "merged" or "" (unknown)."""
+    for fix, by in ((note.get("fix"), "agent"), *((f, "code") for f in view.get("leads") or [view["fix"]])):
+        if fix and not (by == "code" and re.search(rf"(?:#|/pull/){fix['number']}(?!\d)", note.get("fix_note") or "")):
+            state, why = _checked(view, fix, pr_state)
+            if not why:
+                return {"repo": fix.get("repo") or REPO, "number": fix["number"], "by": by, "linked": fix.get("linked")}, state
     return None, ""
+
+
+def _dropped(view: dict, note: dict, pr_state) -> str:
+    """Why the PR the agent named as the fix is not shown (``_checked()``), or ""."""
+    fix = note.get("fix")
+    why = _checked(view, fix, pr_state)[1] if fix else ""
+    return f"{_pr_link(fix.get('repo') or REPO, fix['number'])}, which the agent named, {why}" if why else ""
+
+
+def _names(view: dict, pull: dict) -> str:
+    """'names `<test file>`' when the PR's title or body names one of the problem's test files."""
+    from autofix_select import names_file
+    text = f"{pull.get('title') or ''}\n{pull.get('body') or ''}"
+    return next((f"names `{n}`" for n in sorted({Path(f).name for f in view["files"]}) if names_file(text, n)), "")
+
+
+LINK_SECS = 120  # for the fix PRs' files; a fix not reached in it is left without its tie
+PR_SECS = 180  # for all the PRs a publish reads (states, merge times, files)
+
+
+def link_fixes(problems: dict, written, vs: list[dict], paths: dict, prs) -> None:
+    """What ties each fix the agent named in this run's notes (*written*) to its problem, kept with
+    the fix as "linked": the problem's test files or the files its tracebacks go through (*paths*,
+    by failure, from evidence read whole) that it changes, else the test file its title or body
+    names, else "" (the agent's judgment alone), said only when a traceback was read. Left unset
+    when it cannot be told: a fix in another repo than the failures', a PR not read in time."""
+    import time
+    if not isinstance(prs, _PRs):
+        return
+    by_id, deadline = {v["id"]: v for v in vs}, time.monotonic() + LINK_SECS
+    for rid in written:
+        if time.monotonic() > deadline:
+            break
+        fix, v = (problems.get(rid) or {}).get("fix"), by_id.get(rid)
+        repo = (fix or {}).get("repo") or REPO
+        if not fix or v is None or "linked" in fix or repo not in {i.get("repo") for i in v["incidents"]}:
+            continue
+        # The failures in the fix's repo only; "" only for one ledger problem, all of whose logs were read.
+        traced = {f for k in v["incident_keys"] if k.startswith(f"{repo}::") for f in paths.get(k) or []}
+        tests = {i["file"] for i in v["incidents"] if i.get("repo") == repo and i.get("file")}
+        changed, pull = prs.files(repo, fix["number"]), prs.pull(repo, fix["number"])
+        if changed is None or not pull:
+            continue
+        hit = [f for f in changed if f in traced or f in tests]
+        tie = (f"changes `{Path(hit[0]).name}`" + (f" and {len(hit) - 1} more of its files" if len(hit) > 1 else "")
+               if hit else _names(v, pull))
+        if tie or (traced and len(v["problems"]) == 1):
+            fix["linked"] = tie
+
+
+def _fix_text(fix: dict, state: str) -> str:
+    """The In-flight fix line's text: ✅ the agent's fix and what ties it to the problem; ⚠️ a
+    possible one the ledger found, which no agent named (the AMD CI dashboard reads ⚠️ as a
+    candidate)."""
+    link = _pr_link(fix["repo"], fix["number"])
+    if fix["by"] == "code":
+        return f"⚠️ possible: {link} (" + "; ".join(x for x in (state, "it names or changes a failing test file; no agent named it") if x) + ")"
+    how = {None: "", "": "the agent's judgment: it changes none of the files the failing tests or their traceback go through"}.get(
+        fix.get("linked"), fix.get("linked"))
+    return f"✅ {link}" + (" (" + "; ".join(x for x in (state, how) if x) + ")" if state or how else "")
 
 
 def _title(view: dict, note: dict) -> str:
@@ -505,7 +593,7 @@ def render_section(view: dict, note: dict, runs: dict, pr_state, now: datetime, 
     mark = {"new": "🆕 ", "back": "↩️ "}.get(view["kind"], "")
     fix, fstate = _fix(view, note, pr_state)
     if fix:
-        head_fix = f"✅ fix {fstate}" if fstate in ("open", "merged") else "✅ fix"
+        head_fix = ("⚠️ possible fix" if fix["by"] == "code" else "✅ fix") + (f" {fstate}" if fstate in ("open", "merged") else "")
     elif note.get("fix_note", "").lower().startswith("not needed"):
         head_fix = "not needed"
     else:
@@ -517,11 +605,13 @@ def render_section(view: dict, note: dict, runs: dict, pr_state, now: datetime, 
         lines.append(f"- **Top hypothesis**: `[{hyp['confidence']}]` {hyp['text']} **Disconfirming**: {hyp['disconfirming']}")
     if note.get("evidence"):
         lines.append("- **Evidence**: " + " · ".join(f"[{i}]({e})" for i, e in enumerate(note["evidence"], 1)))
+    # The agent's fix note is about its fix: left out when that one is not shown, which says why.
+    dropped, fix_note = _dropped(view, note, pr_state), note.get("fix_note")
     if fix:
-        lines.append(f"- **In-flight fix**: ✅ {_pr_link(fix['repo'], fix['number'])}" + (f" ({fstate})" if fstate else "")
-                     + (f" — {note['fix_note']}" if note.get("fix_note") else ""))
+        line = _fix_text(fix, fstate) + (f" — {fix_note}" if fix_note and not dropped else "")
     else:
-        lines.append("- **In-flight fix**: ❌ none found" + (f" ({note['fix_note']})" if note.get("fix_note") else ""))
+        line = "❌ none found" + (f" ({fix_note})" if fix_note and not dropped else "")
+    lines.append(f"- **In-flight fix**: {line}" + (f" · {dropped}" if dropped else ""))
     if note.get("triage"):
         lines.append(f"- **Suggested triage**: {note['triage']}")
     lines += ["", "| Workflow | Job | Test File | Test Function | Error (one line) |", "|---|---|---|---|---|"]
@@ -549,7 +639,7 @@ def render_compact_row(view: dict, note: dict, pr_state) -> str:
     counts = Counter(r["workflow"] for r in {r["job_id"]: r for r in view["today"]}.values())
     newest = view["today"][-1]
     where = " · ".join(f"{wf_name(w)} ×{n}" for w, n in counts.items()) + f", newest [{_when(newest['completed_at'])}]({newest['url']})"
-    cell = f"✅ {_pr_link(fix['repo'], fix['number'])}" if fix else "❌"
+    cell = ("⚠️ " if fix["by"] == "code" else "✅ ") + _pr_link(fix["repo"], fix["number"]) if fix else "❌"
     return f"| <!-- {view['id']} --> {_cell(_title(view, note), 200)} | {files} | {where} | {cell} |"
 
 
@@ -557,7 +647,7 @@ def render_quiet_row(view: dict, note: dict, pr_state) -> str:
     fix, _ = _fix(view, note, pr_state)
     counts = Counter(r["workflow"] for r in view["jobs"])
     where = " · ".join(f"{wf_name(w)} ×{n}" for w, n in counts.items())
-    cell = f"✅ {_pr_link(fix['repo'], fix['number'])}" if fix else "❌"
+    cell = ("⚠️ " if fix["by"] == "code" else "✅ ") + _pr_link(fix["repo"], fix["number"]) if fix else "❌"
     return (f"| <!-- {view['id']} --> {_cell(_title(view, note), 200)} | {where} | {_when(view['first_seen'], False)} "
             f"| {_when(view['last_seen'], False)} | {cell} |")
 
@@ -673,6 +763,7 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
             # suspect's author would be asked to review it.
             fix = note.get("fix")
             suspects.append({**note["suspect"], "fix_pr": fix["number"] if fix and fix["repo"] == note["suspect"]["repo"] else None})
+    named, leads = (sum(1 for f, _ in fixes.values() if f and f["by"] == by) for by in ("agent", "code"))
     head = [f"# Daily Cross-Workflow Summary — {day}",
             f"**Snapshot**: {now:%Y-%m-%d %H:%M} UTC · Facts from the CI ledger (job logs, read by code); "
             f"titles, hypotheses and asks from the summary agent · Only completed runs counted in trends"]
@@ -680,7 +771,7 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
         head += ["", notice]
     head += ["", "## TL;DR",
              f"{emoji} {status} · **{len(today)} problems** (**{kinds['new']} new today** · {kinds['back']} back again · "
-             f"{kinds['continuing']} continuing) · {sum(1 for f, _ in fixes.values() if f)} with a fix PR"]
+             f"{kinds['continuing']} continuing) · {named} with a fix PR" + (f" · {leads} with a possible one" if leads else "")]
     if nday.get("since_last"):
         head += ["- **Since the last update**:"] + [f"  - {x}" for x in nday["since_last"]]
     if nday.get("new"):
@@ -968,7 +1059,8 @@ def _window_commits(token: str, repo: str, base: str, head: str, paths: list[str
     return commits[:EVIDENCE_COMMITS], "; ".join(gaps)
 
 
-def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str) -> tuple[str, set[str]]:
+def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
+                     paths: dict | None = None) -> tuple[str, set[str]]:
     """``evidence.md``: what code read from the logs and the runs for each problem the agent is
     asked about, in place of an agent's analysis of every job: the lines of the newest job's log
     of each workflow that show how it failed (``failure_excerpt()``), and of today's first job
@@ -980,6 +1072,7 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str) ->
     import time
     import requests
     from job_results import _join, failure_lines
+    from ledger import incident_keys
     from utils import gh_headers
     deadline = time.monotonic() + EVIDENCE_SECS
 
@@ -1024,6 +1117,12 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str) ->
             quotes += [f"### {_where(job)} · [`{_cell(job_label(job.get('name', '')), 100)}`]({job['url']}) · `{test}`{step} · "
                        f"{_when(job['completed_at'])} UTC", "```text", text.replace("```", "'''"), "```", ""]
         files = list(dict.fromkeys(traced + sorted(v["files"])))  # the frames nearest an error first
+        read = {(j["job_id"], next((k for k, _ in incident_keys(j) if k in v["incident_keys"]), "")):
+                excerpts[(j["job_id"], f.get("file", ""), f.get("name", ""), f.get("context", ""))] for j, f in picks}
+        if paths is not None and traced and not any(t.startswith(("[Failed to fetch logs", "[not read", "[no log"))
+                                                    for t, _ in read.values()):
+            for (_, key), (_, frames) in read.items():  # what a fix PR is checked against (link_fixes())
+                paths[key] = sorted({*paths.get(key, []), *frames})
         first, before, why = _window(v, runs)
         if first:
             out.append(f"- First failure on main: {_run_link([first['job']], runs)}, tested commit `{(first['commit'] or '')[:12]}` "
@@ -1069,20 +1168,63 @@ def run_notes_agent(context: dict[str, str], date: str, snapshot: str, issue: in
     return parse_notes(text)
 
 
-def pr_state_reader(token: str):
-    """(repo, number) -> "merged", "open", "closed", "missing" (no such PR) or "" (not known)."""
-    from autofix_github import GitHub
-    cache = {}
+class _PRs:
+    """GitHub's PRs, each read once, with one try and a short wait while the publish's ``PR_SECS``
+    last (a slow GitHub leaves them unknown, it does not hold the summary). Called with (repo,
+    number): "merged", "open", "closed", "missing" (no such PR) or "" (not known); ``pull()`` is the
+    PR as GitHub has it ({} when there is none, None when it could not be read) and ``files()`` the
+    paths it changes, a renamed file's old one too (None when they could not all be read)."""
 
-    def state(repo: str, number: int) -> str:
-        if (repo, number) not in cache:
-            try:
-                pr = GitHub(token, repo=repo).pull(number)
-                cache[(repo, number)] = "missing" if pr is None else "merged" if pr.get("merged_at") else pr.get("state", "")
-            except Exception:
-                cache[(repo, number)] = ""
-        return cache[(repo, number)]
-    return state
+    def __init__(self, token: str):
+        import time
+        self.token, self.pulls, self.changed, self.deadline = token, {}, {}, time.monotonic() + PR_SECS
+
+    def _get(self, url: str, **params):
+        import time
+        import requests
+        from utils import GH_TIMEOUT, gh_headers
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            return None
+        try:
+            return requests.get(url, headers=gh_headers(self.token), params=params or None,
+                                timeout=(GH_TIMEOUT[0], max(1.0, min(30.0, left))))
+        except requests.RequestException:
+            return None
+
+    def pull(self, repo: str, number: int) -> dict | None:
+        if (repo, number) not in self.pulls:
+            resp = self._get(f"https://api.github.com/repos/{repo}/pulls/{number}")
+            self.pulls[(repo, number)] = None if resp is None or resp.status_code not in (200, 404) else \
+                resp.json() if resp.status_code == 200 else {}
+        return self.pulls[(repo, number)]
+
+    def files(self, repo: str, number: int) -> list[str] | None:
+        if (repo, number) not in self.changed:
+            out = None
+            for page in (1, 2, 3):  # past 300 files: not all of them, so not told
+                resp = self._get(f"https://api.github.com/repos/{repo}/pulls/{number}/files", per_page=100, page=page)
+                if resp is None or resp.status_code != 200:
+                    out = None
+                    break
+                got = resp.json()
+                out = (out or []) + [f for x in got for f in (x.get("filename"), x.get("previous_filename")) if f]
+                if len(got) < 100:
+                    break
+            else:
+                out = None
+            self.changed[(repo, number)] = out
+        return self.changed[(repo, number)]
+
+    def __call__(self, repo: str, number: int) -> str:
+        pr = self.pull(repo, number)
+        return "" if pr is None else "missing" if not pr else "merged" if pr.get("merged_at") else pr.get("state", "")
+
+
+def pr_state_reader(token: str) -> _PRs:
+    """(repo, number) -> "merged", "open", "closed", "missing" (no such PR) or "" (not known),
+    with the PR and its files (``_PRs``)."""
+    return _PRs(token)
 
 
 def report_day(token: str, bot_repo: str, now: datetime) -> tuple[str, int | None]:
@@ -1200,7 +1342,8 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
             else:
                 previous = extract_summary_from_body(get_issue(token, bot_repo, issue).get("body", "")) if issue else ""
             text, shown_ids = problems_context(vs, notes.get("problems") or {}, runs, {v["id"] for v in asked})
-            evidence, unread = evidence_context(vs, {v["id"] for v in asked}, runs, token)
+            paths: dict = {}
+            evidence, unread = evidence_context(vs, {v["id"] for v in asked}, runs, token, paths)
             context = {"problems.md": text,
                        "evidence.md": evidence,
                        "workflow-status.md": status_context(runs, now)}
@@ -1213,7 +1356,7 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
             record.update(inputs=inputs, seen={v["id"]: v["problems"] for v in vs if v["id"] in shown_ids},
                           kinds={v["id"]: v["kind"] for v in today},
                           asked=[v["id"] for v in asked], jobs=sorted({r["job_id"] for v in today for r in v["today"]}),
-                          unread=sorted(unread),
+                          unread=sorted(unread), paths=paths,
                           shapes={**{v["id"]: sorted(v["incident_keys"]) for v in today if v["id"] not in deferred},
                                   **{i: shapes[i] for i in deferred if i in shapes}})
             record["raw"] = run_notes_agent(context, date, f"{now:%Y-%m-%d %H:%M} UTC", issue or 0)
@@ -1299,10 +1442,13 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         dropped += skipped + refused
         if done:
             ledger._save(store, state, "ledger: regroup " + "; ".join(done)[:500])
-    shown = {v["id"] for v in views(state, jobs, now, runs)}
+    vs = views(state, jobs, now, runs)
+    shown = {v["id"] for v in vs}
+    prs = pr_state_reader(token)
     if new is not None:
         inputs, kinds, shapes = coverage(state, jobs, record, set(new["problems"]), now, runs)
         merged = merge_notes(notes, new, _t(record["at"]) if record.get("at") else now, shown)  # when the agent read
+        link_fixes(merged["problems"], new["problems"], vs, record.get("paths") or {}, prs)
         for rid in new["problems"]:  # the jobs the note was written on, which its suspect stands on
             if rid in merged["problems"]:
                 merged["problems"][rid]["jobs"] = [int(e.split(":")[1]) for e in inputs[1:] if e.split(":")[0] == rid]
@@ -1321,7 +1467,7 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         from utils import agent_failure_notice
         notice = agent_failure_notice("the summary agent's notes", error) + \
             "\n> The titles, hypotheses and asks below are from its last good run."
-    body, _, _ = render(state, jobs, runs, notes, now, date, pr_state_reader(token), analysed, notice)
+    body, _, _ = render(state, jobs, runs, notes, now, date, prs, analysed, notice)
     if mode == "shadow":
         publish_shadow(write_token, bot_repo, date, body)
     elif mode == "ledger":

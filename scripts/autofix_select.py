@@ -212,9 +212,10 @@ def load_ledger_problems(token: str, bot_repo: str, now: datetime | None = None,
     which ``problem_tests()`` returns) and their errors (``ledger_errors``, which
     ``problem_errors()`` returns, for the infrastructure and performance checks). A step that ran
     other code (``context``) gives none. The fix PR is the one the summary shows (the agent's,
-    else the code-found one, a closed or missing one skipped); the suspect, the agent's as code
-    checked it. A problem with no test of its own is left out: nothing to fix or verify. On this
-    path ``problem_sections()``, ``own_tests()`` and ``claim_unnamed_tests()`` play no part."""
+    else the code-found one, a closed or missing one, or one merged before a run that still
+    failed, skipped); the suspect, the agent's as code checked it. A problem with no test of its
+    own is left out: nothing to fix or verify. On this path ``problem_sections()``, ``own_tests()``
+    and ``claim_unnamed_tests()`` play no part."""
     import ledger
     import ledger_render
     now = now or datetime.now(timezone.utc)
