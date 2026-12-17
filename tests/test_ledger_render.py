@@ -412,6 +412,69 @@ class TestWorkflowRows(unittest.TestCase):
         self.assertTrue(row.endswith("| 38 | 2 | — | — |"))
 
 
+def prs_with(pulls, files=None):
+    """A PR reader that knows these PRs (number -> the PR as GitHub has it) and their files."""
+    prs = lr._PRs("t")
+    prs.pulls = {(lr.REPO, n): p for n, p in pulls.items()}
+    prs.changed = {(lr.REPO, n): f for n, f in (files or {}).items()}
+    return prs
+
+
+class TestFixChecks(unittest.TestCase):
+    """The fix shown is the agent's, checked by code: it exists, is open or was merged after the run
+    its failure started in, and says what ties it to the problem; else the code's lead, as such."""
+
+    def view(self, state, name="test_a.py"):
+        return next(v for v in lr.views(state, BY_ID, NOW) if any(f.endswith(name) for f in v["files"]))
+
+    def test_a_fix_merged_before_its_failure_started_did_not_fix_it(self):
+        v = self.view(ledger_state(JOBS))  # test_a's first failing run: Dec 16 03:00
+        note = {"fix": {"repo": lr.REPO, "number": 8}}
+        self.assertEqual(lr._fix(v, note, prs_with({8: {"state": "closed", "merged_at": "2026-12-15T10:00:00Z"}})), (None, ""))
+        fix, state = lr._fix(v, note, prs_with({8: {"state": "closed", "merged_at": "2026-12-16T05:00:00Z"}}))
+        self.assertEqual((fix["number"], fix["by"], state), (8, "agent", "merged"))
+        for gone in ({"state": "closed"}, {}):  # closed unmerged, or no such PR
+            self.assertEqual(lr._fix(v, note, prs_with({8: gone})), (None, ""))
+        # A PR test's branch can lack a fix main had first.
+        fix, _ = lr._fix({**v, "pr_test": True}, note, prs_with({8: {"state": "closed", "merged_at": "2026-12-15T10:00:00Z"}}))
+        self.assertEqual(fix["number"], 8)
+        # The code's lead when the agent named none, or one that did not fix it.
+        v = {**v, "fix": {"number": 9, "source": "code"}}
+        fix, state = lr._fix(v, note, prs_with({8: {"state": "closed", "merged_at": "2026-12-15T10:00:00Z"}, 9: {"state": "open"}}))
+        self.assertEqual((fix["number"], fix["by"], state), (9, "code", "open"))
+
+    def test_what_ties_a_fix_to_its_problem(self):
+        state = ledger_state(JOBS)
+        vs = lr.views(state, BY_ID, NOW)
+        a = group_of(state, "test_a.py")
+        for pull, files, want in (({"title": "x"}, ["test/registered/a/test_a.py"], "changes `test_a.py`"),
+                                  ({"title": "x"}, ["python/sglang/srt/pool.py", "README.md"], "changes `pool.py`"),
+                                  ({"title": "Fix test_a.py on ROCm", "body": None}, ["python/x.py"], "names `test_a.py`"),
+                                  ({"title": "Bump the image", "body": "the new aiter"}, ["docker/rocm.Dockerfile"], "")):
+            problems = {a: {"fix": {"repo": lr.REPO, "number": 8}}}
+            lr.link_fixes(problems, vs, {a: ["python/sglang/srt/pool.py"]}, prs_with({8: pull}, {8: files}))
+            self.assertEqual(problems[a]["fix"]["linked"], want, pull)
+        problems = {a: {"fix": {"repo": lr.REPO, "number": 8}}}
+        lr.link_fixes(problems, vs, {}, prs_with({8: {"title": "x"}}, {8: None}))  # its files could not be read
+        self.assertNotIn("linked", problems[a]["fix"])
+
+    def test_the_fix_line_says_what_ties_it_and_a_lead_is_shown_as_one(self):
+        state = ledger_state(JOBS)
+        a = group_of(state, "test_a.py")
+        notes = {"problems": {a: {"fix": {"repo": lr.REPO, "number": 8, "linked": "changes `pool.py`"}}}}
+        link = "[#8](https://github.com/sgl-project/sglang/pull/8)"
+        body, _, _ = lr.render(state, BY_ID, {}, notes, NOW, "2026-12-16", prs_with({8: {"state": "open"}}), set())
+        self.assertIn(f"**In-flight fix**: ✅ {link} (open; changes `pool.py`)", body)
+        notes["problems"][a]["fix"]["linked"] = ""
+        body, _, _ = lr.render(state, BY_ID, {}, notes, NOW, "2026-12-16", prs_with({8: {"state": "open"}}), set())
+        self.assertIn(f"✅ {link} (open; the agent's judgment: it changes none of the files the failure goes through)", body)
+        next(p for p in state["problems"].values() if p["group"] == a)["fix_pr"] = {"repo": lr.REPO, "number": 9, "source": "code"}
+        body, _, _ = lr.render(state, BY_ID, {}, {}, NOW, "2026-12-16", prs_with({9: {"state": "open", "title": "Fix test_a.py"}}), set())
+        self.assertIn("**In-flight fix**: ❔ possible: [#9](https://github.com/sgl-project/sglang/pull/9) "
+                      "(open; found by code: it names `test_a.py`; no agent judged it)", body)
+        self.assertIn("1 with a fix PR (1 only found by code)", body)
+
+
 class TestSteps(unittest.TestCase):
     def store(self, d):
         st = ledger.LocalStore(d)
@@ -436,6 +499,19 @@ class TestSteps(unittest.TestCase):
                 self.assertEqual(agent.call_count, 1)  # same jobs: the notes stand
             self.assertTrue(json.loads(out.read_text())["unchanged"])
             self.assertEqual(st.get("notes.json")[0]["day"]["ask"], ["a"])
+
+    def test_the_fix_the_agent_names_is_kept_with_what_ties_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = self.store(d)
+            rid = group_of(st.get("problems.json")[0], "test_a.py")
+            out = Path(d) / "out.json"
+            raw = {"problems": {rid: {"title": "t", "fix": {"repo": lr.REPO, "pr": 8}}}, "day": {"ask": ["a"]}}
+            prs = prs_with({8: {"state": "open", "title": "x"}}, {8: ["test/registered/a/test_a.py"]})
+            with mock.patch.object(lr, "run_notes_agent", return_value=raw), self.patched(), \
+                    mock.patch.object(lr, "pr_state_reader", return_value=prs):
+                self.assertEqual(lr.notes_step("t", "b/r", st, NOW, out), 0)
+                lr.publish_step("t", "b/r", st, NOW, out, "local", "")
+            self.assertEqual(st.get("notes.json")[0]["problems"][rid]["fix"]["linked"], "changes `test_a.py`")
 
     def test_a_failed_notes_step_still_publishes_the_facts_with_a_notice(self):
         with tempfile.TemporaryDirectory() as d:

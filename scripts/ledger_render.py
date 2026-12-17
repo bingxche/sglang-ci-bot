@@ -454,17 +454,71 @@ def _pr_link(repo: str, number: int) -> str:
         f"[{repo}#{number}](https://github.com/{repo}/pull/{number})"
 
 
+def _since(view: dict) -> str:
+    """When the code of the run its failure started in was fixed: today's first failing run for a
+    problem back again, else its first."""
+    return min(map(_run_at, view["today"] if view["kind"] == "back" else view["jobs"]))
+
+
 def _fix(view: dict, note: dict, pr_state) -> tuple[dict | None, str]:
-    """(fix, state) of a problem: the agent's, which it judged, else the ledger's code-found one;
-    one that is closed or does not exist is skipped. state is "open", "merged" or "" (unknown)."""
-    for fix in (note.get("fix"), view["fix"]):
+    """(fix, state) of a problem: the agent's, which it judged ("by": "agent", with what ties it to
+    the problem, ``link_fixes()``), else the ledger's code-found one, a lead ("by": "code"). One
+    that is closed, does not exist, or was merged before the run its failure started in (it did
+    not fix it; a PR test's branch can lack a fix main had first) is skipped. state is "open",
+    "merged" or "" (unknown)."""
+    for fix, by in ((note.get("fix"), "agent"), (view["fix"], "code")):
         if not fix:
             continue
         repo = fix.get("repo") or REPO
         state = pr_state(repo, fix["number"]) if pr_state else ""
-        if state not in ("closed", "missing"):
-            return {"repo": repo, "number": fix["number"]}, state or ""
+        if state in ("closed", "missing"):
+            continue
+        pull = pr_state.pull(repo, fix["number"]) if state == "merged" and hasattr(pr_state, "pull") else None
+        if pull and not view["pr_test"] and (pull.get("merged_at") or "") < _since(view):
+            continue
+        return {"repo": repo, "number": fix["number"], "by": by, "linked": fix.get("linked")}, state or ""
     return None, ""
+
+
+def _names(view: dict, pull: dict | None) -> str:
+    """'names `<test>`' when the PR's title or body names one of the problem's test files or
+    test functions, else ""."""
+    text = f"{(pull or {}).get('title') or ''}\n{(pull or {}).get('body') or ''}"
+    tests = sorted({Path(f).name for f in view["files"]}) + sorted(
+        {n for i in view["incidents"] if (n := (i.get("name") or "").split("[")[0].split(".")[-1]).startswith("test")})
+    return next((f"names `{t}`" for t in tests if t and re.search(rf"(?<![\w.]){re.escape(t)}(?!\w)", text)), "")
+
+
+def link_fixes(problems: dict, vs: list[dict], paths: dict, prs) -> None:
+    """What ties each note's fix to its problem, kept with the fix as "linked": the files it
+    changes that the problem's tests or traceback go through (*paths*, the evidence's), else the
+    test its title or body names, else "" (the agent's judgment alone). A fix whose PR could not be
+    read is left for the next run."""
+    by_id = {v["id"]: v for v in vs}
+    for rid, note in problems.items():
+        fix, v = note.get("fix"), by_id.get(rid)
+        if not fix or v is None or "linked" in fix or not hasattr(prs, "files"):
+            continue
+        repo = fix.get("repo") or REPO
+        changed, pull = prs.files(repo, fix["number"]), prs.pull(repo, fix["number"])
+        if changed is None or pull is None:
+            continue
+        hit = [f for f in changed if f in set(v["files"]) | set(paths.get(rid) or [])]
+        fix["linked"] = (f"changes `{Path(hit[0]).name}`" + (f" and {len(hit) - 1} more of its files" if len(hit) > 1 else "")
+                         if hit else _names(v, pull))
+
+
+def _fix_text(fix: dict, state: str, view: dict, pr_state) -> str:
+    """The In-flight fix line's text: ✅ the agent's fix and what ties it to the problem; ❔ a
+    possible one the code found, which no agent judged."""
+    link = _pr_link(fix["repo"], fix["number"])
+    if fix["by"] == "code":
+        names = _names(view, pr_state.pull(fix["repo"], fix["number"]) if hasattr(pr_state, "pull") else None)
+        return f"❔ possible: {link} (" + "; ".join(x for x in (state, "found by code" + (f": it {names}" if names else ""),
+                                                             "no agent judged it") if x) + ")"
+    how = {None: "", "": "the agent's judgment: it changes none of the files the failure goes through"}.get(fix.get("linked"),
+                                                                                                          fix.get("linked"))
+    return f"✅ {link}" + (" (" + "; ".join(x for x in (state, how) if x) + ")" if state or how else "")
 
 
 def _title(view: dict, note: dict) -> str:
@@ -505,7 +559,7 @@ def render_section(view: dict, note: dict, runs: dict, pr_state, now: datetime, 
     mark = {"new": "🆕 ", "back": "↩️ "}.get(view["kind"], "")
     fix, fstate = _fix(view, note, pr_state)
     if fix:
-        head_fix = f"✅ fix {fstate}" if fstate in ("open", "merged") else "✅ fix"
+        head_fix = ("❔ possible fix" if fix["by"] == "code" else "✅ fix") + (f" {fstate}" if fstate in ("open", "merged") else "")
     elif note.get("fix_note", "").lower().startswith("not needed"):
         head_fix = "not needed"
     else:
@@ -518,8 +572,7 @@ def render_section(view: dict, note: dict, runs: dict, pr_state, now: datetime, 
     if note.get("evidence"):
         lines.append("- **Evidence**: " + " · ".join(f"[{i}]({e})" for i, e in enumerate(note["evidence"], 1)))
     if fix:
-        lines.append(f"- **In-flight fix**: ✅ {_pr_link(fix['repo'], fix['number'])}" + (f" ({fstate})" if fstate else "")
-                     + (f" — {note['fix_note']}" if note.get("fix_note") else ""))
+        lines.append(f"- **In-flight fix**: {_fix_text(fix, fstate, view, pr_state)}" + (f" — {note['fix_note']}" if note.get("fix_note") else ""))
     else:
         lines.append("- **In-flight fix**: ❌ none found" + (f" ({note['fix_note']})" if note.get("fix_note") else ""))
     if note.get("triage"):
@@ -549,7 +602,7 @@ def render_compact_row(view: dict, note: dict, pr_state) -> str:
     counts = Counter(r["workflow"] for r in {r["job_id"]: r for r in view["today"]}.values())
     newest = view["today"][-1]
     where = " · ".join(f"{wf_name(w)} ×{n}" for w, n in counts.items()) + f", newest [{_when(newest['completed_at'])}]({newest['url']})"
-    cell = f"✅ {_pr_link(fix['repo'], fix['number'])}" if fix else "❌"
+    cell = ("❔ " if fix["by"] == "code" else "✅ ") + _pr_link(fix["repo"], fix["number"]) if fix else "❌"
     return f"| <!-- {view['id']} --> {_cell(_title(view, note), 200)} | {files} | {where} | {cell} |"
 
 
@@ -557,7 +610,7 @@ def render_quiet_row(view: dict, note: dict, pr_state) -> str:
     fix, _ = _fix(view, note, pr_state)
     counts = Counter(r["workflow"] for r in view["jobs"])
     where = " · ".join(f"{wf_name(w)} ×{n}" for w, n in counts.items())
-    cell = f"✅ {_pr_link(fix['repo'], fix['number'])}" if fix else "❌"
+    cell = ("❔ " if fix["by"] == "code" else "✅ ") + _pr_link(fix["repo"], fix["number"]) if fix else "❌"
     return (f"| <!-- {view['id']} --> {_cell(_title(view, note), 200)} | {where} | {_when(view['first_seen'], False)} "
             f"| {_when(view['last_seen'], False)} | {cell} |")
 
@@ -669,10 +722,12 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
     for v in today:
         note = pnotes.get(v["id"]) or {}
         if note.get("suspect") and v["id"] in clusters and judged(v, note):
-            # Only a fix the agent judged: a PR the code found by file name is a lead, and the
-            # suspect's author would be asked to review it.
-            fix = note.get("fix")
-            suspects.append({**note["suspect"], "fix_pr": fix["number"] if fix and fix["repo"] == note["suspect"]["repo"] else None})
+            # Only a fix the agent judged and code checked: a PR the code found by file name is a
+            # lead, and the suspect's author would be asked to review it.
+            fix = fixes[v["id"]][0]
+            suspects.append({**note["suspect"], "fix_pr": fix["number"] if fix and fix["by"] == "agent"
+                             and fix["repo"] == note["suspect"]["repo"] else None})
+    leads = sum(1 for f, _ in fixes.values() if f and f["by"] == "code")
     head = [f"# Daily Cross-Workflow Summary — {day}",
             f"**Snapshot**: {now:%Y-%m-%d %H:%M} UTC · Facts from the CI ledger (job logs, read by code); "
             f"titles, hypotheses and asks from the summary agent · Only completed runs counted in trends"]
@@ -680,7 +735,8 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
         head += ["", notice]
     head += ["", "## TL;DR",
              f"{emoji} {status} · **{len(today)} problems** (**{kinds['new']} new today** · {kinds['back']} back again · "
-             f"{kinds['continuing']} continuing) · {sum(1 for f, _ in fixes.values() if f)} with a fix PR"]
+             f"{kinds['continuing']} continuing) · {sum(1 for f, _ in fixes.values() if f)} with a fix PR"
+             + (f" ({leads} only found by code)" if leads else "")]
     if nday.get("since_last"):
         head += ["- **Since the last update**:"] + [f"  - {x}" for x in nday["since_last"]]
     if nday.get("new"):
@@ -968,7 +1024,8 @@ def _window_commits(token: str, repo: str, base: str, head: str, paths: list[str
     return commits[:EVIDENCE_COMMITS], "; ".join(gaps)
 
 
-def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str) -> tuple[str, set[str]]:
+def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
+                     paths: dict | None = None) -> tuple[str, set[str]]:
     """``evidence.md``: what code read from the logs and the runs for each problem the agent is
     asked about, in place of an agent's analysis of every job: the lines of the newest job's log
     of each workflow that show how it failed (``failure_excerpt()``), and of today's first job
@@ -1024,6 +1081,8 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str) ->
             quotes += [f"### {_where(job)} · [`{_cell(job_label(job.get('name', '')), 100)}`]({job['url']}) · `{test}`{step} · "
                        f"{_when(job['completed_at'])} UTC", "```text", text.replace("```", "'''"), "```", ""]
         files = list(dict.fromkeys(traced + sorted(v["files"])))  # the frames nearest an error first
+        if paths is not None:  # what a fix PR is checked against (link_fixes())
+            paths[v["id"]] = files
         first, before, why = _window(v, runs)
         if first:
             out.append(f"- First failure on main: {_run_link([first['job']], runs)}, tested commit `{(first['commit'] or '')[:12]}` "
@@ -1069,20 +1128,42 @@ def run_notes_agent(context: dict[str, str], date: str, snapshot: str, issue: in
     return parse_notes(text)
 
 
-def pr_state_reader(token: str):
-    """(repo, number) -> "merged", "open", "closed", "missing" (no such PR) or "" (not known)."""
-    from autofix_github import GitHub
-    cache = {}
+class _PRs:
+    """GitHub's PRs, each read once. Called with (repo, number): "merged", "open", "closed",
+    "missing" (no such PR) or "" (not known); ``pull()`` is the PR as GitHub has it ({} when there
+    is none, None when it could not be read) and ``files()`` the paths it changes (None when they
+    could not be read)."""
 
-    def state(repo: str, number: int) -> str:
-        if (repo, number) not in cache:
+    def __init__(self, token: str):
+        self.token, self.pulls, self.changed = token, {}, {}
+
+    def pull(self, repo: str, number: int) -> dict | None:
+        from autofix_github import GitHub
+        if (repo, number) not in self.pulls:
             try:
-                pr = GitHub(token, repo=repo).pull(number)
-                cache[(repo, number)] = "missing" if pr is None else "merged" if pr.get("merged_at") else pr.get("state", "")
+                self.pulls[(repo, number)] = GitHub(self.token, repo=repo).pull(number) or {}
             except Exception:
-                cache[(repo, number)] = ""
-        return cache[(repo, number)]
-    return state
+                self.pulls[(repo, number)] = None
+        return self.pulls[(repo, number)]
+
+    def files(self, repo: str, number: int) -> list[str] | None:
+        from utils import get_pr_changed_files
+        if (repo, number) not in self.changed:
+            try:
+                self.changed[(repo, number)] = [f["filename"] for f in get_pr_changed_files(self.token, number, repo)]
+            except Exception:
+                self.changed[(repo, number)] = None
+        return self.changed[(repo, number)]
+
+    def __call__(self, repo: str, number: int) -> str:
+        pr = self.pull(repo, number)
+        return "" if pr is None else "missing" if not pr else "merged" if pr.get("merged_at") else pr.get("state", "")
+
+
+def pr_state_reader(token: str) -> _PRs:
+    """(repo, number) -> "merged", "open", "closed", "missing" (no such PR) or "" (not known),
+    with the PR and its files (``_PRs``)."""
+    return _PRs(token)
 
 
 def report_day(token: str, bot_repo: str, now: datetime) -> tuple[str, int | None]:
@@ -1200,7 +1281,8 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
             else:
                 previous = extract_summary_from_body(get_issue(token, bot_repo, issue).get("body", "")) if issue else ""
             text, shown_ids = problems_context(vs, notes.get("problems") or {}, runs, {v["id"] for v in asked})
-            evidence, unread = evidence_context(vs, {v["id"] for v in asked}, runs, token)
+            paths: dict = {}
+            evidence, unread = evidence_context(vs, {v["id"] for v in asked}, runs, token, paths)
             context = {"problems.md": text,
                        "evidence.md": evidence,
                        "workflow-status.md": status_context(runs, now)}
@@ -1213,7 +1295,7 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
             record.update(inputs=inputs, seen={v["id"]: v["problems"] for v in vs if v["id"] in shown_ids},
                           kinds={v["id"]: v["kind"] for v in today},
                           asked=[v["id"] for v in asked], jobs=sorted({r["job_id"] for v in today for r in v["today"]}),
-                          unread=sorted(unread),
+                          unread=sorted(unread), paths=paths,
                           shapes={**{v["id"]: sorted(v["incident_keys"]) for v in today if v["id"] not in deferred},
                                   **{i: shapes[i] for i in deferred if i in shapes}})
             record["raw"] = run_notes_agent(context, date, f"{now:%Y-%m-%d %H:%M} UTC", issue or 0)
@@ -1299,10 +1381,13 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         dropped += skipped + refused
         if done:
             ledger._save(store, state, "ledger: regroup " + "; ".join(done)[:500])
-    shown = {v["id"] for v in views(state, jobs, now, runs)}
+    vs = views(state, jobs, now, runs)
+    shown = {v["id"] for v in vs}
+    prs = pr_state_reader(token)
     if new is not None:
         inputs, kinds, shapes = coverage(state, jobs, record, set(new["problems"]), now, runs)
         merged = merge_notes(notes, new, _t(record["at"]) if record.get("at") else now, shown)  # when the agent read
+        link_fixes(merged["problems"], vs, record.get("paths") or {}, prs)
         for rid in new["problems"]:  # the jobs the note was written on, which its suspect stands on
             if rid in merged["problems"]:
                 merged["problems"][rid]["jobs"] = [int(e.split(":")[1]) for e in inputs[1:] if e.split(":")[0] == rid]
@@ -1321,7 +1406,7 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         from utils import agent_failure_notice
         notice = agent_failure_notice("the summary agent's notes", error) + \
             "\n> The titles, hypotheses and asks below are from its last good run."
-    body, _, _ = render(state, jobs, runs, notes, now, date, pr_state_reader(token), analysed, notice)
+    body, _, _ = render(state, jobs, runs, notes, now, date, prs, analysed, notice)
     if mode == "shadow":
         publish_shadow(write_token, bot_repo, date, body)
     elif mode == "ledger":
