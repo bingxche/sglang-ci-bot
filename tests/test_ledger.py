@@ -944,6 +944,127 @@ class TestDisplayIds(unittest.TestCase):
         self.assertEqual(sorted(p["group"] for p in again["problems"].values()), ["R706", "R728"])
         self.assertEqual(again["next_rid"], 729)
 
+    def test_job_level_failures_of_other_jobs_with_one_specific_exception_are_one_problem(self):
+        import ledger
+        def crash(jid, name, exc, **kw):
+            return {**job(jid, [], name=name, when=f"2026-12-14T1{jid}:00:00Z", run=jid, **kw),
+                    "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "", "exception": exc}}
+        name_error = "NameError: name 'register_kernel' is not defined"
+        recs = [crash(1, "nightly-8-gpu-glm53 (rocm10)", name_error), crash(2, "nightly-2-gpu (rocm10)", name_error),
+                crash(3, "nightly-4-gpu (rocm10)", "torch.OutOfMemoryError: HIP out of memory. Tried to allocate 2.00 GiB"),
+                crash(4, "nightly-8-gpu (rocm10)", "torch.OutOfMemoryError: HIP out of memory. Tried to allocate 4.00 GiB"),
+                crash(5, "pr-test (rocm10)", name_error, pr=7)]
+        state = {"incidents": build_incidents(recs), "next_rid": 0, "updated": "2026-12-14T20:00:00Z"}
+        state["problems"] = group_problems(state["incidents"])
+        assign_groups(state, floor=700)
+        by = {p["incidents"][0].split("::")[1]: p["group"] for p in state["problems"].values()}
+        # The import crash is one problem in the jobs of main, not with a PR's; an OOM joins nothing.
+        self.assertEqual(by["job:nightly-8-gpu-glm53 (rocm10)"], by["job:nightly-2-gpu (rocm10)"])
+        self.assertEqual(len(set(by.values())), 4)
+        for exc in ("TimeoutError: x timed out", "ConnectionResetError: [Errno 104] Connection reset by peer",
+                    "RuntimeError: HIP error: an illegal memory access was encountered", "RuntimeError: RCCL error: unhandled",
+                    "RuntimeError: CUDA error: invalid device ordinal", "torch.distributed.DistBackendError: ProcessGroupNCCL x",
+                    "Fatal signal SIGSEGV received", "OSError: [Errno 28] No space left on device",
+                    "MemoryError", "OSError: [Errno 12] Cannot allocate memory", "RuntimeError: server failed to start",
+                    "RuntimeError: hipStreamSynchronize failed: an illegal memory access was encountered",
+                    "OSError: [Errno 101] Network is unreachable", "RuntimeError: Server startup failed",
+                    "RuntimeError: 'HIP out of memory'", "RuntimeError: Failed to allocate 4.00 GiB on GPU 1",
+                    "aiohttp.client_exceptions.ServerDisconnectedError: Server disconnected",
+                    "OSError: We couldn't connect to 'https://huggingface.co' to load this file",
+                    "RuntimeError", "RuntimeError: the server did not start"):
+            self.assertIsNone(ledger.job_exception_of(build_state := {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])},
+                                                      {"incidents": list(build_state["incidents"])}), exc)
+        # A job that timed out ended for that, whatever exception its log showed last.
+        hung = {**crash(1, "a (rocm10)", name_error), "error": {"kind": "timed-out", "steps": [], "excerpt": "", "exception": name_error}}
+        one = {"incidents": build_incidents([hung])}
+        self.assertIsNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}))
+        for exc in ("EOFError", "ProcessExitedException: process 1 terminated with signal SIGKILL", "AssertionError: accuracy 0.42 < 0.80",
+                    "HfHubHTTPError: 504 Server Error: Gateway Time-out", "RuntimeError: Initialization failed. Please see the error messages above."):
+            one = {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])}
+            self.assertIsNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}), exc)
+        # A quoted name is the cause, whatever it says; a step's name is no exception.
+        step_hung = {**crash(1, "a (rocm10)", name_error), "error": {"kind": "step-failed", "steps": ["Accuracy"], "exception": name_error,
+                                                                     "excerpt": "The action 'Accuracy' has timed out after 60 minutes."}}
+        one = {"incidents": build_incidents([step_hung])}
+        self.assertIsNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}))
+        for exc in ("AttributeError: module 'asyncio' has no attribute 'timeout'", "ModuleNotFoundError: No module named 'aiohttp.connector'",
+                    "SyntaxError: unterminated string literal (detected at line 3)", "TypeError: bad signature for f"):
+            one = {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])}
+            self.assertIsNotNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}), exc)
+        step = {**crash(1, "a (rocm10)", ""), "error": {"kind": "step-failed", "steps": ["Run test_x.py::test_foo"], "excerpt": ""}}
+        one = {"incidents": build_incidents([step])}
+        self.assertIsNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}))
+        # Problems already shown apart join the oldest one's ID, unless the agent split one off.
+        p1, p2 = (next(p for p in state["problems"].values() if p["incidents"][0].split("::")[1] == f"job:{n}")
+                  for n in ("nightly-8-gpu-glm53 (rocm10)", "nightly-2-gpu (rocm10)"))
+        p2["group"] = "R900"
+        assign_groups(state)
+        self.assertEqual(p2["group"], p1["group"])
+        p2["group"], p2["apart"] = "R901", p1["group"]
+        again = {**state, "problems": group_problems(state["incidents"], state["problems"])}
+        assign_groups(again)
+        self.assertEqual(again["problems"][p2["id"]]["group"], "R901")
+        # A job read late, older than all of them, takes their ID rather than give them a new one,
+        # and one that joins an ID the daily report gave is the report's too.
+        p1["group_at"] = "report"
+        late = crash(0, "nightly-1-gpu (rocm10)", name_error)
+        incs = build_incidents(recs + [late])
+        later = {**state, "incidents": incs, "problems": group_problems(incs, state["problems"])}
+        assign_groups(later)
+        crashes = [p for p in later["problems"].values() if (k := ledger.job_exception_of(later, p)) and not k[2] and not p.get("apart")]
+        self.assertEqual(len(crashes), 2)
+        self.assertEqual({(p["group"], p["group_at"]) for p in crashes}, {(p1["group"], "report")})
+        # The ID most of them hold wins; one the agent or the report put with other problems stays there.
+        more = recs + [late] + [crash(j, f"nightly-{j}-gpu (rocm10)", name_error) for j in (6, 7)]
+        incs = build_incidents(more)
+        st = {**later, "incidents": incs, "problems": group_problems(incs, later["problems"])}
+        assign_groups(st)
+        by = {p["incidents"][0].split("::")[1]: p for p in st["problems"].values()}
+        for n in ("nightly-6-gpu (rocm10)", "nightly-7-gpu (rocm10)"):
+            by[f"job:{n}"]["group"] = "R950"
+        by["job:nightly-1-gpu (rocm10)"]["group"] = "R960"
+        by["job:nightly-4-gpu (rocm10)"]["group"] = "R960"  # with an OOM: the agent's regroup
+        assign_groups(st)
+        self.assertEqual(by["job:nightly-8-gpu-glm53 (rocm10)"]["group"], "R950")
+        self.assertEqual(by["job:nightly-1-gpu (rocm10)"]["group"], "R960")
+
+    def test_code_never_undoes_a_split_nor_a_report_id(self):
+        import ledger
+        def crash(jid, name, exc, run=None):
+            return {**job(jid, [], name=name, when=f"2026-12-14T1{jid}:00:00Z", run=run or jid),
+                    "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "", "exception": exc}}
+        x, oom = "NameError: name 'register_kernel' is not defined", "torch.OutOfMemoryError: HIP out of memory"
+        recs = [crash(1, "a (rocm10)", x), crash(2, "b (rocm10)", x), crash(3, "c (rocm10)", oom)]
+        state = {"incidents": build_incidents(recs), "next_rid": 0, "updated": "2026-12-14T20:00:00Z"}
+        state["problems"] = group_problems(state["incidents"])
+        by = {p["incidents"][0].split("::")[1]: p for p in state["problems"].values()}
+        for p in state["problems"].values():
+            p["group"] = "R5"  # the agent's regroup
+        by["job:b (rocm10)"].update(group="R10000", apart="R5")  # and its split
+        recs.append(crash(4, "d (rocm10)", x))
+        incs = build_incidents(recs)
+        st = {**state, "incidents": incs, "problems": group_problems(incs, state["problems"])}
+        assign_groups(st)
+        by = {p["incidents"][0].split("::")[1]: p["group"] for p in st["problems"].values()}
+        self.assertEqual((by["job:a (rocm10)"], by["job:b (rocm10)"]), ("R5", "R10000"))
+        self.assertNotIn(by["job:d (rocm10)"], ("R5", "R10000"))  # neither the mixed ID nor the split-off one
+        # The daily report's ID of one of them is the others' too; one it gave with another cause is no one's.
+        recs = [crash(1, "a (rocm10)", x), crash(2, "b (rocm10)", x)]
+        state = {"incidents": build_incidents(recs), "next_rid": 0, "updated": "2026-12-14T20:00:00Z"}
+        state["problems"] = group_problems(state["incidents"])
+        rp = SimpleNamespace(id="R706", jobs=[{"job_id": 2}], tests=[], suspect=None, fix_pr=None)
+        link_report(state, [rp])
+        assign_groups(state, floor=728)
+        self.assertEqual({(p["group"], p["group_at"]) for p in state["problems"].values()}, {("R706", "report")})
+        recs = [crash(1, "a (rocm10)", x, run=9), crash(3, "c (rocm10)", oom, run=9), crash(2, "b (rocm10)", x)]
+        state = {"incidents": build_incidents(recs), "next_rid": 0, "updated": "2026-12-14T20:00:00Z"}
+        state["problems"] = group_problems(state["incidents"])
+        link_report(state, [SimpleNamespace(id="R706", jobs=[{"job_id": 1}, {"job_id": 3}], tests=[], suspect=None, fix_pr=None)])
+        assign_groups(state, floor=728)
+        by = {p["incidents"][0].split("::")[1]: p["group"] for p in state["problems"].values()}
+        self.assertEqual((by["job:a (rocm10)"], by["job:c (rocm10)"]), ("R706", "R706"))
+        self.assertNotEqual(by["job:b (rocm10)"], "R706")
+
 
 class TestReviewCases(unittest.TestCase):
     def test_a_split_never_reuses_an_id_in_use(self):

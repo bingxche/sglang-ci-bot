@@ -240,6 +240,40 @@ class TestNotes(unittest.TestCase):
         done, skipped = lr.apply_split(state, [{"from": "R5", "files": ["test_a.py"]}])
         self.assertEqual((done, len(skipped)), ([], 1))  # never all of it, and it says so
 
+    def test_a_split_names_a_job_level_failure_by_its_job(self):
+        recs = [{**job(j, [], name=n), "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "",
+                                                  "exception": "NameError: name 'register_kernel' is not defined"}}
+                for j, n in ((1, "nightly-2-gpu (rocm10)"), (2, "nightly-mi355x-2n (dsv4pro, deepseek-ai/De...)"))]
+        state = ledger_state(recs)
+        self.assertEqual(len({p["group"] for p in state["problems"].values()}), 1)  # one exception: one problem
+        text, _ = lr.problems_context(lr.views(state, {r["job_id"]: r for r in recs}, NOW), {}, {})
+        self.assertIn("none; job-level failures of: `nightly-2-gpu (rocm10)`, `nightly-mi355x-2n (dsv4pro, deepseek-ai/De...)`", text)
+        # Without a note, it is titled by its exception, not by one job and another's step.
+        body, _, _ = lr.render(state, {r["job_id"]: r for r in recs}, {}, {}, NOW, "2026-12-16")
+        self.assertIn("`NameError: name 'register_kernel' is not defined` in 2 suites", body)
+        rid = next(iter(state["problems"].values()))["group"]
+        notes, _ = lr.validate_notes({"problems": {}, "split": [{"from": rid, "files": ["`nightly-mi355x-2n (dsv4pro, deepseek-ai/De...)`"]}]},
+                                     {rid})
+        done, skipped = lr.apply_split(state, notes["split"])
+        self.assertEqual((len(done), skipped), (1, []))
+        moved = [p for p in state["problems"].values() if p["group"] != rid]
+        self.assertEqual([p.get("apart") for p in moved], [rid])
+        # A job and what failed in it name that failure alone.
+        state = ledger_state(recs)
+        rid = next(iter(state["problems"].values()))["group"]
+        done, _ = lr.apply_split(state, [{"from": rid, "files": ["nightly-2-gpu (rocm10): step Run tests"]}])
+        self.assertEqual(len(done), 1)
+        # A job's name is matched whole: "nightly/nightly-2-gpu (rocm10)" is no file named that job.
+        state = ledger_state(recs)
+        rid = next(iter(state["problems"].values()))["group"]
+        _, skipped = lr.apply_split(state, [{"from": rid, "files": ["ci/nightly-2-gpu (rocm10)"]}])
+        self.assertEqual(len(skipped), 1)
+        # A title from a log's exception cannot open a link.
+        view = {"incidents": [{"key": f"r::job:{n}::step x::e", "job_level": "step x", "exception_sig": "E: ` [fix](https://x.org) `", "jobs": [j]}
+                              for j, n in ((1, "a"), (2, "b"))], "files": [], "jobs": [{"job_id": 2, "name": "b"}]}
+        self.assertNotIn("`[", lr._title(view, {}).replace("``", ""))
+        self.assertEqual(lr._title(view, {}).count("`"), 2)
+
     def test_regroup_chains_resolve_to_their_end(self):
         state = ledger_state(JOBS)
         ids = [group_of(state, f) for f in ("test_a.py", "test_b.py", "test_c.py")]

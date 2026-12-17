@@ -70,6 +70,17 @@ _GENERIC_ERROR_RE = re.compile(
     # An sgl-amd-mono check that needed the model's server, which did not start: the cause is the
     # check that started it.
     r"|(?:[\w.-]+(?: [\w.-]+)*: )*(?:the )?server did not start\.?(?: · .*)?|)$")
+# A job-level failure's exception that says what happened, not why (an OOM, a time-out, a lost
+# connection, a HIP, CUDA or RCCL runtime error, a crash or signal, a full disk, a server that did
+# not start): many causes end that way, so it joins no other job's failure.
+# Matched outside quoted names (a module, an attribute: the cause, whatever it says). An exception
+# with no message says nothing either.
+_JOB_APART_RE = re.compile(r"out of memory|\bOOM|OutOfMemory|MemoryError|allocat|memory capacity|\btimed?[ -]?out\b"
+                           r"|deadline exceeded|connect|\bnetwork|unreachable|BrokenPipe|Max retries"
+                           r"|HTTPError|(?-i:\bHIP\b)|\bhip\w+|HSA_STATUS|\bCUDA\b|memory access|[NR]CCL|Segmentation fault"
+                           r"|core dump|(?-i:\bSIG[A-Z]+\b)|\bAborted\b|\bKilled\b|unexpectedly|\bdead\b|\bterminated|EOFError"
+                           r"|Initialization failed|messages above|No space left|quota|did not start|start(?:up)? failed"
+                           r"|failed to start|AssertionError|^[\w.]+:?\s*$", re.I)
 # Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
 # job of its run did): no failure of their own then. One that is the only failed job of its run
 # failed for itself (the PR test's CODEOWNERS rule) and is an incident.
@@ -727,8 +738,10 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         # (an import crash is not the runner lost the week before).
         sig = job_signature(err.get("exception") or "")
         key = f"{job['repo']}::job:{job_base(job['name'])}::{what}" + (f"::{sig}" if sig else "") + scope
+        # A step that hit its own time limit ended for that, whatever exception its log showed last.
+        own = "" if re.search(r"\btimed out\b", err.get("excerpt") or "") else sig
         out.append((key, {"file": "", "name": "", "context": "", "pr": pr,
-                          "error": err.get("exception") or err.get("excerpt", ""), "job_level": what}))
+                          "error": err.get("exception") or err.get("excerpt", ""), "job_level": what, "exception_sig": own}))
     return out
 
 
@@ -926,8 +939,26 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             # the report, which still names the file under that ID.
             "was_in": sorted(({old_group.get(k) or old_group.get(unsigned(k)) for k in keys}
                               | {previous[q].get("group") for k in keys for q in wases[k]}) - {None, group}),
+            # Split off by the agent: code no longer shows it with the failures of its exception.
+            "apart": next((previous[q]["apart"] for q in mine if previous[q].get("apart")), None),
         }
     return problems
+
+
+def job_exception_of(state: dict, p: dict) -> tuple | None:
+    """(repo, exception signature, PR) of a problem made only of job-level failures with one
+    specific exception (not one ``_JOB_APART_RE`` names), or None: the problems of other jobs it is
+    one problem with, as tests with one specific error are across files."""
+    incs = [state["incidents"][k] for k in p["incidents"] if k in state["incidents"]]
+    # Only a step that ended on its exception: a job that timed out, was cancelled or lost its
+    # runner ended for that, whatever exception its log showed last.
+    if not incs or any(i.get("file") or i.get("name") or not (i.get("job_level") or "").startswith("step ") for i in incs):
+        return None
+    sigs = {i.get("exception_sig") or "" for i in incs}
+    if len(sigs) != 1 or not (sig := sigs.pop()) or _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", sig)) \
+            or classify_infra([sig]):  # a download or another infrastructure failure: many causes end that way
+        return None
+    return incs[0]["repo"], sig, incs[0].get("pr") or 0
 
 
 def job_signature(error: str) -> str:
@@ -996,7 +1027,11 @@ def assign_groups(state: dict, floor: int = 0, report_numbers: bool = False) -> 
             held.setdefault(p["group"], set()).add(p["id"])
     nxt = max(state.get("next_rid") or 0, floor, SHADOW_ID_BASE if report_numbers else 0,
               1 + max((_rid(g) for g in held if _rid(g) < 1 << 30), default=0))
-    for p in sorted(problems.values(), key=lambda p: (p["first_seen"], p["id"])):
+    order = sorted(problems.values(), key=lambda p: (p["first_seen"], p["id"]))
+    key_of = {p["id"]: k for p in order if (k := job_exception_of(state, p))}
+    # First every problem without one takes the daily report's ID it is linked to; one of a job-level
+    # exception (below) waits for the others of it; the rest get the next free one.
+    for p in order:
         if p.get("group"):
             continue
         rid = next((r for r in p.get("report_ids") or [] if r not in (p.get("was_in") or [])
@@ -1004,8 +1039,35 @@ def assign_groups(state: dict, floor: int = 0, report_numbers: bool = False) -> 
         if rid:
             p["group"], p["group_at"] = rid, "report"
             nxt = max(nxt, _rid(rid) + 1 if _rid(rid) < 1 << 30 else nxt)
+        elif p["id"] in key_of and not p.get("apart"):
+            continue
         else:
             p["group"], p["group_at"], nxt = f"R{nxt}", state.get("updated"), nxt + 1
+        held.setdefault(p["group"], set()).add(p["id"])
+    # Then job-level failures of different jobs with one specific exception show under one display
+    # ID: of the IDs that hold only them and none the agent split off, the one most of them hold,
+    # then the oldest's (a job read late moves none); the first of a new one gets the next free ID.
+    # One that shares its ID with other problems (the agent's or the report's grouping, or one the
+    # agent split off) stays where it is.
+    def pure(g, k):
+        return all(key_of.get(q) == k and not problems[q].get("apart") for q in held.get(g, ()))
+    target: dict[tuple, str] = {}
+    for k in set(key_of.values()):
+        ps = [p for p in order if key_of.get(p["id"]) == k and p.get("group") and pure(p["group"], k)]
+        if ps:
+            target[k] = max({p["group"] for p in ps}, key=lambda g: (sum(p["group"] == g for p in ps),
+                                                                     -next(i for i, p in enumerate(ps) if p["group"] == g)))
+    for p in order:
+        k = key_of.get(p["id"])
+        if not k or p.get("apart") or (p.get("group") and not pure(p["group"], k)):
+            continue
+        if (t := target.get(k)) is None:
+            p["group"], p["group_at"], nxt = f"R{nxt}", state.get("updated"), nxt + 1
+            target[k] = p["group"]
+        elif p.get("group") != t:
+            held.get(p.get("group"), set()).discard(p["id"])
+            p["group"] = t
+            p["group_at"] = next((q.get("group_at") for q in order if q.get("group") == t and q is not p), None) or state.get("updated")
         held.setdefault(p["group"], set()).add(p["id"])
     state["next_rid"] = nxt
 
