@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from autofix_ci import job_label, parse_job_name
+from job_results import MONO_CHECK
 from daily_cross_workflow_summary import (
     CONFIDENCE_LABELS,
     JOB_CLUSTERS_COMMENT_PREFIX,
@@ -137,8 +138,10 @@ def _did_not_fail(r: dict, suite: str, read: dict) -> bool:
         return r.get("conclusion") not in ("cancelled", "skipped")
     failed = [jid for jid, name in (r.get("failed") or {}).items() if runs_suite(name, suite)]
     ran = bool(failed) or any(runs_suite(n, suite) for n in r["passed"])
+    # A failed sgl-amd-mono check may have stopped the checks after it (a PR test): not a run of them.
     return ran and all((rec := read.get(int(jid))) and rec.get("conclusion") == "failure" and rec.get("failures")
-                       and not rec.get("missing") for jid in failed)
+                       and not rec.get("missing") and not any(f["name"].startswith(MONO_CHECK) for f in rec["failures"])
+                       for jid in failed)
 
 
 def _ran_between(runs: dict, today: list[dict], failing: set, after: str, before: str, read: dict | None = None) -> bool:
@@ -412,7 +415,8 @@ def merge_notes(old: dict, new: dict, now: datetime, ids: set[str]) -> dict:
 # ---------------------------------------------------------------------------
 
 def _cell(text: str, limit: int = 160) -> str:
-    s = " ".join(str(text or "").split()).replace("|", "\\|")
+    # Log text, which a PR can write: no mention, and no HTML comment that would end the markers.
+    s = " ".join(str(text or "").split()).replace("|", "\\|").replace("@", "@\u200b").replace("<!--", "&lt;!--").replace("-->", "--&gt;")
     return s if len(s) <= limit else s[:limit - 1] + "…"
 
 
@@ -562,6 +566,9 @@ def _title(view: dict, note: dict) -> str:
     if names:
         return f"`{names[0]}` fails" + (f" (and {len(names) - 1} more file{'s' * (len(names) > 2)})" if len(names) > 1 else "")
     from ledger import job_base
+    checks = sorted({i["name"][len(MONO_CHECK):] for i in view["incidents"] if (i.get("name") or "").startswith(MONO_CHECK)})
+    if checks:
+        return f"`{job_base(view['jobs'][-1]['name'])}`: check `{checks[0]}` fails" + (f" (and {len(checks) - 1} more)" if len(checks) > 1 else "")
     level = next((i.get("job_level") for i in view["incidents"] if i.get("job_level")), "failed")
     return f"`{job_base(view['jobs'][-1]['name'])}`: {level}"
 
@@ -618,7 +625,8 @@ def render_section(view: dict, note: dict, runs: dict, pr_state, now: datetime, 
     table = rows(view)
     for row in table[:rows_max]:
         jobs = "<br>".join(_job_link(j) for j in row["jobs"])
-        file = f"`{row['file']}`" if row["file"] else "no log: tests unknown" if all(_no_log(j) for j in row["jobs"]) else "no test ran"
+        file = f"`{row['file']}`" if row["file"] else "—" if row["name"].startswith(MONO_CHECK) else \
+            "no log: tests unknown" if all(_no_log(j) for j in row["jobs"]) else "no test ran"
         if row["context"]:
             file += f" ({row['context']})"
         name = _code(row["name"], 100) if row["name"] else "—"
@@ -635,7 +643,9 @@ def render_section(view: dict, note: dict, runs: dict, pr_state, now: datetime, 
 def render_compact_row(view: dict, note: dict, pr_state) -> str:
     fix, _ = _fix(view, note, pr_state)
     names = sorted({Path(f).name for f in view["files"]})
-    files = "<br>".join(f"`{n}`" for n in names) or ("no log: tests unknown" if all(_no_log(j) for j in view["today"]) else "no test ran")
+    checks = sorted({i["name"] for i in view["incidents"] if (i.get("name") or "").startswith(MONO_CHECK)})
+    files = "<br>".join([f"`{n}`" for n in names] + [f"`{c}`" for c in checks]) or \
+        ("no log: tests unknown" if all(_no_log(j) for j in view["today"]) else "no test ran")
     counts = Counter(r["workflow"] for r in {r["job_id"]: r for r in view["today"]}.values())
     newest = view["today"][-1]
     where = " · ".join(f"{wf_name(w)} ×{n}" for w, n in counts.items()) + f", newest [{_when(newest['completed_at'])}]({newest['url']})"
@@ -716,8 +726,11 @@ def _drilldown(today: list[dict], pnotes: dict) -> list[str]:
                 "| Job | Failed tests | Problem |", "|---|---|---|"]
         for e in jobs.values():
             files = sorted({Path(f).name for f, _ in e["tests"] if f})
-            tests = f"{len(e['tests'])} in " + ", ".join(f"`{f}`" for f in files[:3]) + ("…" if len(files) > 3 else "") \
-                if files else "no log: tests unknown" if _no_log(e["job"]) else "no test ran"
+            checks = sorted({n for f, n in e["tests"] if not f and n.startswith(MONO_CHECK)})
+            tests = "; ".join(x for x in ((f"{sum(1 for f, _ in e['tests'] if f)} in " + ", ".join(f"`{f}`" for f in files[:3])
+                                           + ("…" if len(files) > 3 else "")) if files else "",
+                                          ", ".join(f"`{c}`" for c in checks)) if x) \
+                or ("no log: tests unknown" if _no_log(e["job"]) else "no test ran")
             out.append(f"| {_job_link(e['job'])} | {tests} | {'; '.join(e['problems'])} |")
         out += ["</details>", ""]
     return out if len(out) > 2 else []
@@ -888,7 +901,9 @@ def problems_context(vs: list[dict], notes: dict, runs: dict, asked: set[str] | 
     out, quiet, shown = [], [], set()
     for v in vs:
         note = notes.get(v["id"]) or {}
-        files = ", ".join(sorted({Path(f).name for f in v["files"]})) or "none (job-level failures)"
+        checks = sorted({i["name"][len(MONO_CHECK):] for i in v["incidents"] if (i.get("name") or "").startswith(MONO_CHECK)})
+        files = ", ".join(sorted({Path(f).name for f in v["files"]})) or ("none" if checks else "none (job-level failures)")
+        files += f"; failed checks: {', '.join(checks)}" if checks else ""
         if v["kind"] == "quiet":
             if not v["pr_test"]:
                 quiet.append(f"- {v['id']}: {note.get('title') or files}; last seen {v['last_seen'][:16]}")

@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -66,7 +67,10 @@ _GENERIC_ERROR_RE = re.compile(
     # A server that did not come up or exited, or one of its processes that died, whatever its
     # exit code (1 is any exception at start): the cause is in its log, not in this line.
     r"|Exception: retry\(\) exceed maximum number of retries\.?|(?:\w+\.)*\w*(?:Error|Exception): Server\b.*\bexited\b.*"
-    r"|(?:\w+\.)*\w*(?:Error|Exception): (?:Scheduler worker|Disaggregation router|Offline request broker) exited\b.*|)$")
+    r"|(?:\w+\.)*\w*(?:Error|Exception): (?:Scheduler worker|Disaggregation router|Offline request broker) exited\b.*"
+    # An sgl-amd-mono check that needed the model's server, which did not start: the cause is the
+    # check that started it.
+    r"|(?:[\w.-]+(?: [\w.-]+)*: )*(?:the )?server did not start\.?(?: · .*)?|)$")
 # Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
 # job of its run did): no failure of their own then. One that is the only failed job of its run
 # failed for itself (the PR test's CODEOWNERS rule) and is an incident.
@@ -701,9 +705,11 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
     scope = f" #pr{pr}" if pr else ""
     for f in failures:
         f = {**f, "file": repo_path(f["file"]) if f["file"] else ""}  # records read before the path was made the repo's
-        # A failed sgl-amd-mono check names no file: it is that job's (that model's) check.
+        # A failed sgl-amd-mono check names no file: it is that job's (that model's) check, and,
+        # like a failed step, its error's signature tells its causes apart.
         where = f["file"] or (f"job:{job_base(job['name'])}" if f["name"].startswith(MONO_CHECK) else "")
-        key = "::".join(x for x in (job["repo"], where, f["name"]) if x)
+        sig = job_signature(f.get("error", "")) if where.startswith("job:") else ""
+        key = "::".join(x for x in (job["repo"], where, f["name"], sig) if x)
         if f.get("context"):
             key += f" @{f['context']}"
         out.append((key + scope, {"file": f["file"], "name": f["name"], "context": f.get("context", ""),
@@ -802,20 +808,23 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # parametrized contract test per plugin file). Those whose error says nothing join the
     # file's one specific error when they failed only in jobs that failed with it too; else they
     # are one problem of their own (a bit-exact mismatch on every ROCm beside an FP8 error on one).
+    # An sgl-amd-mono check names no file: the checks of one job (one model) are its file's tests.
+    unit = {k: inc.get("file") or (inc["key"].split("::")[1] if (inc.get("name") or "").startswith(MONO_CHECK) else "")
+            for k, inc in incidents.items()}
     file_sigs: dict[tuple, dict] = {}
     for k, inc in incidents.items():
-        if inc.get("file") and sigs[k]:
-            file_sigs.setdefault((inc["repo"], inc["file"], inc.get("context", ""), inc.get("pr") or 0), {}) \
+        if unit[k] and sigs[k]:
+            file_sigs.setdefault((inc["repo"], unit[k], inc.get("context", ""), inc.get("pr") or 0), {}) \
                 .setdefault(sigs[k], set()).update(inc.get("specific_jobs", inc["jobs"]))
     by: dict[tuple, str] = {}
     for key, inc in incidents.items():
         anchors = []
         scope = (inc.get("context", ""), inc.get("pr") or 0)
         sig = sigs[key]
-        if inc.get("file"):
-            own = file_sigs.get((inc["repo"], inc["file"], *scope), {})
+        if unit[key]:
+            own = file_sigs.get((inc["repo"], unit[key], *scope), {})
             one = next(iter(own)) if len(own) == 1 and set(inc["jobs"]) <= next(iter(own.values())) else ""
-            anchors.append(("file", inc["repo"], inc["file"], sig or one, *scope))
+            anchors.append(("file", inc["repo"], unit[key], sig or one, *scope))
         if sig and inc.get("file"):
             anchors.append(("error", inc["repo"], sig, *scope))
         for a in anchors:
@@ -1095,6 +1104,7 @@ def link_report(state: dict, report_problems) -> None:
     one of its test files (or, for a job-level problem, name none either), with their suspect
     and fix PR, marked as coming from the report."""
     inc = state["incidents"]
+    found = []
     for p in state["problems"].values():
         files = {inc[k]["file"] for k in p["incidents"] if inc[k].get("file")}
         jobs = set(p["jobs"])
@@ -1109,6 +1119,12 @@ def link_report(state: dict, report_problems) -> None:
             # names none shares jobs with every failure in them: which is its own is not known.
             if (not files and not named) or any(same_file(a, b) for a in files for b in named):
                 hits.append((shared, rp))
+        found.append((p, not files, hits))
+    # A report problem that names no test, met by two problems that name none (two failed
+    # sgl-amd-mono checks of one job), is neither's for sure.
+    bare = Counter(rp.id for _, none, hits in found if none for _, rp in hits)
+    for p, none, hits in found:
+        hits = [(n, rp) for n, rp in hits if not none or bare[rp.id] < 2]
         if not hits:
             continue
         # Most shared jobs first, the newest ID on a tie: assign_groups() takes the first.

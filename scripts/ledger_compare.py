@@ -15,9 +15,14 @@ from pathlib import Path
 
 from autofix_select import load_problems, problem_tests
 from daily_cross_workflow_summary import collect_workflow_analyses
-from job_results import test_name
+from job_results import MONO_CHECK, test_name
 from ledger import GitHubStore, LocalStore, load_jobs, _parse_when
 from monitor_ci import find_daily_issue
+
+
+def tests_of(rec: dict) -> list[dict]:
+    """A record's failed tests: not its failed sgl-amd-mono checks, which the report names as no test."""
+    return [f for f in rec["failures"] if not f["name"].startswith(MONO_CHECK)]
 
 
 def norm(file: str, name: str) -> tuple[str, str]:
@@ -53,8 +58,8 @@ def compare(analyses: dict[int, dict], problems, ledger_jobs: dict[int, dict], d
                                       "extraction": rec["extraction"], "missing": rec["missing"],
                                       "file_only": sorted({Path(f["file"]).name for f in rec["failures"] if not f["name"]})})
         rep = {norm(f, n) for f, n in problem_tests([ja])}
-        led = {norm(f["file"], f["name"]) for f in rec["failures"] if not f.get("context")}
-        led_ctx = {norm(f["file"], f["name"]) for f in rec["failures"] if f.get("context")}
+        led = {norm(f["file"], f["name"]) for f in tests_of(rec) if not f.get("context")}
+        led_ctx = {norm(f["file"], f["name"]) for f in tests_of(rec) if f.get("context")}
         rep_only = sorted(t for t in rep if not covers(led, t) and not covers(led_ctx, t))
         ctx_only = sorted(t for t in rep if not covers(led, t) and covers(led_ctx, t))
         led_only = sorted(t for t in led if not covers(rep, t))
@@ -72,10 +77,11 @@ def compare(analyses: dict[int, dict], problems, ledger_jobs: dict[int, dict], d
     for p in problems:
         jobs = [ledger_jobs[j["job_id"]] for j in p.jobs
                 if j["job_id"] in ledger_jobs and not ledger_jobs[j["job_id"]].get("aggregator")]
-        led = sorted({norm(f["file"], f["name"]) for r in jobs for f in r["failures"]})
+        led = sorted({norm(f["file"], f["name"]) for r in jobs for f in tests_of(r)})
         prose = sorted({norm(f, n) for f, n in p.tests})
         job_level = sorted({(r.get("error") or {}).get("infra") or (r.get("error") or {}).get("kind") or ""
-                            for r in jobs if not r["failures"]} - {""})
+                            for r in jobs if not r["failures"]}
+                           | {f["name"] for r in jobs for f in r["failures"] if f["name"].startswith(MONO_CHECK)} - {""})
         out["problems"].append({
             "id": p.id, "name": p.name, "jobs": len(p.jobs), "jobs_in_ledger": len(jobs),
             "prose_tests": prose, "ledger_tests_in_its_jobs": led, "ledger_job_level": job_level,

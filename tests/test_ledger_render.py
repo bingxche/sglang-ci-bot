@@ -394,6 +394,31 @@ class TestRender(unittest.TestCase):
         self.assertIn("🔴 RED", body)  # a new problem today, and the GREEN is two days old
 
 
+class TestMonoChecks(unittest.TestCase):
+    """sgl-amd-mono checks that failed with no test named: shown as checks, never as tests or a pass."""
+
+    def test_a_failed_check_is_shown_as_one(self):
+        checks = [("", "check server-startup", "TP1: the server did not start: TypeError: Downcast failed."),
+                  ("test/e2e/test_q.py", "TestQ.test_a", "AssertionError: x")]
+        jobs = [job(1, checks, name="nightly (qwen38_flash_next)", workflow="sgl-project/sgl-amd-mono/nightly-amd.yml")]
+        for j in jobs:
+            j["repo"] = "sgl-project/sgl-amd-mono"
+        body, _, _ = lr.render(ledger_state(jobs), {1: jobs[0]}, {}, {}, NOW, "2026-12-16")
+        self.assertIn("`nightly (qwen38_flash_next)`: check `server-startup` fails", body)
+        self.assertIn("| — | `check server-startup` |", body)
+        self.assertIn("| 1 in `test_q.py`; `check server-startup` |", body)  # the drill-down counts tests apart
+
+    def test_a_job_whose_check_failed_is_no_run_of_its_tests(self):
+        run = {"status": "completed", "conclusion": "failure", "passed": [], "failed": {"1": "test (glm53)"}}
+        rec = {"conclusion": "failure", "failures": [{"file": "", "name": "check server-startup", "error": "x"}]}
+        self.assertFalse(lr._did_not_fail(run, "test (glm53)", {1: rec}))
+        rec = {"conclusion": "failure", "failures": [{"file": "test/e2e/test_b.py", "name": "test_b", "error": "x"}]}
+        self.assertTrue(lr._did_not_fail(run, "test (glm53)", {1: rec}))
+
+    def test_log_text_in_a_cell_ends_no_marker_and_mentions_no_one(self):
+        self.assertEqual(lr._cell("KeyError: --> <!-- @bingxche"), "KeyError: --&gt; &lt;!-- @\u200bbingxche")
+
+
 class TestWorkflowRows(unittest.TestCase):
     def run_rec(self, rid, created, failed, *, wf="pr-test-amd.yml", status="completed", pr=0, rocm=("rocm10",)):
         return {"id": rid, "workflow": wf, "created_at": created, "updated_at": created, "status": status,

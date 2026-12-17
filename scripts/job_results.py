@@ -374,9 +374,9 @@ def _read_plain(lines: list[str], result: JobResult, context: str = "") -> None:
         result.missing += max(0, int(summary.group(2)) - int(summary.group(1)) - len(files))
 
 
-# sgl-amd-mono's harness says how each check ended: "check <name>: fail: <why>" (before
-# sgl-amd-mono#233, "stage <name>: fail: …").
-_MONO_CHECK_RE = re.compile(r"^\[mono-ci [\d:]+\] (?:check|stage) ([\w.-]+): fail: (?:fail: )?(.*)$")
+# sgl-amd-mono's harness says how each check ended, after the steps it ran for it: "check <name>:
+# fail: <why>" (before sgl-amd-mono#233, "stage <name>: …").
+_MONO_CHECK_RE = re.compile(r"^\[mono-ci [\d:]+\] (?:check|stage) ([\w.-]+): (\w+)(?:: (?:fail: )?(.*))?$")
 MONO_CHECK = "check "  # the name of a failed check's failure: "check server-startup"
 
 
@@ -384,34 +384,37 @@ def _read_mono(all_lines: list[str], result: JobResult) -> bool:
     """An sgl-amd-mono log: each ``[mono-ci]`` step read on its own. Steps that ran the tested
     commit (cwd ``/ci/pr``) give its failures; the others (the mono release baked into the image,
     ``image-baked-*``; the PR's base branch) fail whatever the tested commit does, so their
-    failures carry the step's log name as ``context``. A failed check whose own step's log names
-    no failed test (the server did not start, an accuracy run) is a failure of its own, named
-    ``check <name>``. False for any other log."""
-    steps: list[tuple[str, str, list[str]]] = []  # (context, log name, lines)
-    checks: list[tuple[str, str]] = []
+    failures carry the step's log name as ``context``. A failed check whose steps (those the log
+    shows between the check before it and its own line) named no failed test (the server did not
+    start, an accuracy run) is a failure of its own, named ``check <name>``. False for any other log."""
+    steps: list[tuple[str, list[str], int]] = []  # (context, lines, the check it ran for)
+    checks: list[tuple[str, str, str]] = []  # (name, state, why)
+    current = None  # a check's line ends its steps: a cancel after it cut no test of them
     for line in all_lines:
         m = _MONO_STEP_RE.match(line.strip())
         if m:
-            name = m.group(2).removesuffix(".log")
-            steps.append(("" if m.group(1) == MONO_TESTED_CWD else name, name, []))
+            steps.append(("" if m.group(1) == MONO_TESTED_CWD else m.group(2).removesuffix(".log"), [], len(checks)))
+            current = steps[-1][1]
         elif c := _MONO_CHECK_RE.match(line.strip()):
-            checks.append((c.group(1), c.group(2)))
-        elif steps:
-            steps[-1][2].append(line)
-    if not steps:
+            checks.append((c.group(1), c.group(2), c.group(3) or ""))
+            current = None
+        elif current is not None:
+            current.append(line)
+    if not steps and not checks:
         return False
-    named, contexts = set(), {}
-    for ctx, name, lines in steps:
+    named = set()
+    for ctx, lines, check in steps:
         before = len(result.failures)
         _read_plain(lines, result, ctx)
-        contexts[name] = ctx
         if len(result.failures) > before:
-            named.add(name)
-    for name, why in checks:
-        if name not in named:
+            named.add(check)
+    for i, (name, state, why) in enumerate(checks):
+        if state == "fail" and i not in named:  # its steps named no failed test: the check is the failure
+            if why.startswith("Image "):  # the image and its mono release first, then why
+                why = why.split("<br><br>", 1)[-1]
             why = re.sub(r"\*\*|`|&nbsp;", "", why.split("<br>")[0]).strip()
-            result.failures.append(TestFailure("", MONO_CHECK + name, why[:300],
-                                               context=contexts.get(name, name if name.startswith("image-baked") else "")))
+            # The image's mono release (image-baked-*) runs other code than the tested commit.
+            result.failures.append(TestFailure("", MONO_CHECK + name, why[:300], context=name if name.startswith("image-baked") else ""))
     return True
 
 
@@ -442,6 +445,8 @@ def failure_lines(raw_log: str, file: str = "", name: str = "", context: str = "
     own attempt) the last traceback or crash. For a job-level failure (no file or test), the last
     traceback or crash before the job's first error, else the lines before that error."""
     lines = [_ANSI_RE.sub("", line) for line in clean_log(raw_log)]
+    if name.startswith(MONO_CHECK) and not file:  # a failed sgl-amd-mono check: what it ran
+        return _check_lines(lines, name[len(MONO_CHECK):])
     steps = _mono_step_lines(lines, context)
     scope = lines if steps is None else steps
     if not (file or name):  # how the job ended: its steps, sgl-amd-mono's included
@@ -493,6 +498,17 @@ def job_exception(raw_log: str) -> str:
 
 def _join(block: list[str], max_lines: int = EXCERPT_LINES) -> str:
     return "\n".join(_trim([line[:300] for line in block], max_lines)).strip("\n")
+
+
+def _check_lines(lines: list[str], check: str) -> list[str]:
+    """A failed sgl-amd-mono check's lines: the last traceback or crash of what it ran (the lines
+    from the check before it), and its own line."""
+    ends = [i for i, line in enumerate(lines) if _MONO_CHECK_RE.match(line.strip())]
+    end = next((i for i in ends if (m := _MONO_CHECK_RE.match(lines[i].strip())) and m.group(1) == check and m.group(2) == "fail"), None)
+    if end is None:
+        return []
+    ran = lines[max((i for i in ends if i < end), default=-1) + 1:end]
+    return (_error_block(ran) or ran[-40:]) + [lines[end]]
 
 
 def _mono_step_lines(lines: list[str], context: str) -> list[str] | None:

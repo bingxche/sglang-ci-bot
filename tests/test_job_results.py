@@ -2,7 +2,7 @@
 
 import unittest
 
-from job_results import failure_excerpt, parse_job_log
+from job_results import failure_excerpt, failure_lines, parse_job_log
 
 TS = "2026-12-13T04:25:06.2514578Z "
 
@@ -268,7 +268,34 @@ class TestOtherHarnesses(unittest.TestCase):
         })
         self.assertEqual(next(f.error for f in res.failures if f.name == "check server-startup"),
                          "TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed.")
-        # Before sgl-amd-mono#233 a check was a stage.
+        # What the check ran, to its own line, is the evidence.
+        lines = failure_lines(log("[mono-ci 06:16:11] exit 0: install-pr",
+                                  "[mono-ci 06:16:11] server server-startup: python3 -m sglang.launch_server --tp 1",
+                                  "[mono-ci 07:11:31] server server-startup exited -9 during startup",
+                                  "[mono-ci 07:11:46] check server-startup: fail: TP1: the server did not start: TypeError: Downcast failed.",
+                                  "[mono-ci 07:11:46] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)"),
+                              "", "check server-startup")
+        self.assertEqual([line.split("] ", 1)[1][:30] for line in lines[-2:]],
+                         ["server server-startup exited -", "check server-startup: fail: TP"])
+        # Before sgl-amd-mono#233 a check was a stage, and its steps had other log names.
+        staged = parse_job_log(log("[mono-ci 03:41:29] $ python3 -m pytest -v test/e2e/test_g.py  (cwd=/ci/pr, log=e2e-gate.log)",
+                                   "FAILED test/e2e/test_g.py::TestG::test_a", "===== 1 failed in 1.00s =====",
+                                   "[mono-ci 03:44:35] stage server-check: fail: e2e-gate: 1 failed; first: test.e2e.test_g.TestG"))
+        self.assertEqual(found(staged), {("test/e2e/test_g.py", "TestG.test_a", "")})  # its steps named it: not told again
+        # A check that ended before a cancel: the cancel cut none of its tests.
+        cut = parse_job_log(log("[mono-ci 07:48:44] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)",
+                                "test/e2e/test_q.py::TestQ::test_a ",
+                                "[mono-ci 09:33:51] check server-tests: fail: no results: pytest timed out",
+                                "##[error]The operation was canceled."))
+        self.assertEqual([(f.name, f.error) for f in cut.failures], [("check server-tests", "no results: pytest timed out")])
+        # Only a check's line left in the log, and an image-baked check's why after the image's.
+        bare = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: TypeError: x", "##[error]The operation was canceled."))
+        self.assertEqual([f.name for f in bare.failures], ["check server-startup"])
+        baked = parse_job_log(log("[mono-ci 06:16:09] $ pip install -q sgl-eval==0.1.3  (cwd=/ci, log=setup.log)",
+                                  "[mono-ci 06:20:00] check image-baked-mono-server-startup: fail: Image `rocm/sgl-dev:x`<br>sgl-amd-mono in it: "
+                                  "`db7d660`<br><br>the server did not start: TypeError: fused_accept_tail"))
+        self.assertEqual([(f.error, f.context) for f in baked.failures],
+                         [("the server did not start: TypeError: fused_accept_tail", "image-baked-mono-server-startup")])
         old = parse_job_log(log("[mono-ci 08:01:57] $ pip install -e /ci/pr  (cwd=/ci, log=install-pr.log)",
                                 "[mono-ci 08:01:59] stage server-check: fail: fail: the server did not start: KeyError: 'w'"))
         self.assertEqual([(f.name, f.error) for f in old.failures], [("check server-check", "the server did not start: KeyError: 'w'")])

@@ -60,8 +60,32 @@ class TestProblems(unittest.TestCase):
         check = [("", "check server-startup", "TP1: the server did not start: TypeError: Downcast failed.")]
         incs = build_incidents([job(1, check, name="nightly (qwen38_flash_next)", repo="sgl-project/sgl-amd-mono"),
                                 job(2, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono")])
-        self.assertEqual(sorted(incs), ["sgl-project/sgl-amd-mono::job:nightly (glm53)::check server-startup",
-                                        "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-startup"])
+        self.assertEqual(sorted(k.rsplit("::", 1)[0] for k in incs),
+                         ["sgl-project/sgl-amd-mono::job:nightly (glm53)::check server-startup",
+                          "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-startup"])
+        # Like a failed step, a check that failed another way is another cause.
+        other = [("", "check server-startup", "TP1: the server did not start: KeyError: 'w'")]
+        incs = build_incidents([job(1, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono"),
+                                job(2, other, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono", run=2)])
+        self.assertEqual(len(group_problems(incs)), 2)
+        # A check that needed the server joins the check that says why it did not start, in its job.
+        both = check + [("", "check server-accuracy", "gsm8k: monokernels on: server did not start")]
+        incs = build_incidents([job(1, both, name="nightly (qwen38_flash_next)", repo="sgl-project/sgl-amd-mono"),
+                                job(2, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono")])
+        self.assertEqual(sorted(len(p["incidents"]) for p in group_problems(incs).values()), [1, 2])
+        self.assertEqual(signature("gsm8k: monokernels on: server did not start · gpqa: monokernels on: server did not start"), "")
+
+    def test_two_failed_checks_of_one_job_take_no_report_id_by_their_job_alone(self):
+        import ledger
+        from types import SimpleNamespace as NS
+        checks = [("", "check server-startup", "TypeError: a"), ("", "check image-baked-mono-server-startup", "TypeError: b")]
+        rec = job(1, checks, name="nightly (deepseek_v41)", repo="sgl-project/sgl-amd-mono")
+        rec["failures"][1]["context"] = "image-baked-mono-server-startup"
+        state = {"incidents": build_incidents([rec])}
+        state["problems"] = group_problems(state["incidents"])
+        self.assertEqual(len(state["problems"]), 2)
+        ledger.link_report(state, [NS(id="R722", jobs=[{"job_id": 1}], tests=[], suspect=None, fix_pr=None)])
+        self.assertEqual([p.get("report_ids") for p in state["problems"].values()], [[], []])
 
     def test_a_failure_that_says_nothing_joins_its_files_error_only_where_that_error_failed_too(self):
         # R694 and R696: a bit-exact mismatch on every ROCm, and an FP8 error on one of them.
