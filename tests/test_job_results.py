@@ -309,13 +309,18 @@ class TestOtherHarnesses(unittest.TestCase):
         self.assertEqual(sorted((f.name, f.context) for f in base.failures),
                          [("check unit-tests", ""), ("test_known", "unit-tests-base")])
         # A node that died mid-check: that check failed, and the checks after it never ran.
-        died = parse_job_log(log("[mono-ci 06:16:11] check server-startup: fail: TP1: the server did not start: TypeError: x",
+        plan = "[mono-ci-job] start on crsuse2-m2m-v3-123 job=427642 model=q checks=server-startup,server-tests,kernel-tests image=x"
+        install = "[mono-ci 05:22:19] $ pip install -q --no-deps -e /ci/pr  (cwd=/ci, log=install-pr.log)"
+        dead = "ERROR: job 427642 started but ended (NODE_FAIL NodeDown) without writing an exit code"
+        died = parse_job_log(log(plan, install, "[mono-ci 06:16:11] check server-startup: fail: TP1: the server did not start: TypeError: x",
                                  "[mono-ci 06:20:00] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)",
-                                 "test/e2e/test_q.py::TestQ::test_a ",
-                                 "ERROR: job 427642 started but ended (NODE_FAIL NodeDown) without writing an exit code"))
+                                 "test/e2e/test_q.py::TestQ::test_a ", dead))
         self.assertEqual(([f.name for f in died.failures], died.missing),
                          (["check server-startup", "check server-tests"], 1))
         self.assertIn("NODE_FAIL NodeDown", died.failures[1].error)
+        # One that died installing, before its first check said anything: that check is the one it was in.
+        died = parse_job_log(log(plan, install, dead))
+        self.assertEqual(([f.name for f in died.failures], died.missing), (["check server-startup"], 1))
         # The report's bold and code are taken off; an error's own "**" stays, and a long one keeps its end.
         own = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: **TP8**: `TypeError: unsupported operand type(s) for ** or pow()`"))
         self.assertEqual(own.failures[0].error, "TP8: TypeError: unsupported operand type(s) for ** or pow()")

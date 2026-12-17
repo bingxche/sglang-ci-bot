@@ -77,6 +77,9 @@ class TestProblems(unittest.TestCase):
                       name="nightly (glm53)", repo="sgl-project/sgl-amd-mono")
         self.assertEqual(incident_keys(weekly)[0][0], incident_keys(nightly)[0][0])
         self.assertEqual(unsigned(incident_keys(weekly)[0][0]), incident_keys(weekly)[0][0])  # no job-level split
+        fp4, fp8 = (job(j, [("", "check kernel-tests", f"{q} GEMM: no results")], name="nightly (glm53)", repo="sgl-project/sgl-amd-mono")
+                    for j, q in ((8, "fp4"), (9, "fp8")))
+        self.assertNotEqual(incident_keys(fp4)[0][0], incident_keys(fp8)[0][0])  # a number in a word is no count
         # Read again, a job whose checks failed keeps how it ended (read_log()).
         import ledger
         got = {**job(6, [], repo="sgl-project/sgl-amd-mono"), "ended": {"kind": "step-failed", "steps": ["Run on the CI node"]}}
@@ -738,6 +741,24 @@ class TestJobLevelCauses(unittest.TestCase):
             after = ledger.group_problems(ledger.build_incidents([rec]), before)
         self.assertEqual(list(after), [pid])
         self.assertEqual((after[pid]["group"], after[pid]["fix_pr"]["number"]), ("R801", 5))
+
+    def test_a_job_level_failure_read_again_as_failed_checks_keeps_its_id(self):
+        import ledger
+        rec = {**job(1, [], name="nightly (glm53)", repo="sgl-project/sgl-amd-mono"),
+               "error": {"kind": "step-failed", "steps": ["Run on the CI node"], "excerpt": "", "exception": "TypeError: x"}}
+        before = ledger.group_problems(ledger.build_incidents([rec]))
+        (pid,) = before
+        before[pid].update(group="R801", fix_pr={"number": 5, "source": "report"})
+        checks = [{"file": "", "name": "check server-startup", "error": "TP1: the server did not start: TypeError: x", "context": ""},
+                  {"file": "", "name": "check server-accuracy", "error": "gsm8k: monokernels on: server did not start", "context": ""}]
+        again = {**rec, "failures": checks, "error": {**rec["error"], "infra": None}}
+        after = ledger.group_problems(ledger.build_incidents([again, {**again, "job_id": 2}]), before)
+        self.assertEqual(list(after), [pid])
+        self.assertEqual((after[pid]["group"], after[pid]["fix_pr"]["number"], after[pid]["jobs"]), ("R801", 5, [1, 2]))
+        # A check of other jobs is another problem.
+        after = ledger.group_problems(ledger.build_incidents([rec, {**again, "job_id": 2}]), before)
+        self.assertEqual(sorted(len(p["incidents"]) for p in after.values()), [1, 2])
+        self.assertEqual(after[pid]["jobs"], [1])
 
     def test_a_new_failure_with_no_exception_does_not_take_a_cause_still_failing(self):
         import ledger

@@ -709,7 +709,7 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         # A Saturday weekly runs the nightly's checks; a check's text carries counts, scores and dates.
         check = not f["file"] and f["name"].startswith(MONO_CHECK)
         where = f["file"] or (f"job:{re.sub(r'^weekly (?=[(])', 'nightly ', job_base(job['name']))}" if check else "")
-        sig = job_signature(re.sub(r"\d+(?:[.:/-]\d+)*", "_", f.get("error", ""))) if check else ""
+        sig = job_signature(re.sub(r"\b\d+(?:[.:/-]\d+)*\b", "_", f.get("error", ""))) if check else ""
         key = "::".join(x for x in (job["repo"], where, f["name"], sig) if x)
         if f.get("context"):
             key += f" @{f['context']}"
@@ -839,7 +839,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # problem (the oldest one, when the old and the new form were both in use).
     # A job-level key whose exception no longer tells causes apart (``signature()`` learned that it
     # says nothing) finds the problems of the keys it had: those keys are gone, and it holds their jobs.
-    old, old_group, lost = {}, {}, {}
+    old, old_group, lost, gone = {}, {}, {}, set()
     for pid, p in sorted((previous or {}).items(), key=lambda kv: (kv[1]["first_seen"], kv[0]), reverse=True):
         for k in p["incidents"]:
             ck = canonical_key(k)
@@ -848,6 +848,8 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
                 old_group[ck] = p["group"]
             if unsigned(ck) != ck and ck not in incidents:
                 lost.setdefault(unsigned(ck), set()).add(pid)
+            if ck not in incidents and "::job:" in ck and "::" + MONO_CHECK not in ck:
+                gone.add(pid)  # a job-level failure no longer read as one
     groups: dict[str, list[str]] = {}
     for key in incidents:
         groups.setdefault(find(key), []).append(key)
@@ -857,7 +859,9 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # and a merge keeps the oldest ID and every old ID's links.
     def was(k) -> set:  # its old problems: by its key, or (a job-level failure split by its exception) its unsigned key
         found = {old[k]} if k in old else {old[unsigned(k)]} if unsigned(k) in old else set()
-        return found | {pid for pid in lost.get(k, ()) if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
+        # A failed sgl-amd-mono check read again from a log once read as naming none: its jobs' job-level problem.
+        moved = gone if incidents[k]["name"].startswith(MONO_CHECK) and not incidents[k]["file"] else ()
+        return found | {pid for pid in (*lost.get(k, ()), *moved) if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
     wases = {k: was(k) for k in incidents}
     split = {unsigned(k) for k in incidents if unsigned(k) != k}  # job-level failures told apart by their exception
     claims: dict[str, list] = {}

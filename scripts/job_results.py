@@ -382,6 +382,7 @@ MONO_CHECK = "check "  # the name of a failed check's failure: "check server-sta
 # tests its steps named before that.
 # slurm_launch.sh when the CI node's job died mid-check: that check never says how it ended.
 _MONO_ENDED_RE = re.compile(r"\bstarted but ended \(([^)]*)\)")
+_MONO_PLAN_RE = re.compile(r"^\[mono-ci-job\] start on .*\bchecks=([\w.,-]+)")  # the checks it runs, in order
 _MONO_CUT_RE = re.compile(r"\btimed out\b|\bno results\b|\bkilled\b|\bexit(?:ed)? (?:code )?(?:-9|137|124)\b", re.I)
 
 
@@ -417,10 +418,10 @@ def _read_mono(all_lines: list[str], result: JobResult) -> bool:
         if len(result.failures) > before and ctx == own:
             named.add(check)
     for i, (name, state, why) in enumerate(checks):
+        if why.startswith("Image "):  # the image and its mono release first, then why
+            why = why.split("<br><br>", 1)[-1]
         if state == "fail" and (i not in named or _MONO_CUT_RE.search(why.split("<br>")[0])):
             # Its steps named no failed test, or its run was cut: the check is a failure.
-            if why.startswith("Image "):  # the image and its mono release first, then why
-                why = why.split("<br><br>", 1)[-1]
             if "First error msg:<br>" in why:  # a pytest check's counts, files, then its first error
                 why = why.split("First error msg:<br>", 1)[1]
             # The report's markdown off (bold, code), not the error's own "**"; a long error's end
@@ -431,9 +432,13 @@ def _read_mono(all_lines: list[str], result: JobResult) -> bool:
             # The image's mono release (image-baked-*) runs other code than the tested commit.
             result.failures.append(TestFailure("", MONO_CHECK + name, why, context=name if name.startswith("image-baked") else ""))
     if ended := next((m.group(1) for line in all_lines if (m := _MONO_ENDED_RE.search(line))), ""):
-        result.missing += 1  # the checks after it never ran
-        if running := [s for s in steps if s[2] == len(checks)]:  # the check it was in never said how it ended
-            name = running[-1][3]
+        # The check it was in (the first one planned that never said how it ended; without a plan, its
+        # last step's) failed, and the checks after it never ran.
+        plan = next((m.group(1).split(",") for line in all_lines if (m := _MONO_PLAN_RE.match(line.strip()))), [])
+        after = [s[3] for s in steps if s[2] == len(checks)]
+        name = next((c for c in plan if c not in {n for n, _, _ in checks}), "") if plan else (after or [""])[-1]
+        if name:
+            result.missing += 1
             result.failures.append(TestFailure("", MONO_CHECK + name, f"the job ended before the check did ({ended})",
                                                context=name if name.startswith("image-baked") else ""))
     return True
