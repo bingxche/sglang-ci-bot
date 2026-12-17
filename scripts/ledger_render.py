@@ -567,10 +567,16 @@ def _title(view: dict, note: dict) -> str:
     names = sorted({Path(f).name for f in view["files"]})
     if names:
         return f"`{names[0]}` fails" + (f" (and {len(names) - 1} more file{'s' * (len(names) > 2)})" if len(names) > 1 else "")
-    from ledger import job_base
-    checks = sorted({i["name"][len(MONO_CHECK):] for i in view["incidents"] if (i.get("name") or "").startswith(MONO_CHECK)})
-    if checks:
-        return f"`{job_base(view['jobs'][-1]['name'])}`: check `{checks[0]}` fails" + (f" (and {len(checks) - 1} more)" if len(checks) > 1 else "")
+    from ledger import job_base, signature
+    checks: dict[str, list] = {}
+    for i in view["incidents"]:
+        if (i.get("name") or "").startswith(MONO_CHECK):
+            c = checks.setdefault(i["name"][len(MONO_CHECK):], [False, 0])
+            c[0] |= any(signature(e) for e in i.get("errors") or [])
+            c[1] += len(i["jobs"])
+    if checks:  # the check that says why first: one that only says the server did not start follows it
+        first = min(checks, key=lambda c: (not checks[c][0], -checks[c][1], c))
+        return f"`{job_base(view['jobs'][-1]['name'])}`: check `{first}` fails" + (f" (and {len(checks) - 1} more)" if len(checks) > 1 else "")
     level = next((i.get("job_level") for i in view["incidents"] if i.get("job_level")), "failed")
     return f"`{job_base(view['jobs'][-1]['name'])}`: {level}"
 

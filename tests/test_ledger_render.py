@@ -407,6 +407,11 @@ class TestMonoChecks(unittest.TestCase):
         self.assertIn("`nightly (qwen38_flash_next)`: check `server-startup` fails", body)
         self.assertIn("| — | `check server-startup` |", body)
         self.assertIn("| 1 in `test_q.py`; `check server-startup` |", body)  # the drill-down counts tests apart
+        # A check that only says the server did not start is named after the one that says why.
+        jobs[0]["failures"][1:] = [{"file": "", "name": "check server-accuracy", "error": "gsm8k: monokernels on: server did not start",
+                                    "context": ""}]
+        body, _, _ = lr.render(ledger_state(jobs), {1: jobs[0]}, {}, {}, NOW, "2026-12-16")
+        self.assertIn("`nightly (qwen38_flash_next)`: check `server-startup` fails (and 1 more)", body)
 
     def test_a_pr_test_that_stopped_at_a_check_is_no_run_of_the_checks_after_it(self):
         run = {"status": "completed", "conclusion": "failure", "passed": [], "failed": {"1": "test (glm53)"}}
