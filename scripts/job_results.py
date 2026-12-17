@@ -412,9 +412,13 @@ def _read_mono(all_lines: list[str], result: JobResult) -> bool:
         if state == "fail" and i not in named:  # its steps named no failed test: the check is the failure
             if why.startswith("Image "):  # the image and its mono release first, then why
                 why = why.split("<br><br>", 1)[-1]
-            why = re.sub(r"\*\*|`|&nbsp;", "", why.split("<br>")[0]).strip()
+            # The report's markdown off (bold, code), not the error's own "**"; a long error's end
+            # is its most telling part (the harness keeps a server error's last 300 characters).
+            why = re.sub(r"\*\*(.+?)\*\*|`([^`]*)`", lambda m: m.group(1) or m.group(2) or "",
+                         why.split("<br>")[0].replace("&nbsp;", " ")).strip()
+            why = why if len(why) <= 300 else why[:40] + "…" + why[-259:]
             # The image's mono release (image-baked-*) runs other code than the tested commit.
-            result.failures.append(TestFailure("", MONO_CHECK + name, why[:300], context=name if name.startswith("image-baked") else ""))
+            result.failures.append(TestFailure("", MONO_CHECK + name, why, context=name if name.startswith("image-baked") else ""))
     return True
 
 

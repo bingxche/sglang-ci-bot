@@ -291,6 +291,11 @@ class TestOtherHarnesses(unittest.TestCase):
         # Only a check's line left in the log, and an image-baked check's why after the image's.
         bare = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: TypeError: x", "##[error]The operation was canceled."))
         self.assertEqual([f.name for f in bare.failures], ["check server-startup"])
+        # The report's bold and code are taken off; an error's own "**" stays, and a long one keeps its end.
+        own = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: **TP8**: `TypeError: unsupported operand type(s) for ** or pow()`"))
+        self.assertEqual(own.failures[0].error, "TP8: TypeError: unsupported operand type(s) for ** or pow()")
+        long = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: TP8: the server did not start: " + "x" * 400 + " KeyError: 'w'"))
+        self.assertTrue(long.failures[0].error.endswith("KeyError: 'w'"))
         baked = parse_job_log(log("[mono-ci 06:16:09] $ pip install -q sgl-eval==0.1.3  (cwd=/ci, log=setup.log)",
                                   "[mono-ci 06:20:00] check image-baked-mono-server-startup: fail: Image `rocm/sgl-dev:x`<br>sgl-amd-mono in it: "
                                   "`db7d660`<br><br>the server did not start: TypeError: fused_accept_tail"))
