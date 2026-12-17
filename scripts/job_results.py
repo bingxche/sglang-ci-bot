@@ -374,29 +374,50 @@ def _read_plain(lines: list[str], result: JobResult, context: str = "") -> None:
         result.missing += max(0, int(summary.group(2)) - int(summary.group(1)) - len(files))
 
 
+# sgl-amd-mono's harness says how each check ended: "check <name>: fail: <why>" (before
+# sgl-amd-mono#233, "stage <name>: fail: …").
+_MONO_CHECK_RE = re.compile(r"^\[mono-ci [\d:]+\] (?:check|stage) ([\w.-]+): fail: (?:fail: )?(.*)$")
+MONO_CHECK = "check "  # the name of a failed check's failure: "check server-startup"
+
+
 def _read_mono(all_lines: list[str], result: JobResult) -> bool:
     """An sgl-amd-mono log: each ``[mono-ci]`` step read on its own. Steps that ran the tested
     commit (cwd ``/ci/pr``) give its failures; the others (the mono release baked into the image,
     ``image-baked-*``; the PR's base branch) fail whatever the tested commit does, so their
-    failures carry the step's log name as ``context``. False for any other log."""
-    steps: list[tuple[str, list[str]]] = []
+    failures carry the step's log name as ``context``. A failed check whose own step's log names
+    no failed test (the server did not start, an accuracy run) is a failure of its own, named
+    ``check <name>``. False for any other log."""
+    steps: list[tuple[str, str, list[str]]] = []  # (context, log name, lines)
+    checks: list[tuple[str, str]] = []
     for line in all_lines:
         m = _MONO_STEP_RE.match(line.strip())
         if m:
-            ctx = "" if m.group(1) == MONO_TESTED_CWD else m.group(2).removesuffix(".log")
-            steps.append((ctx, []))
+            name = m.group(2).removesuffix(".log")
+            steps.append(("" if m.group(1) == MONO_TESTED_CWD else name, name, []))
+        elif c := _MONO_CHECK_RE.match(line.strip()):
+            checks.append((c.group(1), c.group(2)))
         elif steps:
-            steps[-1][1].append(line)
+            steps[-1][2].append(line)
     if not steps:
         return False
-    for ctx, lines in steps:
+    named, contexts = set(), {}
+    for ctx, name, lines in steps:
+        before = len(result.failures)
         _read_plain(lines, result, ctx)
+        contexts[name] = ctx
+        if len(result.failures) > before:
+            named.add(name)
+    for name, why in checks:
+        if name not in named:
+            why = re.sub(r"\*\*|`|&nbsp;", "", why.split("<br>")[0]).strip()
+            result.failures.append(TestFailure("", MONO_CHECK + name, why[:300],
+                                               context=contexts.get(name, name if name.startswith("image-baked") else "")))
     return True
 
 
 # Raised whenever parse_job_log() reads a log differently: the ledger reads its records of older
 # parsers again (ledger.reread()), so a parser fix reaches the failures it would have read otherwise.
-PARSER_VERSION = 2  # 2: a job-level failure's last exception (job_exception())
+PARSER_VERSION = 3  # 2: a job-level failure's last exception (job_exception()); 3: sgl-amd-mono's failed checks
 EXCERPT_LINES = 50
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _PY_SECTION_RE = re.compile(r"^(?:-+ Captured .* -+|=+ .* =+)$")

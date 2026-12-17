@@ -56,6 +56,13 @@ class TestProblems(unittest.TestCase):
         sizes = sorted(len(p["incidents"]) for p in group_problems(incs).values())
         self.assertEqual(sizes, [1, 1, 2])
 
+    def test_a_failed_mono_check_is_its_jobs(self):
+        check = [("", "check server-startup", "TP1: the server did not start: TypeError: Downcast failed.")]
+        incs = build_incidents([job(1, check, name="nightly (qwen38_flash_next)", repo="sgl-project/sgl-amd-mono"),
+                                job(2, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono")])
+        self.assertEqual(sorted(incs), ["sgl-project/sgl-amd-mono::job:nightly (glm53)::check server-startup",
+                                        "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-startup"])
+
     def test_a_failure_that_says_nothing_joins_its_files_error_only_where_that_error_failed_too(self):
         # R694 and R696: a bit-exact mismatch on every ROCm, and an FP8 error on one of them.
         fp8 = "NotImplementedError: \"index_cpu\" not implemented for 'Float8_e4m3fn'"
@@ -575,6 +582,11 @@ class TestPrTestsANewerPushCancelled(unittest.TestCase):
             with mock.patch("ledger.requests.get", return_value=mock.Mock(status_code=200, json=lambda: body)) as get:
                 self.assertEqual(ledger._annotations("t", "r/x", 1, time.monotonic() + 60), want)
         self.assertEqual((get.call_count, get.call_args.kwargs["params"]), (1, {"per_page": 100}))
+
+    def test_a_failed_check_before_the_push_stays(self):
+        import ledger
+        got = {**self.record(True), "failures": [{"file": "", "name": "check server-startup", "error": "the server did not start"}]}
+        self.assertEqual(len(ledger.incident_keys(got)), 1)  # the case the parser used to miss: dropped as superseded
 
     def test_a_job_level_failure_before_the_push_stays(self):
         import ledger

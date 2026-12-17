@@ -29,7 +29,7 @@ import requests
 
 from autofix_ci import classify_infra, parse_job_name
 from autofix_ci import same_file
-from job_results import PARSER_VERSION, job_exception, parse_job_log, repo_path
+from job_results import MONO_CHECK, PARSER_VERSION, job_exception, parse_job_log, repo_path
 from monitor_ci import MONITORED_WORKFLOWS, PER_PR_WORKFLOWS, workflow_branch_filter, workflow_event_filter
 from utils import (
     GH_RETRY_DELAYS,
@@ -701,7 +701,9 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
     scope = f" #pr{pr}" if pr else ""
     for f in failures:
         f = {**f, "file": repo_path(f["file"]) if f["file"] else ""}  # records read before the path was made the repo's
-        key = "::".join(x for x in (job["repo"], f["file"], f["name"]) if x)
+        # A failed sgl-amd-mono check names no file: it is that job's (that model's) check.
+        where = f["file"] or (f"job:{job_base(job['name'])}" if f["name"].startswith(MONO_CHECK) else "")
+        key = "::".join(x for x in (job["repo"], where, f["name"]) if x)
         if f.get("context"):
             key += f" @{f['context']}"
         out.append((key + scope, {"file": f["file"], "name": f["name"], "context": f.get("context", ""),

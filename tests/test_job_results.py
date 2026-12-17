@@ -251,6 +251,28 @@ class TestOtherHarnesses(unittest.TestCase):
         })
         self.assertEqual(res.image, "rocm/sgl-dev:v1.0.0-rocm10-mi35x-20261213")
 
+    def test_a_mono_check_that_failed_with_no_test_named_is_a_failure(self):
+        # 12-17 nightly (qwen38_flash_next): the server did not start, and its accuracy run failed;
+        # its server tests' own failures are named by pytest, so that check is not told again.
+        res = parse_job_log(log(
+            "[mono-ci 06:16:09] $ pip install -q sgl-eval==0.1.3  (cwd=/ci, log=setup.log)",
+            "[mono-ci 07:11:46] check server-startup: fail: TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed.",
+            "[mono-ci 07:11:46] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)",
+            "FAILED test/e2e/test_q.py::TestV::test_a", "===== 1 failed in 1.00s =====",
+            "[mono-ci 08:38:38] check server-tests: fail: 1 test cases in 1 file: **1 failed**<br><br>Failed files:<br>`test_q.py`",
+            "[mono-ci 08:42:57] check kernel-speed: warn: no kernel timing script for this model in CI yet",
+            "[mono-ci 09:16:52] check server-accuracy: fail: gsm8k: monokernels on: server did not start"))
+        self.assertEqual(found(res), {
+            ("test/e2e/test_q.py", "TestV.test_a", ""),
+            ("", "check server-startup", ""), ("", "check server-accuracy", ""),
+        })
+        self.assertEqual(next(f.error for f in res.failures if f.name == "check server-startup"),
+                         "TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed.")
+        # Before sgl-amd-mono#233 a check was a stage.
+        old = parse_job_log(log("[mono-ci 08:01:57] $ pip install -e /ci/pr  (cwd=/ci, log=install-pr.log)",
+                                "[mono-ci 08:01:59] stage server-check: fail: fail: the server did not start: KeyError: 'w'"))
+        self.assertEqual([(f.name, f.error) for f in old.failures], [("check server-check", "the server did not start: KeyError: 'w'")])
+
     def test_mono_names_the_tested_commit_and_its_pr(self):
         res = parse_job_log(log(
             "[command]/usr/bin/git log -1 --format=%H", "8f03f1e00a8d1f8a3be7ad336991a3ef22d680de",
