@@ -643,6 +643,13 @@ class TestExcerptIsTheTestsOwn(unittest.TestCase):
         made = log("Traceback (most recent call last):", '  File "/tmp/torchinductor_root/7x/c7xq2kd.py", line 9, in call',
                    "    kernel(x)", *end)
         self.assertEqual(job_exception_at(made), "")  # compiled at run time: no place of its own
+        # pytest's frozen importlib frames are skipped; a file it names without its folder is no place.
+        frozen = log("../../ops/attention/__init__.py:662: in <module>", "    register_kernel(",
+                     "<frozen importlib._bootstrap>:1331: in _find_and_load_unlocked", "    ???",
+                     "E   NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(frozen), "attention/__init__.py")
+        self.assertEqual(job_exception_at(log("conftest.py:4: in <module>", "    import x",
+                                              "E   NameError: name 'x' is not defined", "##[error]Process completed with exit code 1.")), "")
         # A message with no traceback right above it was raised nowhere it says.
         self.assertEqual(job_exception_at(log('  File "/x/a.py", line 1, in f', "running the tests", *end)), "")
 

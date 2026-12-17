@@ -772,9 +772,15 @@ class TestJobLevelCauses(unittest.TestCase):
         st["problems"] = ledger.group_problems(st["incidents"])
         ledger.link_report(st, [rp])
         self.assertEqual([p.get("report_ids") for p in st["problems"].values()], [[]])
+        # An import error is raised where each caller imports: its message names the cause, not the file.
+        imp = [{**crash(j, at, 17), "error": {**crash(j, at, 17)["error"], "exception": "ImportError: cannot import name 'x' from 'y'"}}
+               for j, at in ((5, "layers/a.py"), (6, "managers/b.py"))]
+        self.assertEqual([" @ " in k for k in ledger.build_incidents(imp)], [False])  # one incident, its file left out
+        # A check's key keeps an " @ " of its own.
+        self.assertEqual(ledger.unplaced("r::job:nightly (m)::check accuracy::gsm8k: _ @ tp_"), "r::job:nightly (m)::check accuracy::gsm8k: _ @ tp_")
         # The file it was raised in is no message: one raised in a connector module still joins.
-        conn = {**crash(3, "srt/connector/__init__.py", 17), "error": {**crash(3, "", 17)["error"], "exception_at": "srt/connector/__init__.py",
-                                                                       "exception": "ImportError: cannot import name 'x' from 'y'"}}
+        conn = {**crash(3, "connector/__init__.py", 17), "error": {**crash(3, "", 17)["error"], "exception_at": "connector/__init__.py",
+                                                                   "exception": "KeyError: 'x'"}}
         one = {"incidents": ledger.build_incidents([conn])}
         self.assertIsNotNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}))
 

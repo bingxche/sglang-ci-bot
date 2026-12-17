@@ -544,10 +544,10 @@ def job_exception_at(raw_log: str) -> str:
     for line in reversed(lines[max(0, i - 40):i] if i >= 0 else []):
         if m := _TB_FRAME_RE.match(line):
             parts = [c for c in re.split(r"[/\\]", m.group(1) or m.group(2)) if c not in ("", ".", "..")]
-            if any(re.match(r"tmp|\.cache|torchinductor|triton|__pycache__", c, re.I) for c in parts[:-1]):
-                return ""
+            if any(re.match(r"tmp|\.cache|torchinductor|triton|__pycache__", c, re.I) for c in parts[:-1]) or len(parts) < 2:
+                return ""  # made at run time, or a file pytest names without its folder
             return "/".join(parts[-2:])
-        if line.strip() and not line[:1].isspace() and not line.startswith("E "):
+        if line.strip() and not line[:1].isspace() and not line.startswith(("E ", "<frozen ")):
             return ""  # not the traceback of that exception
     return ""
 

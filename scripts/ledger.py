@@ -737,8 +737,11 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         # The job's last exception, when it says something, tells two causes of one failed step apart
         # (an import crash is not the runner lost the week before).
         # (and where it was raised: one message raised in two places is two causes).
+        # An import, attribute or call error is raised where the caller is, which differs from job to
+        # job: its message names the cause.
         sig = job_signature(err.get("exception") or "")
-        sig += f" @ {err['exception_at']}" if sig and err.get("exception_at") else ""
+        if sig and err.get("exception_at") and not re.match(r"(?:\w+\.)*(?:ImportError|ModuleNotFoundError|AttributeError|TypeError)\b", sig):
+            sig += f" @ {err['exception_at']}"
         key = f"{job['repo']}::job:{job_base(job['name'])}::{what}" + (f"::{sig}" if sig else "") + scope
         # A step that hit its own time limit ended for that, whatever exception its log showed last.
         own = "" if re.search(r"\btimed out\b", err.get("excerpt") or "") else sig
@@ -855,6 +858,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # A job-level key whose exception no longer tells causes apart (``signature()`` learned that it
     # says nothing) finds the problems of the keys it had: those keys are gone, and it holds their jobs.
     old, old_group, lost, gone = {}, {}, {}, set()
+    placed_now = {unplaced(k) for k in incidents}  # a key that only gained its file is not gone
     for pid, p in sorted((previous or {}).items(), key=lambda kv: (kv[1]["first_seen"], kv[0]), reverse=True):
         for k in p["incidents"]:
             ck = canonical_key(k)
@@ -863,7 +867,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
                 old_group[ck] = p["group"]
             if unsigned(ck) != ck and ck not in incidents:
                 lost.setdefault(unsigned(ck), set()).add(pid)
-            if ck not in incidents and "::job:" in ck and "::" + MONO_CHECK not in ck:
+            if ck not in incidents and ck not in placed_now and "::job:" in ck and "::" + MONO_CHECK not in ck:
                 gone.add(pid)  # a job-level failure no longer read as one
     groups: dict[str, list[str]] = {}
     for key in incidents:
@@ -883,7 +887,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
 
     def was(k) -> set:  # its old problems: by its key, or (a job-level failure split by its exception) its unsigned key
         # (or its key from before the ledger kept where the exception was raised, PARSER_VERSION 4)
-        placed = re.sub(r" @ \S+(?=(?: #pr-?\d+)?$)", "", k) if "::job:" in k else k
+        placed = unplaced(k)
         found = {old[k]} if k in old else {old[placed]} if placed in old else {old[unsigned(k)]} if unsigned(k) in old else set()
         found |= {heir[k]} if k in heir else set()
         return found | {pid for pid in lost.get(k, ()) if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
@@ -947,6 +951,14 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             "apart": next((previous[q]["apart"] for q in mine if previous[q].get("apart")), None),
         }
     return problems
+
+
+def unplaced(key: str) -> str:
+    """A job-level failure's key without the file its exception was raised in: its key before the
+    ledger kept that file (``PARSER_VERSION`` 4), which its old problem is found by."""
+    if "::job:" not in key or "::" + MONO_CHECK in key:
+        return key
+    return re.sub(r" @ \S+\.py(?=(?: #pr-?\d+)?$)", "", key)
 
 
 def job_exception_of(state: dict, p: dict) -> tuple | None:
