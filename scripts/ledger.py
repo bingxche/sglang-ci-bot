@@ -29,7 +29,7 @@ import requests
 
 from autofix_ci import classify_infra, parse_job_name
 from autofix_ci import same_file
-from job_results import MONO_CHECK, PARSER_VERSION, job_exception, parse_job_log, repo_path
+from job_results import MONO_CHECK, PARSER_VERSION, job_exception, job_exception_at, parse_job_log, repo_path
 from monitor_ci import MONITORED_WORKFLOWS, PER_PR_WORKFLOWS, workflow_branch_filter, workflow_event_filter
 from utils import (
     GH_RETRY_DELAYS,
@@ -448,7 +448,7 @@ def read_log(rec: dict, raw: str) -> None:
     if not [f for f in res["failures"] if not f["name"].startswith(MONO_CHECK)]:  # how it ended, its checks aside
         errors = [line.split("##[error]", 1)[1].strip() for line in raw.splitlines() if "##[error]" in line]
         rec["error"] = {**rec["ended"], "excerpt": errors[-1][:300] if errors else "", "infra": classify_infra(errors[-5:]),
-                        **({"exception": e} if (e := job_exception(raw)) else {})}
+                        **({"exception": e, "exception_at": job_exception_at(raw)} if (e := job_exception(raw)) else {})}
 
 
 REREAD_DAYS = 15  # the days the summary shows
@@ -736,7 +736,9 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
             what = f"step {err['steps'][-1]}"
         # The job's last exception, when it says something, tells two causes of one failed step apart
         # (an import crash is not the runner lost the week before).
+        # (and where it was raised: one message raised in two places is two causes).
         sig = job_signature(err.get("exception") or "")
+        sig += f" @ {err['exception_at']}" if sig and err.get("exception_at") else ""
         key = f"{job['repo']}::job:{job_base(job['name'])}::{what}" + (f"::{sig}" if sig else "") + scope
         # A step that hit its own time limit ended for that, whatever exception its log showed last.
         own = "" if re.search(r"\btimed out\b", err.get("excerpt") or "") else sig
@@ -880,7 +882,9 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             heir[min(cands, key=lambda k: (-max(js & set(incidents[k]["jobs"])), len(set(incidents[k]["jobs"]) - js), k))] = pid
 
     def was(k) -> set:  # its old problems: by its key, or (a job-level failure split by its exception) its unsigned key
-        found = {old[k]} if k in old else {old[unsigned(k)]} if unsigned(k) in old else set()
+        # (or its key from before the ledger kept where the exception was raised, PARSER_VERSION 4)
+        placed = re.sub(r" @ \S+(?=(?: #pr-?\d+)?$)", "", k) if "::job:" in k else k
+        found = {old[k]} if k in old else {old[placed]} if placed in old else {old[unsigned(k)]} if unsigned(k) in old else set()
         found |= {heir[k]} if k in heir else set()
         return found | {pid for pid in lost.get(k, ()) if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
     wases = {k: was(k) for k in incidents}

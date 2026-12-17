@@ -744,6 +744,23 @@ class TestJobLevelCauses(unittest.TestCase):
         after = ledger.group_problems(ledger.build_incidents([old] + many), before)
         self.assertEqual(sorted(after[pid]["jobs"]), [10, 11, 12])
 
+    def test_one_exception_raised_in_two_places_is_two_causes_and_keeps_the_old_id(self):
+        import ledger
+        name_error = "NameError: name 'register_kernel' is not defined"
+        def crash(jid, at, day):
+            err = {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "", "exception": name_error}
+            return {**job(jid, [], when=f"2026-12-{day}T14:00:00Z", run=jid), "error": {**err, **({"exception_at": at} if at else {})}}
+        # Read before the ledger kept where it was raised: one problem for both breaks of the job.
+        before = ledger.group_problems(ledger.build_incidents([crash(1, "", 16), crash(2, "", 17)]))
+        (pid,) = before
+        before[pid]["group"] = "R728"
+        recs = [crash(1, "ops/attention/__init__.py", 16), crash(2, "ops/layernorm/__init__.py", 17)]
+        incs = ledger.build_incidents(recs)
+        self.assertEqual(sorted(k.rsplit(" @ ", 1)[1] for k in incs), ["ops/attention/__init__.py", "ops/layernorm/__init__.py"])
+        after = ledger.group_problems(incs, before)
+        self.assertEqual(len(after), 2)
+        self.assertIn(pid, after)  # one part keeps the old ID, the other is new
+
     def test_a_job_level_failure_whose_exception_stops_telling_causes_apart_keeps_its_id(self):
         import ledger
         rec = {**job(1, []), "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "",

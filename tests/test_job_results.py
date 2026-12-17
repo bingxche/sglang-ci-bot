@@ -617,6 +617,29 @@ class TestExcerptIsTheTestsOwn(unittest.TestCase):
                   "running tests", "NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
         self.assertEqual(job_exception(raw), "NameError: name 'register_kernel' is not defined")  # not an earlier step's
 
+    def test_where_a_jobs_exception_was_raised(self):
+        from job_results import job_exception_at
+        end = ("NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
+        python = log("Traceback (most recent call last):", '  File "/sglang-checkout/python/sglang/kernels/ops/__init__.py", line 39, in <module>',
+                     "    import_module(x)", '  File "/usr/lib/python3.12/importlib/__init__.py", line 90, in import_module',
+                     '  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed',
+                     '  File "/sglang-checkout/python/sglang/kernels/ops/layernorm/__init__.py", line 65, in <module>',
+                     "    register_kernel(", "    ^^^^^^^^^^^^^^^", *end)
+        self.assertEqual(job_exception_at(python), "ops/layernorm/__init__.py")
+        # pytest's frames, relative to its rootdir or the repo: the same file.
+        pytest = log("../../ops/__init__.py:39: in <module>", "    import_module(x)", "../../ops/attention/__init__.py:662: in <module>",
+                     "    register_kernel(", "E   NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(pytest), "ops/attention/__init__.py")
+        installed = log("Traceback (most recent call last):",
+                        '  File "/usr/local/lib/python3.10/dist-packages/torch/_ops.py", line 1158, in __call__', "    return f(x)", *end)
+        self.assertEqual(job_exception_at(installed), "torch/_ops.py")
+        stdlib = log("Traceback (most recent call last):", '  File "/usr/lib/python3.12/json/decoder.py", line 355, in raw_decode',
+                     "    raise X", "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
+                     "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(stdlib), "python/json/decoder.py")  # whatever Python runs it
+        # A message with no traceback right above it was raised nowhere it says.
+        self.assertEqual(job_exception_at(log('  File "/x/a.py", line 1, in f', "running the tests", *end)), "")
+
     def test_a_crash_after_a_recovered_traceback(self):
         raw = log("Begin (0/1):", "python3 /sglang-checkout/test/registered/a/test_a.py",
                   "Traceback (most recent call last):", "ConnectionError: retrying", *["ok"] * 50,
