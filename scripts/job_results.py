@@ -536,16 +536,17 @@ _TB_FRAME_RE = re.compile(r'^\s*File "([^"]+\.py)", line \d+|^(\S+\.py):\d+: in 
 
 def job_exception_at(raw_log: str) -> str:
     """Where ``job_exception()``'s exception was raised: the file of the traceback's last frame
-    right above it, as its last three path parts with an installed package's or Python's
-    version-specific prefix taken out (``ops/layernorm/__init__.py`` whether a checkout, an
-    install or pytest's relative path printed it); "" without a traceback. One message raised in
-    two places is two causes (Dec 17's ``register_kernel`` import break was not Dec 16's)."""
+    right above it, as its last two path parts (``layernorm/__init__.py`` whether a checkout, an
+    install or pytest's relative path printed it); "" without a traceback, or for a file made at
+    run time (a temporary one, compiled code in a cache). One message raised in two places is two
+    causes (Dec 17's ``register_kernel`` import break was not Dec 16's)."""
     lines, i, _ = _last_exception(raw_log)
     for line in reversed(lines[max(0, i - 40):i] if i >= 0 else []):
         if m := _TB_FRAME_RE.match(line):
-            path = re.sub(r"^.*[/\\](?:site|dist)-packages[/\\]", "", m.group(1) or m.group(2))
-            parts = [re.sub(r"^python\d[\d.]*$", "python", c) for c in re.split(r"[/\\]", path) if c not in ("", ".", "..")]
-            return "/".join(parts[-3:])
+            parts = [c for c in re.split(r"[/\\]", m.group(1) or m.group(2)) if c not in ("", ".", "..")]
+            if any(re.match(r"tmp|\.cache|torchinductor|triton|__pycache__", c, re.I) for c in parts[:-1]):
+                return ""
+            return "/".join(parts[-2:])
         if line.strip() and not line[:1].isspace() and not line.startswith("E "):
             return ""  # not the traceback of that exception
     return ""

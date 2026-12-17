@@ -754,9 +754,9 @@ class TestJobLevelCauses(unittest.TestCase):
         before = ledger.group_problems(ledger.build_incidents([crash(1, "", 16), crash(2, "", 17)]))
         (pid,) = before
         before[pid]["group"] = "R728"
-        recs = [crash(1, "ops/attention/__init__.py", 16), crash(2, "ops/layernorm/__init__.py", 17)]
+        recs = [crash(1, "attention/__init__.py", 16), crash(2, "layernorm/__init__.py", 17)]
         incs = ledger.build_incidents(recs)
-        self.assertEqual(sorted(k.rsplit(" @ ", 1)[1] for k in incs), ["ops/attention/__init__.py", "ops/layernorm/__init__.py"])
+        self.assertEqual(sorted(k.rsplit(" @ ", 1)[1] for k in incs), ["attention/__init__.py", "layernorm/__init__.py"])
         after = ledger.group_problems(incs, before)
         self.assertEqual(len(after), 2)
         self.assertIn(pid, after)  # one part keeps the old ID, the other is new

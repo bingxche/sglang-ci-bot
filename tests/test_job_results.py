@@ -625,18 +625,24 @@ class TestExcerptIsTheTestsOwn(unittest.TestCase):
                      '  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed',
                      '  File "/sglang-checkout/python/sglang/kernels/ops/layernorm/__init__.py", line 65, in <module>',
                      "    register_kernel(", "    ^^^^^^^^^^^^^^^", *end)
-        self.assertEqual(job_exception_at(python), "ops/layernorm/__init__.py")
+        self.assertEqual(job_exception_at(python), "layernorm/__init__.py")
         # pytest's frames, relative to its rootdir or the repo: the same file.
         pytest = log("../../ops/__init__.py:39: in <module>", "    import_module(x)", "../../ops/attention/__init__.py:662: in <module>",
                      "    register_kernel(", "E   NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
-        self.assertEqual(job_exception_at(pytest), "ops/attention/__init__.py")
+        self.assertEqual(job_exception_at(pytest), "attention/__init__.py")
         installed = log("Traceback (most recent call last):",
                         '  File "/usr/local/lib/python3.10/dist-packages/torch/_ops.py", line 1158, in __call__', "    return f(x)", *end)
         self.assertEqual(job_exception_at(installed), "torch/_ops.py")
         stdlib = log("Traceback (most recent call last):", '  File "/usr/lib/python3.12/json/decoder.py", line 355, in raw_decode',
                      "    raise X", "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
                      "##[error]Process completed with exit code 1.")
-        self.assertEqual(job_exception_at(stdlib), "python/json/decoder.py")  # whatever Python runs it
+        self.assertEqual(job_exception_at(stdlib), "json/decoder.py")  # whatever Python runs it
+        editable = log("Traceback (most recent call last):", '  File "/sgl-workspace/aiter/aiter/__init__.py", line 3, in <module>',
+                       "    import x", *end)
+        self.assertEqual(job_exception_at(editable), job_exception_at(installed.replace("torch/_ops.py", "aiter/__init__.py")))
+        made = log("Traceback (most recent call last):", '  File "/tmp/torchinductor_root/7x/c7xq2kd.py", line 9, in call',
+                   "    kernel(x)", *end)
+        self.assertEqual(job_exception_at(made), "")  # compiled at run time: no place of its own
         # A message with no traceback right above it was raised nowhere it says.
         self.assertEqual(job_exception_at(log('  File "/x/a.py", line 1, in f', "running the tests", *end)), "")
 
