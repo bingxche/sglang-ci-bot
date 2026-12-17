@@ -625,9 +625,15 @@ class TestSteps(unittest.TestCase):
 class TestNotesBudget(unittest.TestCase):
     def setUp(self):
         self.patches = mock.patch.multiple(lr, report_day=mock.Mock(return_value=("2026-12-16", None)), evidence_context=mock.Mock(return_value=("", set())),
-                                           _shadow_issue=mock.Mock(return_value=None), pr_state_reader=mock.Mock(return_value=None))
+                                           _shadow_issue=mock.Mock(return_value=None), pr_state_reader=mock.Mock(return_value=None),
+                                           NOTES_PARALLEL=1)  # one agent a run here; TestNotesBatches runs several
         self.patches.start()
         self.addCleanup(self.patches.stop)
+        # Never a real checkout or worktree: the agent is mocked.
+        for name in ("ensure_sglang_repo", "create_agent_worktree", "remove_agent_worktree"):
+            p = mock.patch(f"utils.{name}", return_value=Path("wt"))
+            p.start()
+            self.addCleanup(p.stop)
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         self.st, self.out, self.jobs = ledger.LocalStore(d.name), Path(d.name) / "out.json", []
@@ -868,6 +874,63 @@ def _both(compare, paths):
     stack.enter_context(mock.patch("utils.gh_get", compare))
     stack.enter_context(mock.patch("requests.get", paths))
     return stack
+
+
+class TestNotesBatches(unittest.TestCase):
+    """More problems waiting than one agent's share: up to NOTES_PARALLEL agents at once, a batch each."""
+    add, rid = TestNotesBudget.add, TestNotesBudget.rid
+
+    def setUp(self):
+        TestNotesBudget.setUp(self)
+        p = mock.patch.object(lr, "NOTES_PARALLEL", 3)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def batches_at(self, when, answer):
+        """One tick; the IDs each agent was asked about. *answer*(asked IDs) is its raw notes, or an exception."""
+        calls = []
+
+        def agent(context, *a, **kw):
+            asked = set(re.findall(r"^## (R\d+) .*notes asked this run", context["problems.md"], re.M))
+            calls.append(asked)
+            out = answer(asked)
+            if isinstance(out, Exception):
+                raise out
+            return out
+        with mock.patch.object(lr, "run_notes_agent", side_effect=agent):
+            lr.notes_step("t", "b/r", self.st, when, self.out)
+            lr.publish_step("t", "b/r", self.st, when, self.out, "local", "")
+        return calls
+
+    def test_more_waiting_problems_are_split_among_agents_at_once(self):
+        self.add(*[job(i, [(f"test/registered/m/test_{i}.py", "test_x", f"KeyError: '{i}'")], run=i) for i in range(1, 8)])
+        with mock.patch.object(lr, "NOTES_PROBLEMS_PER_RUN", 2):
+            # Each agent writes a note for every problem it sees: only its own batch's are kept.
+            calls = self.batches_at(NOW, lambda asked: {"day": {"ask": [",".join(sorted(asked))]},
+                                                       "problems": {rid: {"title": f"from {sorted(asked)[0]}"}
+                                                                    for rid in {self.rid(f"test_{i}.py") for i in range(1, 8)}}})
+        self.assertEqual([len(c) for c in calls], [2, 2, 2])  # 3 agents of 2; the 7th waits
+        self.assertFalse(set.intersection(*calls))
+        notes = self.st.get("notes.json")[0]
+        for c in calls:
+            for rid in c:
+                self.assertEqual(notes["problems"][rid]["title"], f"from {sorted(c)[0]}")
+        self.assertEqual(notes["day"]["ask"], [",".join(sorted(calls[0]))])  # the first batch writes the day's notes
+
+    def test_a_batch_whose_agent_failed_is_asked_again_and_the_others_kept(self):
+        self.add(*[job(i, [(f"test/registered/m/test_{i}.py", "test_x", f"KeyError: '{i}'")], run=i) for i in range(1, 5)])
+        with mock.patch.object(lr, "NOTES_PROBLEMS_PER_RUN", 2):
+            calls = self.batches_at(NOW, lambda asked: RuntimeError("timed out") if self.rid("test_1.py") in asked
+                                    else {"day": {}, "problems": {rid: {"title": "t"} for rid in asked}})
+            record = json.loads(self.out.read_text())
+            failed = next(c for c in calls if self.rid("test_1.py") in c)
+            self.assertEqual(set(record["failed"]), failed)
+            self.assertIn("RuntimeError: timed out", record["error"])
+            notes = self.st.get("notes.json")[0]
+            self.assertEqual(set(notes["problems"]), set().union(*calls) - failed)  # the other batch's notes kept
+            self.assertEqual(set(notes["failures"]["ids"]), failed)  # it goes last next time
+            again = self.batches_at(LATER, lambda asked: {"day": {}, "problems": {rid: {"title": "t"} for rid in asked}})
+        self.assertEqual(set().union(*again), failed)  # asked again, alone
 
 
 class TestEvidence(unittest.TestCase):
