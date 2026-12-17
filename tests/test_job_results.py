@@ -289,8 +289,13 @@ class TestOtherHarnesses(unittest.TestCase):
                                 "##[error]The operation was canceled."))
         self.assertEqual([(f.name, f.error) for f in cut.failures], [("check server-tests", "no results: pytest timed out")])
         # Only a check's line left in the log, and an image-baked check's why after the image's.
-        bare = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: TypeError: x", "##[error]The operation was canceled."))
+        start = "[mono-ci-job] start on crsuse2-m2m-v3-123 job=427642 model=q tier=full image=x"
+        bare = parse_job_log(log(start, "[mono-ci 07:11:46] check server-startup: fail: TypeError: x", "##[error]The operation was canceled."))
         self.assertEqual([f.name for f in bare.failures], ["check server-startup"])
+        # A check's line that a test printed makes no mono log of another job's.
+        printed = parse_job_log(log("[mono-ci 06:20:00] check server-startup: pass: ok", "FAILED test/e2e/test_a.py::test_bad - x",
+                                    "===== 1 failed in 1.00s ====="))
+        self.assertEqual([f.name for f in printed.failures], ["test_bad"])
         # A pytest check whose steps named nothing (a collection error): its first error, not its counts;
         # one whose run was cut is a failure whatever its steps named before.
         coll = parse_job_log(log("[mono-ci 05:27:30] $ python3 -m pytest -v test/unit  (cwd=/ci/pr, log=unit-tests.log)",
@@ -321,10 +326,34 @@ class TestOtherHarnesses(unittest.TestCase):
         # One that died installing, before its first check said anything: that check is the one it was in.
         died = parse_job_log(log(plan, install, dead))
         self.assertEqual(([f.name for f in died.failures], died.missing), (["check server-startup"], 1))
+        # Its evidence: what it ran, to the line that says the job ended.
+        tests = "[mono-ci 06:20:00] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)"
+        lines = failure_lines(log(plan, install, "[mono-ci 06:16:11] check server-startup: fail: TP1: x", tests,
+                                  "test/e2e/test_q.py::TestQ::test_a ", dead), "", "check server-tests")
+        self.assertTrue(lines[-1].endswith("without writing an exit code") and any("TestQ::test_a" in x for x in lines))
+        # The harness's word that the job ended before its checks finished (its time limit, or the cluster).
+        short = parse_job_log(log(plan, install, "[mono-ci 06:16:11] check server-startup: pass: ok", tests,
+                                  "[mono-ci-job] exit 0 2026-12-17T06:14:07Z",
+                                  "\u274c the job ended before its checks finished (its time limit, or the cluster)"))
+        self.assertEqual(([(f.name, f.error) for f in short.failures], short.missing),
+                         ([("check server-tests", "the job ended before the check did (its time limit, or the cluster)")], 1))
+        # A pytest that exited before every test ran: the check failed, whatever it named, and says so.
+        aborted = parse_job_log(log(plan, tests, "FAILED test/e2e/test_q.py::TestQ::test_a - x", "===== 1 failed in 1.00s =====",
+                                    "[mono-ci 06:40:00] check server-tests: fail: 2 test cases in 1 file: 1 passed, **1 failed** "
+                                    "(**pytest exited 139**: not every test ran)<br><br>First error msg:<br>x"))
+        self.assertEqual([f.error for f in aborted.failures if f.name == "check server-tests"],
+                         ["2 test cases in 1 file: 1 passed, 1 failed (pytest exited 139: not every test ran)"])
+        # A PR test's check: the evidence is its own code's, not the base branch's run before it.
+        lines = failure_lines(log("[mono-ci 05:20:00] $ python3 -m pytest -v test/unit  (cwd=/ci/base, log=unit-tests-base.log)",
+                                  "Traceback (most recent call last):", '  File "x.py", line 1, in <module>', "KeyError: 'BASE_ONLY'",
+                                  "[mono-ci 05:27:30] $ python3 -m pytest -v test/unit  (cwd=/ci/pr, log=unit-tests.log)",
+                                  "collecting ...", "[mono-ci 05:29:26] check unit-tests: fail: **no results**: pytest timed out"),
+                              "", "check unit-tests")
+        self.assertTrue(lines and not any("BASE_ONLY" in x for x in lines))
         # The report's bold and code are taken off; an error's own "**" stays, and a long one keeps its end.
-        own = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: **TP8**: `TypeError: unsupported operand type(s) for ** or pow()`"))
+        own = parse_job_log(log(start, "[mono-ci 07:11:46] check server-startup: fail: **TP8**: `TypeError: unsupported operand type(s) for ** or pow()`"))
         self.assertEqual(own.failures[0].error, "TP8: TypeError: unsupported operand type(s) for ** or pow()")
-        long = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: TP8: the server did not start: " + "x" * 400 + " KeyError: 'w'"))
+        long = parse_job_log(log(start, "[mono-ci 07:11:46] check server-startup: fail: TP8: the server did not start: " + "x" * 400 + " KeyError: 'w'"))
         self.assertTrue(long.failures[0].error.endswith("KeyError: 'w'"))
         baked = parse_job_log(log("[mono-ci 06:16:09] $ pip install -q sgl-eval==0.1.3  (cwd=/ci, log=setup.log)",
                                   "[mono-ci 06:20:00] check image-baked-mono-server-startup: fail: Image `rocm/sgl-dev:x`<br>sgl-amd-mono in it: "
