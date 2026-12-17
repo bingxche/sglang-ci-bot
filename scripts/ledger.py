@@ -435,7 +435,7 @@ def read_log(rec: dict, raw: str) -> None:
     res = parse_job_log(raw).to_dict()
     rec.update({k: res[k] for k in ("failures", "passed_on_retry", "extraction", "missing")})
     rec.update({k: res[k] for k in ("commit", "image", "pr") if res[k]})
-    if not res["failures"]:
+    if not [f for f in res["failures"] if not f["name"].startswith(MONO_CHECK)]:  # how it ended, its checks aside
         errors = [line.split("##[error]", 1)[1].strip() for line in raw.splitlines() if "##[error]" in line]
         rec["error"] = {**rec["ended"], "excerpt": errors[-1][:300] if errors else "", "infra": classify_infra(errors[-5:]),
                         **({"exception": e} if (e := job_exception(raw)) else {})}
@@ -715,7 +715,9 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         out.append((key + scope, {"file": f["file"], "name": f["name"], "context": f.get("context", ""),
                                   "pr": pr, "error": f.get("error", ""),
                                   "last_started": f.get("last_started", "")}))
-    if not failures:
+    # A job with no failed test is a job-level failure, unless its failed checks say why (or it
+    # ended for its infrastructure too).
+    if not [f for f in failures if not f["name"].startswith(MONO_CHECK)] and (not failures or (job.get("error") or {}).get("infra")):
         err = job.get("error") or {}
         what = err.get("infra") or err.get("kind") or "failed"
         if err.get("kind") == "step-failed" and err.get("steps"):

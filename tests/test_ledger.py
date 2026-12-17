@@ -63,6 +63,12 @@ class TestProblems(unittest.TestCase):
         self.assertEqual(sorted(k.rsplit("::", 1)[0] for k in incs),
                          ["sgl-project/sgl-amd-mono::job:nightly (glm53)::check server-startup",
                           "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-startup"])
+        # A job whose checks failed keeps how it ended; it is a job-level failure too only for its infrastructure.
+        rec = job(3, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono",
+                  error={"kind": "step-failed", "steps": ["Run on the CI node"], "excerpt": "", "infra": None})
+        self.assertEqual(len(incident_keys(rec)), 1)
+        rec["error"]["infra"] = "runner-lost"
+        self.assertEqual([k.split("::")[2] for k, _ in incident_keys(rec)], ["check server-startup", "step Run on the CI node"])
         # Like a failed step, a check that failed another way is another cause.
         other = [("", "check server-startup", "TP1: the server did not start: KeyError: 'w'")]
         incs = build_incidents([job(1, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono"),
