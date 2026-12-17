@@ -498,7 +498,8 @@ def reread(token: str, store, until: datetime, budget: float = REREAD_SECS) -> i
                     new = {**rec, "ended": rec["ended"] if "ended" in rec else ended(rec, token, max(5, min(30, left)))}
                     read_log(new, resp.text)  # on a copy: a parse that fails keeps the record whole
                     new.pop("log", None)  # read: not gone
-                    if [k for k, _ in incident_keys(new)] != [k for k, _ in incident_keys(rec)] or new["failures"] != rec.get("failures"):
+                    if [unplaced(k) for k, _ in incident_keys(new)] != [unplaced(k) for k, _ in incident_keys(rec)] \
+                            or new["failures"] != rec.get("failures"):
                         new["reread_at"] = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
                     rec.clear()
                     rec.update(new)
@@ -741,12 +742,13 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         # job (its message names the cause), and one that says what happened, not why (an OOM, a HIP
         # fault found at the next sync), where it happened to surface.
         sig = job_signature(err.get("exception") or "")
-        if sig and err.get("exception_at") and not re.match(r"(?:\w+\.)*(?:ImportError|ModuleNotFoundError|AttributeError|TypeError)\b", sig) \
+        hung = re.search(r"\btimed out\b", err.get("excerpt") or "")
+        if sig and err.get("exception_at") and not hung and not re.match(r"(?:\w+\.)*(?:ImportError|ModuleNotFoundError|AttributeError|TypeError)\b", sig) \
                 and not _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", sig)):
             sig += f" @ {err['exception_at']}"
         key = f"{job['repo']}::job:{job_base(job['name'])}::{what}" + (f"::{sig}" if sig else "") + scope
         # A step that hit its own time limit ended for that, whatever exception its log showed last.
-        own = "" if re.search(r"\btimed out\b", err.get("excerpt") or "") else sig
+        own = "" if hung else sig
         out.append((key, {"file": "", "name": "", "context": "", "pr": pr,
                           "error": err.get("exception") or err.get("excerpt", ""), "job_level": what, "exception_sig": own}))
     return out
@@ -1209,7 +1211,8 @@ def link_report(state: dict, report_problems) -> None:
         jobs = set(p["jobs"])
         # A job whose step ended on an exception failed for that alone: the report problem it put
         # the job under is its, whatever tests that problem names in other jobs.
-        crash = not files and all(inc[k].get("exception_sig") for k in p["incidents"] if k in inc)
+        crash = not files and all(inc[k].get("exception_sig") and (inc[k].get("job_level") or "").startswith("step ")
+                                  for k in p["incidents"] if k in inc)
         hits = []
         for rp in report_problems:
             shared = len(jobs & {j["job_id"] for j in rp.jobs})
@@ -1222,6 +1225,8 @@ def link_report(state: dict, report_problems) -> None:
             # which is its own is not known.
             if (not files and (not named or crash)) or any(same_file(a, b) for a in files for b in named):
                 hits.append((shared, rp))
+        if crash and any(not rp.tests for _, rp in hits):  # the report's own problem of no test first
+            hits = [(n, rp) for n, rp in hits if not rp.tests]
         found.append((p, not files, hits))
     # A report problem that names no test, met by two problems that name none and share a job (two
     # failed sgl-amd-mono checks of one job), is neither's for sure.

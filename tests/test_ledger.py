@@ -767,6 +767,12 @@ class TestJobLevelCauses(unittest.TestCase):
                              suspect=None, fix_pr=None)
         ledger.link_report(state, [rp])
         self.assertEqual([p.get("report_ids") for p in after.values() if 2 in p["jobs"]], [["R733"]])
+        # The report's own problem of no test for that job comes first.
+        bare = SimpleNamespace(id="R734", jobs=[{"job_id": 2}], tests=[], suspect=None, fix_pr=None)
+        for p in after.values():
+            p["report_ids"] = []
+        ledger.link_report(state, [rp, bare])
+        self.assertEqual([p.get("report_ids") for p in after.values() if 2 in p["jobs"]], [["R734"]])
         lost = {**job(2, [], run=2), "error": {"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None}}
         st = {"incidents": ledger.build_incidents([lost])}
         st["problems"] = ledger.group_problems(st["incidents"])
@@ -781,7 +787,8 @@ class TestJobLevelCauses(unittest.TestCase):
                                                             "exception": "torch.AcceleratorError: HIP error: an illegal memory access was encountered"}}
         self.assertEqual([" @ " in k for k in ledger.build_incidents([hip])], [False])
         # A check's key keeps an " @ " of its own.
-        self.assertEqual(ledger.unplaced("r::job:nightly (m)::check accuracy::gsm8k: _ @ tp_"), "r::job:nightly (m)::check accuracy::gsm8k: _ @ tp_")
+        self.assertEqual(ledger.unplaced("r::job:nightly (m)::check accuracy::x @ a/b.py"), "r::job:nightly (m)::check accuracy::x @ a/b.py")
+        self.assertEqual(ledger.unplaced("r::job:a (rocm10)::step Run::KeyError: 'k' @ a/b.py #pr-5"), "r::job:a (rocm10)::step Run::KeyError: 'k' #pr-5")
         # The file it was raised in is no message: one raised in a connector module still joins.
         conn = {**crash(3, "connector/__init__.py", 17), "error": {**crash(3, "", 17)["error"], "exception_at": "connector/__init__.py",
                                                                    "exception": "KeyError: 'x'"}}

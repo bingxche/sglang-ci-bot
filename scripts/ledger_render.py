@@ -1441,8 +1441,9 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
         def entries(v):
             return {f"{v['id']}:{r['job_id']}" for r in v["today"]}
 
-        def reshaped(v):  # the ledger split or merged it since its notes
-            return v["id"] in shapes and shapes[v["id"]] != sorted(v["incident_keys"])
+        def reshaped(v):  # the ledger split or merged it since its notes (a key that only gained its file is none)
+            from ledger import unplaced
+            return v["id"] in shapes and sorted(map(unplaced, shapes[v["id"]])) != sorted(map(unplaced, v["incident_keys"]))
 
         def waiting(v):  # since its oldest job the last notes did not cover
             return min((r["completed_at"] for r in v["today"] if f"{v['id']}:{r['job_id']}" not in prev),

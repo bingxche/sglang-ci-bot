@@ -655,9 +655,15 @@ class TestExcerptIsTheTestsOwn(unittest.TestCase):
                    ">       raise KeyError('k')", "E       KeyError: 'k'", "", "python/sglang/srt/managers/mod.py:5: KeyError",
                    "##[error]Process completed with exit code 1.")
         self.assertEqual(job_exception_at(long), "managers/mod.py")
-        tmp = log("Traceback (most recent call last):", '  File "/tmp/pytest-of-root/pytest-0/t0/test_retry.py", line 3, in t', "    x()",
+        tmp = log("Traceback (most recent call last):", '  File "/dev/shm/pytest-of-root/pytest-0/t0/test_retry.py", line 3, in t', "    x()",
                   "KeyError: 'k'", "##[error]Process completed with exit code 1.")
         self.assertEqual(job_exception_at(tmp), "")
+        # A warning printed after a Python traceback is not where it was raised.
+        warned = log("Traceback (most recent call last):", '  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 9, in run',
+                     "    raise ValueError(x)", "ValueError: bad config",
+                     "/usr/lib/python3.12/multiprocessing/resource_tracker.py:279: UserWarning: leaked semaphore objects",
+                     "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(warned), "managers/scheduler.py")
         # A message with no traceback right above it was raised nowhere it says.
         self.assertEqual(job_exception_at(log('  File "/x/a.py", line 1, in f', "running the tests", *end)), "")
 
