@@ -510,6 +510,7 @@ def _names(view: dict, pull: dict) -> str:
 
 
 LINK_SECS = 120  # for the fix PRs' files; a fix not reached in it is left without its tie
+PR_SECS = 180  # for all the PRs a publish reads (states, merge times, files)
 
 
 def link_fixes(problems: dict, written, vs: list[dict], paths: dict, prs) -> None:
@@ -529,14 +530,16 @@ def link_fixes(problems: dict, written, vs: list[dict], paths: dict, prs) -> Non
         repo = (fix or {}).get("repo") or REPO
         if not fix or v is None or "linked" in fix or repo not in {i.get("repo") for i in v["incidents"]}:
             continue
-        traced = {f for k in v["incident_keys"] for f in paths.get(k) or []}
+        # The failures in the fix's repo only; "" only for one ledger problem, all of whose logs were read.
+        traced = {f for k in v["incident_keys"] if k.startswith(f"{repo}::") for f in paths.get(k) or []}
+        tests = {i["file"] for i in v["incidents"] if i.get("repo") == repo and i.get("file")}
         changed, pull = prs.files(repo, fix["number"]), prs.pull(repo, fix["number"])
         if changed is None or not pull:
             continue
-        hit = [f for f in changed if f in traced or f in v["files"]]
+        hit = [f for f in changed if f in traced or f in tests]
         tie = (f"changes `{Path(hit[0]).name}`" + (f" and {len(hit) - 1} more of its files" if len(hit) > 1 else "")
                if hit else _names(v, pull))
-        if tie or traced:
+        if tie or (traced and len(v["problems"]) == 1):
             fix["linked"] = tie
 
 
@@ -1166,40 +1169,51 @@ def run_notes_agent(context: dict[str, str], date: str, snapshot: str, issue: in
 
 
 class _PRs:
-    """GitHub's PRs, each read once. Called with (repo, number): "merged", "open", "closed",
-    "missing" (no such PR) or "" (not known); ``pull()`` is the PR as GitHub has it ({} when there
-    is none, None when it could not be read) and ``files()`` the paths it changes (None when they
-    could not be read)."""
+    """GitHub's PRs, each read once, with one try and a short wait while the publish's ``PR_SECS``
+    last (a slow GitHub leaves them unknown, it does not hold the summary). Called with (repo,
+    number): "merged", "open", "closed", "missing" (no such PR) or "" (not known); ``pull()`` is the
+    PR as GitHub has it ({} when there is none, None when it could not be read) and ``files()`` the
+    paths it changes, a renamed file's old one too (None when they could not all be read)."""
 
     def __init__(self, token: str):
-        self.token, self.pulls, self.changed = token, {}, {}
+        import time
+        self.token, self.pulls, self.changed, self.deadline = token, {}, {}, time.monotonic() + PR_SECS
+
+    def _get(self, url: str, **params):
+        import time
+        import requests
+        from utils import GH_TIMEOUT, gh_headers
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            return None
+        try:
+            return requests.get(url, headers=gh_headers(self.token), params=params or None,
+                                timeout=(GH_TIMEOUT[0], max(1.0, min(30.0, left))))
+        except requests.RequestException:
+            return None
 
     def pull(self, repo: str, number: int) -> dict | None:
-        from autofix_github import GitHub
         if (repo, number) not in self.pulls:
-            try:
-                self.pulls[(repo, number)] = GitHub(self.token, repo=repo).pull(number) or {}
-            except Exception:
-                self.pulls[(repo, number)] = None
+            resp = self._get(f"https://api.github.com/repos/{repo}/pulls/{number}")
+            self.pulls[(repo, number)] = None if resp is None or resp.status_code not in (200, 404) else \
+                resp.json() if resp.status_code == 200 else {}
         return self.pulls[(repo, number)]
 
     def files(self, repo: str, number: int) -> list[str] | None:
-        import requests
-        from utils import GH_TIMEOUT, gh_headers
         if (repo, number) not in self.changed:
-            self.changed[(repo, number)] = None
-            try:  # one try each, a short wait: the fix line can do without it
-                out = []
-                for page in (1, 2, 3):
-                    resp = requests.get(f"https://api.github.com/repos/{repo}/pulls/{number}/files", headers=gh_headers(self.token),
-                                        params={"per_page": 100, "page": page}, timeout=(GH_TIMEOUT[0], 30))
-                    resp.raise_for_status()
-                    out += [f["filename"] for f in resp.json()]
-                    if len(resp.json()) < 100:
-                        self.changed[(repo, number)] = out
-                        break
-            except Exception:
-                pass
+            out = None
+            for page in (1, 2, 3):  # past 300 files: not all of them, so not told
+                resp = self._get(f"https://api.github.com/repos/{repo}/pulls/{number}/files", per_page=100, page=page)
+                if resp is None or resp.status_code != 200:
+                    out = None
+                    break
+                got = resp.json()
+                out = (out or []) + [f for x in got for f in (x.get("filename"), x.get("previous_filename")) if f]
+                if len(got) < 100:
+                    break
+            else:
+                out = None
+            self.changed[(repo, number)] = out
         return self.changed[(repo, number)]
 
     def __call__(self, repo: str, number: int) -> str:

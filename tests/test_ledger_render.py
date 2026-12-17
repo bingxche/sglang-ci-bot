@@ -493,6 +493,28 @@ class TestFixChecks(unittest.TestCase):
             lr.link_fixes(problems, [a], vs, traced, prs_with({8: {"title": "x"}}, {8: ["python/sglang/srt/pool.py"]}))
         self.assertNotIn("linked", problems[a]["fix"])
 
+    def test_a_publish_reads_prs_within_its_time_and_a_renamed_file_counts(self):
+        page = mock.Mock(status_code=200, json=lambda: [{"filename": "test/new.py", "previous_filename": "test/old.py"}])
+        with mock.patch("requests.get", return_value=page):
+            self.assertEqual(lr._PRs("t").files(lr.REPO, 8), ["test/new.py", "test/old.py"])
+        prs = lr._PRs("t")
+        prs.deadline = 0  # the publish's time for PRs is up: unknown, nothing asked
+        with mock.patch("requests.get") as get:
+            self.assertEqual((prs(lr.REPO, 8), prs.files(lr.REPO, 8)), ("", None))
+        get.assert_not_called()
+
+    def test_no_tie_is_told_from_another_repos_logs_or_for_problems_put_together(self):
+        state = ledger_state(JOBS)
+        vs = lr.views(state, BY_ID, NOW)
+        a = group_of(state, "test_a.py")
+        v = next(v for v in vs if v["id"] == a)
+        prs = prs_with({8: {"title": "x"}}, {8: ["docker/rocm.Dockerfile"]})
+        for view, traced in (({**v, "problems": v["problems"] + ["Pother"]}, {k: ["python/x.py"] for k in v["incident_keys"]}),
+                             (v, {"sgl-project/sgl-amd-mono::test/a.py::t": ["python/x.py"]})):
+            problems = {a: {"fix": {"repo": lr.REPO, "number": 8}}}
+            lr.link_fixes(problems, [a], [view], traced, prs)
+            self.assertNotIn("linked", problems[a]["fix"])
+
     def test_a_fix_prs_files_are_read_once_with_a_short_wait_or_not_at_all(self):
         page = lambda n: mock.Mock(status_code=200, json=lambda: [{"filename": f"f{i}.py"} for i in range(n)],
                                    raise_for_status=mock.Mock())
