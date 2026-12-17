@@ -541,13 +541,17 @@ def job_exception_at(raw_log: str) -> str:
     run time (a temporary one, compiled code in a cache). One message raised in two places is two
     causes (Dec 17's ``register_kernel`` import break was not Dec 16's)."""
     lines, i, _ = _last_exception(raw_log)
-    for line in reversed(lines[max(0, i - 40):i] if i >= 0 else []):
-        if m := _TB_FRAME_RE.match(line):
+    if i < 0:
+        return ""
+    # pytest's long report names the place below its E lines (`path:N: NameError`), its own above.
+    below = next((m.group(1) for line in lines[i + 1:i + 6] if (m := re.match(r"^(\S+\.py):\d+: \w", line))), "")
+    for line in [below] if below else reversed(lines[max(0, i - 40):i]):
+        if m := _TB_FRAME_RE.match(line) or re.match(r"^(\S+\.py)$", line):
             parts = [c for c in re.split(r"[/\\]", m.group(1) or m.group(2)) if c not in ("", ".", "..")]
-            if any(re.match(r"tmp|\.cache|torchinductor|triton|__pycache__", c, re.I) for c in parts[:-1]) or len(parts) < 2:
+            if any(re.match(r"tmp|\.cache|torchinductor|triton|__pycache__|pytest-\d", c, re.I) for c in parts[:-1]) or len(parts) < 2:
                 return ""  # made at run time, or a file pytest names without its folder
             return "/".join(parts[-2:])
-        if line.strip() and not line[:1].isspace() and not line.startswith(("E ", "<frozen ")):
+        if line.strip() and not line[:1].isspace() and not line.startswith(("E ", "<frozen ", ">")):
             return ""  # not the traceback of that exception
     return ""
 

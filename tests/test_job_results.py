@@ -650,6 +650,14 @@ class TestExcerptIsTheTestsOwn(unittest.TestCase):
         self.assertEqual(job_exception_at(frozen), "attention/__init__.py")
         self.assertEqual(job_exception_at(log("conftest.py:4: in <module>", "    import x",
                                               "E   NameError: name 'x' is not defined", "##[error]Process completed with exit code 1.")), "")
+        # pytest's long report: the place below its E lines, its source line above.
+        long = log("    def test_x():", ">       foo()", "", "test/registered/test_x.py:12: ", "_ _ _ _", "    def foo():",
+                   ">       raise KeyError('k')", "E       KeyError: 'k'", "", "python/sglang/srt/managers/mod.py:5: KeyError",
+                   "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(long), "managers/mod.py")
+        tmp = log("Traceback (most recent call last):", '  File "/tmp/pytest-of-root/pytest-0/t0/test_retry.py", line 3, in t', "    x()",
+                  "KeyError: 'k'", "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(tmp), "")
         # A message with no traceback right above it was raised nowhere it says.
         self.assertEqual(job_exception_at(log('  File "/x/a.py", line 1, in f', "running the tests", *end)), "")
 

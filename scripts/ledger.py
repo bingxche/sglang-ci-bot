@@ -738,9 +738,11 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         # (an import crash is not the runner lost the week before).
         # (and where it was raised: one message raised in two places is two causes).
         # An import, attribute or call error is raised where the caller is, which differs from job to
-        # job: its message names the cause.
+        # job (its message names the cause), and one that says what happened, not why (an OOM, a HIP
+        # fault found at the next sync), where it happened to surface.
         sig = job_signature(err.get("exception") or "")
-        if sig and err.get("exception_at") and not re.match(r"(?:\w+\.)*(?:ImportError|ModuleNotFoundError|AttributeError|TypeError)\b", sig):
+        if sig and err.get("exception_at") and not re.match(r"(?:\w+\.)*(?:ImportError|ModuleNotFoundError|AttributeError|TypeError)\b", sig) \
+                and not _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", sig)):
             sig += f" @ {err['exception_at']}"
         key = f"{job['repo']}::job:{job_base(job['name'])}::{what}" + (f"::{sig}" if sig else "") + scope
         # A step that hit its own time limit ended for that, whatever exception its log showed last.

@@ -776,6 +776,10 @@ class TestJobLevelCauses(unittest.TestCase):
         imp = [{**crash(j, at, 17), "error": {**crash(j, at, 17)["error"], "exception": "ImportError: cannot import name 'x' from 'y'"}}
                for j, at in ((5, "layers/a.py"), (6, "managers/b.py"))]
         self.assertEqual([" @ " in k for k in ledger.build_incidents(imp)], [False])  # one incident, its file left out
+        # A HIP fault surfaces at the next sync: where is no cause.
+        hip = {**crash(7, "cuda/streams.py", 17), "error": {**crash(7, "", 17)["error"], "exception_at": "cuda/streams.py",
+                                                            "exception": "torch.AcceleratorError: HIP error: an illegal memory access was encountered"}}
+        self.assertEqual([" @ " in k for k in ledger.build_incidents([hip])], [False])
         # A check's key keeps an " @ " of its own.
         self.assertEqual(ledger.unplaced("r::job:nightly (m)::check accuracy::gsm8k: _ @ tp_"), "r::job:nightly (m)::check accuracy::gsm8k: _ @ tp_")
         # The file it was raised in is no message: one raised in a connector module still joins.
