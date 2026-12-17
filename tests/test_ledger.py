@@ -370,6 +370,78 @@ class TestValidateLive(unittest.TestCase):
         self.assertEqual(sum(p.startswith("runs/") for p in asked), lr.JOBS_DAYS)
 
 
+class TestStoreWrites(unittest.TestCase):
+    """GitHubStore.put against the contents API: a conflict, a server error or no answer is sent
+    again until the file holds what was sent, and a file another writer changed fails as a 409."""
+
+    def put(self, answers, current, version="old"):
+        import ledger
+        st = ledger.GitHubStore("t", "b/r")
+        current = [self.mine if c == "mine" else c for c in current]
+        with mock.patch("ledger.requests.put", side_effect=answers) as put, \
+                mock.patch.object(st, "_blob", side_effect=current) as blob, mock.patch("ledger.time.sleep"):
+            try:
+                out = st.put("runs/2026-12-16.json", {"a": 1}, version, "m")
+            except requests.HTTPError as e:
+                out = e.response.status_code
+            return out, put.call_count, blob.call_count
+
+    mine = "a31f33945ca04cd63bcd4b189ac5e029fa3543f4"  # git hash-object of '{\n "a": 1\n}'
+
+    @staticmethod
+    def answer(status, sha="new"):
+        resp = mock.Mock(status_code=status, json=lambda: {"content": {"sha": sha}})
+        resp.raise_for_status = mock.Mock(side_effect=None if status < 400 else
+                                          requests.HTTPError(str(status), response=mock.Mock(status_code=status)))
+        return resp
+
+    def test_a_server_error_that_made_the_write_is_not_sent_again(self):
+        self.assertEqual(self.put([self.answer(500)], ["mine"]), (self.mine, 1, 1))
+
+    def test_a_server_error_or_no_answer_that_wrote_nothing_is_sent_again(self):
+        self.assertEqual(self.put([self.answer(502), self.answer(201)], ["old"])[:2], ("new", 2))
+        self.assertEqual(self.put([requests.Timeout("read"), self.answer(201)], ["old"])[:2], ("new", 2))
+
+    def test_a_write_sent_again_that_meets_its_own_is_done(self):
+        self.assertEqual(self.put([self.answer(500), self.answer(409)], ["old", "mine"])[:2], (self.mine, 2))
+        # A new file: sent again with no sha, GitHub answers 422.
+        self.assertEqual(self.put([self.answer(502), self.answer(422)], [None, "mine"], version=None)[:2], (self.mine, 2))
+
+    def test_a_file_another_writer_changed_fails_as_a_conflict(self):
+        for first in (409, 500):  # after a server error too, so the callers that merge read it again
+            self.assertEqual(self.put([self.answer(first)] * 4, ["theirs"] * 4)[:2], (409, 1))
+        # Seen once, it is not forgotten when a later read fails.
+        self.assertEqual(self.put([self.answer(500), self.answer(500)], ["old", "theirs"])[:2], (409, 2))
+
+    def test_a_blob_that_could_not_be_read_is_not_the_write_done(self):
+        # Unchanged content (its blob is the one named): an unread blob must not pass for it.
+        out = self.put([self.answer(409)] * 4, [requests.ConnectionError("x")] * 4, version=self.mine)
+        self.assertEqual(out[:2], (409, 4))
+
+    def test_a_conflict_the_branch_moved_is_sent_again(self):
+        self.assertEqual(self.put([self.answer(409), self.answer(200)], ["old"])[:2], ("new", 2))
+        # The file's blob could not be read: as if unchanged.
+        self.assertEqual(self.put([self.answer(409), self.answer(200)], [requests.ConnectionError("x")])[:2], ("new", 2))
+
+    def test_a_write_github_keeps_refusing_gives_up_within_its_time(self):
+        with mock.patch("ledger.PUT_SECS", 10):  # the 5 s wait fits, the 15 s one does not
+            self.assertEqual(self.put([self.answer(500)] * 4, ["old"] * 4)[:2], (500, 2))
+
+    def test_the_blob_is_read_once_from_the_branch(self):
+        import ledger
+        st = ledger.GitHubStore("t", "b/r")
+        with mock.patch("ledger.requests.get", side_effect=[mock.Mock(status_code=404),
+                                                            mock.Mock(status_code=200, json=lambda: {"sha": "abc"})]) as get:
+            self.assertIsNone(st._blob("runs/x.json"))
+            self.assertEqual(st._blob("runs/x.json"), "abc")
+        self.assertEqual(get.call_args.kwargs["params"], {"ref": "ledger"})
+
+    def test_server_errors_give_up_after_the_retries_and_other_errors_at_once(self):
+        self.assertEqual(self.put([self.answer(500)] * 4, ["old"] * 4)[:2], (500, 4))
+        self.assertEqual(self.put([self.answer(403)], []), (403, 1, 0))
+        self.assertEqual(self.put([self.answer(422)], []), (422, 1, 0))  # a file that must exist
+
+
 class TestJobLevelCauses(unittest.TestCase):
     def test_a_specific_last_exception_tells_two_causes_of_one_failed_step_apart(self):
         import ledger

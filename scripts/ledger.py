@@ -32,6 +32,8 @@ from autofix_ci import same_file
 from job_results import PARSER_VERSION, job_exception, parse_job_log, repo_path
 from monitor_ci import MONITORED_WORKFLOWS, PER_PR_WORKFLOWS, workflow_branch_filter, workflow_event_filter
 from utils import (
+    GH_RETRY_DELAYS,
+    GH_RETRY_STATUSES,
     GH_TIMEOUT,
     download_job_logs,
     gh_get,
@@ -48,6 +50,8 @@ LEDGER_BRANCH = "ledger"
 # a failed job can be re-run for days after its run (its new attempt then fails again). Listing
 # runs is cheap; only those updated since the window opened have their jobs read.
 LOOKBACK_HOURS = 14 * 24
+# How long a write that GitHub keeps refusing with a conflict or a server error is tried for.
+PUT_SECS = 300
 # The runs API returns at most 1,000 runs for a filtered query; a window that reaches it is split.
 RUNS_API_CAP = 1000
 FAILED = ("failure", "timed_out", "cancelled")
@@ -125,20 +129,59 @@ class GitHubStore:
         raw.raise_for_status()
         return json.loads(raw.text), meta.json()["sha"]
 
+    def _blob(self, path: str, read_secs: float = GH_TIMEOUT[1]) -> str | None:
+        """The file's blob sha on the branch now (None when there is no such file). One request:
+        ``put()``, which asks, retries."""
+        meta = requests.get(f"{self.base}/contents/{path}", params={"ref": self.branch}, timeout=(GH_TIMEOUT[0], read_secs),
+                            headers={**gh_headers(self.token), "Accept": "application/vnd.github.object+json"})
+        if meta.status_code == 404:
+            return None
+        meta.raise_for_status()
+        return meta.json()["sha"]
+
     def put(self, path: str, data: dict, version: str | None, message: str) -> str:
         """Write *data*, replacing blob *version* (None: the file must not exist yet). Returns
-        the new blob's sha, for the next write."""
-        body = {"message": message, "branch": self.branch,
-                "content": base64.b64encode(json.dumps(data, indent=1, sort_keys=True).encode()).decode()}
+        the new blob's sha, for the next write. A write refused as a conflict (another file's commit
+        moved the branch meanwhile; 422 for a new file), answered with a server error or not at all
+        may have been made all the same, or go through when sent again: it is sent again, after
+        ``GH_RETRY_DELAYS`` and within ``PUT_SECS``, until the file is seen to hold this content.
+        Once it is seen to hold another writer's, the write fails as a conflict (409), which the
+        callers that merge read again."""
+        raw = json.dumps(data, indent=1, sort_keys=True).encode()
+        body = {"message": message, "branch": self.branch, "content": base64.b64encode(raw).decode()}
         if version:
             body["sha"] = version
-        for attempt in range(3):
-            resp = requests.put(f"{self.base}/contents/{path}", headers=gh_headers(self.token), json=body, timeout=GH_TIMEOUT)
-            # 409 also when another file's commit moved the branch meanwhile: the same blob may be
-            # written again (a changed file still fails, its blob no longer the one named).
-            if resp.status_code != 409 or attempt == 2:
+        mine = hashlib.sha1(b"blob %d\0" % len(raw) + raw).hexdigest()  # the sha git gives this content
+        again = {409, *GH_RETRY_STATUSES} | ({422} if version is None else set())
+        deadline, unknown = time.monotonic() + PUT_SECS, object()
+
+        def left() -> float:  # each request waits at most what is left of PUT_SECS
+            return max(5.0, min(GH_TIMEOUT[1], deadline - time.monotonic()))
+        for delay in (*GH_RETRY_DELAYS, None):
+            try:
+                resp, failed = requests.put(f"{self.base}/contents/{path}", headers=gh_headers(self.token),
+                                            json=body, timeout=(GH_TIMEOUT[0], left())), None
+            except requests.RequestException as e:
+                resp, failed = None, e
+            if resp is not None and resp.status_code not in again:
                 break
-            time.sleep(3 * (attempt + 1))
+            try:
+                current = self._blob(path, left())
+            except requests.RequestException:
+                current = unknown  # neither the write done nor another writer's
+            if current == mine:
+                return mine
+            if current is not unknown and current != version:
+                resp = requests.Response()
+                resp.status_code, resp.reason, resp.url = 409, "Conflict", f"{self.base}/contents/{path}"
+                raise requests.HTTPError(f"409 Conflict: another writer changed {path}", response=resp)
+            if delay is None or time.monotonic() + delay > deadline:
+                break  # a GitHub that keeps failing fails the tick within PUT_SECS
+            log.warning("writing %s: %s, and the file does not hold it; again in %d s", path,
+                        resp.status_code if resp is not None else type(failed).__name__, delay)
+            time.sleep(delay)
+        if resp is None:
+            raise failed
         resp.raise_for_status()
         return resp.json()["content"]["sha"]
 
