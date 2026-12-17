@@ -617,6 +617,56 @@ class TestExcerptIsTheTestsOwn(unittest.TestCase):
                   "running tests", "NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
         self.assertEqual(job_exception(raw), "NameError: name 'register_kernel' is not defined")  # not an earlier step's
 
+    def test_where_a_jobs_exception_was_raised(self):
+        from job_results import job_exception_at
+        end = ("NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
+        python = log("Traceback (most recent call last):", '  File "/sglang-checkout/python/sglang/kernels/ops/__init__.py", line 39, in <module>',
+                     "    import_module(x)", '  File "/usr/lib/python3.12/importlib/__init__.py", line 90, in import_module',
+                     '  File "<frozen importlib._bootstrap>", line 488, in _call_with_frames_removed',
+                     '  File "/sglang-checkout/python/sglang/kernels/ops/layernorm/__init__.py", line 65, in <module>',
+                     "    register_kernel(", "    ^^^^^^^^^^^^^^^", *end)
+        self.assertEqual(job_exception_at(python), "layernorm/__init__.py")
+        # pytest's frames, relative to its rootdir or the repo: the same file.
+        pytest = log("../../ops/__init__.py:39: in <module>", "    import_module(x)", "../../ops/attention/__init__.py:662: in <module>",
+                     "    register_kernel(", "E   NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(pytest), "attention/__init__.py")
+        installed = log("Traceback (most recent call last):",
+                        '  File "/usr/local/lib/python3.10/dist-packages/torch/_ops.py", line 1158, in __call__', "    return f(x)", *end)
+        self.assertEqual(job_exception_at(installed), "torch/_ops.py")
+        stdlib = log("Traceback (most recent call last):", '  File "/usr/lib/python3.12/json/decoder.py", line 355, in raw_decode',
+                     "    raise X", "json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)",
+                     "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(stdlib), "json/decoder.py")  # whatever Python runs it
+        editable = log("Traceback (most recent call last):", '  File "/sgl-workspace/aiter/aiter/__init__.py", line 3, in <module>',
+                       "    import x", *end)
+        self.assertEqual(job_exception_at(editable), job_exception_at(installed.replace("torch/_ops.py", "aiter/__init__.py")))
+        made = log("Traceback (most recent call last):", '  File "/tmp/torchinductor_root/7x/c7xq2kd.py", line 9, in call',
+                   "    kernel(x)", *end)
+        self.assertEqual(job_exception_at(made), "")  # compiled at run time: no place of its own
+        # pytest's frozen importlib frames are skipped; a file it names without its folder is no place.
+        frozen = log("../../ops/attention/__init__.py:662: in <module>", "    register_kernel(",
+                     "<frozen importlib._bootstrap>:1331: in _find_and_load_unlocked", "    ???",
+                     "E   NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(frozen), "attention/__init__.py")
+        self.assertEqual(job_exception_at(log("conftest.py:4: in <module>", "    import x",
+                                              "E   NameError: name 'x' is not defined", "##[error]Process completed with exit code 1.")), "")
+        # pytest's long report: the place below its E lines, its source line above.
+        long = log("    def test_x():", ">       foo()", "", "test/registered/test_x.py:12: ", "_ _ _ _", "    def foo():",
+                   ">       raise KeyError('k')", "E       KeyError: 'k'", "", "python/sglang/srt/managers/mod.py:5: KeyError",
+                   "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(long), "managers/mod.py")
+        tmp = log("Traceback (most recent call last):", '  File "/dev/shm/pytest-of-root/pytest-0/t0/test_retry.py", line 3, in t', "    x()",
+                  "KeyError: 'k'", "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(tmp), "")
+        # A warning printed after a Python traceback is not where it was raised.
+        warned = log("Traceback (most recent call last):", '  File "/sgl-workspace/sglang/python/sglang/srt/managers/scheduler.py", line 9, in run',
+                     "    raise ValueError(x)", "ValueError: bad config",
+                     "/usr/lib/python3.12/multiprocessing/resource_tracker.py:279: UserWarning: leaked semaphore objects",
+                     "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(warned), "managers/scheduler.py")
+        # A message with no traceback right above it was raised nowhere it says.
+        self.assertEqual(job_exception_at(log('  File "/x/a.py", line 1, in f', "running the tests", *end)), "")
+
     def test_a_crash_after_a_recovered_traceback(self):
         raw = log("Begin (0/1):", "python3 /sglang-checkout/test/registered/a/test_a.py",
                   "Traceback (most recent call last):", "ConnectionError: retrying", *["ok"] * 50,

@@ -29,7 +29,7 @@ import requests
 
 from autofix_ci import classify_infra, parse_job_name
 from autofix_ci import same_file
-from job_results import MONO_CHECK, PARSER_VERSION, job_exception, parse_job_log, repo_path
+from job_results import MONO_CHECK, PARSER_VERSION, job_exception, job_exception_at, parse_job_log, repo_path
 from monitor_ci import MONITORED_WORKFLOWS, PER_PR_WORKFLOWS, workflow_branch_filter, workflow_event_filter
 from utils import (
     GH_RETRY_DELAYS,
@@ -448,7 +448,7 @@ def read_log(rec: dict, raw: str) -> None:
     if not [f for f in res["failures"] if not f["name"].startswith(MONO_CHECK)]:  # how it ended, its checks aside
         errors = [line.split("##[error]", 1)[1].strip() for line in raw.splitlines() if "##[error]" in line]
         rec["error"] = {**rec["ended"], "excerpt": errors[-1][:300] if errors else "", "infra": classify_infra(errors[-5:]),
-                        **({"exception": e} if (e := job_exception(raw)) else {})}
+                        **({"exception": e, "exception_at": job_exception_at(raw)} if (e := job_exception(raw)) else {})}
 
 
 REREAD_DAYS = 15  # the days the summary shows
@@ -498,7 +498,8 @@ def reread(token: str, store, until: datetime, budget: float = REREAD_SECS) -> i
                     new = {**rec, "ended": rec["ended"] if "ended" in rec else ended(rec, token, max(5, min(30, left)))}
                     read_log(new, resp.text)  # on a copy: a parse that fails keeps the record whole
                     new.pop("log", None)  # read: not gone
-                    if [k for k, _ in incident_keys(new)] != [k for k, _ in incident_keys(rec)] or new["failures"] != rec.get("failures"):
+                    if [unplaced(k) for k, _ in incident_keys(new)] != [unplaced(k) for k, _ in incident_keys(rec)] \
+                            or new["failures"] != rec.get("failures"):
                         new["reread_at"] = f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
                     rec.clear()
                     rec.update(new)
@@ -736,10 +737,18 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
             what = f"step {err['steps'][-1]}"
         # The job's last exception, when it says something, tells two causes of one failed step apart
         # (an import crash is not the runner lost the week before).
+        # (and where it was raised: one message raised in two places is two causes).
+        # An import, attribute or call error is raised where the caller is, which differs from job to
+        # job (its message names the cause), and one that says what happened, not why (an OOM, a HIP
+        # fault found at the next sync), where it happened to surface.
         sig = job_signature(err.get("exception") or "")
+        hung = re.search(r"\btimed out\b", err.get("excerpt") or "")
+        if sig and err.get("exception_at") and not hung and not re.match(r"(?:\w+\.)*(?:ImportError|ModuleNotFoundError|AttributeError|TypeError)\b", sig) \
+                and not _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", sig)):
+            sig += f" @ {err['exception_at']}"
         key = f"{job['repo']}::job:{job_base(job['name'])}::{what}" + (f"::{sig}" if sig else "") + scope
         # A step that hit its own time limit ended for that, whatever exception its log showed last.
-        own = "" if re.search(r"\btimed out\b", err.get("excerpt") or "") else sig
+        own = "" if hung else sig
         out.append((key, {"file": "", "name": "", "context": "", "pr": pr,
                           "error": err.get("exception") or err.get("excerpt", ""), "job_level": what, "exception_sig": own}))
     return out
@@ -853,6 +862,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # A job-level key whose exception no longer tells causes apart (``signature()`` learned that it
     # says nothing) finds the problems of the keys it had: those keys are gone, and it holds their jobs.
     old, old_group, lost, gone = {}, {}, {}, set()
+    placed_now = {unplaced(k) for k in incidents}  # a key that only gained its file is not gone
     for pid, p in sorted((previous or {}).items(), key=lambda kv: (kv[1]["first_seen"], kv[0]), reverse=True):
         for k in p["incidents"]:
             ck = canonical_key(k)
@@ -861,7 +871,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
                 old_group[ck] = p["group"]
             if unsigned(ck) != ck and ck not in incidents:
                 lost.setdefault(unsigned(ck), set()).add(pid)
-            if ck not in incidents and "::job:" in ck and "::" + MONO_CHECK not in ck:
+            if ck not in incidents and ck not in placed_now and "::job:" in ck and "::" + MONO_CHECK not in ck:
                 gone.add(pid)  # a job-level failure no longer read as one
     groups: dict[str, list[str]] = {}
     for key in incidents:
@@ -880,7 +890,9 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             heir[min(cands, key=lambda k: (-max(js & set(incidents[k]["jobs"])), len(set(incidents[k]["jobs"]) - js), k))] = pid
 
     def was(k) -> set:  # its old problems: by its key, or (a job-level failure split by its exception) its unsigned key
-        found = {old[k]} if k in old else {old[unsigned(k)]} if unsigned(k) in old else set()
+        # (or its key from before the ledger kept where the exception was raised, PARSER_VERSION 4)
+        placed = unplaced(k)
+        found = {old[k]} if k in old else {old[placed]} if placed in old else {old[unsigned(k)]} if unsigned(k) in old else set()
         found |= {heir[k]} if k in heir else set()
         return found | {pid for pid in lost.get(k, ()) if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
     wases = {k: was(k) for k in incidents}
@@ -945,6 +957,14 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     return problems
 
 
+def unplaced(key: str) -> str:
+    """A job-level failure's key without the file its exception was raised in: its key before the
+    ledger kept that file (``PARSER_VERSION`` 4), which its old problem is found by."""
+    if "::job:" not in key or "::" + MONO_CHECK in key:
+        return key
+    return re.sub(r" @ \S+\.py(?=(?: #pr-?\d+)?$)", "", key)
+
+
 def job_exception_of(state: dict, p: dict) -> tuple | None:
     """(repo, exception signature, PR) of a problem made only of job-level failures with one
     specific exception (not one ``_JOB_APART_RE`` names), or None: the problems of other jobs it is
@@ -955,9 +975,11 @@ def job_exception_of(state: dict, p: dict) -> tuple | None:
     if not incs or any(i.get("file") or i.get("name") or not (i.get("job_level") or "").startswith("step ") for i in incs):
         return None
     sigs = {i.get("exception_sig") or "" for i in incs}
-    if len(sigs) != 1 or not (sig := sigs.pop()) or _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", sig)) \
-            or classify_infra([sig]):  # a download or another infrastructure failure: many causes end that way
+    if len(sigs) != 1 or not (sig := sigs.pop()):
         return None
+    msg = re.sub(r" @ \S+$", "", sig)  # the message, not the file that raised it
+    if _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", msg)) or classify_infra([msg]):
+        return None  # (a download or another infrastructure failure: many causes end that way)
     return incs[0]["repo"], sig, incs[0].get("pr") or 0
 
 
@@ -1187,17 +1209,24 @@ def link_report(state: dict, report_problems) -> None:
     for p in state["problems"].values():
         files = {inc[k]["file"] for k in p["incidents"] if inc[k].get("file")}
         jobs = set(p["jobs"])
+        # A job whose step ended on an exception failed for that alone: the report problem it put
+        # the job under is its, whatever tests that problem names in other jobs.
+        crash = not files and all(inc[k].get("exception_sig") and (inc[k].get("job_level") or "").startswith("step ")
+                                  for k in p["incidents"] if k in inc)
         hits = []
         for rp in report_problems:
             shared = len(jobs & {j["job_id"] for j in rp.jobs})
             if not shared:
                 continue
             named = {f for f, _ in rp.tests}
-            # A job-level problem matches only a report problem that names no test either; a
-            # problem with tests only one that names one of its files. A report problem that
-            # names none shares jobs with every failure in them: which is its own is not known.
-            if (not files and not named) or any(same_file(a, b) for a in files for b in named):
+            # A job-level problem matches only a report problem that names no test either (a lost
+            # runner is no test's failure); a problem with tests only one that names one of its
+            # files. A report problem that names none shares jobs with every failure in them:
+            # which is its own is not known.
+            if (not files and (not named or crash)) or any(same_file(a, b) for a in files for b in named):
                 hits.append((shared, rp))
+        if crash and any(not rp.tests for _, rp in hits):  # the report's own problem of no test first
+            hits = [(n, rp) for n, rp in hits if not rp.tests]
         found.append((p, not files, hits))
     # A report problem that names no test, met by two problems that name none and share a job (two
     # failed sgl-amd-mono checks of one job), is neither's for sure.

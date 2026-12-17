@@ -744,6 +744,57 @@ class TestJobLevelCauses(unittest.TestCase):
         after = ledger.group_problems(ledger.build_incidents([old] + many), before)
         self.assertEqual(sorted(after[pid]["jobs"]), [10, 11, 12])
 
+    def test_one_exception_raised_in_two_places_is_two_causes_and_keeps_the_old_id(self):
+        import ledger
+        name_error = "NameError: name 'register_kernel' is not defined"
+        def crash(jid, at, day):
+            err = {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "", "exception": name_error}
+            return {**job(jid, [], when=f"2026-12-{day}T14:00:00Z", run=jid), "error": {**err, **({"exception_at": at} if at else {})}}
+        # Read before the ledger kept where it was raised: one problem for both breaks of the job.
+        before = ledger.group_problems(ledger.build_incidents([crash(1, "", 16), crash(2, "", 17)]))
+        (pid,) = before
+        before[pid]["group"] = "R728"
+        recs = [crash(1, "attention/__init__.py", 16), crash(2, "layernorm/__init__.py", 17)]
+        incs = ledger.build_incidents(recs)
+        self.assertEqual(sorted(k.rsplit(" @ ", 1)[1] for k in incs), ["attention/__init__.py", "layernorm/__init__.py"])
+        after = ledger.group_problems(incs, before)
+        self.assertEqual(len(after), 2)
+        self.assertIn(pid, after)  # one part keeps the old ID, the other is new
+        # The daily report's problem a crashed job is under is its, though that problem names tests elsewhere;
+        # a lost runner's is not.
+        state = {"incidents": incs, "problems": after}
+        rp = SimpleNamespace(id="R733", jobs=[{"job_id": 2}, {"job_id": 9}], tests=[("test/perf/test_p.py", "test_server_batch")],
+                             suspect=None, fix_pr=None)
+        ledger.link_report(state, [rp])
+        self.assertEqual([p.get("report_ids") for p in after.values() if 2 in p["jobs"]], [["R733"]])
+        # The report's own problem of no test for that job comes first.
+        bare = SimpleNamespace(id="R734", jobs=[{"job_id": 2}], tests=[], suspect=None, fix_pr=None)
+        for p in after.values():
+            p["report_ids"] = []
+        ledger.link_report(state, [rp, bare])
+        self.assertEqual([p.get("report_ids") for p in after.values() if 2 in p["jobs"]], [["R734"]])
+        lost = {**job(2, [], run=2), "error": {"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None}}
+        st = {"incidents": ledger.build_incidents([lost])}
+        st["problems"] = ledger.group_problems(st["incidents"])
+        ledger.link_report(st, [rp])
+        self.assertEqual([p.get("report_ids") for p in st["problems"].values()], [[]])
+        # An import error is raised where each caller imports: its message names the cause, not the file.
+        imp = [{**crash(j, at, 17), "error": {**crash(j, at, 17)["error"], "exception": "ImportError: cannot import name 'x' from 'y'"}}
+               for j, at in ((5, "layers/a.py"), (6, "managers/b.py"))]
+        self.assertEqual([" @ " in k for k in ledger.build_incidents(imp)], [False])  # one incident, its file left out
+        # A HIP fault surfaces at the next sync: where is no cause.
+        hip = {**crash(7, "cuda/streams.py", 17), "error": {**crash(7, "", 17)["error"], "exception_at": "cuda/streams.py",
+                                                            "exception": "torch.AcceleratorError: HIP error: an illegal memory access was encountered"}}
+        self.assertEqual([" @ " in k for k in ledger.build_incidents([hip])], [False])
+        # A check's key keeps an " @ " of its own.
+        self.assertEqual(ledger.unplaced("r::job:nightly (m)::check accuracy::x @ a/b.py"), "r::job:nightly (m)::check accuracy::x @ a/b.py")
+        self.assertEqual(ledger.unplaced("r::job:a (rocm10)::step Run::KeyError: 'k' @ a/b.py #pr-5"), "r::job:a (rocm10)::step Run::KeyError: 'k' #pr-5")
+        # The file it was raised in is no message: one raised in a connector module still joins.
+        conn = {**crash(3, "connector/__init__.py", 17), "error": {**crash(3, "", 17)["error"], "exception_at": "connector/__init__.py",
+                                                                   "exception": "KeyError: 'x'"}}
+        one = {"incidents": ledger.build_incidents([conn])}
+        self.assertIsNotNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}))
+
     def test_a_job_level_failure_whose_exception_stops_telling_causes_apart_keeps_its_id(self):
         import ledger
         rec = {**job(1, []), "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "",
