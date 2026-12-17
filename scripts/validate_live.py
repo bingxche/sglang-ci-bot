@@ -99,10 +99,15 @@ def ledgersummary():
         raise SystemExit(f"VALIDATE_NOW needs VALIDATE_LEDGER_DIR kept from that time; {d} has no problems.json")
     src, local = ledger.GitHubStore(TOKEN, BOT_REPO), ledger.LocalStore(d)
     if not replay:
+        # The days the live run reads: its tick rebuilds problems from KEEP_DAYS of jobs, the
+        # summary reads JOBS_DAYS of jobs and runs.
+        days = {"jobs": max(ledger.KEEP_DAYS, lr.JOBS_DAYS), "runs": lr.JOBS_DAYS}
         for path in ["problems.json", "notes.json"] + [f"{kind}/{now - timedelta(days=n):%Y-%m-%d}.json"
-                                                       for kind in ("jobs", "runs") for n in range(lr.QUIET_DAYS + 7)]:
+                                                       for kind, count in days.items() for n in range(count)]:
+            if (d / path).exists():
+                continue
             data, _ = src.get(path)
-            if data is not None and not (d / path).exists():
+            if data is not None:
                 local.put(path, data, None, "")
         ledger.tick(TOKEN, local, now - timedelta(hours=26), now, MONITORED_WORKFLOWS, BOT_REPO)
     out = d / "ledger-notes.json"
