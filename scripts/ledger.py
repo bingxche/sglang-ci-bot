@@ -857,7 +857,8 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             last = "" if jobs else max(incidents[k]["last_seen"] for k in mine)
             claims.setdefault(pid, []).append((len(mine), jobs, last, -gi, gi))
     newest = {pid: max(x[2] for x in c)[:10] for pid, c in claims.items()}
-    owner = {pid: max((bool(newest[pid]) and x[2][:10] == newest[pid], *x) for x in c)[-1] for pid, c in claims.items()}
+    owner = {pid: max(c, key=lambda x: (bool(newest[pid]) and x[2][:10] == newest[pid], x[0], x[1], x[3]))[-1]
+             for pid, c in claims.items()}
     old_group_at = {}
     for p in previous.values():
         if p.get("group") and p.get("group_at"):

@@ -985,8 +985,9 @@ def _no_log(job: dict) -> str:
 
 def _evidence_jobs(v: dict) -> list[tuple[dict, dict]]:
     """(job, the failure of this problem it shows) to quote: the newest job of today of each
-    workflow, its PR tests apart from main (one cause reads differently in each), then today's
-    first when it failed another way; at most ``EVIDENCE_JOBS``."""
+    workflow that has a log of its own (``_no_log()``; the newest without one when none has), its
+    PR tests apart from main (one cause reads differently in each), then today's first when it
+    failed another way; at most ``EVIDENCE_JOBS``."""
     from ledger import incident_keys
     from ledger import job_pr
     newest = {}

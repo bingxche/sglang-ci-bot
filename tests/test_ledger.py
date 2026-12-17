@@ -560,6 +560,22 @@ class TestPrTestsANewerPushCancelled(unittest.TestCase):
         got = self.record(None, failures=True)  # its own failure is recorded now, whatever cancelled it
         self.assertEqual(("superseded" in got, len(ledger.incident_keys(got))), (False, 1))
 
+    def test_failures_counted_but_not_named_before_the_push_stay(self):
+        import ledger
+        got = {**self.record(True), "missing": 2}  # its harness said "2 failed" and named none
+        self.assertEqual(len(ledger.incident_keys(got)), 1)
+
+    def test_annotations_are_read_once_within_the_ticks_time(self):
+        import ledger
+        import time
+        with mock.patch("ledger.requests.get") as get:
+            self.assertIsNone(ledger._annotations("t", "r/x", 1, time.monotonic() - 1))  # its time is up
+        get.assert_not_called()
+        for body, want in (([{"message": "m"}], [{"message": "m"}]), ({"message": "Not Found"}, None)):
+            with mock.patch("ledger.requests.get", return_value=mock.Mock(status_code=200, json=lambda: body)) as get:
+                self.assertEqual(ledger._annotations("t", "r/x", 1, time.monotonic() + 60), want)
+        self.assertEqual((get.call_count, get.call_args.kwargs["params"]), (1, {"per_page": 100}))
+
     def test_a_job_level_failure_before_the_push_stays(self):
         import ledger
         got = self.record(True)

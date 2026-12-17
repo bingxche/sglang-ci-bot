@@ -1127,9 +1127,19 @@ class TestEvidence(unittest.TestCase):
         with self.api([], [], log_status=503):
             _, unread = lr.evidence_context(vs2, {v["id"] for v in vs2}, self.RUNS, "t")
         self.assertEqual(unread, {v["id"] for v in vs2})
+        # A job with no log in one workflow, and one whose log could not be read in another: unread.
+        other = {**jobs[0], "job_id": 3, "run_id": 3, "workflow": "nightly-test-amd.yml"}
+        vs3 = lr.views(ledger_state([gone, other]), {1: gone, 3: other}, NOW)
+        with self.api([], [], log_status=503):
+            _, unread = lr.evidence_context(vs3, {v["id"] for v in vs3}, self.RUNS, "t")
+        self.assertEqual(unread, {v["id"] for v in vs3})
         never = {**never, "failures": []}  # a job-level failure: whether a test ran is not known
         body, _, _ = lr.render(ledger_state([never]), {1: never}, {}, {}, NOW, "2026-12-16")
         self.assertEqual(body.count("no log: tests unknown"), 2)  # its section's row and the drill-down
+        earlier = {**never, "job_id": 4, "run_id": 4, **{k: "2026-12-13T03:00:00Z" for k in ("completed_at", "started_at", "run_created_at")}}
+        body, _, _ = lr.render(ledger_state([earlier, never]), {1: never, 4: earlier}, {}, {}, NOW, "2026-12-16")
+        self.assertIn("no log: tests unknown", next(line for line in body.splitlines() if line.startswith("| <!-- R")))  # continuing
+
     def test_a_big_log_gives_the_files_own_attempt(self):
         raw = "\n".join(["Begin (0/2):", "Traceback (most recent call last):", "RuntimeError: a broke", "End (0/2):",
                          "filename='/root/miles/tests/e2e/test_a.py', elapsed=10", "Begin (1/2):", "x" * 400,
