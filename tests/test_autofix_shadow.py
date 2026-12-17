@@ -153,9 +153,11 @@ class AgentReviewTest(unittest.TestCase):
             "the aiter check belongs above the Mamba2 check"))
 
     def test_an_agent_failure_is_recorded_and_never_raised(self):
-        for failure in (utils.ModelUnavailable("the session log shows claude-opus-5-5"), "no block here"):
+        for failure, error in ((utils.ModelUnavailable("the session log shows claude-opus-5-5"),
+                                "ModelUnavailable: the session log shows claude-opus-5-5"),
+                               ("no block here", "ValueError: no ```json autofix-shadow-patch``` block")):
             result = self.review([ANSWERS[0], failure])
-            self.assertTrue(result["error"].startswith(("ModelUnavailable", "ValueError")))
+            self.assertEqual(result["error"], error)
             self.assertEqual(set(result), {"model", "error", "secs", "claude"})
         self.assertEqual(shadow.summary(result), (
             "GPT shadow review: no verdict (ValueError: no ```json autofix-shadow-patch``` block)", ""))
@@ -238,6 +240,9 @@ class StateTest(unittest.TestCase):
     def test_an_error_event(self):
         event, _ = shadow.summary({"error": "TimeoutError: stage 3: no time left of 1200 s"})
         self.assertEqual(event, "GPT shadow review: no verdict (TimeoutError: stage 3: no time left of 1200 s)")
+        # The harness's error spans lines (stderr, stdout); the event stays one list item.
+        event, _ = shadow.summary({"error": "RuntimeError: Claude Code exited 0.\nstderr: x\n\n```\nstdout: "})
+        self.assertEqual(event, "GPT shadow review: no verdict (RuntimeError: Claude Code exited 0. stderr: x ``` stdout:)")
 
 
 class TaskTest(unittest.TestCase):

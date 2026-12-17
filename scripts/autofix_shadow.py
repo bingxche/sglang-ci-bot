@@ -82,7 +82,7 @@ def compact(expect: dict, patch: dict, final: dict, claude: dict, secs: int) -> 
 def summary(shadow: dict) -> tuple[str, str]:
     """(event, detail) for the daily log: the verdict, with its reasons."""
     if shadow.get("error"):
-        verdict = f"no verdict ({shadow['error'][:80]})"
+        verdict = f"no verdict ({' '.join(shadow['error'].split())[:80]})"  # one line: the event is a list item
     else:
         agree = {True: "agrees with", False: "disagrees with"}.get(shadow.get("agrees"), "did not compare with")
         verdict = f"{shadow.get('verdict')}, {agree} the Claude reviewer's {shadow.get('claude')}"
