@@ -103,7 +103,7 @@ def render_log_comment(state: dict, mode: str, cap: int, now: datetime) -> str:
     if len(body) > MAX_COMMENT_CHARS:  # shadow details go before any event: the events keep the gist
         for p in state["problems"].values():
             for s in (p.get("shadow") or {}).values():
-                for key in ("objections", "disagreement", "defect", "one_shot"):
+                for key in ("objections", "disagreement", "defect", "one_shot"):  # one_shot: records of Dec 17
                     s.pop(key, None)
         body = _render_log_comment(state, mode, cap, now, packed)
     while len(body) > MAX_COMMENT_CHARS and state["events"]:
