@@ -618,7 +618,7 @@ def render_section(view: dict, note: dict, runs: dict, pr_state, now: datetime, 
     table = rows(view)
     for row in table[:rows_max]:
         jobs = "<br>".join(_job_link(j) for j in row["jobs"])
-        file = f"`{row['file']}`" if row["file"] else "no test ran"
+        file = f"`{row['file']}`" if row["file"] else "no log: tests unknown" if all(_no_log(j) for j in row["jobs"]) else "no test ran"
         if row["context"]:
             file += f" ({row['context']})"
         name = _code(row["name"], 100) if row["name"] else "—"
@@ -635,7 +635,7 @@ def render_section(view: dict, note: dict, runs: dict, pr_state, now: datetime, 
 def render_compact_row(view: dict, note: dict, pr_state) -> str:
     fix, _ = _fix(view, note, pr_state)
     names = sorted({Path(f).name for f in view["files"]})
-    files = "<br>".join(f"`{n}`" for n in names) or "no test ran"
+    files = "<br>".join(f"`{n}`" for n in names) or ("no log: tests unknown" if all(_no_log(j) for j in view["today"]) else "no test ran")
     counts = Counter(r["workflow"] for r in {r["job_id"]: r for r in view["today"]}.values())
     newest = view["today"][-1]
     where = " · ".join(f"{wf_name(w)} ×{n}" for w, n in counts.items()) + f", newest [{_when(newest['completed_at'])}]({newest['url']})"
@@ -717,7 +717,7 @@ def _drilldown(today: list[dict], pnotes: dict) -> list[str]:
         for e in jobs.values():
             files = sorted({Path(f).name for f, _ in e["tests"] if f})
             tests = f"{len(e['tests'])} in " + ", ".join(f"`{f}`" for f in files[:3]) + ("…" if len(files) > 3 else "") \
-                if files else "no test ran"
+                if files else "no log: tests unknown" if _no_log(e["job"]) else "no test ran"
             out.append(f"| {_job_link(e['job'])} | {tests} | {'; '.join(e['problems'])} |")
         out += ["</details>", ""]
     return out if len(out) > 2 else []
@@ -973,15 +973,28 @@ def _where(job: dict) -> str:
     return wf_name(job["workflow"]) + (f" (PR test of #{pr})" if pr > 0 else " (PR test, PR not known)" if pr < 0 else " (main)")
 
 
+def _no_log(job: dict) -> str:
+    """Why a failed job has no log of its own to read, or "": GitHub no longer has it, its runner
+    was lost, or it never got one."""
+    if job.get("log") == "gone":
+        return "GitHub no longer has it"
+    if (job.get("error") or {}).get("kind") == "runner-lost":
+        return "its runner was lost"
+    return "it never got a runner" if "runner" in job and not job["runner"] else ""
+
+
 def _evidence_jobs(v: dict) -> list[tuple[dict, dict]]:
     """(job, the failure of this problem it shows) to quote: the newest job of today of each
-    workflow, its PR tests apart from main (one cause reads differently in each), then today's
-    first when it failed another way; at most ``EVIDENCE_JOBS``."""
+    workflow that has a log of its own (``_no_log()``; the newest without one when none has), its
+    PR tests apart from main (one cause reads differently in each), then today's first when it
+    failed another way; at most ``EVIDENCE_JOBS``."""
     from ledger import incident_keys
     from ledger import job_pr
     newest = {}
-    for r in v["today"]:
-        newest[(r["workflow"], bool(job_pr(r)))] = r
+    for r in v["today"]:  # the newest with a log of its own, if any has one
+        k = (r["workflow"], bool(job_pr(r)))
+        if not _no_log(r) or k not in newest or _no_log(newest[k]):
+            newest[k] = r
     picked, seen = [], set()
     for r in [*sorted(newest.values(), key=lambda r: r["completed_at"], reverse=True), v["today"][0]]:
         facts = next((f for key, f in incident_keys(r) if key in v["incident_keys"]), {})
@@ -1089,7 +1102,11 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
             wanted.setdefault(job["job_id"], [job, set()])[1].add((facts.get("file", ""), facts.get("name", ""), facts.get("context", "")))
     excerpts: dict[tuple, tuple[str, list[str]]] = {}  # the quote, and the files its untrimmed lines go through
     for jid, (job, keys) in wanted.items():  # one download per job, its excerpts cut, the log let go
-        if left() <= 0:
+        ended = job.get("error") or {}
+        if why := _no_log(job):  # no log to read: said so, not left unread
+            raw = (f"[no log: {why}; it ended {ended.get('kind') or 'failed'}"
+                   + (f" in `{ended['steps'][-1]}`" if ended.get("steps") else "") + "]")
+        elif left() <= 0:
             raw = "[not read: the evidence time ran out]"
         else:  # no retries: a log that cannot be read now is said so, within the time left
             try:
@@ -1100,17 +1117,19 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
             except requests.RequestException as e:
                 raw = f"[Failed to fetch logs: {type(e).__name__}]"
         for key in keys:
-            if left() <= 0 and not raw.startswith(("[Failed to fetch logs", "[not read")):
+            if left() <= 0 and not raw.startswith(("[Failed to fetch logs", "[not read", "[no log")):
                 raw = "[not read: the evidence time ran out]"
-            lines = [] if raw.startswith(("[Failed to fetch logs", "[not read")) else failure_lines(_log_part(raw, key[0]), *key)
-            excerpts[(jid, *key)] = (raw if raw.startswith(("[Failed to fetch logs", "[not read")) else _join(lines)
+            lines = [] if raw.startswith(("[Failed to fetch logs", "[not read", "[no log")) else failure_lines(_log_part(raw, key[0]), *key)
+            excerpts[(jid, *key)] = (raw if raw.startswith(("[Failed to fetch logs", "[not read", "[no log")) else _join(lines)
                                      or "[the log does not show this failure: see the job's log]",
                                      _traceback_files("\n".join(lines)))
     out, unread = [EVIDENCE_HEAD, ""], set()
     for v, picks in problems:
         start = len(out)
-        if picks and all(excerpts[(j["job_id"], f.get("file", ""), f.get("name", ""), f.get("context", ""))][0]
-                         .startswith(("[Failed to fetch logs", "[not read")) for j, f in picks):
+        # Unread: a log it has was not read (a job with none of its own is told as such).
+        tried = [t for t in (excerpts[(j["job_id"], f.get("file", ""), f.get("name", ""), f.get("context", ""))][0]
+                             for j, f in picks) if not t.startswith("[no log")]
+        if tried and all(t.startswith(("[Failed to fetch logs", "[not read")) for t in tried):
             unread.add(v["id"])
         out.append(f"## {v['id']} ({v['kind']})")
         quotes, traced = [], []
