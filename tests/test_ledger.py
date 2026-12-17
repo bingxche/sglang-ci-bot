@@ -944,6 +944,39 @@ class TestDisplayIds(unittest.TestCase):
         self.assertEqual(sorted(p["group"] for p in again["problems"].values()), ["R706", "R728"])
         self.assertEqual(again["next_rid"], 729)
 
+    def test_job_level_failures_of_other_jobs_with_one_specific_exception_are_one_problem(self):
+        import ledger
+        def crash(jid, name, exc, **kw):
+            return {**job(jid, [], name=name, when=f"2026-12-14T1{jid}:00:00Z", run=jid, **kw),
+                    "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "", "exception": exc}}
+        name_error = "NameError: name 'register_kernel' is not defined"
+        recs = [crash(1, "nightly-8-gpu-glm53 (rocm10)", name_error), crash(2, "nightly-2-gpu (rocm10)", name_error),
+                crash(3, "nightly-4-gpu (rocm10)", "torch.OutOfMemoryError: HIP out of memory. Tried to allocate 2.00 GiB"),
+                crash(4, "nightly-8-gpu (rocm10)", "torch.OutOfMemoryError: HIP out of memory. Tried to allocate 4.00 GiB"),
+                crash(5, "pr-test (rocm10)", name_error, pr=7)]
+        state = {"incidents": build_incidents(recs), "next_rid": 0, "updated": "2026-12-14T20:00:00Z"}
+        state["problems"] = group_problems(state["incidents"])
+        assign_groups(state, floor=700)
+        by = {p["incidents"][0].split("::")[1]: p["group"] for p in state["problems"].values()}
+        # The import crash is one problem in the jobs of main, not with a PR's; an OOM joins nothing.
+        self.assertEqual(by["job:nightly-8-gpu-glm53 (rocm10)"], by["job:nightly-2-gpu (rocm10)"])
+        self.assertEqual(len(set(by.values())), 4)
+        for exc in ("TimeoutError: x timed out", "ConnectionResetError: [Errno 104] Connection reset by peer",
+                    "RuntimeError: HIP error: an illegal memory access was encountered", "RuntimeError: RCCL error: unhandled",
+                    "RuntimeError: the server did not start"):
+            self.assertIsNone(ledger.job_exception_of(build_state := {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])},
+                                                      {"incidents": list(build_state["incidents"])}), exc)
+        # Problems already shown apart join the oldest one's ID, unless the agent split one off.
+        p1, p2 = (next(p for p in state["problems"].values() if p["incidents"][0].split("::")[1] == f"job:{n}")
+                  for n in ("nightly-8-gpu-glm53 (rocm10)", "nightly-2-gpu (rocm10)"))
+        p2["group"] = "R900"
+        assign_groups(state)
+        self.assertEqual(p2["group"], p1["group"])
+        p2["group"], p2["apart"] = "R901", p1["group"]
+        again = {**state, "problems": group_problems(state["incidents"], state["problems"])}
+        assign_groups(again)
+        self.assertEqual(again["problems"][p2["id"]]["group"], "R901")
+
 
 class TestReviewCases(unittest.TestCase):
     def test_a_split_never_reuses_an_id_in_use(self):

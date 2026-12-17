@@ -290,7 +290,7 @@ def validate_notes(raw, ids: set[str]) -> tuple[dict, list[str]]:
             dropped.append(f"regroup {str(g)[:120]}: unknown IDs")
     split = []
     for g in raw.get("split") or [] if isinstance(raw.get("split"), list) else []:
-        files = [Path(f).name for f in g.get("files") or [] if isinstance(f, str)] \
+        files = [f.strip() for f in g.get("files") or [] if isinstance(f, str) and f.strip()] \
             if isinstance(g, dict) and isinstance(g.get("files"), list) else []
         if isinstance(g, dict) and isinstance(g.get("from"), str) and g["from"] in ids and files:
             split.append({"from": g["from"], "files": files, "why": _text(g.get("why"), 400)})
@@ -300,14 +300,16 @@ def validate_notes(raw, ids: set[str]) -> tuple[dict, list[str]]:
 
 
 def apply_split(state: dict, split: list[dict]) -> tuple[list[str], list[str]]:
-    """Give the ledger problems of each ``from`` ID whose test files are all among ``files`` an
-    ID of their own: the agent found them to be another cause than the rest. Returns (what was
-    done, what could not be)."""
+    """Give the ledger problems of each ``from`` ID whose test files (a job-level failure's: its
+    job's name) are all among ``files`` an ID of their own: the agent found them to be another
+    cause than the rest. Code no longer shows them with the failures of their exception
+    (``apart``). Returns (what was done, what could not be)."""
     done, skipped = [], []
     for g in split:
         members = [p for p in state["problems"].values() if p.get("group") == g["from"]]
-        moved = [p for p in members if (fs := {Path(state["incidents"][k].get("file") or "").name
-                                               for k in p["incidents"] if k in state["incidents"]}) and fs <= set(g["files"])]
+        moved = [p for p in members if (fs := {Path(i["file"]).name if i.get("file") else i["key"].split("::")[1].removeprefix("job:")
+                                               for k in p["incidents"] if (i := state["incidents"].get(k))})
+                 and fs <= {Path(f).name for f in g["files"]} | set(g["files"])]
         if not moved or len(moved) == len(members):
             skipped.append(f"split of {', '.join(g['files'])} from {g['from']}: "
                            + ("no problem of it has only those files" if not moved else "that is all of it"))
@@ -315,7 +317,7 @@ def apply_split(state: dict, split: list[dict]) -> tuple[list[str], list[str]]:
         rid = f"R{state.get('next_rid') or 0}"
         state["next_rid"] = (state.get("next_rid") or 0) + 1
         for p in moved:
-            p["group"], p["group_at"] = rid, state.get("updated")
+            p["group"], p["group_at"], p["apart"] = rid, state.get("updated"), g["from"]
         done.append(f"{', '.join(g['files'])} of {g['from']} → {rid}" + (f" ({g['why']})" if g.get("why") else ""))
     return done, skipped
 
@@ -910,7 +912,8 @@ def problems_context(vs: list[dict], notes: dict, runs: dict, asked: set[str] | 
     for v in vs:
         note = notes.get(v["id"]) or {}
         checks = sorted({i["name"][len(MONO_CHECK):] for i in v["incidents"] if (i.get("name") or "").startswith(MONO_CHECK)})
-        files = ", ".join(sorted({Path(f).name for f in v["files"]})) or ("none" if checks else "none (job-level failures)")
+        jobs = sorted({i["key"].split("::")[1].removeprefix("job:") for i in v["incidents"] if not i.get("file") and not i.get("name")})
+        files = ", ".join(sorted({Path(f).name for f in v["files"]})) or ("none" if checks else f"none (job-level failures of: {', '.join(jobs)})")
         files += f"; failed checks: {', '.join(checks)}" if checks else ""
         if v["kind"] == "quiet":
             if not v["pr_test"]:

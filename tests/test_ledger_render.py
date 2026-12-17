@@ -240,6 +240,22 @@ class TestNotes(unittest.TestCase):
         done, skipped = lr.apply_split(state, [{"from": "R5", "files": ["test_a.py"]}])
         self.assertEqual((done, len(skipped)), ([], 1))  # never all of it, and it says so
 
+    def test_a_split_names_a_job_level_failure_by_its_job(self):
+        recs = [{**job(j, [], name=n), "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "",
+                                                  "exception": "NameError: name 'register_kernel' is not defined"}}
+                for j, n in ((1, "nightly-2-gpu (rocm10)"), (2, "nightly-mi355x-2n (dsv4pro, deepseek-ai/De...)"))]
+        state = ledger_state(recs)
+        self.assertEqual(len({p["group"] for p in state["problems"].values()}), 1)  # one exception: one problem
+        text, _ = lr.problems_context(lr.views(state, {r["job_id"]: r for r in recs}, NOW), {}, {})
+        self.assertIn("none (job-level failures of: nightly-2-gpu (rocm10), nightly-mi355x-2n (dsv4pro, deepseek-ai/De...))", text)
+        rid = next(iter(state["problems"].values()))["group"]
+        notes, _ = lr.validate_notes({"problems": {}, "split": [{"from": rid, "files": ["nightly-mi355x-2n (dsv4pro, deepseek-ai/De...)"]}]},
+                                     {rid})
+        done, skipped = lr.apply_split(state, notes["split"])
+        self.assertEqual((len(done), skipped), (1, []))
+        moved = [p for p in state["problems"].values() if p["group"] != rid]
+        self.assertEqual([p.get("apart") for p in moved], [rid])
+
     def test_regroup_chains_resolve_to_their_end(self):
         state = ledger_state(JOBS)
         ids = [group_of(state, f) for f in ("test_a.py", "test_b.py", "test_c.py")]

@@ -70,6 +70,12 @@ _GENERIC_ERROR_RE = re.compile(
     # An sgl-amd-mono check that needed the model's server, which did not start: the cause is the
     # check that started it.
     r"|(?:[\w.-]+(?: [\w.-]+)*: )*(?:the )?server did not start\.?(?: · .*)?|)$")
+# A job-level failure's exception that says what happened, not why (an OOM, a time-out, a lost
+# connection, a HIP or RCCL runtime error, a crash, a server that did not start): many causes end
+# that way, so it joins no other job's failure.
+_JOB_APART_RE = re.compile(r"out of memory|\bOOM\b|OutOfMemory|timed? ?out|deadline exceeded|connect|RemoteDisconnected"
+                           r"|BrokenPipe|Max retries|\bHIP\b|hipError|HSA_STATUS|memory access fault|\b[NR]CCL\b"
+                           r"|Segmentation fault|core dump|\bAborted\b|\bKilled\b|did not start", re.I)
 # Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
 # job of its run did): no failure of their own then. One that is the only failed job of its run
 # failed for itself (the PR test's CODEOWNERS rule) and is an incident.
@@ -926,8 +932,23 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
             # the report, which still names the file under that ID.
             "was_in": sorted(({old_group.get(k) or old_group.get(unsigned(k)) for k in keys}
                               | {previous[q].get("group") for k in keys for q in wases[k]}) - {None, group}),
+            # Split off by the agent: code no longer shows it with the failures of its exception.
+            "apart": next((previous[q]["apart"] for q in mine if previous[q].get("apart")), None),
         }
     return problems
+
+
+def job_exception_of(state: dict, p: dict) -> tuple | None:
+    """(repo, exception signature, PR) of a problem made only of job-level failures with one
+    specific exception (not one ``_JOB_APART_RE`` names), or None: the problems of other jobs it is
+    one problem with, as tests with one specific error are across files."""
+    incs = [state["incidents"][k] for k in p["incidents"] if k in state["incidents"]]
+    if not incs or any(i.get("file") or i.get("name") for i in incs):
+        return None
+    sigs = {re.sub(r" #pr-?\d+$", "", i["key"].split("::", 3)[3]) if i["key"].count("::") >= 3 else "" for i in incs}
+    if len(sigs) != 1 or not (sig := sigs.pop()) or _JOB_APART_RE.search(sig):
+        return None
+    return incs[0]["repo"], sig, incs[0].get("pr") or 0
 
 
 def job_signature(error: str) -> str:
@@ -996,7 +1017,18 @@ def assign_groups(state: dict, floor: int = 0, report_numbers: bool = False) -> 
             held.setdefault(p["group"], set()).add(p["id"])
     nxt = max(state.get("next_rid") or 0, floor, SHADOW_ID_BASE if report_numbers else 0,
               1 + max((_rid(g) for g in held if _rid(g) < 1 << 30), default=0))
+    # Job-level failures of different jobs with one specific exception show under the display ID of
+    # the oldest of them, unless the agent split one off.
+    lead: dict[str, dict] = {}
+    first: dict[tuple, dict] = {}
     for p in sorted(problems.values(), key=lambda p: (p["first_seen"], p["id"])):
+        if not p.get("apart") and (k := job_exception_of(state, p)):
+            lead[p["id"]] = first.setdefault(k, p)
+    for p in sorted(problems.values(), key=lambda p: (p["first_seen"], p["id"])):
+        if (q := lead.get(p["id"], p)) is not p and q.get("group") and p.get("group") != q["group"]:
+            held.get(p.get("group"), set()).discard(p["id"])
+            p["group"], p["group_at"] = q["group"], state.get("updated")
+            held.setdefault(p["group"], set()).add(p["id"])
         if p.get("group"):
             continue
         rid = next((r for r in p.get("report_ids") or [] if r not in (p.get("was_in") or [])
