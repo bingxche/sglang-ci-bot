@@ -52,3 +52,5 @@ Stage 3:
 ````
 
 `verdict` is `PASS` or `FAIL`. With `FAIL`, `objections` lists every reason. `changed` says whether stage 3 changed your stage-2 verdict. When in doubt on root cause, FAIL: a wrong PR under a person's name costs more than none.
+
+A later prompt in this session with `Follow-up: block` means your reply to the stage it names had no readable block; `Error:` says why. That stage's review is done: reply with only its block, valid JSON, from what you have already found.

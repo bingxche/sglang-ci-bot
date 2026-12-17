@@ -28,7 +28,8 @@ AGENT_TIMEOUT_SECS = int(os.environ.get("AUTOFIX_AGENT_TIMEOUT_SECS", "7200"))
 AGENT_MAX_TURNS = int(os.environ.get("AUTOFIX_AGENT_MAX_TURNS", "400"))
 REVIEW_TIMEOUT_SECS = int(os.environ.get("AUTOFIX_REVIEW_TIMEOUT_SECS", "3600"))
 REVIEW_MAX_TURNS = int(os.environ.get("AUTOFIX_REVIEW_MAX_TURNS", "150"))
-# A follow-up in the fix agent's own session that only rewrites its report: its block again.
+# A follow-up in an agent's own session that only asks for its block again: the fix agent's report
+# (with this timeout), and a GPT shadow review stage (its turns only, within SHADOW_TIMEOUT_SECS).
 FOLLOW_UP_TIMEOUT_SECS = 1800
 FOLLOW_UP_MAX_TURNS = 10
 # The GPT shadow review agent's three stages together (``autofix_shadow.py``); 103–211 s on four replayed attempts.

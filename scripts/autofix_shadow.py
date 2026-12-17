@@ -14,10 +14,10 @@ import uuid
 from collections import Counter
 from pathlib import Path
 
-from autofix_config import REVIEW_MAX_TURNS, SHADOW_TIMEOUT_SECS
+from autofix_config import FOLLOW_UP_MAX_TURNS, REVIEW_MAX_TURNS, SHADOW_TIMEOUT_SECS
 from autofix_github import git
 from suspect_pr_comments import neutralize_mentions
-from utils import AGENT_TASKS, claude_code_analyze, redact_secrets
+from utils import AGENT_TASKS, ModelUnavailable, claude_code_analyze, redact_secrets
 
 SHADOW_TASK = "CI Autofix Shadow Review"
 # Context files of the attempt that are evidence. Not previous-attempt.md: it carries the
@@ -99,6 +99,7 @@ class ShadowReview:
         self.evidence = {n: t for n, t in context.items()
                          if n in EVIDENCE_FILES or n.startswith(("logs/", "artifacts/"))}
         self.seen: tuple | None = None
+        self.follow_ups = 0
 
     def saw(self, patch: bytes, fix: dict, title: str, review: dict) -> None:
         """The patch (``staged_patch()``) the Claude reviewer just judged; the last one is the one reviewed."""
@@ -107,7 +108,8 @@ class ShadowReview:
     def _agent(self, patch: bytes, fix: dict, title: str, review: dict) -> dict[str, dict]:
         """The three stages in one agent session in the attempt's worktree, within SHADOW_TIMEOUT_SECS
         together: at the base commit for stage 1, with the patch applied and staged from stage 2 on.
-        Each stage names its files."""
+        Each stage names its files. A stage whose reply is empty or has no readable block is asked
+        once more in the session, with only Read."""
         deadline = time.monotonic() + SHADOW_TIMEOUT_SECS
 
         def left(n: int) -> int:
@@ -135,10 +137,23 @@ class ShadowReview:
                 files["review.json"] = json.dumps(review, indent=2)
             prompt = "\n".join(["Task: CI Autofix Shadow Review", f"Stage: {n} of 3", f"Problem: {self.plan['name']}",
                                 f"Base commit: {self.base_sha}", f"Context: {listing(files)}"])
-            text = claude_code_analyze(prompt, work_dir=self.wt, context_files=files, max_turns=REVIEW_MAX_TURNS,
-                                       timeout_secs=left(n), output_must_contain=f"```json {block}",
-                                       session_id=session, resume=n > 1)
-            results[key] = stage_result(key, block, text)
+            try:
+                text = claude_code_analyze(prompt, work_dir=self.wt, context_files=files, max_turns=REVIEW_MAX_TURNS,
+                                           timeout_secs=left(n), output_must_contain=f"```json {block}",
+                                           session_id=session, resume=n > 1)
+                results[key] = stage_result(key, block, text)
+            except ModelUnavailable:
+                raise
+            except (RuntimeError, ValueError) as exc:  # R641's replay (Dec 17) lost stage 3 to an empty reply
+                self.follow_ups += 1
+                error = "no reply" if isinstance(exc, RuntimeError) else str(exc)
+                log.info("%s: shadow review stage %d: %s; asking for the block again", self.plan["id"], n, error)
+                text = claude_code_analyze(
+                    "\n".join(["Task: CI Autofix Shadow Review", f"Stage: {n} of 3", "Follow-up: block",
+                               f"Error: {error}"[:300]]),
+                    work_dir=self.wt, max_turns=FOLLOW_UP_MAX_TURNS, timeout_secs=left(n),
+                    output_must_contain=f"```json {block}", session_id=session, resume=True, tools=("Read",))
+                results[key] = stage_result(key, block, text)
         return results
 
     def finish(self) -> dict:
@@ -150,9 +165,12 @@ class ShadowReview:
         t0 = time.monotonic()
         try:
             r = self._agent(patch, fix, title, review)
-            return compact(r["expect"], r["patch"], r["final"], review, round(time.monotonic() - t0))
+            record = compact(r["expect"], r["patch"], r["final"], review, round(time.monotonic() - t0))
         except Exception as exc:  # ModelUnavailable included: recorded, the attempt goes on
             error = redact_secrets(f"{exc.__class__.__name__}: {exc}")[:300]
             log.warning("%s: the shadow review agent failed: %s", self.plan["id"], error)
-            return {"model": AGENT_TASKS[SHADOW_TASK].model, "error": error, "secs": round(time.monotonic() - t0),
-                    "claude": review.get("verdict", "")}
+            record = {"model": AGENT_TASKS[SHADOW_TASK].model, "error": error, "secs": round(time.monotonic() - t0),
+                      "claude": review.get("verdict", "")}
+        if self.follow_ups:
+            record["follow_ups"] = self.follow_ups
+        return record
