@@ -66,6 +66,15 @@ class TestProblems(unittest.TestCase):
         incs = build_incidents([job(1, rocm720)])  # only where the FP8 error failed too: one cause
         self.assertEqual(len(group_problems(incs)), 1)
 
+    def test_an_error_joins_where_it_failed_not_where_its_test_failed_otherwise(self):
+        # sgl-amd-mono#266's test_qwen35_a17b_fp8_server.py: both tests ran out of retries in one job;
+        # one of them said "the server kept running" in another.
+        kept = "AssertionError: unexpectedly None : the server kept running"
+        retry = "Exception: retry() exceed maximum number of retries."
+        incs = build_incidents([job(1, [("test/q.py", "test_a", retry), ("test/q.py", "test_b", retry)]),
+                                job(2, [("test/q.py", "test_a", kept)], run=2)])
+        self.assertEqual(sorted(len(p["incidents"]) for p in group_problems(incs).values()), [1, 1])
+
     def test_a_split_leaves_the_id_with_the_part_still_failing(self):
         # R10183: a specific error once, Dec 3, and a test that says nothing, failing till Dec 16.
         once = [("test/h.py", "TestNoSync.test_a", "AssertionError: AssertionError not raised"), ("test/h.py", "TestSync.test_b", "")]
@@ -76,6 +85,13 @@ class TestProblems(unittest.TestCase):
         new = group_problems(incs, old)
         self.assertEqual(len(new), 2)
         self.assertEqual(new[pid]["incidents"], ["sgl-project/sglang::test/h.py::TestSync.test_b"])
+        # Still failing beats bigger: two tests of one error that stopped, one that says nothing that did not.
+        twice = [("test/h.py", "test_a", "KeyError: 'k'"), ("test/h.py", "test_b", "KeyError: 'k'"), ("test/h.py", "test_c", "")]
+        old = group_problems(build_incidents([job(1, twice, when="2026-12-03T10:00:00Z")]))
+        (pid,) = old
+        new = group_problems(build_incidents([job(1, twice, when="2026-12-03T10:00:00Z"),
+                                              job(2, [("test/h.py", "test_c", "")], when="2026-12-14T10:00:00Z", run=2)]), old)
+        self.assertEqual(new[pid]["incidents"], ["sgl-project/sglang::test/h.py::test_c"])
 
     def test_a_problem_keeps_its_id(self):
         incs = build_incidents([job(1, [("test/a.py", "test_x", "")])])
@@ -481,30 +497,36 @@ class TestPrTestsANewerPushCancelled(unittest.TestCase):
                             ({1: [{"annotation_level": "failure", "message": "The run was canceled by @jhinpan."}]}, {1: False, 2: False}),
                             ({1: [{"annotation_level": "failure", "message": "The job running on runner r1 has exceeded the maximum "
                                                                              "execution time of 360 minutes."}]}, {1: False, 2: False})):
-            with mock.patch("ledger.get_job_annotations", side_effect=lambda t, jid, repo: notes.get(jid, [])) as asked:
-                self.assertEqual(ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs), want)
+            with mock.patch("ledger._annotations", side_effect=lambda t, repo, jid, until: notes.get(jid, [])) as asked:
+                self.assertEqual(ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs, 0), want)
             self.assertEqual(asked.call_count, 1)  # a job that waited on others has none
         # A job that timed out keeps its own reason in a run a push cancelled.
         jobs.append({"id": 4, "conclusion": "cancelled", "runner_name": "r3", "status": "completed"})
         said[4] = [{"annotation_level": "failure", "message": "The job running on runner r3 has exceeded the maximum execution time of 360 minutes."}]
-        with mock.patch("ledger.get_job_annotations", side_effect=lambda t, jid, repo: said.get(jid, [])):
-            self.assertEqual(ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs), {1: True, 2: True, 4: False})
+        with mock.patch("ledger._annotations", side_effect=lambda t, repo, jid, until: said.get(jid, [])):
+            self.assertEqual(ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs, 0), {1: True, 2: True, 4: False})
         # Another attempt goes with its own jobs; one whose jobs have not all ended is not told yet.
         again = [{"id": 5, "conclusion": "cancelled", "runner_name": None, "status": "completed", "run_attempt": 2},
                  {"id": 6, "conclusion": None, "runner_name": "r4", "status": "in_progress", "run_attempt": 2}]
-        with mock.patch("ledger.get_job_annotations", side_effect=lambda t, jid, repo: said.get(jid, [])):
-            got = ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs + again)
+        with mock.patch("ledger._annotations", side_effect=lambda t, repo, jid, until: said.get(jid, [])):
+            got = ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs + again, 0)
         self.assertEqual((got[2], got[5]), (True, None))
-        with mock.patch("ledger.get_job_annotations", return_value=None):
-            self.assertIsNone(ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs))
+        # Annotations not read, or a job that started with none, leave that job unknown, not the others.
+        with mock.patch("ledger._annotations", return_value=None):
+            self.assertEqual(ledger.superseded("t", "sgl-project/sgl-amd-mono", jobs, 0), {1: None, 2: None, 4: None})
+        quiet = jobs + [{"id": 7, "conclusion": "cancelled", "runner_name": "r5", "status": "completed"}]
+        with mock.patch("ledger._annotations", side_effect=lambda t, repo, jid, until: said.get(jid, [])):
+            got = ledger.superseded("t", "sgl-project/sgl-amd-mono", quiet, 0)
+        self.assertEqual((got[1], got[2], got[7]), (True, True, None))
 
-    def record(self, pushed, *, failures=False, workflow="sgl-project/sgl-amd-mono/pr-test-amd.yml", pr=266, hours=1):
+    def record(self, pushed, *, failures=False, workflow="sgl-project/sgl-amd-mono/pr-test-amd.yml", pr=266, hours=1,
+               steps=(("Run on the CI node", "cancelled"),)):
         import ledger
         from datetime import timedelta
         log = "FAILED test/a.py::test_x - ValueError: bad\nThe operation was canceled." if failures else "The operation was canceled."
         ended = datetime.now(timezone.utc) - timedelta(hours=hours)
         rec = {"id": 7, "name": "test (glm53_flash)", "status": "completed", "conclusion": "cancelled", "runner_name": "r1",
-               "completed_at": f"{ended:%Y-%m-%dT%H:%M:%SZ}", "steps": [{"name": "Run on the CI node", "conclusion": "cancelled"}]}
+               "completed_at": f"{ended:%Y-%m-%dT%H:%M:%SZ}", "steps": [{"name": n, "conclusion": c} for n, c in steps]}
         run = {"id": 1, "event": "pull_request" if pr else "schedule", "pull_requests": [{"number": pr}] if pr else [], "head_sha": "abc"}
         with mock.patch("ledger.download_job_logs", return_value=log):
             return ledger.record_job("t", workflow, run, rec, True, pushed)
@@ -531,6 +553,13 @@ class TestPrTestsANewerPushCancelled(unittest.TestCase):
         got = self.record(None, hours=ledger.LOG_GONE_HOURS + 1)  # as with a log: recorded at last, as cancelled
         self.assertEqual(("superseded" in got, len(ledger.incident_keys(got))), (False, 1))
 
+    def test_a_step_that_failed_before_the_push_and_failures_with_no_verdict_stay(self):
+        import ledger
+        got = self.record(True, steps=(("Judge", "failure"), ("Cleanup", "cancelled")))
+        self.assertEqual((got["superseded"], len(ledger.incident_keys(got))), (False, 1))
+        got = self.record(None, failures=True)  # its own failure is recorded now, whatever cancelled it
+        self.assertEqual(("superseded" in got, len(ledger.incident_keys(got))), (False, 1))
+
     def test_a_job_level_failure_before_the_push_stays(self):
         import ledger
         got = self.record(True)
@@ -550,7 +579,7 @@ class TestPrTestsANewerPushCancelled(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d, mock.patch("ledger.list_runs", return_value=[run]), \
                     mock.patch("ledger.run_jobs", return_value=jobs), \
                     mock.patch("ledger.download_job_logs", side_effect=lambda t, jid, repo: TS_LOG if jid == 3 else "The operation was canceled."), \
-                    mock.patch("ledger.get_job_annotations", return_value=pushed) as notes:
+                    mock.patch("ledger._annotations", return_value=pushed) as notes:
                 store = LocalStore(d)
                 collect("t", store, datetime(2026, 12, 14, tzinfo=timezone.utc), datetime(2026, 12, 14, 23, tzinfo=timezone.utc), [workflow])
                 recs = store.get("jobs/2026-12-14.json")[0]
