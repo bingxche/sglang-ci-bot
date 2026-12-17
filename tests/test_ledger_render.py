@@ -940,6 +940,8 @@ class TestNotesBatches(unittest.TestCase):
         self.assertEqual(set(notes["problems"]), calls[0][0])  # the other batch's notes kept
         self.assertEqual((notes["failures"]["ids"], notes["failures"]["count"]), (sorted(failed), 1))  # counted; it goes last next time
         self.assertIn("keep the notes of their last good run", body)
+        body, _, _ = lr.publish_step("t", "b/r", self.st, NOW, self.out, "local", "")  # its publish run again
+        self.assertIn("keep the notes of their last good run", body)
         again, _ = self.tick(LATER, lambda k, asked: {"day": {}, "problems": {i: {"title": "t"} for i in asked}})
         self.assertEqual(set().union(*(a for a, _ in again.values())), failed)  # asked again, alone
 
@@ -954,18 +956,21 @@ class TestNotesBatches(unittest.TestCase):
         self.assertEqual(self.st.get("notes.json")[0]["day"]["ask"], ["from 2"])
 
     def test_each_agent_regroups_its_own_batch_and_a_worktree_left_behind_keeps_the_notes(self):
-        ids = self.every(6)
+        ids = self.every(7)  # the 7th waits: no agent's
 
-        def answer(k, asked):  # its own two into one, and one of them into another batch's
-            mine, other = sorted(asked), sorted(ids - asked)
-            return {"problems": {i: {"title": "t"} for i in asked}, "split": [{"from": other[0], "files": ["test_x.py"], "why": "w"}],
-                    "regroup": [{"into": mine[0], "from": mine[1:], "why": "w"}, {"into": other[0], "from": [mine[0]], "why": "w"}]}
+        def answer(k, asked):  # its own two into one, and one of them into each problem not its own
+            mine = sorted(asked)
+            return {"problems": {i: {"title": "t"} for i in asked},
+                    "split": [{"from": i, "files": ["test_x.py"], "why": "w"} for i in ids - asked] + [{"from": [mine[0]], "files": ["x.py"]}],
+                    "regroup": [{"into": mine[0], "from": mine[1:], "why": "w"}] + [{"into": i, "from": [mine[1]], "why": "w"} for i in ids - asked]}
         with mock.patch("utils.remove_agent_worktree", side_effect=subprocess.TimeoutExpired("git", 30)):
             calls, _ = self.tick(NOW, answer)
         record = json.loads(self.out.read_text())
         self.assertNotIn("error", record)  # the cleanup failed, the notes stand
-        self.assertEqual(sorted(g["into"] for g in record["raw"]["regroup"]), sorted(min(a) for a, _ in calls.values()))
-        self.assertEqual(record["raw"]["split"], [])  # another batch's problem
+        (waiting,) = ids - set().union(*(a for a, _ in calls.values()))
+        self.assertEqual(sorted(g["into"] for g in record["raw"]["regroup"]),
+                         sorted([min(a) for a, _ in calls.values()] + [waiting] * 3))  # its own, and into one no agent has
+        self.assertEqual([g["from"] for g in record["raw"]["split"]], [waiting] * 3)  # not another batch's; no list where an ID goes
 
 
 class TestEvidence(unittest.TestCase):

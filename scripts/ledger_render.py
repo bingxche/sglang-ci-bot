@@ -1191,11 +1191,19 @@ def run_notes_batches(contexts: list[dict], date: str, snapshot: str, issue: int
     from concurrent.futures import ThreadPoolExecutor
     from utils import create_agent_worktree, ensure_sglang_repo, remove_agent_worktree
     repo = ensure_sglang_repo()
-    # Names of this run's own: a worktree a killed run left registered cannot stop one being made.
+    # Names of this run's own, so a worktree a killed run left registered cannot stop one being
+    # made; what earlier runs left (one runner runs one job at a time) is cleared first.
     try:
+        from utils import AGENT_WORKSPACE
+        for old in AGENT_WORKSPACE.glob(f"{repo.name}-wt-notes-*"):
+            remove_agent_worktree(old, repo)
         subprocess.run(["git", "worktree", "prune"], cwd=repo, capture_output=True, timeout=60)
+        branches = subprocess.run(["git", "branch", "--list", "wt-notes-*", "--format=%(refname:short)"], cwd=repo,
+                                  capture_output=True, text=True, timeout=30).stdout.split()
+        if branches:
+            subprocess.run(["git", "branch", "-D", *branches], cwd=repo, capture_output=True, timeout=60)
     except (OSError, subprocess.SubprocessError) as e:
-        logging.getLogger("ledger-render").warning("git worktree prune: %s", e)
+        logging.getLogger("ledger-render").warning("clearing earlier notes worktrees: %s", e)
     stamp = int(time.time())
 
     def one(k):
@@ -1426,7 +1434,7 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
                     failed |= ids
                     why = (f"{type(raw).__name__}: {raw}" if isinstance(raw, Exception) else "the notes agent gave no daily-notes block"
                            if raw is None else "the notes have neither a problems object nor a day object")
-                    errors.append((f"batch {k + 1} of {len(batches)}: " if len(batches) > 1 else "") + why[:300])
+                    errors.append((f"batch {k + 1}: " if len(batches) > 1 else "") + redact_secrets(why)[:300])
                 elif len(batches) == 1:
                     merged = raw
                 else:
@@ -1438,11 +1446,14 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
                     lists = {key: raw[key] if isinstance(raw.get(key), list) else [] for key in ("regroup", "split")}
                     merged["problems"].update({i: n for i, n in (raw["problems"] if isinstance(raw.get("problems"), dict) else {}).items()
                                                if i in ids})
-                    merged["regroup"] += [g for g in lists["regroup"] if isinstance(g, dict) and g.get("into") in ids]
-                    merged["split"] += [g for g in lists["split"] if isinstance(g, dict) and g.get("from") in ids]
+                    others = {v["id"] for v in asked} - ids  # another agent's problems: never moved by this one
+                    for key, named in (("regroup", lambda g: [g.get("into"), *(g.get("from") or [])]), ("split", lambda g: [g.get("from")])):
+                        merged[key] += [g for g in lists[key] if isinstance(g, dict) and isinstance(g.get("from"), (list, str))
+                                        and all(isinstance(i, str) and i not in others for i in named(g))]
             record["raw"] = merged
             if errors:
-                record["error"] = redact_secrets("; ".join(errors))[:1000]
+                record["error"] = redact_secrets((f"{len(errors)} of {len(batches)} agents failed: " if len(batches) > 1 else "")
+                                                 + "; ".join(errors))[:1000]
                 record["failed"] = sorted(failed)
                 record["inputs"] = covered(deferred | failed)
                 record["shapes"] = {**{v["id"]: sorted(v["incident_keys"]) for v in today if v["id"] not in deferred | failed},
@@ -1487,7 +1498,9 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
     if record.get("at") and record["at"] <= (notes.get("notes_at") or ""):
         # A re-run of a publish whose notes are kept already, or older than those kept (whose
         # day is today's): it only publishes.
-        record = {"unchanged": True, "at": record["at"], **({"date": record.get("date")} if record["at"] == notes["notes_at"] else {})}
+        same = record["at"] == notes["notes_at"]  # some agents failed and the others' notes were kept: still said
+        record = {"unchanged": True, "at": record["at"], **({"date": record.get("date")} if same else {}),
+                  **({"error": record["error"], "partial": True} if same and record.get("error") else {})}
     date, issue = report_day(token, bot_repo, now)
     # The notes are of the day the tick started in, when the publish follows them; a re-run hours
     # later publishes today's facts, into today's issue.
@@ -1553,7 +1566,7 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         from utils import agent_failure_notice
         notice = agent_failure_notice("the summary agent's notes", error) + (
             "\n> The problems its failed agents were asked about keep the notes of their last good run."
-            if new is not None else "\n> The titles, hypotheses and asks below are from its last good run.")
+            if new is not None or record.get("partial") else "\n> The titles, hypotheses and asks below are from its last good run.")
     body, _, _ = render(state, jobs, runs, notes, now, date, prs, analysed, notice)
     if mode == "shadow":
         publish_shadow(write_token, bot_repo, date, body)
