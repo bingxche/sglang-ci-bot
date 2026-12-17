@@ -99,38 +99,30 @@
  ],
  "day": {
   "ask": [
-   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to the `sglang-miles` branch**, or set `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles image or test environment. The fix is on main only, today's 11:05 UTC Miles image build starts without it, and seven Qwen3.5 Miles files fail their first weight sync every night.",
-   "**Rename `_track_mamba_state_decode` to `track_mamba_state_decode` in sgl-amd-mono's `glm53_flash/spec.py`** (the call at line 653 and its six `SGLANG_READS` entries). The GLM-5.3-Flash server crashes at startup in sgl-amd-mono PR tests, and no PR does this yet.",
-   "**Review and merge [#59039](https://github.com/sgl-project/sglang/pull/59039)**, the sgl-amd-mono pin bump to [`a9266f716f`](https://github.com/sgl-project/sgl-amd-mono/commit/a9266f716f1b21ab80010d2daf7e3266fac7d3c4). It brings the DeepSeek-V4.1 `fused_accept_tail` fix to the Nightly Benchmark and the images.",
-   "**Once `v1.0.0-rocm10-mi35x-20261217` is on Docker Hub, run the sgl-amd-mono PR Test by hand with `models=qwen38_flash_next` for one Qwen3.8 PR** (TileLang `Downcast` crash) and check `server-startup`. Do not re-run the failed jobs: a re-run keeps the image its `plan` job picked, 20261216, and each failed start holds an MI355X node for about an hour.",
-   "**Review the Miles test fixes** [radixark/miles#5220](https://github.com/radixark/miles/pull/5220) (fully-async colocate grace steps) and [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) (Qwen3.6 session length cut), and the MI30X Miles image build fix [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (failing since Dec 4). None of the three has had a human review.",
+   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to the `sglang-miles` branch**, or set `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles test environment, before tonight's 22:09 UTC Miles nightly. Today's MI35X Miles image was built at 11:18 UTC from `sglang-miles` [`d30d08d4c9`](https://github.com/sgl-project/sglang/commit/d30d08d4c9bbf97416e641179f869d52d11e13ea) without the fix, so the seven Qwen3.5 Miles files will probably fail their first weight sync again. After a port, run the Miles release workflow by hand.",
+   "**Rename `_track_mamba_state_decode` to `track_mamba_state_decode` in sgl-amd-mono's `glm53_flash/spec.py`**: the call at line 653 and its six `SGLANG_READS` entries. Without this, the GLM-5.3-Flash server crashes at startup in sgl-amd-mono PR tests, and no PR does it yet.",
+   "**Review and merge [#59039](https://github.com/sgl-project/sglang/pull/59039)**, the sgl-amd-mono pin bump to [`a9266f716f`](https://github.com/sgl-project/sgl-amd-mono/commit/a9266f716f1b21ab80010d2daf7e3266fac7d3c4). It brings the DeepSeek-V4.1 `fused_accept_tail` fix to Nightly Benchmark (AMD) and the images.",
+   "**Once `v1.0.0-rocm10-mi35x-20261217` is on Docker Hub, run the sgl-amd-mono PR Test by hand with `models=qwen38_flash_next` for one Qwen3.8 PR** (the TileLang `Downcast` crash) and check `server-startup`. Do not re-run the failed jobs: a re-run keeps the image its `plan` job picked (20261216).",
+   "**Review the MI30X Miles image build fix [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: the build failed again at 11:15 UTC, its 14th day in a row. Also review the Miles test fixes [radixark/miles#5220](https://github.com/radixark/miles/pull/5220) (fully-async colocate grace steps) and [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) (Qwen3.6 session length cut). None of the three has an approving review.",
    "**Raise the 1-hour Slurm limit of the Kimi-K2.6 FP8 1P1D disagg leg, or drop its conc 256 point.** It timed out again today with 5 of 7 points done, and no PR does this yet."
   ],
-  "better": "24 of 25 finished jobs of today's MI355X disagg nightly passed, including all four GLM-5.1 FP4 two-node legs and the first DeepSeek-V4-Flash FP8 four-node leg. 40 of 41 finished jobs passed in [PR Test (AMD), Dec 17 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/49948087496), the first run on main after the `import sglang` fix.",
+  "better": "[Nightly Test (AMD), Dec 16 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/49841464406) finished with 45 of 46 jobs passed, one failure fewer than the run before; the only failure is the DeepSeek-V4-Flash FP8 hang on MI300X. In today's MI355X disagg nightly, 25 of 26 finished jobs passed, including both DeepSeek-V4-Flash FP8 four-node legs. In [PR Test (AMD), Dec 17 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/49948087496), the first run on main after the `import sglang` fix, 40 of 41 finished jobs passed.",
   "more": [
    "Still waiting for a runner since 01:10 UTC: [`base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/49948087496/job/153952871273) of [PR Test (AMD), Dec 17 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/49948087496).",
    "Two intermittent Miles test failures came back. The Qwen3.6 session test hits the length limit on every resample of one turn; its fix [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) has been open since Dec 12. The NVMe optimizer page-cache check has no fix.",
-   "Nightly Benchmark (AMD) and the images still carry sgl-amd-mono `db7d660`. The pin bump [#59039](https://github.com/sgl-project/sglang/pull/59039) has only a bot review. Even after it merges, the images' copy will still call `_track_mamba_state_decode` until sgl-amd-mono renames it."
+   "No MI30X Miles test has run since Dec 15. The newest dated MI30X Miles image (`-20261208`) is outside the nightly's 7-day lookback, so all 5 jobs stop before any test."
   ],
-  "new": "Nothing new since the last update. New earlier today: the Miles fully-async colocate test failed its sample-ownership check on one straggler group (its test fix [radixark/miles#5220](https://github.com/radixark/miles/pull/5220) has waited since Dec 7); the diffusion residency unit test came out 2 KiB short once on main; the sgl-amd-mono GLM-5.3 nightly job was stopped from outside 40 minutes into its server tests; a newer push cancelled a PR Test run of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292).",
+  "new": "Nothing new since the 11:10 UTC update. New earlier today: the Miles fully-async colocate test failed its sample-ownership check on one straggler group (its test fix [radixark/miles#5220](https://github.com/radixark/miles/pull/5220) has waited since Dec 7). The diffusion residency unit test came out 2 KiB short once on main. The sgl-amd-mono GLM-5.3 nightly job was stopped from outside 40 minutes into its server tests. A 12-minute Spur cluster outage killed 10 cluster jobs. A newer push cancelled a PR Test run of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292).",
   "since_last": [
-   "No new failure since the 10:44 UTC update. `[FACT]` At 11:04 UTC `rocm/sgl-dev:v1.0.0-rocm10-mi35x-20261217`, the first image with the TileLang fix for Qwen3.8-Flash-Next, is still not on Docker Hub (404): both `publish` legs of [Release Docker Images Nightly ROCm 10 (AMD), Dec 17 09:05](https://github.com/sgl-project/sglang/actions/runs/50016720256) are still running. Yesterday's tag landed at 12:25 UTC.",
-   "In [Nightly Test (AMD), Dec 16 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/49841464406), [`nightly-8-gpu-mi35x-deepseek-r1-mxfp4 (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/49841464406/job/153575949244) passed at 10:45 UTC, and [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/49841464406/job/153575949443) got a runner at 10:51 UTC after almost 19 hours in the queue.",
-   "In [Nightly Test (AMD MI355X Disagg), Dec 17 04:08](https://github.com/sgl-project/sglang/actions/runs/49973252784) the four-node legs run one at a time: `nightly-mi355x-4n` [dsv4flash-fp8-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/49973252784/job/154219458758) passed at 10:43 UTC after 33 minutes, its MTP leg is running, and 10 legs are queued, including both DeepSeek-V4-Pro FP8 legs that will be the first test of the MoE prefill-chunk workaround."
+   "[`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/50038118035/job/154252942061#step:6:1565) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 17 11:04](https://github.com/sgl-project/sglang/actions/runs/50038118035) failed at 11:15 UTC with the same aiter prebuild `AttributeError`. This is the 14th day in a row. `[FACT]` [`publish (rocm10-mi35x)`](https://github.com/sgl-project/sglang/actions/runs/50038118035/job/154252942652#step:6:1205) pushed `miles-rocm10-mi35x-20261217` at 11:18 UTC from `sglang-miles` \u2026",
+   "[Nightly Test (AMD), Dec 16 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/49841464406) finished at 11:27 UTC: [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/49841464406/job/153575949443) passed, and 45 of 46 jobs passed overall.",
+   "`[FACT]` [Release Docker Images Nightly ROCm 10 (AMD), Dec 17 09:05](https://github.com/sgl-project/sglang/actions/runs/50016720256) pushed `v1.0.0-rocm10-mi30x-20261217` at 11:34 UTC. `v1.0.0-rocm10-mi35x-20261217`, the image Qwen3.8-Flash-Next needs for the TileLang fix, is still 404 at 11:55 UTC. Its leg [`publish (gfx950-rocm1000, all)`](https://github.com/sgl-project/sglang/actions/runs/50016720256/job/154179605557) has been running since 09:05 UTC.",
+   "In [Nightly Test (AMD MI355X Disagg), Dec 17 04:08](https://github.com/sgl-project/sglang/actions/runs/49973252784), `nightly-mi355x-4n` [dsv4flash-fp8-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/49973252784/job/154219458881) passed at 11:11 UTC. `nightly-mi355x-4n` [dsv4pro-fp8-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/49973252784/job/154219458796) has been running since then; it is the first test of the DeepSeek-V4-Pro FP8 MoE prefill-chunk workaround. 9 legs are still queued."
   ],
   "status": "RED",
-  "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 17: 24 of 25 finished jobs passed; Kimi-K2.6 FP8 1P1D hit its 1-hour Slurm limit again; the 12 four-node legs run one at a time (1 passed, 1 running, 10 queued)",
-   "nightly-test-amd-miles-rocm10.yml": "4 of 5 jobs failed: seven Qwen3.5 files fail the first weight sync (fix on main, not on `sglang-miles`), both Kimi-K3 4-layer files time out, and four Miles-side tests fail",
-   "nightly-test-amd.yml": "`nightly-8-gpu-mi35x-deepseek-r1-mxfp4 (rocm10)` passed at 10:45 UTC; `nightly-8-gpu-mi35x-muse-spark (rocm10)` started at 10:51 UTC after almost 19 hours queued; the one failure is the DeepSeek-V4-Flash FP8 hang on MI300X",
-   "pr-test-amd.yml": "Dec 17 01:09 run, the first with the `import sglang` fix: 40 passed, one diffusion residency test 2 KiB short; the MI35X disagg job has waited since 01:10 UTC",
-   "release-docker-amd-miles-rocm10-nightly.yml": "MI30X image has failed to build every night since Dec 4; the MI35X image takes sglang from the `sglang-miles` branch, not main",
-   "release-docker-amd-rocm10.yml": "Dec 17 build, from [`f2b45e51cf`](https://github.com/sgl-project/sglang/commit/f2b45e51cf413321d498f14301a479941dbb7fa6), is the first with the TileLang fix; both MI30X/MI35X `publish` legs were still running at 11:04 UTC",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Qwen3.8-Flash-Next still hits the TileLang error (image built 4 minutes before the fix); `nightly (common)` fails on the image's old sgl-amd-mono copy and the GLM-5.3-Flash rename; `nightly (glm53)` stopped mid-tests",
-   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "In the 07:23 run of [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266), GLM-5.3-Flash crashed at startup on the `_track_mamba_state_decode` rename, Qwen3.8-Flash-Next on the TileLang error, and the Qwen3.5-A17B fault test failed; `test (deepseek_v41)`, the first on \u2026"
-  }
+  "workflows": {}
  },
- "day_at": "2026-12-17T11:04:01Z",
+ "day_at": "2026-12-17T11:55:33Z",
  "failures": {
   "ids": []
  },
@@ -225,20 +217,16 @@
   "R10165:153404953792",
   "R10165:154068034040",
   "R10165:154133236323",
-  "R603:153367081701",
   "R603:153846262955",
   "R603:153846262830",
   "R603:153846262961",
   "R603:153846262390",
   "R603:153846263364",
+  "R603:154252942061",
   "R10126:153846585110",
   "R10126:153846585935",
   "R10126:153846585907",
   "R10126:153846585748",
-  "R630:153313005187",
-  "R630:153313005271",
-  "R630:153817607335",
-  "R630:153817607259",
   "R10189:153089982494",
   "R10189:153089982716",
   "R10912:153578351183",
@@ -249,6 +237,8 @@
   "R272:153089982716",
   "R480:153089982718",
   "R480:153089985615",
+  "R630:153817607335",
+  "R630:153817607259",
   "R706:154068033817",
   "R706:154133236385",
   "R503:153846585748",
@@ -304,7 +294,7 @@
   "R728": "continuing",
   "R729": "new"
  },
- "notes_at": "2026-12-17T11:04:01Z",
+ "notes_at": "2026-12-17T11:55:33Z",
  "problems": {
   "R10009": {
    "at": "2026-12-16T21:08:45Z",
@@ -1118,35 +1108,36 @@
    "triage": "Run the fault test on sgl-amd-mono main with the `rocm10-mi35x-20261215` image, and check whether the scheduler PIDs still exist after the fault. If they are gone, the parent needs to watch its children. If they hang, check why the 600 s watchdog does not fire within the test's 600 s window."
   },
   "R603": {
-   "at": "2026-12-17T00:06:41Z",
+   "at": "2026-12-17T11:55:33Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/49781927277/job/153367081701",
+    "https://github.com/sgl-project/sglang/actions/runs/50038118035/job/154252942061#step:6:1565",
     "https://github.com/sgl-project/sglang/actions/runs/49917279065/job/153846263364",
+    "https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c",
     "https://github.com/radixark/miles/pull/5222"
    ],
    "fix": {
     "number": 5222,
     "repo": "radixark/miles"
    },
-   "fix_note": "Open since Dec 7 and not updated since Dec 8, waiting for an approving review. It replaces the call with a local `_max_jobs()` with the old sizing; its test build pushed the Dec 8 image.",
+   "fix_note": "Open since Dec 7, last updated Dec 8. GitHub shows its merge state as blocked: it has one comment review and no approval. It replaces the call with a local `_max_jobs()` that keeps the old sizing; its test build pushed the Dec 8 image.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "none found. The last green build was Dec 3, hours before the bump merged, and the build has failed every day since.",
-    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker` in `aiter/jit/core.py`. Only the rocm10-mi30x variant runs the aiter JIT prebuild (`AITER_PREBUILD_JIT=1`), and its script still calls that function; the MI35x images skip the prebuild and build fine."
+    "disconfirming": "none found. The last green MI30X build pushed `-20261203` at 11:41 UTC on Dec 3, hours before the bump merged at 20:35 UTC, and every build since has failed at the same call.",
+    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`. That image's aiter no longer has `check_and_set_ninja_worker` in `aiter/jit/core.py`. Only the rocm10-mi30x variant runs the aiter JIT prebuild (`AITER_PREBUILD_JIT=1`), and its script still calls that function. The MI35x images skip the prebuild and build fine."
    },
    "jobs": [
-    153367081701,
     153846262955,
     153846262830,
     153846262961,
     153846262390,
-    153846263364
+    153846263364,
+    154252942061
    ],
-   "status": "[`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/49781927277/job/153367081701) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 16 11:05](https://github.com/sgl-project/sglang/actions/runs/49781927277) failed again with `AttributeError: module 'jit.core' has no attribute 'check_and_set_ninja_worker'`. [FACT] Docker Hub's newest dated `rocm/sgl-dev:miles-rocm10-mi30x` tag is still `-20261208` (pushed Dec 8 02:06 UTC by the fix PR's test build), outside the 7-day lookback, so all 5 jobs of [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 16 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/49917279065) stopped at `Resolve newest miles ROCm 10 MI30X image` and no test ran. The MI35x Miles image built normally (`miles-rocm10-mi35x-20261216`, 11:17 UTC).",
+   "status": "[`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/50038118035/job/154252942061#step:6:1565) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 17 11:04](https://github.com/sgl-project/sglang/actions/runs/50038118035) failed again at 11:15 UTC. `prebuild_aiter_jit.py:150` raised `AttributeError: module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (Miles [`9e4afec8f7`](https://github.com/radixark/miles/commit/9e4afec8f720f73d1a791dfe8a6fbd505fefc7f3)). This is the 14th build in a row to fail. [`publish (rocm10-mi35x)`](https://github.com/sgl-project/sglang/actions/runs/50038118035/job/154252942652) pushed its image at 11:18 UTC. `[FACT]` The newest dated MI30X tag on Docker Hub is still `miles-rocm10-mi30x-20261208`, outside the 7-day lookback. Since Dec 15 every job of the MI30X Miles nightly has stopped at `Resolve newest miles ROCm 10 MI30X image` before any test, including all 5 of [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 16 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/49917279065). Tonight's run will do the same.",
    "suspect": {
     "cluster": "R603",
     "confidence": "HIGH",
-    "evidence": "The Miles MI30X image build fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'`. The PR moved the base image to sglang v1.0.0, whose aiter removed that function, and the build has failed daily since Dec 4.",
+    "evidence": "The Miles MI30X image build fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`prebuild_aiter_jit.py:150`). The PR moved the base image to sglang v1.0.0, whose aiter removed that function, and the build has failed every day since Dec 4.",
     "first_fail_sha": null,
     "fix_pr": null,
     "last_pass_sha": null,
@@ -1156,7 +1147,7 @@
     "sha": "777715600f9251e52bcfeec2afe1f0f923786a7c"
    },
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter prebuild calls `check_and_set_ninja_worker`, which aiter removed",
-   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged, then run the Miles release workflow for `rocm10-mi30x` by hand and re-run the MI30X Miles nightly."
+   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run the Miles release workflow for `rocm10-mi30x` by hand and re-run the MI30X Miles nightly. If the merge will take days, a stopgap is to build the MI30X variant with `AITER_PREBUILD_JIT=0`, as the MI35X images do, so the nightly tests something again."
   },
   "R622": {
    "at": "2026-12-16T20:06:30Z",
