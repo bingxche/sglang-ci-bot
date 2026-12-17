@@ -291,6 +291,16 @@ class TestOtherHarnesses(unittest.TestCase):
         # Only a check's line left in the log, and an image-baked check's why after the image's.
         bare = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: TypeError: x", "##[error]The operation was canceled."))
         self.assertEqual([f.name for f in bare.failures], ["check server-startup"])
+        # A pytest check whose steps named nothing (a collection error): its first error, not its counts;
+        # one whose run was cut is a failure whatever its steps named before.
+        coll = parse_job_log(log("[mono-ci 05:27:30] $ python3 -m pytest -v test/unit  (cwd=/ci/pr, log=unit-tests.log)",
+                                 "[mono-ci 05:29:26] check unit-tests: fail: 3170 test cases in 36 files: 3167 passed, **1 failed**<br><br>"
+                                 "Failed files:<br>• `test_x.py` (1 case)<br><br>First error msg:<br>`ImportError: cannot import name 'y'`"))
+        self.assertEqual([f.error for f in coll.failures], ["ImportError: cannot import name 'y'"])
+        hung = parse_job_log(log("[mono-ci 07:48:44] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)",
+                                 "FAILED test/e2e/test_q.py::TestQ::test_a", "test/e2e/test_q.py::TestQ::test_b ",
+                                 "[mono-ci 10:48:44] check server-tests: fail: no results: pytest timed out after 3 h"))
+        self.assertEqual(sorted(f.name for f in hung.failures), ["TestQ.test_a", "check server-tests"])
         # The report's bold and code are taken off; an error's own "**" stays, and a long one keeps its end.
         own = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: **TP8**: `TypeError: unsupported operand type(s) for ** or pow()`"))
         self.assertEqual(own.failures[0].error, "TP8: TypeError: unsupported operand type(s) for ** or pow()")

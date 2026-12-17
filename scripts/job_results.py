@@ -378,6 +378,9 @@ def _read_plain(lines: list[str], result: JobResult, context: str = "") -> None:
 # fail: <why>" (before sgl-amd-mono#233, "stage <name>: …").
 _MONO_CHECK_RE = re.compile(r"^\[mono-ci [\d:]+\] (?:check|stage) ([\w.-]+): (\w+)(?:: (?:fail: )?(.*))?$")
 MONO_CHECK = "check "  # the name of a failed check's failure: "check server-startup"
+# A check whose run was cut (its pytest timed out, hung, was killed): a failure of its own, whatever
+# tests its steps named before that.
+_MONO_CUT_RE = re.compile(r"\btimed out\b|\bno results\b|\bkilled\b|\bexit(?:ed)? (?:code )?(?:-9|137|124)\b", re.I)
 
 
 def _read_mono(all_lines: list[str], result: JobResult) -> bool:
@@ -409,9 +412,12 @@ def _read_mono(all_lines: list[str], result: JobResult) -> bool:
         if len(result.failures) > before:
             named.add(check)
     for i, (name, state, why) in enumerate(checks):
-        if state == "fail" and i not in named:  # its steps named no failed test: the check is the failure
+        if state == "fail" and (i not in named or _MONO_CUT_RE.search(why.split("<br>")[0])):
+            # Its steps named no failed test, or its run was cut: the check is a failure.
             if why.startswith("Image "):  # the image and its mono release first, then why
                 why = why.split("<br><br>", 1)[-1]
+            if "First error msg:<br>" in why:  # a pytest check's counts, files, then its first error
+                why = why.split("First error msg:<br>", 1)[1]
             # The report's markdown off (bold, code), not the error's own "**"; a long error's end
             # is its most telling part (the harness keeps a server error's last 300 characters).
             why = re.sub(r"\*\*(.+?)\*\*|`([^`]*)`", lambda m: m.group(1) or m.group(2) or "",
