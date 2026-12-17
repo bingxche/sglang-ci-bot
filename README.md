@@ -617,7 +617,7 @@ python scripts/eval_ci_status.py --runs runs
 python scripts/eval_ci_status.py --selection --runs runs-sel --run-missing --parallel 3
 ```
 
-`validate_live.py` reads `VALIDATE_WORKFLOW`, `VALIDATE_HOURS`, `VALIDATE_JOB_FILTER`, `VALIDATE_PR`, `VALIDATE_DATE`, `VALIDATE_LOOKBACK`, `VALIDATE_LEDGER_DIR` (`ledgersummary`: where its copy of the ledger is kept, so a second run reuses it), `VALIDATE_NOW` (`ledgersummary`: run as of that ISO time, UTC unless it says, on a directory kept from then, which is neither refreshed nor ticked; the daily issue it reads is as it is now) and `VALIDATE_LEDGER_ANALYSES` (`ledgersummary`: `1` also gives the notes agent the per-job analyses, to compare its notes with and without them). Give each case its own `AGENT_WORKSPACE`, so it does not touch the runner's `/workspace`.
+`validate_live.py` reads `VALIDATE_WORKFLOW`, `VALIDATE_HOURS`, `VALIDATE_JOB_FILTER`, `VALIDATE_PR`, `VALIDATE_DATE`, `VALIDATE_LOOKBACK`, `VALIDATE_LEDGER_DIR` (`ledgersummary`: where its copy of the ledger is kept, the days of jobs and runs the live run reads, so a second run reuses it), `VALIDATE_NOW` (`ledgersummary`: run as of that ISO time, UTC unless it says, on a directory kept from then, which is neither refreshed nor ticked; the daily issue it reads is as it is now) and `VALIDATE_LEDGER_ANALYSES` (`ledgersummary`: `1` also gives the notes agent the per-job analyses, to compare its notes with and without them). Give each case its own `AGENT_WORKSPACE`, so it does not touch the runner's `/workspace`.
 
 ### Disaster recovery
 

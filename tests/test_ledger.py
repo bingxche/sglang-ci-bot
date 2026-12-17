@@ -1,6 +1,7 @@
 """The ledger's incidents and problems, its local store, and the comparison with a daily issue."""
 
 import tempfile
+from pathlib import Path
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -334,6 +335,40 @@ class TestRereadKeepsWhatItHad(TestReread):
                 held = ledger._put_merged(st, "jobs/2026-12-14.json", [{"2": {"job_id": 2}}, "old"], "m")
             self.assertEqual(set(held[0]), {"1", "2"})
             self.assertEqual(put.call_count, 2)
+
+class TestValidateLive(unittest.TestCase):
+    """validate_live.py's ledgersummary: its copy of the ledger holds what the live run reads."""
+
+    def test_validate_live_copies_the_days_the_live_run_reads(self):
+        import importlib
+        import ledger
+        import ledger_render as lr
+        saved = requests.Session.request
+        try:
+            validate_live = importlib.import_module("validate_live")  # it blocks writes on import
+        finally:
+            requests.Session.request = saved
+        asked = []
+
+        class Source:
+            def __init__(self, *a):
+                pass
+
+            def get(self, path):
+                asked.append(path)
+                return None, None
+        import os
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"VALIDATE_LEDGER_DIR": d}), \
+                mock.patch("ledger.GitHubStore", Source), mock.patch("ledger.tick"), \
+                mock.patch("ledger_render.notes_step", return_value=""), \
+                mock.patch("ledger_render.publish_step", return_value=("", [], "")), mock.patch("builtins.print"):
+            os.environ.pop("VALIDATE_NOW", None)  # a replay copies nothing
+            Path(d, "notes.json").write_text("{}", encoding="utf-8")  # kept from a first run: not read again
+            validate_live.ledgersummary()
+        self.assertNotIn("notes.json", asked)
+        self.assertEqual(sum(p.startswith("jobs/") for p in asked), max(ledger.KEEP_DAYS, lr.JOBS_DAYS))
+        self.assertEqual(sum(p.startswith("runs/") for p in asked), lr.JOBS_DAYS)
+
 
 class TestJobLevelCauses(unittest.TestCase):
     def test_a_specific_last_exception_tells_two_causes_of_one_failed_step_apart(self):
