@@ -408,12 +408,19 @@ class TestMonoChecks(unittest.TestCase):
         self.assertIn("| — | `check server-startup` |", body)
         self.assertIn("| 1 in `test_q.py`; `check server-startup` |", body)  # the drill-down counts tests apart
 
-    def test_a_job_whose_check_failed_is_no_run_of_its_tests(self):
+    def test_a_pr_test_that_stopped_at_a_check_is_no_run_of_the_checks_after_it(self):
         run = {"status": "completed", "conclusion": "failure", "passed": [], "failed": {"1": "test (glm53)"}}
-        rec = {"conclusion": "failure", "failures": [{"file": "", "name": "check server-startup", "error": "x"}]}
-        self.assertFalse(lr._did_not_fail(run, "test (glm53)", {1: rec}))
-        rec = {"conclusion": "failure", "failures": [{"file": "test/e2e/test_b.py", "name": "test_b", "error": "x"}]}
-        self.assertTrue(lr._did_not_fail(run, "test (glm53)", {1: rec}))
+        check = [{"file": "", "name": "check server-startup", "error": "x"}]
+        pr_test = {"conclusion": "failure", "failures": check, "workflow": "sgl-project/sgl-amd-mono/pr-test-amd.yml", "pr": 266}
+        self.assertFalse(lr._did_not_fail(run, "test (glm53)", {1: pr_test}))
+        # The nightly runs every check, but one of the tested code that named no test may not have run its tests;
+        # the image's own code stops nothing.
+        nightly = {"conclusion": "failure", "failures": check, "workflow": "sgl-project/sgl-amd-mono/nightly-amd.yml", "pr": 0}
+        self.assertFalse(lr._did_not_fail(run, "test (glm53)", {1: nightly}))
+        image = [{"file": "", "name": "check image-baked-mono-server-startup", "error": "x", "context": "image-baked-mono-server-startup"},
+                 {"file": "test/e2e/test_b.py", "name": "test_b", "error": "x"}]
+        self.assertTrue(lr._did_not_fail(run, "test (glm53)", {1: {**nightly, "failures": image}}))
+        self.assertFalse(lr._did_not_fail(run, "test (glm53)", {1: {**nightly, "failures": image, "missing": 1}}))
 
     def test_log_text_in_a_cell_ends_no_marker_and_mentions_no_one(self):
         self.assertEqual(lr._cell("KeyError: --> <!-- @bingxche"), "KeyError: --&gt; &lt;!-- @\u200bbingxche")

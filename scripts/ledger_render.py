@@ -131,16 +131,18 @@ def _did_not_fail(r: dict, suite: str, read: dict) -> bool:
     its failed jobs failed only on tests the ledger read (*read*: the jobs it read, by ID). A
     benchmark point the run skipped, or a failed job the ledger did not read, is no such run. A
     run recorded before the ledger kept its jobs' outcomes is one when it was not cancelled."""
-    from ledger import runs_suite
+    from ledger import job_pr, runs_suite
     if r.get("status") != "completed":
         return False
     if "passed" not in r:
         return r.get("conclusion") not in ("cancelled", "skipped")
     failed = [jid for jid, name in (r.get("failed") or {}).items() if runs_suite(name, suite)]
     ran = bool(failed) or any(runs_suite(n, suite) for n in r["passed"])
-    # A failed sgl-amd-mono check may have stopped the checks after it (a PR test): not a run of them.
+    # An sgl-amd-mono PR test stops at its first failed check, and a check of the tested code that
+    # failed naming no test (an install, a run cut short) may have kept its tests from running.
     return ran and all((rec := read.get(int(jid))) and rec.get("conclusion") == "failure" and rec.get("failures")
-                       and not rec.get("missing") and not any(f["name"].startswith(MONO_CHECK) for f in rec["failures"])
+                       and not rec.get("missing") and not ("sgl-amd-mono" in (rec.get("workflow") or "") and job_pr(rec))
+                       and not any(f["name"].startswith(MONO_CHECK) and not f.get("context") for f in rec["failures"])
                        for jid in failed)
 
 

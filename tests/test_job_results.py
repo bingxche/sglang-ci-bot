@@ -301,6 +301,21 @@ class TestOtherHarnesses(unittest.TestCase):
                                  "FAILED test/e2e/test_q.py::TestQ::test_a", "test/e2e/test_q.py::TestQ::test_b ",
                                  "[mono-ci 10:48:44] check server-tests: fail: no results: pytest timed out after 3 h"))
         self.assertEqual(sorted(f.name for f in hung.failures), ["TestQ.test_a", "check server-tests"])
+        # The base branch's failures, which a PR test runs first, do not stand for the PR's own check.
+        base = parse_job_log(log("[mono-ci 05:20:00] $ python3 -m pytest -v test/unit  (cwd=/ci/base, log=unit-tests-base.log)",
+                                 "FAILED test/unit/test_old.py::test_known", "===== 1 failed in 1.00s =====",
+                                 "[mono-ci 05:27:30] $ python3 -m pytest -v test/unit  (cwd=/ci/pr, log=unit-tests.log)",
+                                 "[mono-ci 05:29:26] check unit-tests: fail: ImportError: no 'y'"))
+        self.assertEqual(sorted((f.name, f.context) for f in base.failures),
+                         [("check unit-tests", ""), ("test_known", "unit-tests-base")])
+        # A node that died mid-check: that check failed, and the checks after it never ran.
+        died = parse_job_log(log("[mono-ci 06:16:11] check server-startup: fail: TP1: the server did not start: TypeError: x",
+                                 "[mono-ci 06:20:00] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)",
+                                 "test/e2e/test_q.py::TestQ::test_a ",
+                                 "ERROR: job 427642 started but ended (NODE_FAIL NodeDown) without writing an exit code"))
+        self.assertEqual(([f.name for f in died.failures], died.missing),
+                         (["check server-startup", "check server-tests"], 1))
+        self.assertIn("NODE_FAIL NodeDown", died.failures[1].error)
         # The report's bold and code are taken off; an error's own "**" stays, and a long one keeps its end.
         own = parse_job_log(log("[mono-ci 07:11:46] check server-startup: fail: **TP8**: `TypeError: unsupported operand type(s) for ** or pow()`"))
         self.assertEqual(own.failures[0].error, "TP8: TypeError: unsupported operand type(s) for ** or pow()")

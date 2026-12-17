@@ -15,6 +15,7 @@ from ledger import (
     report_next_free,
     run_summary,
     build_incidents,
+    unsigned,
     collect,
     find_fixes,
     list_runs,
@@ -69,6 +70,18 @@ class TestProblems(unittest.TestCase):
         self.assertEqual(len(incident_keys(rec)), 1)
         rec["error"]["infra"] = "runner-lost"
         self.assertEqual([k.split("::")[2] for k, _ in incident_keys(rec)], ["check server-startup", "step Run on the CI node"])
+        # The Saturday weekly's check is the nightly's; a check's counts, scores and dates are no new cause.
+        weekly = job(4, [("", "check server-accuracy", "gsm8k: off 0.9100 -> on 0.4123 (reference of 2026-12-13); 37 lost")],
+                     name="weekly (glm53)", repo="sgl-project/sgl-amd-mono")
+        nightly = job(5, [("", "check server-accuracy", "gsm8k: off 0.9200 -> on 0.4000 (reference of 2026-12-20); 41 lost")],
+                      name="nightly (glm53)", repo="sgl-project/sgl-amd-mono")
+        self.assertEqual(incident_keys(weekly)[0][0], incident_keys(nightly)[0][0])
+        self.assertEqual(unsigned(incident_keys(weekly)[0][0]), incident_keys(weekly)[0][0])  # no job-level split
+        # Read again, a job whose checks failed keeps how it ended (read_log()).
+        import ledger
+        got = {**job(6, [], repo="sgl-project/sgl-amd-mono"), "ended": {"kind": "step-failed", "steps": ["Run on the CI node"]}}
+        ledger.read_log(got, "[mono-ci 07:11:46] check server-startup: fail: TypeError: x\n##[error]Process completed with exit code 1.")
+        self.assertEqual((got["failures"][0]["name"], got["error"]["excerpt"]), ("check server-startup", "Process completed with exit code 1."))
         # Like a failed step, a check that failed another way is another cause.
         other = [("", "check server-startup", "TP1: the server did not start: KeyError: 'w'")]
         incs = build_incidents([job(1, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono"),
@@ -92,6 +105,13 @@ class TestProblems(unittest.TestCase):
         self.assertEqual(len(state["problems"]), 2)
         ledger.link_report(state, [NS(id="R722", jobs=[{"job_id": 1}], tests=[], suspect=None, fix_pr=None)])
         self.assertEqual([p.get("report_ids") for p in state["problems"].values()], [[], []])
+        # Job-level problems of different jobs that the report put together keep its ID.
+        lost = [job(j, [], name=f"test (m{j})", repo="sgl-project/sgl-amd-mono", run=j,
+                    error={"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None}) for j in (7, 8)]
+        state = {"incidents": build_incidents(lost)}
+        state["problems"] = group_problems(state["incidents"])
+        ledger.link_report(state, [NS(id="R650", jobs=[{"job_id": 7}, {"job_id": 8}], tests=[], suspect=None, fix_pr=None)])
+        self.assertEqual([p.get("report_ids") for p in state["problems"].values()], [["R650"], ["R650"]])
 
     def test_a_failure_that_says_nothing_joins_its_files_error_only_where_that_error_failed_too(self):
         # R694 and R696: a bit-exact mismatch on every ROCm, and an FP8 error on one of them.

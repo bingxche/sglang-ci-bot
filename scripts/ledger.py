@@ -22,7 +22,6 @@ import os
 import re
 import sys
 import time
-from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -707,8 +706,10 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         f = {**f, "file": repo_path(f["file"]) if f["file"] else ""}  # records read before the path was made the repo's
         # A failed sgl-amd-mono check names no file: it is that job's (that model's) check, and,
         # like a failed step, its error's signature tells its causes apart.
-        where = f["file"] or (f"job:{job_base(job['name'])}" if f["name"].startswith(MONO_CHECK) else "")
-        sig = job_signature(f.get("error", "")) if where.startswith("job:") else ""
+        # A Saturday weekly runs the nightly's checks; a check's text carries counts, scores and dates.
+        check = not f["file"] and f["name"].startswith(MONO_CHECK)
+        where = f["file"] or (f"job:{re.sub(r'^weekly (?=[(])', 'nightly ', job_base(job['name']))}" if check else "")
+        sig = job_signature(re.sub(r"\d+(?:[.:/-]\d+)*", "_", f.get("error", ""))) if check else ""
         key = "::".join(x for x in (job["repo"], where, f["name"], sig) if x)
         if f.get("context"):
             key += f" @{f['context']}"
@@ -931,6 +932,8 @@ def unsigned(key: str) -> str:
     if not sep:
         return key
     parts = rest.split("::")
+    if len(parts) > 1 and parts[1].startswith(MONO_CHECK):  # a failed check: keyed by its signature from the first
+        return key
     scope = ""
     if parts and " #pr" in parts[-1]:
         parts[-1], scope = parts[-1].split(" #pr", 1)[0], " #pr" + parts[-1].split(" #pr", 1)[1]
@@ -1122,11 +1125,14 @@ def link_report(state: dict, report_problems) -> None:
             if (not files and not named) or any(same_file(a, b) for a in files for b in named):
                 hits.append((shared, rp))
         found.append((p, not files, hits))
-    # A report problem that names no test, met by two problems that name none (two failed
-    # sgl-amd-mono checks of one job), is neither's for sure.
-    bare = Counter(rp.id for _, none, hits in found if none for _, rp in hits)
+    # A report problem that names no test, met by two problems that name none and share a job (two
+    # failed sgl-amd-mono checks of one job), is neither's for sure.
+    bare: dict[str, list[set]] = {}
     for p, none, hits in found:
-        hits = [(n, rp) for n, rp in hits if not none or bare[rp.id] < 2]
+        for _, rp in hits if none else []:
+            bare.setdefault(rp.id, []).append(set(p["jobs"]))
+    for p, none, hits in found:
+        hits = [(n, rp) for n, rp in hits if not none or sum(1 for js in bare[rp.id] if js & set(p["jobs"])) < 2]
         if not hits:
             continue
         # Most shared jobs first, the newest ID on a tie: assign_groups() takes the first.
