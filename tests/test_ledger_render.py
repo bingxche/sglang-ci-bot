@@ -452,16 +452,20 @@ class TestFixChecks(unittest.TestCase):
         aiter = {"fix": {"repo": "ROCm/aiter", "number": 8}}
         self.assertEqual(lr._fix(v, aiter, prs_with({("ROCm/aiter", 8): {"state": "closed", "merged_at": "2026-12-16T02:00:00Z"}}))[0]["repo"],
                          "ROCm/aiter")
-        # The ledger's lead when the agent named none, or one that is no fix.
-        v = {**v, "fix": {"repo": lr.REPO, "number": 9, "source": "code"}}
-        fix, state = lr._fix(v, note, prs_with({8: {"state": "closed", "merged_at": "2026-12-16T02:00:00Z"}, 9: {"state": "open"}}))
+        # The ledger's lead when the agent named none, or one that is no fix; the next lead when
+        # the first is no fix either (the ledger problems under one ID can each have one).
+        leads = [{"repo": lr.REPO, "number": n, "source": "code"} for n in (7, 9)]
+        v = {**v, "fix": leads[0], "leads": leads}
+        prs = prs_with({8: {"state": "closed", "merged_at": "2026-12-16T02:00:00Z"},
+                        7: {"state": "closed", "merged_at": "2026-12-16T01:00:00Z"}, 9: {"state": "open"}})
+        fix, state = lr._fix(v, note, prs)
         self.assertEqual((fix["number"], fix["by"], state), (9, "code", "open"))
 
     def test_what_ties_a_fix_to_its_problem(self):
         state = ledger_state(JOBS)
         vs = lr.views(state, BY_ID, NOW)
         a = group_of(state, "test_a.py")
-        traced = {p: ["python/sglang/srt/pool.py"] for p in next(v for v in vs if v["id"] == a)["problems"]}
+        traced = {k: ["python/sglang/srt/pool.py"] for k in next(v for v in vs if v["id"] == a)["incident_keys"]}
         for pull, files, paths, want in (({"title": "x"}, ["test/registered/a/test_a.py"], {}, "changes `test_a.py`"),
                                          ({"title": "x"}, ["python/sglang/srt/pool.py", "README.md"], traced, "changes `pool.py`"),
                                          ({"title": "Fix test_a on ROCm", "body": None}, ["python/x.py"], {}, "names `test_a.py`"),
@@ -479,6 +483,25 @@ class TestFixChecks(unittest.TestCase):
             problems = {a: {"fix": fix}}
             lr.link_fixes(problems, written, vs, paths, prs)
             self.assertNotIn("linked", problems[a]["fix"])
+        problems = {a: {"fix": {"repo": lr.REPO, "number": 8}}}
+        with mock.patch.object(lr, "LINK_SECS", -1):  # out of time
+            lr.link_fixes(problems, [a], vs, traced, prs_with({8: {"title": "x"}}, {8: ["python/sglang/srt/pool.py"]}))
+        self.assertNotIn("linked", problems[a]["fix"])
+
+    def test_a_fix_prs_files_are_read_once_with_a_short_wait_or_not_at_all(self):
+        page = lambda n: mock.Mock(status_code=200, json=lambda: [{"filename": f"f{i}.py"} for i in range(n)],
+                                   raise_for_status=mock.Mock())
+        with mock.patch("requests.get", side_effect=[page(3)]) as get:
+            self.assertEqual(lr._PRs("t").files(lr.REPO, 8), ["f0.py", "f1.py", "f2.py"])
+        self.assertEqual(get.call_args.kwargs["timeout"][1], 30)
+        with mock.patch("requests.get", side_effect=[page(100)] * 3):  # 300 or more: not all of them, so not told
+            self.assertIsNone(lr._PRs("t").files(lr.REPO, 8))
+        import requests
+        with mock.patch("requests.get", side_effect=requests.ReadTimeout("slow")) as get:
+            prs = lr._PRs("t")
+            self.assertIsNone(prs.files(lr.REPO, 8))
+            self.assertIsNone(prs.files(lr.REPO, 8))
+        self.assertEqual(get.call_count, 1)
 
     def test_the_fix_line_says_what_ties_it_and_a_lead_is_shown_as_one(self):
         state = ledger_state(JOBS)
@@ -862,8 +885,7 @@ class TestEvidence(unittest.TestCase):
         traced = {}
         with self.api([inside], [inside, outside]):
             text, unread = lr.evidence_context(vs, {a}, self.RUNS, "t", traced)
-        self.assertEqual(traced, {p: ["python/sglang/srt/pool.py"]
-                                  for p in next(v for v in vs if v["id"] == a)["problems"]})
+        self.assertEqual(traced, {k: ["python/sglang/srt/pool.py"] for k in next(v for v in vs if v["id"] == a)["incident_keys"]})
         self.assertIn("AttributeError: no 'accept_lens_pool'", text)
         self.assertNotIn("early noise", text)
         self.assertIn("The run before it on main", text)

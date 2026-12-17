@@ -114,6 +114,7 @@ def views(state: dict, jobs: dict, now: datetime, runs: dict | None = None) -> l
             "workflows": list(dict.fromkeys(r["workflow"] for r in (today or recs))),
             "files": sorted({i["file"] for i in incs if i.get("file")}),
             "fix": next((p["fix_pr"] for p in members if (p.get("fix_pr") or {}).get("source") == "code"), None),
+            "leads": [p["fix_pr"] for p in members if (p.get("fix_pr") or {}).get("source") == "code"],
             # A PR test's problem names its PRs; one that also fails on main is main's.
             "pr_test": pr_test, "prs": prs if pr_test else [],
             "read": jobs,  # every job the ledger read, for whether a run passed it (_did_not_fail())
@@ -484,8 +485,8 @@ def _fix(view: dict, note: dict, pr_state) -> tuple[dict | None, str]:
     """(fix, state) of a problem: the PR the agent named as its fix ("by": "agent", with what ties
     it to the problem, ``link_fixes()``), else the one the ledger found by its test files
     (``ledger.find_fixes()``), a possible fix no agent named ("by": "code"); one that is no fix
-    (``_checked()``) is skipped. state is "open", "merged" or "" (unknown)."""
-    for fix, by in ((note.get("fix"), "agent"), (view["fix"], "code")):
+    (``_checked()``) is skipped, and the next tried. state is "open", "merged" or "" (unknown)."""
+    for fix, by in ((note.get("fix"), "agent"), *((f, "code") for f in view.get("leads") or [view["fix"]])):
         if fix:
             state, why = _checked(view, fix, pr_state)
             if not why:
@@ -507,21 +508,27 @@ def _names(view: dict, pull: dict) -> str:
     return next((f"names `{n}`" for n in sorted({Path(f).name for f in view["files"]}) if names_file(text, n)), "")
 
 
+LINK_SECS = 120  # for the fix PRs' files; a fix not reached in it is left without its tie
+
+
 def link_fixes(problems: dict, written, vs: list[dict], paths: dict, prs) -> None:
     """What ties each fix the agent named in this run's notes (*written*) to its problem, kept with
     the fix as "linked": the problem's test files or the files its tracebacks go through (*paths*,
-    by ledger problem, from evidence read whole) that it changes, else the test file its title or
-    body names, else "" (the agent's judgment alone), said only when a traceback was read. Left
-    unset when it cannot be told: a fix in another repo than the failures', a PR not read."""
+    by failure, from evidence read whole) that it changes, else the test file its title or body
+    names, else "" (the agent's judgment alone), said only when a traceback was read. Left unset
+    when it cannot be told: a fix in another repo than the failures', a PR not read in time."""
+    import time
     if not isinstance(prs, _PRs):
         return
-    by_id = {v["id"]: v for v in vs}
+    by_id, deadline = {v["id"]: v for v in vs}, time.monotonic() + LINK_SECS
     for rid in written:
+        if time.monotonic() > deadline:
+            break
         fix, v = (problems.get(rid) or {}).get("fix"), by_id.get(rid)
         repo = (fix or {}).get("repo") or REPO
         if not fix or v is None or "linked" in fix or repo not in {i.get("repo") for i in v["incidents"]}:
             continue
-        traced = {f for p in v["problems"] for f in paths.get(p) or []}
+        traced = {f for k in v["incident_keys"] for f in paths.get(k) or []}
         changed, pull = prs.files(repo, fix["number"]), prs.pull(repo, fix["number"])
         if changed is None or not pull:
             continue
@@ -1061,6 +1068,7 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
     import time
     import requests
     from job_results import _join, failure_lines
+    from ledger import incident_keys
     from utils import gh_headers
     deadline = time.monotonic() + EVIDENCE_SECS
 
@@ -1105,10 +1113,12 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
             quotes += [f"### {_where(job)} · [`{_cell(job_label(job.get('name', '')), 100)}`]({job['url']}) · `{test}`{step} · "
                        f"{_when(job['completed_at'])} UTC", "```text", text.replace("```", "'''"), "```", ""]
         files = list(dict.fromkeys(traced + sorted(v["files"])))  # the frames nearest an error first
-        read = [excerpts[(j["job_id"], f.get("file", ""), f.get("name", ""), f.get("context", ""))][0] for j, f in picks]
-        if paths is not None and traced and not any(t.startswith(("[Failed to fetch logs", "[not read", "[no log")) for t in read):
-            for p in v["problems"]:  # what a fix PR is checked against (link_fixes()), from logs read whole
-                paths[p] = traced
+        read = {(j["job_id"], next((k for k, _ in incident_keys(j) if k in v["incident_keys"]), "")):
+                excerpts[(j["job_id"], f.get("file", ""), f.get("name", ""), f.get("context", ""))] for j, f in picks}
+        if paths is not None and traced and not any(t.startswith(("[Failed to fetch logs", "[not read", "[no log"))
+                                                    for t, _ in read.values()):
+            for (_, key), (_, frames) in read.items():  # what a fix PR is checked against (link_fixes())
+                paths[key] = sorted({*paths.get(key, []), *frames})
         first, before, why = _window(v, runs)
         if first:
             out.append(f"- First failure on main: {_run_link([first['job']], runs)}, tested commit `{(first['commit'] or '')[:12]}` "
@@ -1173,12 +1183,22 @@ class _PRs:
         return self.pulls[(repo, number)]
 
     def files(self, repo: str, number: int) -> list[str] | None:
-        from utils import get_pr_changed_files
+        import requests
+        from utils import GH_TIMEOUT, gh_headers
         if (repo, number) not in self.changed:
-            try:
-                self.changed[(repo, number)] = [f["filename"] for f in get_pr_changed_files(self.token, number, repo)]
+            self.changed[(repo, number)] = None
+            try:  # one try each, a short wait: the fix line can do without it
+                out = []
+                for page in (1, 2, 3):
+                    resp = requests.get(f"https://api.github.com/repos/{repo}/pulls/{number}/files", headers=gh_headers(self.token),
+                                        params={"per_page": 100, "page": page}, timeout=(GH_TIMEOUT[0], 30))
+                    resp.raise_for_status()
+                    out += [f["filename"] for f in resp.json()]
+                    if len(resp.json()) < 100:
+                        self.changed[(repo, number)] = out
+                        break
             except Exception:
-                self.changed[(repo, number)] = None
+                pass
         return self.changed[(repo, number)]
 
     def __call__(self, repo: str, number: int) -> str:
