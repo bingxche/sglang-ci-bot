@@ -207,7 +207,7 @@ def _pr_ref(value, default_repo: str) -> dict | None:
         number, repo = str(value).lstrip("#"), default_repo
     else:
         return None
-    if not number.isdigit() or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+    if not (number.isascii() and number.isdigit()) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         return None
     return {"repo": repo, "number": int(number)}
 
@@ -857,6 +857,9 @@ NOTES_TIMEOUT_SECS = 2400  # longer than the summary agent: it reads the ledger'
 # The problems the agent writes notes for in one run: those changed since its last notes, new and
 # back-again ones first; the rest wait for the next tick (a busy day once took it past its timeout).
 NOTES_PROBLEMS_PER_RUN = 15
+# Agents asked at once when more problems wait (each a batch of its own, on one runner): a busy
+# day's problems all have notes within about two hours.
+NOTES_PARALLEL = 3
 
 
 def load_runs(store, now: datetime, days: int = 14) -> dict:
@@ -926,6 +929,7 @@ def problems_context(vs: list[dict], notes: dict, runs: dict, asked: set[str] | 
 
 EVIDENCE_JOBS = 4
 EVIDENCE_COMMITS = 8
+EVIDENCE_HEAD = "# Evidence read by code, per problem to write a note for"
 EVIDENCE_SECS = 600  # for the logs and the commits; what is left after it is marked not read
 EVIDENCE_LOG_CHARS = 50_000_000  # of a longer log (Miles' run to 300 MB) its end only
 _TB_FILE_RE = re.compile(r'File "([^"]+\.py)", line \d+|^(\S+\.py):\d+: ')
@@ -1060,7 +1064,7 @@ def _window_commits(token: str, repo: str, base: str, head: str, paths: list[str
 
 
 def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
-                     paths: dict | None = None) -> tuple[str, set[str]]:
+                     paths: dict | None = None, parts: dict | None = None) -> tuple[str, set[str]]:
     """``evidence.md``: what code read from the logs and the runs for each problem the agent is
     asked about, in place of an agent's analysis of every job: the lines of the newest job's log
     of each workflow that show how it failed (``failure_excerpt()``), and of today's first job
@@ -1102,8 +1106,9 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
             excerpts[(jid, *key)] = (raw if raw.startswith(("[Failed to fetch logs", "[not read")) else _join(lines)
                                      or "[the log does not show this failure: see the job's log]",
                                      _traceback_files("\n".join(lines)))
-    out, unread = ["# Evidence read by code, per problem to write a note for", ""], set()
+    out, unread = [EVIDENCE_HEAD, ""], set()
     for v, picks in problems:
+        start = len(out)
         if picks and all(excerpts[(j["job_id"], f.get("file", ""), f.get("name", ""), f.get("context", ""))][0]
                          .startswith(("[Failed to fetch logs", "[not read")) for j, f in picks):
             unread.add(v["id"])
@@ -1144,6 +1149,8 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
         else:
             out.append(f"- No commit window: {why}")
         out += [""] + quotes
+        if parts is not None:  # each problem's part, for an agent asked about some of them
+            parts[v["id"]] = out[start:]
     return "\n".join(out), unread
 
 
@@ -1151,7 +1158,8 @@ def status_context(runs: dict, now: datetime) -> str:
     return "\n".join(["| Workflow | Runs | ✅ | ❌ | Trend | Δ |", "|---|---|---|---|---|---|"] + workflow_rows(runs, now, {}))
 
 
-def run_notes_agent(context: dict[str, str], date: str, snapshot: str, issue: int) -> dict | None:
+def run_notes_agent(context: dict[str, str], date: str, snapshot: str, issue: int,
+                    work_dir: Path | None = None) -> dict | None:
     """The notes agent's raw JSON, or None when it gave no readable block."""
     import os
     from utils import claude_code_analyze, ensure_sglang_repo
@@ -1159,13 +1167,80 @@ def run_notes_agent(context: dict[str, str], date: str, snapshot: str, issue: in
               f"Date: {date}\nSnapshot UTC: {snapshot}\nIssue: #{issue}\n"
               + "".join(f"Context: .ci-context/{name}\n" for name in context)
               + "Source: current directory\nGitHub API token: $GH_PAT")
-    text = claude_code_analyze(prompt=prompt, work_dir=ensure_sglang_repo(), context_files=context,
+    text = claude_code_analyze(prompt=prompt, work_dir=work_dir or ensure_sglang_repo(), context_files=context,
                                max_turns=int(os.environ.get("AGENT_MAX_TURNS", "200")),
                                timeout_secs=int(os.environ.get("DAILY_SUMMARY_TIMEOUT_SECS", str(NOTES_TIMEOUT_SECS))),
                                output_must_contain="```json daily-notes")
     if text and "\n*Note: agent timed out after " in text:  # a draft from before the kill, not its answer
         raise RuntimeError("the notes agent timed out")
     return parse_notes(text)
+
+
+def _one_agents(regroups: list[tuple[int, dict]]) -> list[dict]:
+    """The regroups whose IDs, linked through each other, are one agent's: two agents' regroups
+    that meet in an ID no agent was asked about would move one agent's problem under the other's
+    note."""
+    parent: dict[str, str] = {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for _, g in regroups:
+        for i in g["from"]:
+            parent[find(i)] = find(g["into"])
+    agents: dict[str, set] = {}
+    for k, g in regroups:
+        agents.setdefault(find(g["into"]), set()).add(k)
+    return [g for k, g in regroups if len(agents[find(g["into"])]) == 1]
+
+
+def run_notes_batches(contexts: list[dict], date: str, snapshot: str, issue: int) -> list:
+    """Each batch's raw notes (``run_notes_agent()``: a dict, None, or the exception it raised),
+    the agents run at once: the first in the sglang checkout, each other one in a worktree of its
+    own, since an agent's context files sit in its working directory."""
+    if len(contexts) == 1:
+        try:
+            return [run_notes_agent(contexts[0], date, snapshot, issue)]
+        except Exception as e:
+            return [e]
+    import logging
+    import subprocess
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from utils import create_agent_worktree, ensure_sglang_repo, remove_agent_worktree
+    repo = ensure_sglang_repo()
+    # Names of this run's own, so a worktree a killed run left registered cannot stop one being
+    # made; what earlier runs left (one runner runs one job at a time) is cleared first.
+    try:
+        from utils import AGENT_WORKSPACE
+        for old in AGENT_WORKSPACE.glob(f"{repo.name}-wt-notes-*"):
+            remove_agent_worktree(old, repo)
+        subprocess.run(["git", "worktree", "prune"], cwd=repo, capture_output=True, timeout=60)
+        branches = subprocess.run(["git", "branch", "--list", "wt-notes-*", "--format=%(refname:short)"], cwd=repo,
+                                  capture_output=True, text=True, timeout=30).stdout.split()
+        if branches:
+            subprocess.run(["git", "branch", "-D", *branches], cwd=repo, capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as e:
+        logging.getLogger("ledger-render").warning("clearing earlier notes worktrees: %s", e)
+    stamp = int(time.time())
+
+    def one(k):
+        wt = None
+        try:
+            wt = create_agent_worktree(f"notes-{stamp}-{k}", source=repo) if k else repo
+            return run_notes_agent(contexts[k], date, snapshot, issue, work_dir=wt)
+        except Exception as e:
+            return e
+        finally:
+            if k and wt:
+                try:
+                    remove_agent_worktree(wt, repo)
+                except Exception as e:  # a worktree left behind must not lose the notes
+                    logging.getLogger("ledger-render").warning("could not remove %s: %s", wt, e)
+    with ThreadPoolExecutor(max_workers=len(contexts)) as pool:
+        return list(pool.map(one, range(len(contexts))))
 
 
 class _PRs:
@@ -1326,12 +1401,19 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
                                     not (v["kind"] in ("new", "back") and v["id"] not in covered_ids), waiting(v)))
         # Halved for each failed run of the day: a batch the agent cannot finish is not asked whole again.
         per_run = max(1, NOTES_PROBLEMS_PER_RUN >> min(fails.get("count", 0) if fails.get("day") == date else 0, 4))
-        asked, deferred = changed[:per_run], {v["id"] for v in changed[per_run:]}
-        # What the notes will cover: a problem left for the next run keeps only what they covered
-        # before, less a job read again since (so it stays changed until the agent is asked).
+        # More waiting than one agent's share: up to NOTES_PARALLEL agents at once, a batch each.
+        batches = [changed[i:i + per_run] for i in range(0, min(len(changed), per_run * NOTES_PARALLEL), per_run)] or [[]]
+        asked = [v for b in batches for v in b]
+        deferred = {v["id"] for v in changed[len(asked):]}
         reread_jobs = {r["job_id"] for v in today for r in v["today"] if (r.get("reread_at") or "") > (notes.get("notes_at") or "")}
-        inputs = [date] + sorted(e for v in today for e in entries(v)
-                                 if v["id"] not in deferred or e in prev and int(e.split(":")[1]) not in reread_jobs)
+
+        def covered(left: set) -> list[str]:
+            # What the notes will cover: a problem left for the next run (or whose agent failed)
+            # keeps only what they covered before, less a job read again since (so it stays
+            # changed until an agent writes about it).
+            return [date] + sorted(e for v in today for e in entries(v)
+                                   if v["id"] not in left or e in prev and int(e.split(":")[1]) not in reread_jobs)
+        inputs = covered(deferred)
         # The day's status and ask change with a problem gone from today or of another kind.
         if not changed and {v["id"]: v["kind"] for v in today} == notes.get("kinds") and date in prev:
             record["unchanged"] = True
@@ -1341,17 +1423,21 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
                 previous = get_issue(token, bot_repo, number).get("body", "") if number else ""
             else:
                 previous = extract_summary_from_body(get_issue(token, bot_repo, issue).get("body", "")) if issue else ""
-            text, shown_ids = problems_context(vs, notes.get("problems") or {}, runs, {v["id"] for v in asked})
-            paths: dict = {}
-            evidence, unread = evidence_context(vs, {v["id"] for v in asked}, runs, token, paths)
-            context = {"problems.md": text,
-                       "evidence.md": evidence,
-                       "workflow-status.md": status_context(runs, now)}
+            shared = {"workflow-status.md": status_context(runs, now)}
             if analyses:
-                context["per-workflow-analyses.md"] = build_workflows_block(
+                shared["per-workflow-analyses.md"] = build_workflows_block(
                     collect_workflow_analyses(token, bot_repo, issue) if issue else {})
             if previous:
-                context["previous-summary.md"] = previous
+                shared["previous-summary.md"] = previous
+            paths, parts = {}, {}
+            evidence, unread = evidence_context(vs, {v["id"] for v in asked}, runs, token, paths, parts)
+            contexts, shown_ids = [], set()
+            for b in batches:  # each agent sees every problem, and is asked about its batch's
+                ids = {v["id"] for v in b}
+                text, shown = problems_context(vs, notes.get("problems") or {}, runs, ids)
+                mine = evidence if len(batches) == 1 else "\n".join([EVIDENCE_HEAD, ""] + [x for i, xs in parts.items() if i in ids for x in xs])
+                contexts.append({"problems.md": text, "evidence.md": mine, **shared})
+                shown_ids |= shown
             # The failures the notes will know: a problem left for the next run keeps what they knew.
             record.update(inputs=inputs, seen={v["id"]: v["problems"] for v in vs if v["id"] in shown_ids},
                           kinds={v["id"]: v["kind"] for v in today},
@@ -1359,12 +1445,53 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
                           unread=sorted(unread), paths=paths,
                           shapes={**{v["id"]: sorted(v["incident_keys"]) for v in today if v["id"] not in deferred},
                                   **{i: shapes[i] for i in deferred if i in shapes}})
-            record["raw"] = run_notes_agent(context, date, f"{now:%Y-%m-%d %H:%M} UTC", issue or 0)
-            if record["raw"] is None:
-                record["error"] = "the notes agent gave no daily-notes block"
+            raws = run_notes_batches(contexts, date, f"{now:%Y-%m-%d %H:%M} UTC", issue or 0)
+            merged, failed, errors, regroups = None, set(), [], []
+            for k, (b, raw) in enumerate(zip(batches, raws)):
+                ids = {v["id"] for v in b}
+                # As validate_notes() has it: notes of the wrong shape are an agent failure; so are
+                # notes it cannot check (one agent's must not cost the others theirs).
+                why = (f"{type(raw).__name__}: {raw}" if isinstance(raw, Exception) else "the notes agent gave no daily-notes block"
+                       if raw is None else "" if isinstance(raw, dict) and isinstance(raw.get("problems", {}), dict)
+                       and (isinstance(raw.get("problems"), dict) or isinstance(raw.get("day"), dict))
+                       else "the notes have neither a problems object nor a day object")
+                if not why:
+                    try:
+                        validate_notes(raw, shown_ids)
+                    except Exception as e:
+                        why = f"the notes could not be checked: {type(e).__name__}: {e}"
+                if why:
+                    failed |= ids
+                    errors.append((f"batch {k + 1}: " if len(batches) > 1 else "") + redact_secrets(why)[:300])
+                elif len(batches) == 1:
+                    merged = raw
+                else:
+                    # The day's notes from the first agent that wrote some; each agent's notes,
+                    # regroups and splits for its own batch only (or IDs no agent was asked about):
+                    # two agents never write one ID.
+                    merged = merged or {"problems": {}, "regroup": [], "split": []}
+                    if "day" not in merged and any(validate_notes({"day": raw.get("day")}, set())[0]["day"].values()):
+                        merged["day"] = raw["day"]
+                    merged["problems"].update({i: n for i, n in (raw.get("problems") or {}).items() if i in ids})
+                    others = {v["id"] for v in asked} - ids
+                    regroups += [(k, g) for g in raw.get("regroup") or [] if isinstance(g, dict) and isinstance(g.get("into"), str)
+                                 and isinstance(g.get("from"), list) and all(isinstance(i, str) and i not in others
+                                                                            for i in [g["into"], *g["from"]])]
+                    merged["split"] += [g for g in raw.get("split") or [] if isinstance(g, dict)
+                                        and isinstance(g.get("from"), str) and g["from"] not in others]
+            if merged is not None and len(batches) > 1:
+                merged["regroup"] = _one_agents(regroups)
+            record["raw"] = merged
+            if errors:
+                record["error"] = redact_secrets((f"{len(errors)} of {len(batches)} agents failed: " if len(batches) > 1 else "")
+                                                 + "; ".join(errors))[:1000]
+                record["failed"] = sorted(failed)
+                record["inputs"] = covered(deferred | failed)
+                record["shapes"] = {**{v["id"]: sorted(v["incident_keys"]) for v in today if v["id"] not in deferred | failed},
+                                    **{i: shapes[i] for i in deferred | failed if i in shapes}}
     except Exception as e:
         record["error"] = redact_secrets(f"{type(e).__name__}: {e}")[:1000]
-    out.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    out.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8", errors="replace")
     return 1 if record.get("error") else 0
 
 
@@ -1402,7 +1529,9 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
     if record.get("at") and record["at"] <= (notes.get("notes_at") or ""):
         # A re-run of a publish whose notes are kept already, or older than those kept (whose
         # day is today's): it only publishes.
-        record = {"unchanged": True, "at": record["at"], **({"date": record.get("date")} if record["at"] == notes["notes_at"] else {})}
+        same = record["at"] == notes["notes_at"]  # some agents failed and the others' notes were kept: still said
+        record = {"unchanged": True, "at": record["at"], **({"date": record.get("date")} if same else {}),
+                  **({"error": record["error"], "partial": True} if same and record.get("error") else {})}
     date, issue = report_day(token, bot_repo, now)
     # The notes are of the day the tick started in, when the publish follows them; a re-run hours
     # later publishes today's facts, into today's issue.
@@ -1427,10 +1556,10 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         # problems, and this batch last. A failed write only loses the count: the facts still go out.
         day = record.get("date") or date
         counted = {**notes, "failures": {"day": day, "count": (fails.get("count", 0) if fails.get("day") == day else 0) + 1,
-                                         "at": record["at"], "ids": record["asked"]}}
+                                         "at": record["at"], "ids": record.get("failed") or record["asked"]}}
+        notes = counted  # also kept by the notes' own write below, when this one fails
         try:
             notes_version = store.put("notes.json", counted, notes_version, "ledger: summary notes failed") or None
-            notes = counted
         except Exception as e:
             print(f"could not keep the failed run in notes.json: {type(e).__name__}: {e}")
     if new is not None:
@@ -1453,7 +1582,8 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
             if rid in merged["problems"]:
                 merged["problems"][rid]["jobs"] = [int(e.split(":")[1]) for e in inputs[1:] if e.split(":")[0] == rid]
         notes = {**merged, "inputs": inputs, "kinds": kinds, "shapes": shapes,
-                 "notes_at": record.get("at"), "failures": {**fails, "ids": []},
+                 # The count just written stays; a batch whose agent failed goes last.
+                 "notes_at": record.get("at"), "failures": {**(notes.get("failures") or {}), "ids": record.get("failed") or []},
                  "changes": ((notes.get("changes") or []) + [{"at": f"{now:%Y-%m-%dT%H:%M:%SZ}", "done": d} for d in done])[-200:]}
         store.put("notes.json", notes, notes_version, "ledger: summary notes")
     else:
@@ -1465,8 +1595,9 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
     notice = ""
     if error:
         from utils import agent_failure_notice
-        notice = agent_failure_notice("the summary agent's notes", error) + \
-            "\n> The titles, hypotheses and asks below are from its last good run."
+        notice = agent_failure_notice("the summary agent's notes", error) + (
+            "\n> The problems its failed agents were asked about keep the notes of their last good run."
+            if new is not None or record.get("partial") else "\n> The titles, hypotheses and asks below are from its last good run.")
     body, _, _ = render(state, jobs, runs, notes, now, date, prs, analysed, notice)
     if mode == "shadow":
         publish_shadow(write_token, bot_repo, date, body)
