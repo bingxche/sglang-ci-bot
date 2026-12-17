@@ -3298,6 +3298,14 @@ class PinnedModelTest(unittest.TestCase):
             for name in ("GH_PAT", "GH_TOKEN", "GITHUB_TOKEN", "AGENT_GH_TOKEN", "AUTOFIX_TOKEN"):
                 self.assertNotIn(name, env, task)
 
+    def test_an_empty_answer_is_no_reply(self):
+        """Exit 0 with nothing to return (the R641 replay's stage 3) is NoReply; any other failed run is not."""
+        with self.assertRaises(utils.NoReply):
+            self.run_task("CI Autofix Review", stdout="")
+        with self.assertRaises(RuntimeError) as failed:
+            self.run_task("CI Autofix Review", stdout="", rc=1)
+        self.assertNotIsInstance(failed.exception, utils.NoReply)
+
     def test_a_named_session_and_its_follow_up(self):
         out, seen = self.run_task("CI Autofix", session_id="s-1")
         self.assertEqual(out, "done")  # the session's own log passes the model check
