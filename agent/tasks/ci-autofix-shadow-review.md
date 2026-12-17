@@ -53,4 +53,4 @@ Stage 3:
 
 `verdict` is `PASS` or `FAIL`. With `FAIL`, `objections` lists every reason. `changed` says whether stage 3 changed your stage-2 verdict. When in doubt on root cause, FAIL: a wrong PR under a person's name costs more than none.
 
-A later prompt in this session with `Follow-up: block` means your reply to the stage it names was empty or had no valid block; `Error:` says why. That stage's review is done: run nothing (Read a `.ci-context/` file again only if you must) and reply with only its block, valid JSON, from what you already found.
+A later prompt in this session with `Follow-up: block` means your reply to the stage it names was empty or had no valid block; `Error:` says why. Give that stage's block now, from what you found: Read a file of its `.ci-context/` material you have not read yet if the verdict needs it, run nothing else, and reply with only the block, valid JSON. If you cannot judge the stage, say what you could not check: in stage 1 with confidence `LOW` and `would_be_wrong_if`, in stages 2 and 3 as a FAIL with that objection.

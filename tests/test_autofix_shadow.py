@@ -156,7 +156,8 @@ class AgentReviewTest(unittest.TestCase):
         # A model that is not served, a timeout or a failed run is recorded as it is, never asked again.
         for failure in (utils.ModelUnavailable("the session log shows claude-opus-5-5"),
                         RuntimeError("Claude Code timed out after 900s"),
-                        RuntimeError("Claude Code exited 1.\nstderr: API Error: 503\nstdout: ")):
+                        RuntimeError("Claude Code exited 1.\nstderr: API Error: 503\nstdout: "),
+                        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")):  # the harness's, not a block
             result = self.review([ANSWERS[0], failure])
             self.assertEqual(result["error"], f"{failure.__class__.__name__}: {failure}"[:300])
             self.assertEqual((set(result), len(self.calls)), ({"model", "error", "secs", "claude"}, 2))
@@ -170,6 +171,9 @@ class AgentReviewTest(unittest.TestCase):
         result = self.review([ANSWERS[0], "no block here", utils.ModelUnavailable("the session log shows no model")])
         self.assertEqual((result["error"], result["follow_ups"]),
                          ("ModelUnavailable: the session log shows no model", ["patch"]))
+        result = self.review([ANSWERS[0], "no block here", OSError(28, "No space left on device")])
+        self.assertEqual(result["error"], "ValueError: no ```json autofix-shadow-patch``` block; "
+                                          "asked again: OSError: [Errno 28] No space left on device")
         # A block of an unexpected shape is a missing verdict or a shorter record, not a crashed attempt.
         odd = block("autofix-shadow-review", {"verdict": "FAIL", "objections": {"claim": "one"}, "agrees_with_reviewer": 1})
         result = self.review([ANSWERS[0], ANSWERS[1], odd])
@@ -201,7 +205,8 @@ class AgentReviewTest(unittest.TestCase):
         # The patch is applied once: the follow-up finds the worktree as stage 2 left it.
         self.assertEqual(self.calls[2]["staged"], self.calls[1]["staged"])
 
-    def test_no_follow_up_without_a_minute_left(self):
+    def timed_review(self, answers, budget: int) -> dict:
+        """review() on a fake clock: each agent call takes 50 s of a *budget*-second shared timeout."""
         clock, fake = [1000.0], self.fake_agent
 
         def slow(answers):
@@ -210,12 +215,20 @@ class AgentReviewTest(unittest.TestCase):
                 return fake(answers)(*args, **kwargs)
             return run
 
-        with mock.patch.object(self, "fake_agent", slow), mock.patch.object(shadow, "SHADOW_TIMEOUT_SECS", 150), \
+        with mock.patch.object(self, "fake_agent", slow), mock.patch.object(shadow, "SHADOW_TIMEOUT_SECS", budget), \
                 mock.patch.object(shadow.time, "monotonic", lambda: clock[0]):
-            result = self.review([ANSWERS[0], "no block here"])
+            return self.review(answers)
+
+    def test_no_follow_up_without_a_minute_left(self):
+        result = self.timed_review([ANSWERS[0], "no block here"], 150)
         # 50 s left after stage 2: the stage's own error stands, and nothing was asked again.
         self.assertEqual((result["error"], len(self.calls)), ("ValueError: no ```json autofix-shadow-patch``` block", 2))
         self.assertNotIn("follow_ups", result)
+
+    def test_a_follow_up_keeps_to_the_shared_timeout(self):
+        result = self.timed_review([ANSWERS[0], "no block here", ANSWERS[1], ANSWERS[2]], 300)
+        self.assertEqual([c["timeout_secs"] for c in self.calls], [300, 250, 200, 150])
+        self.assertEqual((result["verdict"], result["follow_ups"]), ("FAIL", ["patch"]))
 
     def test_objections_withdrawn_in_stage_3_are_not_recorded(self):
         final = block("autofix-shadow-review", {"verdict": "PASS", "changed": True, "objections": [],
@@ -227,17 +240,7 @@ class AgentReviewTest(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
     def test_the_three_stages_share_one_timeout(self):
-        clock, fake = [1000.0], self.fake_agent
-
-        def slow(answers):
-            def run(*args, **kwargs):
-                clock[0] += 50
-                return fake(answers)(*args, **kwargs)
-            return run
-
-        with mock.patch.object(self, "fake_agent", slow), mock.patch.object(shadow, "SHADOW_TIMEOUT_SECS", 150), \
-                mock.patch.object(shadow.time, "monotonic", lambda: clock[0]):
-            result = self.review([ANSWERS[0], ANSWERS[1], ANSWERS[2]])
+        result = self.timed_review([ANSWERS[0], ANSWERS[1], ANSWERS[2]], 150)
         # The fake agent's turns take 50 s each, so stage 3 would have under a minute.
         self.assertEqual([c["timeout_secs"] for c in self.calls], [150, 100])
         self.assertEqual(result["error"], "TimeoutError: stage 3: no time left of 150 s")

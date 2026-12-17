@@ -142,12 +142,14 @@ class ShadowReview:
                 text = claude_code_analyze(prompt, work_dir=self.wt, context_files=files, max_turns=REVIEW_MAX_TURNS,
                                            timeout_secs=left(n), output_must_contain=f"```json {block}",
                                            session_id=session, resume=n > 1)
-                results[key] = stage_result(key, block, text)
-                continue
             except NoReply as exc:  # R641's replay (Dec 17) lost stage 3 to an empty reply
                 first, why = exc, "empty reply"
-            except ValueError as exc:
-                first, why = exc, str(exc)
+            else:
+                try:
+                    results[key] = stage_result(key, block, text)
+                    continue
+                except ValueError as exc:
+                    first, why = exc, str(exc)
             secs = int(deadline - time.monotonic())
             if secs < 60:
                 raise first
@@ -162,7 +164,7 @@ class ShadowReview:
                 results[key] = stage_result(key, block, text)
             except ModelUnavailable:
                 raise
-            except (RuntimeError, ValueError) as exc:
+            except Exception as exc:  # the stage's own error is kept, whatever stopped the follow-up
                 raise ValueError(f"{why}; asked again: {exc.__class__.__name__}: {exc}") from None
         return results
 
