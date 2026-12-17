@@ -301,7 +301,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                 f"- {c['sha'][:10]} {c['commit']['message'].splitlines()[0]}" for c in commits[-250:]) or "(none)"
         if previous:
             context["previous-attempt.md"] = previous
-        shadow = ShadowReview(plan, wt, base_sha, context)  # stage 1 runs while the fixer works
+        shadow = ShadowReview(plan, wt, base_sha, context)  # the evidence as it is now; it reviews in finish()
 
         feedback = ""
         last_review: dict | None = None

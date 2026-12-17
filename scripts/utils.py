@@ -1626,9 +1626,7 @@ AGENT_TASKS: dict[str, AgentTask] = {
         "ci-autofix-review.md", model=AUTOFIX_MODEL, effort="max", pinned=True,
         tools=AUTOFIX_REVIEW_TOOLS, github_token=False,
     ),
-    # A GPT agent with the reviewer's read-only tools (scripts/autofix_shadow.py), and next to it
-    # a one-shot review in API mode: the gateway's Responses API, no tools, the stage messages of
-    # agent/api-prompts.md's ci-autofix-shadow-*.
+    # A GPT agent with the reviewer's read-only tools (scripts/autofix_shadow.py).
     "CI Autofix Shadow Review": AgentTask(
         "ci-autofix-shadow-review.md", model=AUTOFIX_SHADOW_MODEL, effort="max", pinned=True,
         tools=AUTOFIX_REVIEW_TOOLS, github_token=False, gateway_path="/Unified",
