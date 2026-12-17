@@ -956,9 +956,9 @@ class TestNotesBatches(unittest.TestCase):
         self.assertEqual(self.st.get("notes.json")[0]["day"]["ask"], ["from 2"])
 
     def test_each_agent_regroups_its_own_batch_and_a_worktree_left_behind_keeps_the_notes(self):
-        ids = self.every(7)  # the 7th waits: no agent's
+        ids = self.every(6)
 
-        def answer(k, asked):  # its own two into one, and one of them into each problem not its own
+        def answer(k, asked):  # its own two into one, and into each problem not its own
             mine = sorted(asked)
             return {"problems": {i: {"title": "t"} for i in asked},
                     "split": [{"from": i, "files": ["test_x.py"], "why": "w"} for i in ids - asked] + [{"from": [mine[0]], "files": ["x.py"]}],
@@ -967,10 +967,42 @@ class TestNotesBatches(unittest.TestCase):
             calls, _ = self.tick(NOW, answer)
         record = json.loads(self.out.read_text())
         self.assertNotIn("error", record)  # the cleanup failed, the notes stand
-        (waiting,) = ids - set().union(*(a for a, _ in calls.values()))
-        self.assertEqual(sorted(g["into"] for g in record["raw"]["regroup"]),
-                         sorted([min(a) for a, _ in calls.values()] + [waiting] * 3))  # its own, and into one no agent has
-        self.assertEqual([g["from"] for g in record["raw"]["split"]], [waiting] * 3)  # not another batch's; no list where an ID goes
+        self.assertEqual(sorted(g["into"] for g in record["raw"]["regroup"]), sorted(min(a) for a, _ in calls.values()))
+        self.assertEqual(record["raw"]["split"], [])  # other batches' problems; a list where an ID goes
+
+    def test_regroups_of_two_agents_that_meet_in_an_id_no_agent_has_are_dropped(self):
+        regroups = [(0, {"into": "R1", "from": ["R2"]}), (0, {"into": "R9", "from": ["R1"]}), (1, {"into": "R9", "from": ["R5"]}),
+                    (2, {"into": "R7", "from": ["R8"]}), (2, {"into": "R6", "from": ["R7"]})]
+        self.assertEqual(lr._one_agents(regroups), [{"into": "R7", "from": ["R8"]}, {"into": "R6", "from": ["R7"]}])
+
+    def test_an_agent_whose_notes_cannot_be_used_fails_alone(self):
+        self.every(8)
+        answers = {0: {"problems": {}, "day": {"ask": []}},  # a day with nothing in it does not hold the place
+                   1: {"problems": {}, "day": {"ask": ["from 1"]}},
+                   2: {"day": {"status": "RED"}, "problems": [{"id": "R1"}]},  # problems not an object by ID
+                   3: {"problems": {}}}
+        with mock.patch.object(lr, "NOTES_PARALLEL", 4):
+            calls, _ = self.tick(NOW, lambda k, asked: answers[k] if k != 3 else {"problems": {i: {"title": "\ud83d", "fix": "#123\u00b2"} for i in asked}})
+        record = json.loads(self.out.read_text())
+        self.assertEqual(set(record["failed"]), calls[2][0])  # the bad fix only drops that fix; the surrogate is written
+        self.assertIn("neither a problems object nor a day object", record["error"])
+        notes = self.st.get("notes.json")[0]
+        self.assertEqual(notes["day"]["ask"], ["from 1"])
+        self.assertTrue(set(notes["problems"]) >= calls[3][0])
+
+    def test_a_failure_counted_when_its_first_write_fails(self):
+        self.every(4)
+        put = self.st.put
+        failed_once = []
+
+        def flaky(path, data, version, message):
+            if message == "ledger: summary notes failed" and not failed_once:
+                failed_once.append(1)
+                raise OSError("502")
+            return put(path, data, version, message)
+        with mock.patch.object(self.st, "put", side_effect=flaky):
+            self.tick(NOW, lambda k, asked: RuntimeError("timed out") if k == 1 else {"day": {}, "problems": {i: {"title": "t"} for i in asked}})
+        self.assertEqual(self.st.get("notes.json")[0]["failures"]["count"], 1)  # kept by the notes' own write
 
 
 class TestEvidence(unittest.TestCase):

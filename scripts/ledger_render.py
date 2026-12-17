@@ -207,7 +207,7 @@ def _pr_ref(value, default_repo: str) -> dict | None:
         number, repo = str(value).lstrip("#"), default_repo
     else:
         return None
-    if not number.isdigit() or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+    if not (number.isascii() and number.isdigit()) or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         return None
     return {"repo": repo, "number": int(number)}
 
@@ -1176,6 +1176,26 @@ def run_notes_agent(context: dict[str, str], date: str, snapshot: str, issue: in
     return parse_notes(text)
 
 
+def _one_agents(regroups: list[tuple[int, dict]]) -> list[dict]:
+    """The regroups whose IDs, linked through each other, are one agent's: two agents' regroups
+    that meet in an ID no agent was asked about would move one agent's problem under the other's
+    note."""
+    parent: dict[str, str] = {}
+
+    def find(x):
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    for _, g in regroups:
+        for i in g["from"]:
+            parent[find(i)] = find(g["into"])
+    agents: dict[str, set] = {}
+    for k, g in regroups:
+        agents.setdefault(find(g["into"]), set()).add(k)
+    return [g for k, g in regroups if len(agents[find(g["into"])]) == 1]
+
+
 def run_notes_batches(contexts: list[dict], date: str, snapshot: str, issue: int) -> list:
     """Each batch's raw notes (``run_notes_agent()``: a dict, None, or the exception it raised),
     the agents run at once: the first in the sglang checkout, each other one in a worktree of its
@@ -1426,30 +1446,41 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
                           shapes={**{v["id"]: sorted(v["incident_keys"]) for v in today if v["id"] not in deferred},
                                   **{i: shapes[i] for i in deferred if i in shapes}})
             raws = run_notes_batches(contexts, date, f"{now:%Y-%m-%d %H:%M} UTC", issue or 0)
-            merged, failed, errors = None, set(), []
+            merged, failed, errors, regroups = None, set(), [], []
             for k, (b, raw) in enumerate(zip(batches, raws)):
                 ids = {v["id"] for v in b}
-                # As validate_notes() has it: notes of the wrong shape are an agent failure.
-                if not isinstance(raw, dict) or not (isinstance(raw.get("problems"), dict) or isinstance(raw.get("day"), dict)):
+                # As validate_notes() has it: notes of the wrong shape are an agent failure; so are
+                # notes it cannot check (one agent's must not cost the others theirs).
+                why = (f"{type(raw).__name__}: {raw}" if isinstance(raw, Exception) else "the notes agent gave no daily-notes block"
+                       if raw is None else "" if isinstance(raw, dict) and isinstance(raw.get("problems", {}), dict)
+                       and (isinstance(raw.get("problems"), dict) or isinstance(raw.get("day"), dict))
+                       else "the notes have neither a problems object nor a day object")
+                if not why:
+                    try:
+                        validate_notes(raw, shown_ids)
+                    except Exception as e:
+                        why = f"the notes could not be checked: {type(e).__name__}: {e}"
+                if why:
                     failed |= ids
-                    why = (f"{type(raw).__name__}: {raw}" if isinstance(raw, Exception) else "the notes agent gave no daily-notes block"
-                           if raw is None else "the notes have neither a problems object nor a day object")
                     errors.append((f"batch {k + 1}: " if len(batches) > 1 else "") + redact_secrets(why)[:300])
                 elif len(batches) == 1:
                     merged = raw
                 else:
-                    # The day's notes from the first agent that wrote them; each agent's notes,
-                    # regroups and splits for its own batch only: two agents never write one ID.
+                    # The day's notes from the first agent that wrote some; each agent's notes,
+                    # regroups and splits for its own batch only (or IDs no agent was asked about):
+                    # two agents never write one ID.
                     merged = merged or {"problems": {}, "regroup": [], "split": []}
-                    if raw.get("day") and isinstance(raw["day"], dict) and "day" not in merged:
+                    if "day" not in merged and any(validate_notes({"day": raw.get("day")}, set())[0]["day"].values()):
                         merged["day"] = raw["day"]
-                    lists = {key: raw[key] if isinstance(raw.get(key), list) else [] for key in ("regroup", "split")}
-                    merged["problems"].update({i: n for i, n in (raw["problems"] if isinstance(raw.get("problems"), dict) else {}).items()
-                                               if i in ids})
-                    others = {v["id"] for v in asked} - ids  # another agent's problems: never moved by this one
-                    for key, named in (("regroup", lambda g: [g.get("into"), *(g.get("from") or [])]), ("split", lambda g: [g.get("from")])):
-                        merged[key] += [g for g in lists[key] if isinstance(g, dict) and isinstance(g.get("from"), (list, str))
-                                        and all(isinstance(i, str) and i not in others for i in named(g))]
+                    merged["problems"].update({i: n for i, n in (raw.get("problems") or {}).items() if i in ids})
+                    others = {v["id"] for v in asked} - ids
+                    regroups += [(k, g) for g in raw.get("regroup") or [] if isinstance(g, dict) and isinstance(g.get("into"), str)
+                                 and isinstance(g.get("from"), list) and all(isinstance(i, str) and i not in others
+                                                                            for i in [g["into"], *g["from"]])]
+                    merged["split"] += [g for g in raw.get("split") or [] if isinstance(g, dict)
+                                        and isinstance(g.get("from"), str) and g["from"] not in others]
+            if merged is not None and len(batches) > 1:
+                merged["regroup"] = _one_agents(regroups)
             record["raw"] = merged
             if errors:
                 record["error"] = redact_secrets((f"{len(errors)} of {len(batches)} agents failed: " if len(batches) > 1 else "")
@@ -1460,7 +1491,7 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
                                     **{i: shapes[i] for i in deferred | failed if i in shapes}}
     except Exception as e:
         record["error"] = redact_secrets(f"{type(e).__name__}: {e}")[:1000]
-    out.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    out.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8", errors="replace")
     return 1 if record.get("error") else 0
 
 
@@ -1526,9 +1557,9 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         day = record.get("date") or date
         counted = {**notes, "failures": {"day": day, "count": (fails.get("count", 0) if fails.get("day") == day else 0) + 1,
                                          "at": record["at"], "ids": record.get("failed") or record["asked"]}}
+        notes = counted  # also kept by the notes' own write below, when this one fails
         try:
             notes_version = store.put("notes.json", counted, notes_version, "ledger: summary notes failed") or None
-            notes = counted
         except Exception as e:
             print(f"could not keep the failed run in notes.json: {type(e).__name__}: {e}")
     if new is not None:
