@@ -329,6 +329,10 @@ class TestRender(unittest.TestCase):
         self.assertEqual((sec["name"], sec["fix"], sec["fix_pr"]), ("accept_lens_pool is gone", True, 58122))
         (found,) = parse_suspect_prs_comment(body)
         self.assertEqual((found["pr"], found["fix_pr"]), (133, 58122))  # the suspect comment sees the fix
+        # As the agent named it, merged early or not: the suspect comment checks it itself.
+        early = prs_with({58122: {"state": "closed", "merged_at": "2026-12-16T02:00:00Z"}})
+        body, _, _ = lr.render(state, BY_ID, {}, notes, NOW, "2026-12-16", early)
+        self.assertEqual(parse_suspect_prs_comment(body)[0]["fix_pr"], 58122)
         # A fix the code found by file name is shown, but not handed to the suspect comment.
         del notes["problems"][rid]["fix"]
         next(p for p in state["problems"].values() if p["group"] == rid)["fix_pr"] = {"repo": "sgl-project/sglang", "number": 9, "source": "code"}
@@ -415,64 +419,93 @@ class TestWorkflowRows(unittest.TestCase):
 def prs_with(pulls, files=None):
     """A PR reader that knows these PRs (number -> the PR as GitHub has it) and their files."""
     prs = lr._PRs("t")
-    prs.pulls = {(lr.REPO, n): p for n, p in pulls.items()}
-    prs.changed = {(lr.REPO, n): f for n, f in (files or {}).items()}
+    prs.pulls = {n if isinstance(n, tuple) else (lr.REPO, n): p for n, p in pulls.items()}
+    prs.changed = {n if isinstance(n, tuple) else (lr.REPO, n): f for n, f in (files or {}).items()}
     return prs
 
 
 class TestFixChecks(unittest.TestCase):
-    """The fix shown is the agent's, checked by code: it exists, is open or was merged after the run
-    its failure started in, and says what ties it to the problem; else the code's lead, as such."""
+    """The fix shown is the PR the agent named, checked by code: it exists, is open or was not in a
+    run that still failed, and the line says what ties it to the problem; else the ledger's lead,
+    shown as a possible fix."""
 
     def view(self, state, name="test_a.py"):
         return next(v for v in lr.views(state, BY_ID, NOW) if any(f.endswith(name) for f in v["files"]))
 
-    def test_a_fix_merged_before_its_failure_started_did_not_fix_it(self):
-        v = self.view(ledger_state(JOBS))  # test_a's first failing run: Dec 16 03:00
+    def test_a_fix_merged_before_a_run_that_still_failed_did_not_fix_it(self):
+        v = self.view(ledger_state(JOBS))  # test_a last failed in the run created Dec 16 03:00
         note = {"fix": {"repo": lr.REPO, "number": 8}}
-        self.assertEqual(lr._fix(v, note, prs_with({8: {"state": "closed", "merged_at": "2026-12-15T10:00:00Z"}})), (None, ""))
+        early = prs_with({8: {"state": "closed", "merged_at": "2026-12-16T02:00:00Z"}})
+        self.assertEqual(lr._fix(v, note, early), (None, ""))
+        self.assertEqual(lr._dropped(v, note, early), "[#8](https://github.com/sgl-project/sglang/pull/8), which the agent "
+                                                      "named, was merged before a run that still failed")
         fix, state = lr._fix(v, note, prs_with({8: {"state": "closed", "merged_at": "2026-12-16T05:00:00Z"}}))
         self.assertEqual((fix["number"], fix["by"], state), (8, "agent", "merged"))
+        self.assertEqual(lr._dropped(v, note, prs_with({8: {"state": "open"}})), "")
         for gone in ({"state": "closed"}, {}):  # closed unmerged, or no such PR
             self.assertEqual(lr._fix(v, note, prs_with({8: gone})), (None, ""))
-        # A PR test's branch can lack a fix main had first.
-        fix, _ = lr._fix({**v, "pr_test": True}, note, prs_with({8: {"state": "closed", "merged_at": "2026-12-15T10:00:00Z"}}))
-        self.assertEqual(fix["number"], 8)
-        # The code's lead when the agent named none, or one that did not fix it.
-        v = {**v, "fix": {"number": 9, "source": "code"}}
-        fix, state = lr._fix(v, note, prs_with({8: {"state": "closed", "merged_at": "2026-12-15T10:00:00Z"}, 9: {"state": "open"}}))
+        # Not told where the runs did not test that repo's main: a PR test (its branch can lack a
+        # fix main had first), a step that ran the image's code, the Miles tests, another repo.
+        for incs in ([{**i, "pr": 5} for i in v["incidents"]], [{**i, "context": "Run benchmark"} for i in v["incidents"]],
+                     [{**i, "workflows": ["nightly-test-amd-miles-rocm10.yml"]} for i in v["incidents"]]):
+            self.assertEqual(lr._fix({**v, "incidents": incs}, note, early)[0]["number"], 8)
+        aiter = {"fix": {"repo": "ROCm/aiter", "number": 8}}
+        self.assertEqual(lr._fix(v, aiter, prs_with({("ROCm/aiter", 8): {"state": "closed", "merged_at": "2026-12-16T02:00:00Z"}}))[0]["repo"],
+                         "ROCm/aiter")
+        # The ledger's lead when the agent named none, or one that is no fix.
+        v = {**v, "fix": {"repo": lr.REPO, "number": 9, "source": "code"}}
+        fix, state = lr._fix(v, note, prs_with({8: {"state": "closed", "merged_at": "2026-12-16T02:00:00Z"}, 9: {"state": "open"}}))
         self.assertEqual((fix["number"], fix["by"], state), (9, "code", "open"))
 
     def test_what_ties_a_fix_to_its_problem(self):
         state = ledger_state(JOBS)
         vs = lr.views(state, BY_ID, NOW)
         a = group_of(state, "test_a.py")
-        for pull, files, want in (({"title": "x"}, ["test/registered/a/test_a.py"], "changes `test_a.py`"),
-                                  ({"title": "x"}, ["python/sglang/srt/pool.py", "README.md"], "changes `pool.py`"),
-                                  ({"title": "Fix test_a.py on ROCm", "body": None}, ["python/x.py"], "names `test_a.py`"),
-                                  ({"title": "Bump the image", "body": "the new aiter"}, ["docker/rocm.Dockerfile"], "")):
+        traced = {p: ["python/sglang/srt/pool.py"] for p in next(v for v in vs if v["id"] == a)["problems"]}
+        for pull, files, paths, want in (({"title": "x"}, ["test/registered/a/test_a.py"], {}, "changes `test_a.py`"),
+                                         ({"title": "x"}, ["python/sglang/srt/pool.py", "README.md"], traced, "changes `pool.py`"),
+                                         ({"title": "Fix test_a on ROCm", "body": None}, ["python/x.py"], {}, "names `test_a.py`"),
+                                         ({"title": "Bump the image", "body": "the new aiter"}, ["docker/rocm.Dockerfile"], traced, "")):
             problems = {a: {"fix": {"repo": lr.REPO, "number": 8}}}
-            lr.link_fixes(problems, vs, {a: ["python/sglang/srt/pool.py"]}, prs_with({8: pull}, {8: files}))
+            lr.link_fixes(problems, [a], vs, paths, prs_with({8: pull}, {8: files}))
             self.assertEqual(problems[a]["fix"]["linked"], want, pull)
-        problems = {a: {"fix": {"repo": lr.REPO, "number": 8}}}
-        lr.link_fixes(problems, vs, {}, prs_with({8: {"title": "x"}}, {8: None}))  # its files could not be read
-        self.assertNotIn("linked", problems[a]["fix"])
+        # Left unset when it cannot be told: no traceback read to compare, a PR not read, a fix in
+        # another repo, a note not written this run.
+        aiter = ("ROCm/aiter", 8)
+        for fix, written, paths, prs in (({"repo": lr.REPO, "number": 8}, [a], {}, prs_with({8: {"title": "x"}}, {8: ["docker/x"]})),
+                                         ({"repo": lr.REPO, "number": 8}, [a], traced, prs_with({8: {"title": "x"}}, {8: None})),
+                                         ({"repo": "ROCm/aiter", "number": 8}, [a], traced, prs_with({aiter: {"title": "x"}}, {aiter: ["x"]})),
+                                         ({"repo": lr.REPO, "number": 8}, [], traced, prs_with({8: {"title": "x"}}, {8: ["x"]}))):
+            problems = {a: {"fix": fix}}
+            lr.link_fixes(problems, written, vs, paths, prs)
+            self.assertNotIn("linked", problems[a]["fix"])
 
     def test_the_fix_line_says_what_ties_it_and_a_lead_is_shown_as_one(self):
         state = ledger_state(JOBS)
-        a = group_of(state, "test_a.py")
-        notes = {"problems": {a: {"fix": {"repo": lr.REPO, "number": 8, "linked": "changes `pool.py`"}}}}
+        a, c = group_of(state, "test_a.py"), group_of(state, "test_c.py")
+        notes = {"problems": {a: {"fix": {"repo": lr.REPO, "number": 8, "linked": "changes `pool.py`"}, "fix_note": "awaits review"}}}
         link = "[#8](https://github.com/sgl-project/sglang/pull/8)"
         body, _, _ = lr.render(state, BY_ID, {}, notes, NOW, "2026-12-16", prs_with({8: {"state": "open"}}), set())
-        self.assertIn(f"**In-flight fix**: ✅ {link} (open; changes `pool.py`)", body)
+        self.assertIn(f"**In-flight fix**: ✅ {link} (open; changes `pool.py`) — awaits review", body)
+        self.assertIn("· ✅ fix open", body)
+        self.assertIn("1 with a fix PR\n", body)
         notes["problems"][a]["fix"]["linked"] = ""
         body, _, _ = lr.render(state, BY_ID, {}, notes, NOW, "2026-12-16", prs_with({8: {"state": "open"}}), set())
-        self.assertIn(f"✅ {link} (open; the agent's judgment: it changes none of the files the failure goes through)", body)
-        next(p for p in state["problems"].values() if p["group"] == a)["fix_pr"] = {"repo": lr.REPO, "number": 9, "source": "code"}
-        body, _, _ = lr.render(state, BY_ID, {}, {}, NOW, "2026-12-16", prs_with({9: {"state": "open", "title": "Fix test_a.py"}}), set())
-        self.assertIn("**In-flight fix**: ❔ possible: [#9](https://github.com/sgl-project/sglang/pull/9) "
-                      "(open; found by code: it names `test_a.py`; no agent judged it)", body)
-        self.assertIn("1 with a fix PR (1 only found by code)", body)
+        self.assertIn(f"✅ {link} (open; the agent's judgment: it changes none of the files the failing tests or their "
+                      "traceback go through)", body)
+        # The agent's fix was in a run that still failed: the ledger's lead is shown as a possible
+        # fix, with why the agent's is not; the fix note about it is left out.
+        for rid, number in ((a, 9), (c, 10)):
+            next(p for p in state["problems"].values() if p["group"] == rid)["fix_pr"] = {"repo": lr.REPO, "number": number, "source": "code"}
+        prs = prs_with({8: {"state": "closed", "merged_at": "2026-12-16T02:00:00Z"}, 9: {"state": "open"}, 10: {"state": "open"}})
+        body, _, _ = lr.render(state, BY_ID, {}, notes, NOW, "2026-12-16", prs, set())
+        self.assertIn("**In-flight fix**: ⚠️ possible: [#9](https://github.com/sgl-project/sglang/pull/9) (open; it names or "
+                      f"changes a failing test file; no agent named it) · {link}, which the agent named, was merged before a "
+                      "run that still failed", body)
+        self.assertNotIn("awaits review", body)
+        self.assertIn("· ⚠️ possible fix open", body)
+        self.assertIn("| ⚠️ [#10](https://github.com/sgl-project/sglang/pull/10) |", body)  # the quiet table
+        self.assertIn("0 with a fix PR · 1 with a possible one", body)
 
 
 class TestSteps(unittest.TestCase):
@@ -826,8 +859,11 @@ class TestEvidence(unittest.TestCase):
         vs = lr.views(state, BY_ID, NOW)
         a = group_of(state, "test_a.py")
         inside, outside = self.commit("c" * 40, "Rename the pool (#58344)\n\nbody"), self.commit("d" * 40, "Older (#1)")
+        traced = {}
         with self.api([inside], [inside, outside]):
-            text, unread = lr.evidence_context(vs, {a}, self.RUNS, "t")
+            text, unread = lr.evidence_context(vs, {a}, self.RUNS, "t", traced)
+        self.assertEqual(traced, {p: ["python/sglang/srt/pool.py"]
+                                  for p in next(v for v in vs if v["id"] == a)["problems"]})
         self.assertIn("AttributeError: no 'accept_lens_pool'", text)
         self.assertNotIn("early noise", text)
         self.assertIn("The run before it on main", text)
@@ -874,8 +910,10 @@ class TestEvidence(unittest.TestCase):
         self.assertEqual(len(self.calls("/logs")), 1)  # two problems, one job
         self.assertIn("could not be read (HTTP 403)", text)
         self.assertIn("the log does not show this failure", text)  # test_c.py has no attempt in this log
+        traced = {}
         with mock.patch.object(lr, "EVIDENCE_SECS", 0), self.api([], []):
-            text, unread = lr.evidence_context(vs, ids, self.RUNS, "t")
+            text, unread = lr.evidence_context(vs, ids, self.RUNS, "t", traced)
+        self.assertEqual(traced, {})  # nothing to tell a fix by
         self.assertEqual(self.calls("/logs"), [])
         self.assertIn("not read: the evidence time ran out", text)
         self.assertEqual(unread, ids)  # no log read: not covered unless the agent writes about them
