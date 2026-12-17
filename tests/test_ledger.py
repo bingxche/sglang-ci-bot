@@ -966,6 +966,9 @@ class TestDisplayIds(unittest.TestCase):
                     "RuntimeError: CUDA error: invalid device ordinal", "torch.distributed.DistBackendError: ProcessGroupNCCL x",
                     "Fatal signal SIGSEGV received", "OSError: [Errno 28] No space left on device",
                     "MemoryError", "OSError: [Errno 12] Cannot allocate memory", "RuntimeError: server failed to start",
+                    "RuntimeError: hipStreamSynchronize failed: an illegal memory access was encountered",
+                    "OSError: [Errno 101] Network is unreachable", "RuntimeError: Server startup failed",
+                    "RuntimeError: 'HIP out of memory'", "RuntimeError: Failed to allocate 4.00 GiB on GPU 1",
                     "RuntimeError", "RuntimeError: the server did not start"):
             self.assertIsNone(ledger.job_exception_of(build_state := {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])},
                                                       {"incidents": list(build_state["incidents"])}), exc)
@@ -1017,6 +1020,43 @@ class TestDisplayIds(unittest.TestCase):
         assign_groups(st)
         self.assertEqual(by["job:nightly-8-gpu-glm53 (rocm10)"]["group"], "R950")
         self.assertEqual(by["job:nightly-1-gpu (rocm10)"]["group"], "R960")
+
+    def test_code_never_undoes_a_split_nor_a_report_id(self):
+        import ledger
+        def crash(jid, name, exc, run=None):
+            return {**job(jid, [], name=name, when=f"2026-12-14T1{jid}:00:00Z", run=run or jid),
+                    "error": {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "", "exception": exc}}
+        x, oom = "NameError: name 'register_kernel' is not defined", "torch.OutOfMemoryError: HIP out of memory"
+        recs = [crash(1, "a (rocm10)", x), crash(2, "b (rocm10)", x), crash(3, "c (rocm10)", oom)]
+        state = {"incidents": build_incidents(recs), "next_rid": 0, "updated": "2026-12-14T20:00:00Z"}
+        state["problems"] = group_problems(state["incidents"])
+        by = {p["incidents"][0].split("::")[1]: p for p in state["problems"].values()}
+        for p in state["problems"].values():
+            p["group"] = "R5"  # the agent's regroup
+        by["job:b (rocm10)"].update(group="R10000", apart="R5")  # and its split
+        recs.append(crash(4, "d (rocm10)", x))
+        incs = build_incidents(recs)
+        st = {**state, "incidents": incs, "problems": group_problems(incs, state["problems"])}
+        assign_groups(st)
+        by = {p["incidents"][0].split("::")[1]: p["group"] for p in st["problems"].values()}
+        self.assertEqual((by["job:a (rocm10)"], by["job:b (rocm10)"]), ("R5", "R10000"))
+        self.assertNotIn(by["job:d (rocm10)"], ("R5", "R10000"))  # neither the mixed ID nor the split-off one
+        # The daily report's ID of one of them is the others' too; one it gave with another cause is no one's.
+        recs = [crash(1, "a (rocm10)", x), crash(2, "b (rocm10)", x)]
+        state = {"incidents": build_incidents(recs), "next_rid": 0, "updated": "2026-12-14T20:00:00Z"}
+        state["problems"] = group_problems(state["incidents"])
+        rp = SimpleNamespace(id="R706", jobs=[{"job_id": 2}], tests=[], suspect=None, fix_pr=None)
+        link_report(state, [rp])
+        assign_groups(state, floor=728)
+        self.assertEqual({(p["group"], p["group_at"]) for p in state["problems"].values()}, {("R706", "report")})
+        recs = [crash(1, "a (rocm10)", x, run=9), crash(3, "c (rocm10)", oom, run=9), crash(2, "b (rocm10)", x)]
+        state = {"incidents": build_incidents(recs), "next_rid": 0, "updated": "2026-12-14T20:00:00Z"}
+        state["problems"] = group_problems(state["incidents"])
+        link_report(state, [SimpleNamespace(id="R706", jobs=[{"job_id": 1}, {"job_id": 3}], tests=[], suspect=None, fix_pr=None)])
+        assign_groups(state, floor=728)
+        by = {p["incidents"][0].split("::")[1]: p["group"] for p in state["problems"].values()}
+        self.assertEqual((by["job:a (rocm10)"], by["job:c (rocm10)"]), ("R706", "R706"))
+        self.assertNotEqual(by["job:b (rocm10)"], "R706")
 
 
 class TestReviewCases(unittest.TestCase):

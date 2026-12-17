@@ -307,9 +307,9 @@ def apply_split(state: dict, split: list[dict]) -> tuple[list[str], list[str]]:
     done, skipped = [], []
     for g in split:
         members = [p for p in state["problems"].values() if p.get("group") == g["from"]]
-        want = {Path(f).name for f in g["files"]} | set(g["files"])
+        files, names = {Path(f).name for f in g["files"]}, set(g["files"])
         moved = [p for p in members if (incs := [i for k in p["incidents"] if (i := state["incidents"].get(k))])
-                 and all(_split_names(i) & want for i in incs)]
+                 and all(Path(i["file"]).name in files if i.get("file") else bool(_split_names(i) & names) for i in incs)]
         if not moved or len(moved) == len(members):
             skipped.append(f"split of {', '.join(g['files'])} from {g['from']}: "
                            + ("no problem of it has only those files" if not moved else "that is all of it"))
@@ -323,11 +323,9 @@ def apply_split(state: dict, split: list[dict]) -> tuple[list[str], list[str]]:
 
 
 def _split_names(inc: dict) -> set[str]:
-    """What a split may name an incident by: its test file, or, a job-level failure's, its job (all
-    of that job's) or its job and what failed."""
-    if inc.get("file"):
-        return {Path(inc["file"]).name}
-    if inc.get("name"):
+    """What a split may name a job-level failure by: its job (all of that job's) or its job and
+    what failed (none for a test or a failed check)."""
+    if inc.get("file") or inc.get("name"):
         return set()
     job = inc["key"].split("::")[1].removeprefix("job:")
     return {job, f"{job}: {inc.get('job_level')}"}
@@ -591,9 +589,9 @@ def _title(view: dict, note: dict) -> str:
         first = min(checks, key=lambda c: (not checks[c][0], -checks[c][1], c))
         return f"`{job_base(view['jobs'][-1]['name'])}`: check `{first}` fails" + (f" (and {len(checks) - 1} more)" if len(checks) > 1 else "")
     levels = [i for i in view["incidents"] if i.get("job_level")]
-    jobs = {i["key"].split("::")[1] for i in levels}
-    if len(jobs) > 1 and (sig := next((i["exception_sig"] for i in levels if i.get("exception_sig")), "")):
-        return f"`{_cell(sig, 120)}` in {len(jobs)} jobs"  # one exception across jobs
+    suites = {i["key"].split("::")[1] for i in levels}
+    if len(suites) > 1 and len(sigs := {i.get("exception_sig") or "" for i in levels}) == 1 and (sig := sigs.pop()):
+        return f"{_code(sig, 120)} in {len(suites)} suites"  # one exception across jobs
     newest = view["jobs"][-1]
     level = next((i["job_level"] for i in levels if newest["job_id"] in i["jobs"]), levels[0]["job_level"] if levels else "failed")
     return f"`{job_base(newest['name'])}`: {level}"
