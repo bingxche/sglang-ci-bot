@@ -409,7 +409,14 @@ class TestStoreWrites(unittest.TestCase):
 
     def test_a_file_another_writer_changed_fails_as_a_conflict(self):
         for first in (409, 500):  # after a server error too, so the callers that merge read it again
-            self.assertEqual(self.put([self.answer(first)] * 4, ["theirs"] * 4)[:2], (409, 4))
+            self.assertEqual(self.put([self.answer(first)] * 4, ["theirs"] * 4)[:2], (409, 1))
+        # Seen once, it is not forgotten when a later read fails.
+        self.assertEqual(self.put([self.answer(500), self.answer(500)], ["old", "theirs"])[:2], (409, 2))
+
+    def test_a_blob_that_could_not_be_read_is_not_the_write_done(self):
+        # Unchanged content (its blob is the one named): an unread blob must not pass for it.
+        out = self.put([self.answer(409)] * 4, [requests.ConnectionError("x")] * 4, version=self.mine)
+        self.assertEqual(out[:2], (409, 4))
 
     def test_a_conflict_the_branch_moved_is_sent_again(self):
         self.assertEqual(self.put([self.answer(409), self.answer(200)], ["old"])[:2], ("new", 2))
