@@ -760,6 +760,11 @@ class TestJobLevelCauses(unittest.TestCase):
         after = ledger.group_problems(incs, before)
         self.assertEqual(len(after), 2)
         self.assertIn(pid, after)  # one part keeps the old ID, the other is new
+        # The file it was raised in is no message: one raised in a connector module still joins.
+        conn = {**crash(3, "srt/connector/__init__.py", 17), "error": {**crash(3, "", 17)["error"], "exception_at": "srt/connector/__init__.py",
+                                                                       "exception": "ImportError: cannot import name 'x' from 'y'"}}
+        one = {"incidents": ledger.build_incidents([conn])}
+        self.assertIsNotNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}))
 
     def test_a_job_level_failure_whose_exception_stops_telling_causes_apart_keeps_its_id(self):
         import ledger

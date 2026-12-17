@@ -959,9 +959,11 @@ def job_exception_of(state: dict, p: dict) -> tuple | None:
     if not incs or any(i.get("file") or i.get("name") or not (i.get("job_level") or "").startswith("step ") for i in incs):
         return None
     sigs = {i.get("exception_sig") or "" for i in incs}
-    if len(sigs) != 1 or not (sig := sigs.pop()) or _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", sig)) \
-            or classify_infra([sig]):  # a download or another infrastructure failure: many causes end that way
+    if len(sigs) != 1 or not (sig := sigs.pop()):
         return None
+    msg = re.sub(r" @ \S+$", "", sig)  # the message, not the file that raised it
+    if _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", msg)) or classify_infra([msg]):
+        return None  # (a download or another infrastructure failure: many causes end that way)
     return incs[0]["repo"], sig, incs[0].get("pr") or 0
 
 
