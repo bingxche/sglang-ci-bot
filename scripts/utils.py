@@ -1637,6 +1637,10 @@ class ModelUnavailable(RuntimeError):
     """A pinned task's model was not served, or the session used another model."""
 
 
+class NoReply(RuntimeError):
+    """Claude Code exited 0 with no answer, and the session log had none to recover."""
+
+
 _MODEL_ALIASES = ("opus", "sonnet", "haiku")
 # The gateway's answer for a model name it has no deployment of, e.g.
 # 'API Error: 400 Deployment of "Claude-Sonnet-4.7" for "..." is not found!'
@@ -2929,7 +2933,7 @@ def claude_code_analyze(
 
         stderr_snippet = (result.stderr or "")[:1000]
         stdout_snippet = (result.stdout or "")[:1000]
-        raise RuntimeError(
+        raise (NoReply if result.returncode == 0 else RuntimeError)(
             f"Claude Code exited {result.returncode}.\n"
             f"stderr: {stderr_snippet}\n"
             f"stdout: {stdout_snippet}"

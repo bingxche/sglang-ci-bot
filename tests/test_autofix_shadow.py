@@ -153,15 +153,23 @@ class AgentReviewTest(unittest.TestCase):
             "the aiter check belongs above the Mamba2 check"))
 
     def test_an_agent_failure_is_recorded_and_never_raised(self):
-        # A pinned model that is not served is not asked again; a missing block is, once.
-        result = self.review([ANSWERS[0], utils.ModelUnavailable("the session log shows claude-opus-5-5")])
-        self.assertEqual(result["error"], "ModelUnavailable: the session log shows claude-opus-5-5")
-        self.assertEqual((set(result), len(self.calls)), ({"model", "error", "secs", "claude"}, 2))
-        result = self.review([ANSWERS[0], "no block here", "still no block"])
-        self.assertEqual(result["error"], "ValueError: no ```json autofix-shadow-patch``` block")
-        self.assertEqual((result["follow_ups"], len(self.calls)), (1, 3))
-        self.assertEqual(shadow.summary(result), (
-            "GPT shadow review: no verdict (ValueError: no ```json autofix-shadow-patch``` block)", ""))
+        # A model that is not served, a timeout or a failed run is recorded as it is, never asked again.
+        for failure in (utils.ModelUnavailable("the session log shows claude-opus-5-5"),
+                        RuntimeError("Claude Code timed out after 900s"),
+                        RuntimeError("Claude Code exited 1.\nstderr: API Error: 503\nstdout: ")):
+            result = self.review([ANSWERS[0], failure])
+            self.assertEqual(result["error"], f"{failure.__class__.__name__}: {failure}"[:300])
+            self.assertEqual((set(result), len(self.calls)), ({"model", "error", "secs", "claude"}, 2))
+        # A block missing again: both errors.
+        result = self.review([ANSWERS[0], "no block here", utils.NoReply("Claude Code exited 0.")])
+        self.assertEqual(result["error"], "ValueError: no ```json autofix-shadow-patch``` block; "
+                                          "asked again: NoReply: Claude Code exited 0.")
+        self.assertEqual((result["follow_ups"], len(self.calls)), (["patch"], 3))
+        self.assertEqual(shadow.summary(result)[0], "GPT shadow review: no verdict (ValueError: no ```json "
+                                                    "autofix-shadow-patch``` block; asked again: NoReply: Clau)")
+        result = self.review([ANSWERS[0], "no block here", utils.ModelUnavailable("the session log shows no model")])
+        self.assertEqual((result["error"], result["follow_ups"]),
+                         ("ModelUnavailable: the session log shows no model", ["patch"]))
         # A block of an unexpected shape is a missing verdict or a shorter record, not a crashed attempt.
         odd = block("autofix-shadow-review", {"verdict": "FAIL", "objections": {"claim": "one"}, "agrees_with_reviewer": 1})
         result = self.review([ANSWERS[0], ANSWERS[1], odd])
@@ -178,19 +186,36 @@ class AgentReviewTest(unittest.TestCase):
         self.assertEqual(len(self.calls), 2)
 
     def test_an_empty_or_unreadable_reply_is_asked_once_more(self):
-        empty = RuntimeError("Claude Code exited 0.\nstderr: \nstdout: ")
+        empty = utils.NoReply("Claude Code exited 0.\nstderr: \nstdout: ")
         result = self.review([ANSWERS[0], "no block here", ANSWERS[1], empty, ANSWERS[2]])
-        self.assertEqual((result["verdict"], result["patch_verdict"], result["follow_ups"]), ("FAIL", "FAIL", 2))
+        self.assertEqual((result["verdict"], result["patch_verdict"], result["follow_ups"]),
+                         ("FAIL", "FAIL", ["patch", "final"]))
         asked = [self.calls[2], self.calls[4]]
         self.assertEqual([c["prompt"].splitlines() for c in asked], [
             ["Task: CI Autofix Shadow Review", "Stage: 2 of 3", "Follow-up: block",
              "Error: no ```json autofix-shadow-patch``` block"],
-            ["Task: CI Autofix Shadow Review", "Stage: 3 of 3", "Follow-up: block", "Error: no reply"]])
-        for c in asked:  # the same session, only Read, a follow-up's turns
-            self.assertEqual((c["session_id"], c["resume"], c["tools"], c["max_turns"]),
-                             (self.calls[0]["session_id"], True, ("Read",), shadow.FOLLOW_UP_MAX_TURNS))
+            ["Task: CI Autofix Shadow Review", "Stage: 3 of 3", "Follow-up: block", "Error: empty reply"]])
+        for c, stage in zip(asked, (self.calls[1], self.calls[3])):
+            self.assertEqual((c["session_id"], c["resume"], c["tools"], c["max_turns"], c["files"]),
+                             (self.calls[0]["session_id"], True, ("Read",), shadow.FOLLOW_UP_MAX_TURNS, stage["files"]))
         # The patch is applied once: the follow-up finds the worktree as stage 2 left it.
         self.assertEqual(self.calls[2]["staged"], self.calls[1]["staged"])
+
+    def test_no_follow_up_without_a_minute_left(self):
+        clock, fake = [1000.0], self.fake_agent
+
+        def slow(answers):
+            def run(*args, **kwargs):
+                clock[0] += 50
+                return fake(answers)(*args, **kwargs)
+            return run
+
+        with mock.patch.object(self, "fake_agent", slow), mock.patch.object(shadow, "SHADOW_TIMEOUT_SECS", 150), \
+                mock.patch.object(shadow.time, "monotonic", lambda: clock[0]):
+            result = self.review([ANSWERS[0], "no block here"])
+        # 50 s left after stage 2: the stage's own error stands, and nothing was asked again.
+        self.assertEqual((result["error"], len(self.calls)), ("ValueError: no ```json autofix-shadow-patch``` block", 2))
+        self.assertNotIn("follow_ups", result)
 
     def test_objections_withdrawn_in_stage_3_are_not_recorded(self):
         final = block("autofix-shadow-review", {"verdict": "PASS", "changed": True, "objections": [],
