@@ -165,9 +165,9 @@ class TestCollect(unittest.TestCase):
     def test_an_unreadable_log_leaves_the_job_for_the_next_tick(self):
         failed = {"id": 9, "status": "completed", "conclusion": "failure", "name": "base-b (rocm10)",
                   "runner_name": "r1", "steps": [{"conclusion": "failure", "name": "Run"}],
-                  "completed_at": "2026-12-14T10:00:00Z", "html_url": ""}
+                  "completed_at": f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}", "html_url": ""}
         with mock.patch("ledger.download_job_logs", return_value="[Failed to fetch logs: HTTP 404]"):
-            self.assertIsNone(record_job("t", "pr-test-amd.yml", {"id": 1}, failed))
+            self.assertIsNone(record_job("t", "pr-test-amd.yml", {"id": 1}, failed))  # not uploaded yet
 
     def test_a_job_knows_the_pr_it_tested(self):
         failed = {"id": 9, "status": "completed", "conclusion": "failure", "name": "test (glm53)",
@@ -442,7 +442,7 @@ class TestStoreWrites(unittest.TestCase):
         self.assertEqual(self.put([self.answer(422)], []), (422, 1, 0))  # a file that must exist
 
 
-class TestJobsThatFailedNoTest(unittest.TestCase):
+class TestJobsWhoseLogIsGone(unittest.TestCase):
     def test_a_job_whose_log_is_gone_is_recorded_as_its_steps_say(self):
         import ledger
         from datetime import timedelta
@@ -451,22 +451,16 @@ class TestJobsThatFailedNoTest(unittest.TestCase):
                "runner_name": "pit2-sglang-mi355x-di-02", "completed_at": f"{now - timedelta(hours=7):%Y-%m-%dT%H:%M:%SZ}",
                "steps": [{"name": "Run benchmark", "conclusion": "failure"}]}
         wf = "nightly-amd-mi355x-disagg.yml"
+        for gone in ("[Failed to fetch logs: HTTP 404]", "[Failed to fetch logs: HTTP 410]"):
+            with mock.patch("ledger.download_job_logs", return_value=gone):
+                got = ledger.record_job("t", wf, {"id": 1}, rec)
+            self.assertEqual((got["failures"], got["error"]["kind"], got["error"]["steps"], got["log"]),
+                             ([], "step-failed", ["Run benchmark"], "gone"))
         with mock.patch("ledger.download_job_logs", return_value="[Failed to fetch logs: HTTP 404]"):
-            got = ledger.record_job("t", wf, {"id": 1}, rec)
-            self.assertEqual((got["failures"], got["error"]["kind"], got["error"]["steps"]), ([], "step-failed", ["Run benchmark"]))
             late = {**rec, "completed_at": f"{now - timedelta(hours=1):%Y-%m-%dT%H:%M:%SZ}"}
             self.assertIsNone(ledger.record_job("t", wf, {"id": 1}, late))  # not uploaded yet: read again
         with mock.patch("ledger.download_job_logs", return_value="[Failed to fetch logs: HTTP 403]"):
             self.assertIsNone(ledger.record_job("t", wf, {"id": 1}, rec))  # not gone, just not readable now
-
-    def test_a_pr_test_cancelled_with_no_failed_test_is_no_failure(self):
-        import ledger
-        cancelled = {**job(1, [], pr=266), "error": {"kind": "cancelled", "steps": [], "excerpt": "The operation was canceled.", "infra": None}}
-        self.assertEqual(ledger.incident_keys(cancelled), [])  # a newer push cancelled its run
-        self.assertEqual(len(ledger.incident_keys({**cancelled, "pr": 0})), 1)  # main's cancelled job still is one
-        ran_out = {**cancelled, "error": {**cancelled["error"],
-                                          "excerpt": "The job running on runner r has exceeded the maximum execution time of 60 minutes."}}
-        self.assertEqual(len(ledger.incident_keys(ran_out)), 1)
 
 
 class TestJobLevelCauses(unittest.TestCase):

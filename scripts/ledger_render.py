@@ -1089,7 +1089,11 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
             wanted.setdefault(job["job_id"], [job, set()])[1].add((facts.get("file", ""), facts.get("name", ""), facts.get("context", "")))
     excerpts: dict[tuple, tuple[str, list[str]]] = {}  # the quote, and the files its untrimmed lines go through
     for jid, (job, keys) in wanted.items():  # one download per job, its excerpts cut, the log let go
-        if left() <= 0:
+        ended = job.get("error") or {}
+        if job.get("log") == "gone" or ended.get("kind") == "runner-lost":  # no log to read: said so, not left unread
+            raw = (f"[no log: {'GitHub no longer has it' if job.get('log') == 'gone' else 'its runner was lost'}; it ended "
+                   f"{ended.get('kind') or 'failed'}" + (f" in `{ended['steps'][-1]}`" if ended.get("steps") else "") + "]")
+        elif left() <= 0:
             raw = "[not read: the evidence time ran out]"
         else:  # no retries: a log that cannot be read now is said so, within the time left
             try:
@@ -1100,10 +1104,10 @@ def evidence_context(vs: list[dict], asked: set[str], runs: dict, token: str,
             except requests.RequestException as e:
                 raw = f"[Failed to fetch logs: {type(e).__name__}]"
         for key in keys:
-            if left() <= 0 and not raw.startswith(("[Failed to fetch logs", "[not read")):
+            if left() <= 0 and not raw.startswith(("[Failed to fetch logs", "[not read", "[no log")):
                 raw = "[not read: the evidence time ran out]"
-            lines = [] if raw.startswith(("[Failed to fetch logs", "[not read")) else failure_lines(_log_part(raw, key[0]), *key)
-            excerpts[(jid, *key)] = (raw if raw.startswith(("[Failed to fetch logs", "[not read")) else _join(lines)
+            lines = [] if raw.startswith(("[Failed to fetch logs", "[not read", "[no log")) else failure_lines(_log_part(raw, key[0]), *key)
+            excerpts[(jid, *key)] = (raw if raw.startswith(("[Failed to fetch logs", "[not read", "[no log")) else _join(lines)
                                      or "[the log does not show this failure: see the job's log]",
                                      _traceback_files("\n".join(lines)))
     out, unread = [EVIDENCE_HEAD, ""], set()

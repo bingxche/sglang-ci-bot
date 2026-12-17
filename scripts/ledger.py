@@ -295,7 +295,7 @@ def job_error(job: dict, result: dict | None) -> dict:
 
 
 LOG_UNAVAILABLE = "[Failed to fetch logs"  # what utils.download_job_logs returns on an HTTP error
-# A log GitHub still answers with 404 this long after its job ended is gone, not late.
+# A log GitHub still answers with 404 or 410 this long after its job ended is gone, not late.
 LOG_GONE_HOURS = 6
 
 
@@ -322,12 +322,13 @@ def record_job(token: str, workflow: str, run: dict, job: dict, others_failed: b
         # A cancelled job that got a runner may have run tests (and failed some) before the cancel.
         raw = job_log(token, job["id"], repo)
         if raw.startswith(LOG_UNAVAILABLE):
-            if "HTTP 404" not in raw or datetime.now(timezone.utc) - _time(job.get("completed_at")) < timedelta(hours=LOG_GONE_HOURS):
+            gone = "HTTP 404" in raw or "HTTP 410" in raw
+            if not gone or datetime.now(timezone.utc) - _time(job.get("completed_at")) < timedelta(hours=LOG_GONE_HOURS):
                 log.warning("no log for job %s yet: %s", job["id"], raw[:200])
                 return None
             # Gone (a runner that died before it uploaded the log): the job's steps say how it ended.
             log.warning("no log for job %s %d h after it ended: recorded without it", job["id"], LOG_GONE_HOURS)
-            raw = ""
+            raw, rec["log"] = "", "gone"
     rec["ended"] = job_error(job, None)  # how the job ended, which a re-read of its log cannot tell
     read_log(rec, raw)
     return rec
@@ -620,9 +621,6 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
     # A PR test's failures are that PR's: they never join main's incidents.
     pr = job_pr(job)
     scope = f" #pr{pr}" if pr else ""
-    err = job.get("error") or {}
-    if pr and not job["failures"] and err.get("kind") == "cancelled" and "maximum execution time" not in err.get("excerpt", ""):
-        return out  # a PR test cancelled with no failed test (a newer push, or by hand): no failure of its own
     for f in job["failures"]:
         f = {**f, "file": repo_path(f["file"]) if f["file"] else ""}  # records read before the path was made the repo's
         key = "::".join(x for x in (job["repo"], f["file"], f["name"]) if x)

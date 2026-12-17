@@ -1105,6 +1105,12 @@ class TestEvidence(unittest.TestCase):
             _, unread = lr.evidence_context(vs, ids, self.RUNS, "t")
         self.assertEqual(unread, ids)
 
+        # A job with no log of its own (GitHub no longer has it, or its runner was lost): said so, not left unread.
+        gone = {**jobs[0], "log": "gone", "error": {"kind": "step-failed", "steps": ["Run test"]}}
+        with self.api([], []):
+            text, unread = lr.evidence_context(lr.views(state, {1: gone}, NOW), ids, self.RUNS, "t")
+        self.assertEqual((self.calls("/logs"), unread), ([], set()))
+        self.assertIn("[no log: GitHub no longer has it; it ended step-failed in `Run test`]", text)
     def test_a_big_log_gives_the_files_own_attempt(self):
         raw = "\n".join(["Begin (0/2):", "Traceback (most recent call last):", "RuntimeError: a broke", "End (0/2):",
                          "filename='/root/miles/tests/e2e/test_a.py', elapsed=10", "Begin (1/2):", "x" * 400,
