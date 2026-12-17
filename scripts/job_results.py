@@ -374,29 +374,84 @@ def _read_plain(lines: list[str], result: JobResult, context: str = "") -> None:
         result.missing += max(0, int(summary.group(2)) - int(summary.group(1)) - len(files))
 
 
+# sgl-amd-mono's harness says how each check ended, after the steps it ran for it: "check <name>:
+# fail: <why>" (before sgl-amd-mono#233, "stage <name>: …").
+_MONO_CHECK_RE = re.compile(r"^\[mono-ci [\d:]+\] (?:check|stage) ([\w.-]+): (\w+)(?:: (?:fail: )?(.*))?$")
+MONO_CHECK = "check "  # the name of a failed check's failure: "check server-startup"
+# A check whose run was cut (its pytest timed out, hung, was killed, or exited before every test
+# ran): a failure of its own, whatever tests its steps named before that.
+_MONO_CUT_RE = re.compile(r"\btimed out\b|\bno results\b|\bkilled\b|\bnot every test ran\b"
+                          r"|\bexit(?:ed)? (?:code )?(?:-9|137|124)\b", re.I)
+# The job ended mid-check (slurm_launch.sh: the CI node's job died; the report: its time limit or the
+# cluster): that check never says how it ended.
+_MONO_ENDED_RE = re.compile(r"\b(?:started but ended|the job ended before its checks finished) \(([^)]*)\)")
+_MONO_JOB_RE = re.compile(r"^\[mono-ci-job\] start on .*?(?:\bchecks=([\w.,-]+)|$)")  # with the checks it runs, in order
+
+
 def _read_mono(all_lines: list[str], result: JobResult) -> bool:
     """An sgl-amd-mono log: each ``[mono-ci]`` step read on its own. Steps that ran the tested
     commit (cwd ``/ci/pr``) give its failures; the others (the mono release baked into the image,
     ``image-baked-*``; the PR's base branch) fail whatever the tested commit does, so their
-    failures carry the step's log name as ``context``. False for any other log."""
-    steps: list[tuple[str, list[str]]] = []
+    failures carry the step's log name as ``context``. A failed check whose steps (those the log
+    shows between the check before it and its own line) named no failed test (the server did not
+    start, an accuracy run) is a failure of its own, named ``check <name>``. False for any other log."""
+    steps: list[tuple[str, list[str], int, str]] = []  # (context, lines, the check it ran for, log name)
+    checks: list[tuple[str, str, str]] = []  # (name, state, why)
+    current, job = None, None  # a check's line ends its steps: a cancel after it cut no test of them
     for line in all_lines:
         m = _MONO_STEP_RE.match(line.strip())
+        if job is None and (j := _MONO_JOB_RE.match(line.strip())):
+            job = j
         if m:
-            ctx = "" if m.group(1) == MONO_TESTED_CWD else m.group(2).removesuffix(".log")
-            steps.append((ctx, []))
-        elif steps:
-            steps[-1][1].append(line)
-    if not steps:
+            name = m.group(2).removesuffix(".log")
+            steps.append(("" if m.group(1) == MONO_TESTED_CWD else name, [], len(checks), name))
+            current = steps[-1][1]
+        elif c := _MONO_CHECK_RE.match(line.strip()):
+            checks.append((c.group(1), c.group(2), c.group(3) or ""))
+            current = None
+        elif current is not None:
+            current.append(line)
+    if not steps and not (checks and job):  # a check line a test printed makes no mono log
         return False
-    for ctx, lines in steps:
+    named = set()
+    for ctx, lines, check, _ in steps:
+        before = len(result.failures)
         _read_plain(lines, result, ctx)
+        # Named by its own code's steps: not by the base branch's a PR test runs first.
+        own = checks[check][0] if check < len(checks) and checks[check][0].startswith("image-baked") else ""
+        if len(result.failures) > before and ctx == own:
+            named.add(check)
+    for i, (name, state, why) in enumerate(checks):
+        if why.startswith("Image "):  # the image and its mono release first, then why
+            why = why.split("<br><br>", 1)[-1]
+        cut = _MONO_CUT_RE.search(why.split("<br>")[0])
+        if state == "fail" and (i not in named or cut):
+            # Its steps named no failed test, or its run was cut (then that is its error): a failure.
+            if "First error msg:<br>" in why and not cut:  # a pytest check's counts, files, then its first error
+                why = why.split("First error msg:<br>", 1)[1]
+            # The report's markdown off (bold, code), not the error's own "**"; a long error's end
+            # is its most telling part (the harness keeps a server error's last 300 characters).
+            why = re.sub(r"\*\*(.+?)\*\*|`([^`]*)`", lambda m: m.group(1) or m.group(2) or "",
+                         why.split("<br>")[0].replace("&nbsp;", " ")).strip()
+            why = why if len(why) <= 300 else why[:40] + "…" + why[-259:]
+            # The image's mono release (image-baked-*) runs other code than the tested commit.
+            result.failures.append(TestFailure("", MONO_CHECK + name, why, context=name if name.startswith("image-baked") else ""))
+    if ended := next((m.group(1) for line in all_lines if (m := _MONO_ENDED_RE.search(line))), ""):
+        # The check it was in (the first one planned that never said how it ended; without a plan, its
+        # last step's) failed, and the checks after it never ran.
+        plan = job.group(1).split(",") if job and job.group(1) else []
+        after = [s[3] for s in steps if s[2] == len(checks)]
+        name = next((c for c in plan if c not in {n for n, _, _ in checks}), "") if plan else (after or [""])[-1]
+        if name:
+            result.missing += 1
+            result.failures.append(TestFailure("", MONO_CHECK + name, f"the job ended before the check did ({ended.strip()})",
+                                               context=name if name.startswith("image-baked") else ""))
     return True
 
 
 # Raised whenever parse_job_log() reads a log differently: the ledger reads its records of older
 # parsers again (ledger.reread()), so a parser fix reaches the failures it would have read otherwise.
-PARSER_VERSION = 2  # 2: a job-level failure's last exception (job_exception())
+PARSER_VERSION = 3  # 2: a job-level failure's last exception (job_exception()); 3: sgl-amd-mono's failed checks
 EXCERPT_LINES = 50
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _PY_SECTION_RE = re.compile(r"^(?:-+ Captured .* -+|=+ .* =+)$")
@@ -421,6 +476,8 @@ def failure_lines(raw_log: str, file: str = "", name: str = "", context: str = "
     own attempt) the last traceback or crash. For a job-level failure (no file or test), the last
     traceback or crash before the job's first error, else the lines before that error."""
     lines = [_ANSI_RE.sub("", line) for line in clean_log(raw_log)]
+    if name.startswith(MONO_CHECK) and not file:  # a failed sgl-amd-mono check: what it ran
+        return _check_lines(lines, name[len(MONO_CHECK):])
     steps = _mono_step_lines(lines, context)
     scope = lines if steps is None else steps
     if not (file or name):  # how the job ended: its steps, sgl-amd-mono's included
@@ -472,6 +529,27 @@ def job_exception(raw_log: str) -> str:
 
 def _join(block: list[str], max_lines: int = EXCERPT_LINES) -> str:
     return "\n".join(_trim([line[:300] for line in block], max_lines)).strip("\n")
+
+
+def _check_lines(lines: list[str], check: str) -> list[str]:
+    """A failed sgl-amd-mono check's lines: the last traceback or crash of what its own code ran
+    (the steps from the check before it: not the base branch's a PR test runs first), and its own
+    line, or the line that says the job ended before it did."""
+    ends = [i for i, line in enumerate(lines) if _MONO_CHECK_RE.match(line.strip())]
+    end = next((i for i in ends if (m := _MONO_CHECK_RE.match(lines[i].strip())) and m.group(1) == check and m.group(2) == "fail"), None)
+    if end is None:  # it never said how it ended
+        end = next((i for i, line in enumerate(lines) if _MONO_ENDED_RE.search(line) and all(e < i for e in ends)), None)
+        if end is None:
+            return []
+    ran = lines[max((i for i in ends if i < end), default=-1) + 1:end]
+    own, keep, mine = check if check.startswith("image-baked") else "", True, []
+    for line in ran:
+        if m := _MONO_STEP_RE.match(line.strip()):
+            keep = ("" if m.group(1) == MONO_TESTED_CWD else m.group(2).removesuffix(".log")) in (own, check)
+        if keep:
+            mine.append(line)
+    ran = mine or ran
+    return (_error_block(ran) or ran[-40:]) + [lines[end]]
 
 
 def _mono_step_lines(lines: list[str], context: str) -> list[str] | None:

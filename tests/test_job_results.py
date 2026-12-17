@@ -2,7 +2,7 @@
 
 import unittest
 
-from job_results import failure_excerpt, parse_job_log
+from job_results import failure_excerpt, failure_lines, parse_job_log
 
 TS = "2026-12-13T04:25:06.2514578Z "
 
@@ -250,6 +250,119 @@ class TestOtherHarnesses(unittest.TestCase):
             ("test/unit/test_kimi_k3_forward_drift.py", "test_drift[KimiK3DecoderLayer-forward]", ""),
         })
         self.assertEqual(res.image, "rocm/sgl-dev:v1.0.0-rocm10-mi35x-20261213")
+
+    def test_a_mono_check_that_failed_with_no_test_named_is_a_failure(self):
+        # 12-17 nightly (qwen38_flash_next): the server did not start, and its accuracy run failed;
+        # its server tests' own failures are named by pytest, so that check is not told again.
+        res = parse_job_log(log(
+            "[mono-ci 06:16:09] $ pip install -q sgl-eval==0.1.3  (cwd=/ci, log=setup.log)",
+            "[mono-ci 07:11:46] check server-startup: fail: TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed.",
+            "[mono-ci 07:11:46] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)",
+            "FAILED test/e2e/test_q.py::TestV::test_a", "===== 1 failed in 1.00s =====",
+            "[mono-ci 08:38:38] check server-tests: fail: 1 test cases in 1 file: **1 failed**<br><br>Failed files:<br>`test_q.py`",
+            "[mono-ci 08:42:57] check kernel-speed: warn: no kernel timing script for this model in CI yet",
+            "[mono-ci 09:16:52] check server-accuracy: fail: gsm8k: monokernels on: server did not start"))
+        self.assertEqual(found(res), {
+            ("test/e2e/test_q.py", "TestV.test_a", ""),
+            ("", "check server-startup", ""), ("", "check server-accuracy", ""),
+        })
+        self.assertEqual(next(f.error for f in res.failures if f.name == "check server-startup"),
+                         "TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed.")
+        # What the check ran, to its own line, is the evidence.
+        lines = failure_lines(log("[mono-ci 06:16:11] exit 0: install-pr",
+                                  "[mono-ci 06:16:11] server server-startup: python3 -m sglang.launch_server --tp 1",
+                                  "[mono-ci 07:11:31] server server-startup exited -9 during startup",
+                                  "[mono-ci 07:11:46] check server-startup: fail: TP1: the server did not start: TypeError: Downcast failed.",
+                                  "[mono-ci 07:11:46] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)"),
+                              "", "check server-startup")
+        self.assertEqual([line.split("] ", 1)[1][:30] for line in lines[-2:]],
+                         ["server server-startup exited -", "check server-startup: fail: TP"])
+        # Before sgl-amd-mono#233 a check was a stage, and its steps had other log names.
+        staged = parse_job_log(log("[mono-ci 03:41:29] $ python3 -m pytest -v test/e2e/test_g.py  (cwd=/ci/pr, log=e2e-gate.log)",
+                                   "FAILED test/e2e/test_g.py::TestG::test_a", "===== 1 failed in 1.00s =====",
+                                   "[mono-ci 03:44:35] stage server-check: fail: e2e-gate: 1 failed; first: test.e2e.test_g.TestG"))
+        self.assertEqual(found(staged), {("test/e2e/test_g.py", "TestG.test_a", "")})  # its steps named it: not told again
+        # A check that ended before a cancel: the cancel cut none of its tests.
+        cut = parse_job_log(log("[mono-ci 07:48:44] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)",
+                                "test/e2e/test_q.py::TestQ::test_a ",
+                                "[mono-ci 09:33:51] check server-tests: fail: no results: pytest timed out",
+                                "##[error]The operation was canceled."))
+        self.assertEqual([(f.name, f.error) for f in cut.failures], [("check server-tests", "no results: pytest timed out")])
+        # Only a check's line left in the log, and an image-baked check's why after the image's.
+        start = "[mono-ci-job] start on crsuse2-m2m-v3-123 job=427642 model=q tier=full image=x"
+        bare = parse_job_log(log(start, "[mono-ci 07:11:46] check server-startup: fail: TypeError: x", "##[error]The operation was canceled."))
+        self.assertEqual([f.name for f in bare.failures], ["check server-startup"])
+        # A check's line that a test printed makes no mono log of another job's.
+        printed = parse_job_log(log("[mono-ci 06:20:00] check server-startup: pass: ok", "FAILED test/e2e/test_a.py::test_bad - x",
+                                    "===== 1 failed in 1.00s ====="))
+        self.assertEqual([f.name for f in printed.failures], ["test_bad"])
+        # A pytest check whose steps named nothing (a collection error): its first error, not its counts;
+        # one whose run was cut is a failure whatever its steps named before.
+        coll = parse_job_log(log("[mono-ci 05:27:30] $ python3 -m pytest -v test/unit  (cwd=/ci/pr, log=unit-tests.log)",
+                                 "[mono-ci 05:29:26] check unit-tests: fail: 3170 test cases in 36 files: 3167 passed, **1 failed**<br><br>"
+                                 "Failed files:<br>• `test_x.py` (1 case)<br><br>First error msg:<br>`ImportError: cannot import name 'y'`"))
+        self.assertEqual([f.error for f in coll.failures], ["ImportError: cannot import name 'y'"])
+        hung = parse_job_log(log("[mono-ci 07:48:44] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)",
+                                 "FAILED test/e2e/test_q.py::TestQ::test_a", "test/e2e/test_q.py::TestQ::test_b ",
+                                 "[mono-ci 10:48:44] check server-tests: fail: no results: pytest timed out after 3 h"))
+        self.assertEqual(sorted(f.name for f in hung.failures), ["TestQ.test_a", "check server-tests"])
+        # The base branch's failures, which a PR test runs first, do not stand for the PR's own check.
+        base = parse_job_log(log("[mono-ci 05:20:00] $ python3 -m pytest -v test/unit  (cwd=/ci/base, log=unit-tests-base.log)",
+                                 "FAILED test/unit/test_old.py::test_known", "===== 1 failed in 1.00s =====",
+                                 "[mono-ci 05:27:30] $ python3 -m pytest -v test/unit  (cwd=/ci/pr, log=unit-tests.log)",
+                                 "[mono-ci 05:29:26] check unit-tests: fail: ImportError: no 'y'"))
+        self.assertEqual(sorted((f.name, f.context) for f in base.failures),
+                         [("check unit-tests", ""), ("test_known", "unit-tests-base")])
+        # A node that died mid-check: that check failed, and the checks after it never ran.
+        plan = "[mono-ci-job] start on crsuse2-m2m-v3-123 job=427642 model=q checks=server-startup,server-tests,kernel-tests image=x"
+        install = "[mono-ci 05:22:19] $ pip install -q --no-deps -e /ci/pr  (cwd=/ci, log=install-pr.log)"
+        dead = "ERROR: job 427642 started but ended (NODE_FAIL NodeDown) without writing an exit code"
+        died = parse_job_log(log(plan, install, "[mono-ci 06:16:11] check server-startup: fail: TP1: the server did not start: TypeError: x",
+                                 "[mono-ci 06:20:00] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)",
+                                 "test/e2e/test_q.py::TestQ::test_a ", dead))
+        self.assertEqual(([f.name for f in died.failures], died.missing),
+                         (["check server-startup", "check server-tests"], 1))
+        self.assertIn("NODE_FAIL NodeDown", died.failures[1].error)
+        # One that died installing, before its first check said anything: that check is the one it was in.
+        died = parse_job_log(log(plan, install, dead))
+        self.assertEqual(([f.name for f in died.failures], died.missing), (["check server-startup"], 1))
+        # Its evidence: what it ran, to the line that says the job ended.
+        tests = "[mono-ci 06:20:00] $ python3 -m pytest -v test/e2e/test_q.py  (cwd=/ci/pr, log=server-tests.log)"
+        lines = failure_lines(log(plan, install, "[mono-ci 06:16:11] check server-startup: fail: TP1: x", tests,
+                                  "test/e2e/test_q.py::TestQ::test_a ", dead), "", "check server-tests")
+        self.assertTrue(lines[-1].endswith("without writing an exit code") and any("TestQ::test_a" in x for x in lines))
+        # The harness's word that the job ended before its checks finished (its time limit, or the cluster).
+        short = parse_job_log(log(plan, install, "[mono-ci 06:16:11] check server-startup: pass: ok", tests,
+                                  "[mono-ci-job] exit 0 2026-12-17T06:14:07Z",
+                                  "\u274c the job ended before its checks finished (its time limit, or the cluster)"))
+        self.assertEqual(([(f.name, f.error) for f in short.failures], short.missing),
+                         ([("check server-tests", "the job ended before the check did (its time limit, or the cluster)")], 1))
+        # A pytest that exited before every test ran: the check failed, whatever it named, and says so.
+        aborted = parse_job_log(log(plan, tests, "FAILED test/e2e/test_q.py::TestQ::test_a - x", "===== 1 failed in 1.00s =====",
+                                    "[mono-ci 06:40:00] check server-tests: fail: 2 test cases in 1 file: 1 passed, **1 failed** "
+                                    "(**pytest exited 139**: not every test ran)<br><br>First error msg:<br>x"))
+        self.assertEqual([f.error for f in aborted.failures if f.name == "check server-tests"],
+                         ["2 test cases in 1 file: 1 passed, 1 failed (pytest exited 139: not every test ran)"])
+        # A PR test's check: the evidence is its own code's, not the base branch's run before it.
+        lines = failure_lines(log("[mono-ci 05:20:00] $ python3 -m pytest -v test/unit  (cwd=/ci/base, log=unit-tests-base.log)",
+                                  "Traceback (most recent call last):", '  File "x.py", line 1, in <module>', "KeyError: 'BASE_ONLY'",
+                                  "[mono-ci 05:27:30] $ python3 -m pytest -v test/unit  (cwd=/ci/pr, log=unit-tests.log)",
+                                  "collecting ...", "[mono-ci 05:29:26] check unit-tests: fail: **no results**: pytest timed out"),
+                              "", "check unit-tests")
+        self.assertTrue(lines and not any("BASE_ONLY" in x for x in lines))
+        # The report's bold and code are taken off; an error's own "**" stays, and a long one keeps its end.
+        own = parse_job_log(log(start, "[mono-ci 07:11:46] check server-startup: fail: **TP8**: `TypeError: unsupported operand type(s) for ** or pow()`"))
+        self.assertEqual(own.failures[0].error, "TP8: TypeError: unsupported operand type(s) for ** or pow()")
+        long = parse_job_log(log(start, "[mono-ci 07:11:46] check server-startup: fail: TP8: the server did not start: " + "x" * 400 + " KeyError: 'w'"))
+        self.assertTrue(long.failures[0].error.endswith("KeyError: 'w'"))
+        baked = parse_job_log(log("[mono-ci 06:16:09] $ pip install -q sgl-eval==0.1.3  (cwd=/ci, log=setup.log)",
+                                  "[mono-ci 06:20:00] check image-baked-mono-server-startup: fail: Image `rocm/sgl-dev:x`<br>sgl-amd-mono in it: "
+                                  "`db7d660`<br><br>the server did not start: TypeError: fused_accept_tail"))
+        self.assertEqual([(f.error, f.context) for f in baked.failures],
+                         [("the server did not start: TypeError: fused_accept_tail", "image-baked-mono-server-startup")])
+        old = parse_job_log(log("[mono-ci 08:01:57] $ pip install -e /ci/pr  (cwd=/ci, log=install-pr.log)",
+                                "[mono-ci 08:01:59] stage server-check: fail: fail: the server did not start: KeyError: 'w'"))
+        self.assertEqual([(f.name, f.error) for f in old.failures], [("check server-check", "the server did not start: KeyError: 'w'")])
 
     def test_mono_names_the_tested_commit_and_its_pr(self):
         res = parse_job_log(log(

@@ -29,7 +29,7 @@ import requests
 
 from autofix_ci import classify_infra, parse_job_name
 from autofix_ci import same_file
-from job_results import PARSER_VERSION, job_exception, parse_job_log, repo_path
+from job_results import MONO_CHECK, PARSER_VERSION, job_exception, parse_job_log, repo_path
 from monitor_ci import MONITORED_WORKFLOWS, PER_PR_WORKFLOWS, workflow_branch_filter, workflow_event_filter
 from utils import (
     GH_RETRY_DELAYS,
@@ -66,7 +66,10 @@ _GENERIC_ERROR_RE = re.compile(
     # A server that did not come up or exited, or one of its processes that died, whatever its
     # exit code (1 is any exception at start): the cause is in its log, not in this line.
     r"|Exception: retry\(\) exceed maximum number of retries\.?|(?:\w+\.)*\w*(?:Error|Exception): Server\b.*\bexited\b.*"
-    r"|(?:\w+\.)*\w*(?:Error|Exception): (?:Scheduler worker|Disaggregation router|Offline request broker) exited\b.*|)$")
+    r"|(?:\w+\.)*\w*(?:Error|Exception): (?:Scheduler worker|Disaggregation router|Offline request broker) exited\b.*"
+    # An sgl-amd-mono check that needed the model's server, which did not start: the cause is the
+    # check that started it.
+    r"|(?:[\w.-]+(?: [\w.-]+)*: )*(?:the )?server did not start\.?(?: · .*)?|)$")
 # Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
 # job of its run did): no failure of their own then. One that is the only failed job of its run
 # failed for itself (the PR test's CODEOWNERS rule) and is an incident.
@@ -431,7 +434,7 @@ def read_log(rec: dict, raw: str) -> None:
     res = parse_job_log(raw).to_dict()
     rec.update({k: res[k] for k in ("failures", "passed_on_retry", "extraction", "missing")})
     rec.update({k: res[k] for k in ("commit", "image", "pr") if res[k]})
-    if not res["failures"]:
+    if not [f for f in res["failures"] if not f["name"].startswith(MONO_CHECK)]:  # how it ended, its checks aside
         errors = [line.split("##[error]", 1)[1].strip() for line in raw.splitlines() if "##[error]" in line]
         rec["error"] = {**rec["ended"], "excerpt": errors[-1][:300] if errors else "", "infra": classify_infra(errors[-5:]),
                         **({"exception": e} if (e := job_exception(raw)) else {})}
@@ -701,13 +704,21 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
     scope = f" #pr{pr}" if pr else ""
     for f in failures:
         f = {**f, "file": repo_path(f["file"]) if f["file"] else ""}  # records read before the path was made the repo's
-        key = "::".join(x for x in (job["repo"], f["file"], f["name"]) if x)
+        # A failed sgl-amd-mono check names no file: it is that job's (that model's) check, and,
+        # like a failed step, its error's signature tells its causes apart.
+        # A Saturday weekly runs the nightly's checks; a check's text carries counts, scores and dates.
+        check = not f["file"] and f["name"].startswith(MONO_CHECK)
+        where = f["file"] or (f"job:{re.sub(r'^weekly (?=[(])', 'nightly ', job_base(job['name']))}" if check else "")
+        sig = job_signature(re.sub(r"\b\d+(?:[.:/-]\d+)*\b", "_", f.get("error", ""))) if check else ""
+        key = "::".join(x for x in (job["repo"], where, f["name"], sig) if x)
         if f.get("context"):
             key += f" @{f['context']}"
         out.append((key + scope, {"file": f["file"], "name": f["name"], "context": f.get("context", ""),
                                   "pr": pr, "error": f.get("error", ""),
                                   "last_started": f.get("last_started", "")}))
-    if not failures:
+    # A job with no failed test is a job-level failure, unless its failed checks say why (or it
+    # ended for its infrastructure too).
+    if not [f for f in failures if not f["name"].startswith(MONO_CHECK)] and (not failures or (job.get("error") or {}).get("infra")):
         err = job.get("error") or {}
         what = err.get("infra") or err.get("kind") or "failed"
         if err.get("kind") == "step-failed" and err.get("steps"):
@@ -798,22 +809,25 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     sigs = {k: next((s for e in inc["errors"] if (s := signature(e))), "") for k, inc in incidents.items()}
     # Tests of one file that fail with different specific errors are different problems (one
     # parametrized contract test per plugin file). Those whose error says nothing join the
-    # file's one specific error when they failed only in jobs that failed with it too; else they
+    # file's specific error that failed in every job they failed in, when one alone did; else they
     # are one problem of their own (a bit-exact mismatch on every ROCm beside an FP8 error on one).
+    # An sgl-amd-mono check names no file: the checks of one job (one model) are its file's tests.
+    unit = {k: inc.get("file") or (inc["key"].split("::")[1] if (inc.get("name") or "").startswith(MONO_CHECK) else "")
+            for k, inc in incidents.items()}
     file_sigs: dict[tuple, dict] = {}
     for k, inc in incidents.items():
-        if inc.get("file") and sigs[k]:
-            file_sigs.setdefault((inc["repo"], inc["file"], inc.get("context", ""), inc.get("pr") or 0), {}) \
+        if unit[k] and sigs[k]:
+            file_sigs.setdefault((inc["repo"], unit[k], inc.get("context", ""), inc.get("pr") or 0), {}) \
                 .setdefault(sigs[k], set()).update(inc.get("specific_jobs", inc["jobs"]))
     by: dict[tuple, str] = {}
     for key, inc in incidents.items():
         anchors = []
         scope = (inc.get("context", ""), inc.get("pr") or 0)
         sig = sigs[key]
-        if inc.get("file"):
-            own = file_sigs.get((inc["repo"], inc["file"], *scope), {})
-            one = next(iter(own)) if len(own) == 1 and set(inc["jobs"]) <= next(iter(own.values())) else ""
-            anchors.append(("file", inc["repo"], inc["file"], sig or one, *scope))
+        if unit[key]:
+            own = file_sigs.get((inc["repo"], unit[key], *scope), {})
+            one = cands[0] if len(cands := [s for s, js in own.items() if set(inc["jobs"]) <= js]) == 1 else ""
+            anchors.append(("file", inc["repo"], unit[key], sig or one, *scope))
         if sig and inc.get("file"):
             anchors.append(("error", inc["repo"], sig, *scope))
         for a in anchors:
@@ -825,7 +839,7 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # problem (the oldest one, when the old and the new form were both in use).
     # A job-level key whose exception no longer tells causes apart (``signature()`` learned that it
     # says nothing) finds the problems of the keys it had: those keys are gone, and it holds their jobs.
-    old, old_group, lost = {}, {}, {}
+    old, old_group, lost, gone = {}, {}, {}, set()
     for pid, p in sorted((previous or {}).items(), key=lambda kv: (kv[1]["first_seen"], kv[0]), reverse=True):
         for k in p["incidents"]:
             ck = canonical_key(k)
@@ -834,6 +848,8 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
                 old_group[ck] = p["group"]
             if unsigned(ck) != ck and ck not in incidents:
                 lost.setdefault(unsigned(ck), set()).add(pid)
+            if ck not in incidents and "::job:" in ck and "::" + MONO_CHECK not in ck:
+                gone.add(pid)  # a job-level failure no longer read as one
     groups: dict[str, list[str]] = {}
     for key in incidents:
         groups.setdefault(find(key), []).append(key)
@@ -841,8 +857,18 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # An old ID goes to the group that holds most of its incidents (the oldest ID when a group
     # holds several); a group left without one gets a new ID. So a split keeps every incident,
     # and a merge keeps the oldest ID and every old ID's links.
+    # A job-level problem whose logs, read again, name failed sgl-amd-mono checks goes to the check
+    # of its newest job (of several, the one that failed least in other jobs: what ended that job).
+    heir = {}
+    for pid in gone:
+        js = set(previous[pid]["jobs"])
+        cands = [k for k, inc in incidents.items() if inc["name"].startswith(MONO_CHECK) and not inc["file"] and js & set(inc["jobs"])]
+        if cands:
+            heir[min(cands, key=lambda k: (-max(js & set(incidents[k]["jobs"])), len(set(incidents[k]["jobs"]) - js), k))] = pid
+
     def was(k) -> set:  # its old problems: by its key, or (a job-level failure split by its exception) its unsigned key
         found = {old[k]} if k in old else {old[unsigned(k)]} if unsigned(k) in old else set()
+        found |= {heir[k]} if k in heir else set()
         return found | {pid for pid in lost.get(k, ()) if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
     wases = {k: was(k) for k in incidents}
     split = {unsigned(k) for k in incidents if unsigned(k) != k}  # job-level failures told apart by their exception
@@ -918,6 +944,8 @@ def unsigned(key: str) -> str:
     if not sep:
         return key
     parts = rest.split("::")
+    if len(parts) > 1 and parts[1].startswith(MONO_CHECK):  # a failed check: keyed by its signature from the first
+        return key
     scope = ""
     if parts and " #pr" in parts[-1]:
         parts[-1], scope = parts[-1].split(" #pr", 1)[0], " #pr" + parts[-1].split(" #pr", 1)[1]
@@ -1093,6 +1121,7 @@ def link_report(state: dict, report_problems) -> None:
     one of its test files (or, for a job-level problem, name none either), with their suspect
     and fix PR, marked as coming from the report."""
     inc = state["incidents"]
+    found = []
     for p in state["problems"].values():
         files = {inc[k]["file"] for k in p["incidents"] if inc[k].get("file")}
         jobs = set(p["jobs"])
@@ -1107,6 +1136,15 @@ def link_report(state: dict, report_problems) -> None:
             # names none shares jobs with every failure in them: which is its own is not known.
             if (not files and not named) or any(same_file(a, b) for a in files for b in named):
                 hits.append((shared, rp))
+        found.append((p, not files, hits))
+    # A report problem that names no test, met by two problems that name none and share a job (two
+    # failed sgl-amd-mono checks of one job), is neither's for sure.
+    bare: dict[str, list[set]] = {}
+    for p, none, hits in found:
+        for _, rp in hits if none else []:
+            bare.setdefault(rp.id, []).append(set(p["jobs"]) & {j["job_id"] for j in rp.jobs})
+    for p, none, hits in found:
+        hits = [(n, rp) for n, rp in hits if not none or sum(1 for js in bare[rp.id] if js & set(p["jobs"])) < 2]
         if not hits:
             continue
         # Most shared jobs first, the newest ID on a tie: assign_groups() takes the first.

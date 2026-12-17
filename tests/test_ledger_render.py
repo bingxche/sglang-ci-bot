@@ -394,6 +394,43 @@ class TestRender(unittest.TestCase):
         self.assertIn("🔴 RED", body)  # a new problem today, and the GREEN is two days old
 
 
+class TestMonoChecks(unittest.TestCase):
+    """sgl-amd-mono checks that failed with no test named: shown as checks, never as tests or a pass."""
+
+    def test_a_failed_check_is_shown_as_one(self):
+        checks = [("", "check server-startup", "TP1: the server did not start: TypeError: Downcast failed."),
+                  ("test/e2e/test_q.py", "TestQ.test_a", "AssertionError: x")]
+        jobs = [job(1, checks, name="nightly (qwen38_flash_next)", workflow="sgl-project/sgl-amd-mono/nightly-amd.yml")]
+        for j in jobs:
+            j["repo"] = "sgl-project/sgl-amd-mono"
+        body, _, _ = lr.render(ledger_state(jobs), {1: jobs[0]}, {}, {}, NOW, "2026-12-16")
+        self.assertIn("`nightly (qwen38_flash_next)`: check `server-startup` fails", body)
+        self.assertIn("| — | `check server-startup` |", body)
+        self.assertIn("| 1 in `test_q.py`; `check server-startup` |", body)  # the drill-down counts tests apart
+        # A check that only says the server did not start is named after the one that says why.
+        jobs[0]["failures"][1:] = [{"file": "", "name": "check server-accuracy", "error": "gsm8k: monokernels on: server did not start",
+                                    "context": ""}]
+        body, _, _ = lr.render(ledger_state(jobs), {1: jobs[0]}, {}, {}, NOW, "2026-12-16")
+        self.assertIn("`nightly (qwen38_flash_next)`: check `server-startup` fails (and 1 more)", body)
+
+    def test_a_pr_test_that_stopped_at_a_check_is_no_run_of_the_checks_after_it(self):
+        run = {"status": "completed", "conclusion": "failure", "passed": [], "failed": {"1": "test (glm53)"}}
+        check = [{"file": "", "name": "check server-startup", "error": "x"}]
+        pr_test = {"conclusion": "failure", "failures": check, "workflow": "sgl-project/sgl-amd-mono/pr-test-amd.yml", "pr": 266}
+        self.assertFalse(lr._did_not_fail(run, "test (glm53)", {1: pr_test}))
+        # The nightly runs every check, but one of the tested code that named no test may not have run its tests;
+        # the image's own code stops nothing.
+        nightly = {"conclusion": "failure", "failures": check, "workflow": "sgl-project/sgl-amd-mono/nightly-amd.yml", "pr": 0}
+        self.assertFalse(lr._did_not_fail(run, "test (glm53)", {1: nightly}))
+        image = [{"file": "", "name": "check image-baked-mono-server-startup", "error": "x", "context": "image-baked-mono-server-startup"},
+                 {"file": "test/e2e/test_b.py", "name": "test_b", "error": "x"}]
+        self.assertTrue(lr._did_not_fail(run, "test (glm53)", {1: {**nightly, "failures": image}}))
+        self.assertFalse(lr._did_not_fail(run, "test (glm53)", {1: {**nightly, "failures": image, "missing": 1}}))
+
+    def test_log_text_in_a_cell_ends_no_marker_and_mentions_no_one(self):
+        self.assertEqual(lr._cell("KeyError: --> <!-- @bingxche"), "KeyError: --&gt; &lt;!-- @\u200bbingxche")
+
+
 class TestWorkflowRows(unittest.TestCase):
     def run_rec(self, rid, created, failed, *, wf="pr-test-amd.yml", status="completed", pr=0, rocm=("rocm10",)):
         return {"id": rid, "workflow": wf, "created_at": created, "updated_at": created, "status": status,

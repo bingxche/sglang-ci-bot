@@ -15,6 +15,7 @@ from ledger import (
     report_next_free,
     run_summary,
     build_incidents,
+    unsigned,
     collect,
     find_fixes,
     list_runs,
@@ -55,6 +56,79 @@ class TestProblems(unittest.TestCase):
         ])
         sizes = sorted(len(p["incidents"]) for p in group_problems(incs).values())
         self.assertEqual(sizes, [1, 1, 2])
+
+    def test_a_failed_mono_check_is_its_jobs(self):
+        check = [("", "check server-startup", "TP1: the server did not start: TypeError: Downcast failed.")]
+        incs = build_incidents([job(1, check, name="nightly (qwen38_flash_next)", repo="sgl-project/sgl-amd-mono"),
+                                job(2, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono")])
+        self.assertEqual(sorted(k.rsplit("::", 1)[0] for k in incs),
+                         ["sgl-project/sgl-amd-mono::job:nightly (glm53)::check server-startup",
+                          "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-startup"])
+        # A job whose checks failed keeps how it ended; it is a job-level failure too only for its infrastructure.
+        rec = job(3, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono",
+                  error={"kind": "step-failed", "steps": ["Run on the CI node"], "excerpt": "", "infra": None})
+        self.assertEqual(len(incident_keys(rec)), 1)
+        rec["error"]["infra"] = "runner-lost"
+        self.assertEqual([k.split("::")[2] for k, _ in incident_keys(rec)], ["check server-startup", "step Run on the CI node"])
+        # The Saturday weekly's check is the nightly's; a check's counts, scores and dates are no new cause.
+        weekly = job(4, [("", "check server-accuracy", "gsm8k: off 0.9100 -> on 0.4123 (reference of 2026-12-13); 37 lost")],
+                     name="weekly (glm53)", repo="sgl-project/sgl-amd-mono")
+        nightly = job(5, [("", "check server-accuracy", "gsm8k: off 0.9200 -> on 0.4000 (reference of 2026-12-20); 41 lost")],
+                      name="nightly (glm53)", repo="sgl-project/sgl-amd-mono")
+        self.assertEqual(incident_keys(weekly)[0][0], incident_keys(nightly)[0][0])
+        self.assertEqual(unsigned(incident_keys(weekly)[0][0]), incident_keys(weekly)[0][0])  # no job-level split
+        fp4, fp8 = (job(j, [("", "check kernel-tests", f"{q} GEMM: no results")], name="nightly (glm53)", repo="sgl-project/sgl-amd-mono")
+                    for j, q in ((8, "fp4"), (9, "fp8")))
+        self.assertNotEqual(incident_keys(fp4)[0][0], incident_keys(fp8)[0][0])  # a number in a word is no count
+        # Read again, a job whose checks failed keeps how it ended (read_log()).
+        import ledger
+        got = {**job(6, [], repo="sgl-project/sgl-amd-mono"), "ended": {"kind": "step-failed", "steps": ["Run on the CI node"]}}
+        ledger.read_log(got, "[mono-ci-job] start on n job=1 model=glm53 checks=server-startup image=x\n"
+                             "[mono-ci 07:11:46] check server-startup: fail: TypeError: x\n##[error]Process completed with exit code 1.")
+        self.assertEqual((got["failures"][0]["name"], got["error"]["excerpt"]), ("check server-startup", "Process completed with exit code 1."))
+        # Like a failed step, a check that failed another way is another cause.
+        other = [("", "check server-startup", "TP1: the server did not start: KeyError: 'w'")]
+        incs = build_incidents([job(1, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono"),
+                                job(2, other, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono", run=2)])
+        self.assertEqual(len(group_problems(incs)), 2)
+        # A check that needed the server joins the check that says why it did not start, in its job.
+        both = check + [("", "check server-accuracy", "gsm8k: monokernels on: server did not start")]
+        incs = build_incidents([job(1, both, name="nightly (qwen38_flash_next)", repo="sgl-project/sgl-amd-mono"),
+                                job(2, check, name="nightly (glm53)", repo="sgl-project/sgl-amd-mono")])
+        self.assertEqual(sorted(len(p["incidents"]) for p in group_problems(incs).values()), [1, 2])
+        self.assertEqual(signature("gsm8k: monokernels on: server did not start · gpqa: monokernels on: server did not start"), "")
+        # It joins the error that failed in each of its jobs, though the job failed other ways on other days.
+        regressed = [("", "check server-accuracy", "gsm8k: off 0.91 -> on 0.41; 37 lost: significant")]
+        incs = build_incidents([job(j, f, name="nightly (q)", repo="sgl-project/sgl-amd-mono", run=j)
+                                for j, f in ((1, regressed), (2, both), (3, both))])
+        self.assertEqual(sorted(len(p["incidents"]) for p in group_problems(incs).values()), [1, 2])
+
+    def test_two_failed_checks_of_one_job_take_no_report_id_by_their_job_alone(self):
+        import ledger
+        from types import SimpleNamespace as NS
+        checks = [("", "check server-startup", "TypeError: a"), ("", "check image-baked-mono-server-startup", "TypeError: b")]
+        rec = job(1, checks, name="nightly (deepseek_v41)", repo="sgl-project/sgl-amd-mono")
+        rec["failures"][1]["context"] = "image-baked-mono-server-startup"
+        state = {"incidents": build_incidents([rec])}
+        state["problems"] = group_problems(state["incidents"])
+        self.assertEqual(len(state["problems"]), 2)
+        ledger.link_report(state, [NS(id="R722", jobs=[{"job_id": 1}], tests=[], suspect=None, fix_pr=None)])
+        self.assertEqual([p.get("report_ids") for p in state["problems"].values()], [[], []])
+        # Job-level problems of different jobs that the report put together keep its ID.
+        lost = [job(j, [], name=f"test (m{j})", repo="sgl-project/sgl-amd-mono", run=j,
+                    error={"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None}) for j in (7, 8)]
+        state = {"incidents": build_incidents(lost)}
+        state["problems"] = group_problems(state["incidents"])
+        ledger.link_report(state, [NS(id="R650", jobs=[{"job_id": 7}, {"job_id": 8}], tests=[], suspect=None, fix_pr=None)])
+        self.assertEqual([p.get("report_ids") for p in state["problems"].values()], [["R650"], ["R650"]])
+        # Two checks that met in a job the report problem does not have are each its own there.
+        recs = [job(1, checks, name="nightly (deepseek_v41)", repo="sgl-project/sgl-amd-mono"),
+                job(2, checks[:1], name="nightly (deepseek_v41)", repo="sgl-project/sgl-amd-mono", run=2),
+                job(3, checks[1:], name="nightly (deepseek_v41)", repo="sgl-project/sgl-amd-mono", run=3)]
+        state = {"incidents": build_incidents(recs)}
+        state["problems"] = group_problems(state["incidents"])
+        ledger.link_report(state, [NS(id="R723", jobs=[{"job_id": 2}, {"job_id": 3}], tests=[], suspect=None, fix_pr=None)])
+        self.assertEqual([p.get("report_ids") for p in state["problems"].values()], [["R723"], ["R723"]])
 
     def test_a_failure_that_says_nothing_joins_its_files_error_only_where_that_error_failed_too(self):
         # R694 and R696: a bit-exact mismatch on every ROCm, and an FP8 error on one of them.
@@ -576,6 +650,11 @@ class TestPrTestsANewerPushCancelled(unittest.TestCase):
                 self.assertEqual(ledger._annotations("t", "r/x", 1, time.monotonic() + 60), want)
         self.assertEqual((get.call_count, get.call_args.kwargs["params"]), (1, {"per_page": 100}))
 
+    def test_a_failed_check_before_the_push_stays(self):
+        import ledger
+        got = {**self.record(True), "failures": [{"file": "", "name": "check server-startup", "error": "the server did not start"}]}
+        self.assertEqual(len(ledger.incident_keys(got)), 1)  # the case the parser used to miss: dropped as superseded
+
     def test_a_job_level_failure_before_the_push_stays(self):
         import ledger
         got = self.record(True)
@@ -676,6 +755,37 @@ class TestJobLevelCauses(unittest.TestCase):
             after = ledger.group_problems(ledger.build_incidents([rec]), before)
         self.assertEqual(list(after), [pid])
         self.assertEqual((after[pid]["group"], after[pid]["fix_pr"]["number"]), ("R801", 5))
+
+    def test_a_job_level_failure_read_again_as_failed_checks_keeps_its_id(self):
+        import ledger
+        rec = {**job(1, [], name="nightly (glm53)", repo="sgl-project/sgl-amd-mono"),
+               "error": {"kind": "step-failed", "steps": ["Run on the CI node"], "excerpt": "", "exception": "TypeError: x"}}
+        before = ledger.group_problems(ledger.build_incidents([rec]))
+        (pid,) = before
+        before[pid].update(group="R801", fix_pr={"number": 5, "source": "report"})
+        checks = [{"file": "", "name": "check server-startup", "error": "TP1: the server did not start: TypeError: x", "context": ""},
+                  {"file": "", "name": "check server-accuracy", "error": "gsm8k: monokernels on: server did not start", "context": ""}]
+        again = {**rec, "failures": checks, "error": {**rec["error"], "infra": None}}
+        after = ledger.group_problems(ledger.build_incidents([again, {**again, "job_id": 2}]), before)
+        self.assertEqual(list(after), [pid])
+        self.assertEqual((after[pid]["group"], after[pid]["fix_pr"]["number"], after[pid]["jobs"]), ("R801", 5, [1, 2]))
+        # A check of other jobs is another problem.
+        after = ledger.group_problems(ledger.build_incidents([rec, {**again, "job_id": 2}]), before)
+        self.assertEqual(sorted(len(p["incidents"]) for p in after.values()), [1, 2])
+        self.assertEqual(after[pid]["jobs"], [1])
+
+    def test_a_job_level_failure_read_again_goes_to_the_check_that_ended_its_newest_job(self):
+        import ledger
+        mono = dict(name="nightly (q)", repo="sgl-project/sgl-amd-mono")
+        rec = {**job(4, [], **mono), "error": {"kind": "step-failed", "steps": ["Run on the CI node"], "excerpt": "", "exception": ""}}
+        before = ledger.group_problems(ledger.build_incidents([rec]))
+        (pid,) = before
+        startup = ("", "check server-startup", "TP1: the server did not start: TypeError: Downcast")
+        dead = ("", "check server-tests", "the job ended before the check did (NODE_FAIL NodeDown)")
+        recs = [job(j, [startup], **mono, run=j) for j in (1, 2, 3)] + [job(4, [startup, dead], **mono, run=4)]
+        after = ledger.group_problems(ledger.build_incidents(recs), before)
+        self.assertEqual(after[pid]["jobs"], [4])
+        self.assertTrue(all("NODE_FAIL" in k for k in after[pid]["incidents"]))
 
     def test_a_new_failure_with_no_exception_does_not_take_a_cause_still_failing(self):
         import ledger
