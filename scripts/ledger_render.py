@@ -290,7 +290,7 @@ def validate_notes(raw, ids: set[str]) -> tuple[dict, list[str]]:
             dropped.append(f"regroup {str(g)[:120]}: unknown IDs")
     split = []
     for g in raw.get("split") or [] if isinstance(raw.get("split"), list) else []:
-        files = [f.strip() for f in g.get("files") or [] if isinstance(f, str) and f.strip()] \
+        files = [f.strip().strip("`") for f in g.get("files") or [] if isinstance(f, str) and f.strip().strip("`")] \
             if isinstance(g, dict) and isinstance(g.get("files"), list) else []
         if isinstance(g, dict) and isinstance(g.get("from"), str) and g["from"] in ids and files:
             split.append({"from": g["from"], "files": files, "why": _text(g.get("why"), 400)})

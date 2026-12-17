@@ -252,7 +252,7 @@ class TestNotes(unittest.TestCase):
         body, _, _ = lr.render(state, {r["job_id"]: r for r in recs}, {}, {}, NOW, "2026-12-16")
         self.assertIn("`NameError: name 'register_kernel' is not defined` in 2 suites", body)
         rid = next(iter(state["problems"].values()))["group"]
-        notes, _ = lr.validate_notes({"problems": {}, "split": [{"from": rid, "files": ["nightly-mi355x-2n (dsv4pro, deepseek-ai/De...)"]}]},
+        notes, _ = lr.validate_notes({"problems": {}, "split": [{"from": rid, "files": ["`nightly-mi355x-2n (dsv4pro, deepseek-ai/De...)`"]}]},
                                      {rid})
         done, skipped = lr.apply_split(state, notes["split"])
         self.assertEqual((len(done), skipped), (1, []))

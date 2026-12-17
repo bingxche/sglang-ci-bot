@@ -76,9 +76,9 @@ _GENERIC_ERROR_RE = re.compile(
 # Matched outside quoted names (a module, an attribute: the cause, whatever it says). An exception
 # with no message says nothing either.
 _JOB_APART_RE = re.compile(r"out of memory|\bOOM|OutOfMemory|MemoryError|allocat|memory capacity|\btimed?[ -]?out\b"
-                           r"|deadline exceeded|\bconnect|\bnetwork|unreachable|RemoteDisconnected|BrokenPipe|Max retries"
+                           r"|deadline exceeded|connect|\bnetwork|unreachable|BrokenPipe|Max retries"
                            r"|HTTPError|(?-i:\bHIP\b)|\bhip\w+|HSA_STATUS|\bCUDA\b|memory access|[NR]CCL|Segmentation fault"
-                           r"|core dump|\bSIG[A-Z]+\b|\bAborted\b|\bKilled\b|unexpectedly|\bdead\b|terminated|EOFError"
+                           r"|core dump|(?-i:\bSIG[A-Z]+\b)|\bAborted\b|\bKilled\b|unexpectedly|\bdead\b|\bterminated|EOFError"
                            r"|Initialization failed|messages above|No space left|quota|did not start|start(?:up)? failed"
                            r"|failed to start|AssertionError|^[\w.]+:?\s*$", re.I)
 # Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
@@ -738,8 +738,10 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         # (an import crash is not the runner lost the week before).
         sig = job_signature(err.get("exception") or "")
         key = f"{job['repo']}::job:{job_base(job['name'])}::{what}" + (f"::{sig}" if sig else "") + scope
+        # A step that hit its own time limit ended for that, whatever exception its log showed last.
+        own = "" if re.search(r"\btimed out\b", err.get("excerpt") or "") else sig
         out.append((key, {"file": "", "name": "", "context": "", "pr": pr,
-                          "error": err.get("exception") or err.get("excerpt", ""), "job_level": what, "exception_sig": sig}))
+                          "error": err.get("exception") or err.get("excerpt", ""), "job_level": what, "exception_sig": own}))
     return out
 
 
@@ -953,7 +955,8 @@ def job_exception_of(state: dict, p: dict) -> tuple | None:
     if not incs or any(i.get("file") or i.get("name") or not (i.get("job_level") or "").startswith("step ") for i in incs):
         return None
     sigs = {i.get("exception_sig") or "" for i in incs}
-    if len(sigs) != 1 or not (sig := sigs.pop()) or _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", sig)):
+    if len(sigs) != 1 or not (sig := sigs.pop()) or _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", sig)) \
+            or classify_infra([sig]):  # a download or another infrastructure failure: many causes end that way
         return None
     return incs[0]["repo"], sig, incs[0].get("pr") or 0
 

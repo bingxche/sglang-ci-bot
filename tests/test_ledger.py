@@ -969,6 +969,8 @@ class TestDisplayIds(unittest.TestCase):
                     "RuntimeError: hipStreamSynchronize failed: an illegal memory access was encountered",
                     "OSError: [Errno 101] Network is unreachable", "RuntimeError: Server startup failed",
                     "RuntimeError: 'HIP out of memory'", "RuntimeError: Failed to allocate 4.00 GiB on GPU 1",
+                    "aiohttp.client_exceptions.ServerDisconnectedError: Server disconnected",
+                    "OSError: We couldn't connect to 'https://huggingface.co' to load this file",
                     "RuntimeError", "RuntimeError: the server did not start"):
             self.assertIsNone(ledger.job_exception_of(build_state := {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])},
                                                       {"incidents": list(build_state["incidents"])}), exc)
@@ -981,7 +983,12 @@ class TestDisplayIds(unittest.TestCase):
             one = {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])}
             self.assertIsNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}), exc)
         # A quoted name is the cause, whatever it says; a step's name is no exception.
-        for exc in ("AttributeError: module 'asyncio' has no attribute 'timeout'", "ModuleNotFoundError: No module named 'aiohttp.connector'"):
+        step_hung = {**crash(1, "a (rocm10)", name_error), "error": {"kind": "step-failed", "steps": ["Accuracy"], "exception": name_error,
+                                                                     "excerpt": "The action 'Accuracy' has timed out after 60 minutes."}}
+        one = {"incidents": build_incidents([step_hung])}
+        self.assertIsNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}))
+        for exc in ("AttributeError: module 'asyncio' has no attribute 'timeout'", "ModuleNotFoundError: No module named 'aiohttp.connector'",
+                    "SyntaxError: unterminated string literal (detected at line 3)", "TypeError: bad signature for f"):
             one = {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])}
             self.assertIsNotNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}), exc)
         step = {**crash(1, "a (rocm10)", ""), "error": {"kind": "step-failed", "steps": ["Run test_x.py::test_foo"], "excerpt": ""}}
