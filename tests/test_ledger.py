@@ -963,9 +963,19 @@ class TestDisplayIds(unittest.TestCase):
         self.assertEqual(len(set(by.values())), 4)
         for exc in ("TimeoutError: x timed out", "ConnectionResetError: [Errno 104] Connection reset by peer",
                     "RuntimeError: HIP error: an illegal memory access was encountered", "RuntimeError: RCCL error: unhandled",
-                    "RuntimeError: the server did not start"):
+                    "RuntimeError: CUDA error: invalid device ordinal", "torch.distributed.DistBackendError: ProcessGroupNCCL x",
+                    "Fatal signal SIGSEGV received", "OSError: [Errno 28] No space left on device",
+                    "MemoryError", "OSError: [Errno 12] Cannot allocate memory", "RuntimeError: server failed to start",
+                    "RuntimeError", "RuntimeError: the server did not start"):
             self.assertIsNone(ledger.job_exception_of(build_state := {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])},
                                                       {"incidents": list(build_state["incidents"])}), exc)
+        # A quoted name is the cause, whatever it says; a step's name is no exception.
+        for exc in ("AttributeError: module 'asyncio' has no attribute 'timeout'", "ModuleNotFoundError: No module named 'aiohttp.connector'"):
+            one = {"incidents": build_incidents([crash(1, "a (rocm10)", exc)])}
+            self.assertIsNotNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}), exc)
+        step = {**crash(1, "a (rocm10)", ""), "error": {"kind": "step-failed", "steps": ["Run test_x.py::test_foo"], "excerpt": ""}}
+        one = {"incidents": build_incidents([step])}
+        self.assertIsNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}))
         # Problems already shown apart join the oldest one's ID, unless the agent split one off.
         p1, p2 = (next(p for p in state["problems"].values() if p["incidents"][0].split("::")[1] == f"job:{n}")
                   for n in ("nightly-8-gpu-glm53 (rocm10)", "nightly-2-gpu (rocm10)"))
@@ -976,6 +986,16 @@ class TestDisplayIds(unittest.TestCase):
         again = {**state, "problems": group_problems(state["incidents"], state["problems"])}
         assign_groups(again)
         self.assertEqual(again["problems"][p2["id"]]["group"], "R901")
+        # A job read late, older than all of them, takes their ID rather than give them a new one,
+        # and one that joins an ID the daily report gave is the report's too.
+        p1["group_at"] = "report"
+        late = crash(0, "nightly-1-gpu (rocm10)", name_error)
+        incs = build_incidents(recs + [late])
+        later = {**state, "incidents": incs, "problems": group_problems(incs, state["problems"])}
+        assign_groups(later)
+        crashes = [p for p in later["problems"].values() if (k := ledger.job_exception_of(later, p)) and not k[2] and not p.get("apart")]
+        self.assertEqual(len(crashes), 2)
+        self.assertEqual({(p["group"], p["group_at"]) for p in crashes}, {(p1["group"], "report")})
 
 
 class TestReviewCases(unittest.TestCase):

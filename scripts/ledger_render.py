@@ -307,9 +307,9 @@ def apply_split(state: dict, split: list[dict]) -> tuple[list[str], list[str]]:
     done, skipped = [], []
     for g in split:
         members = [p for p in state["problems"].values() if p.get("group") == g["from"]]
-        moved = [p for p in members if (fs := {Path(i["file"]).name if i.get("file") else i["key"].split("::")[1].removeprefix("job:")
-                                               for k in p["incidents"] if (i := state["incidents"].get(k))})
-                 and fs <= {Path(f).name for f in g["files"]} | set(g["files"])]
+        want = {Path(f).name for f in g["files"]} | set(g["files"])
+        moved = [p for p in members if (incs := [i for k in p["incidents"] if (i := state["incidents"].get(k))])
+                 and all(_split_names(i) & want for i in incs)]
         if not moved or len(moved) == len(members):
             skipped.append(f"split of {', '.join(g['files'])} from {g['from']}: "
                            + ("no problem of it has only those files" if not moved else "that is all of it"))
@@ -320,6 +320,17 @@ def apply_split(state: dict, split: list[dict]) -> tuple[list[str], list[str]]:
             p["group"], p["group_at"], p["apart"] = rid, state.get("updated"), g["from"]
         done.append(f"{', '.join(g['files'])} of {g['from']} → {rid}" + (f" ({g['why']})" if g.get("why") else ""))
     return done, skipped
+
+
+def _split_names(inc: dict) -> set[str]:
+    """What a split may name an incident by: its test file, or, a job-level failure's, its job (all
+    of that job's) or its job and what failed."""
+    if inc.get("file"):
+        return {Path(inc["file"]).name}
+    if inc.get("name"):
+        return set()
+    job = inc["key"].split("::")[1].removeprefix("job:")
+    return {job, f"{job}: {inc.get('job_level')}"}
 
 
 def apply_regroup(state: dict, regroup: list[dict]) -> tuple[list[str], list[str]]:
@@ -579,8 +590,13 @@ def _title(view: dict, note: dict) -> str:
     if checks:  # the check that says why first: one that only says the server did not start follows it
         first = min(checks, key=lambda c: (not checks[c][0], -checks[c][1], c))
         return f"`{job_base(view['jobs'][-1]['name'])}`: check `{first}` fails" + (f" (and {len(checks) - 1} more)" if len(checks) > 1 else "")
-    level = next((i.get("job_level") for i in view["incidents"] if i.get("job_level")), "failed")
-    return f"`{job_base(view['jobs'][-1]['name'])}`: {level}"
+    levels = [i for i in view["incidents"] if i.get("job_level")]
+    jobs = {i["key"].split("::")[1] for i in levels}
+    if len(jobs) > 1 and (sig := next((i["exception_sig"] for i in levels if i.get("exception_sig")), "")):
+        return f"`{_cell(sig, 120)}` in {len(jobs)} jobs"  # one exception across jobs
+    newest = view["jobs"][-1]
+    level = next((i["job_level"] for i in levels if newest["job_id"] in i["jobs"]), levels[0]["job_level"] if levels else "failed")
+    return f"`{job_base(newest['name'])}`: {level}"
 
 
 def _days(n: int) -> str:
@@ -913,8 +929,9 @@ def problems_context(vs: list[dict], notes: dict, runs: dict, asked: set[str] | 
         note = notes.get(v["id"]) or {}
         checks = sorted({i["name"][len(MONO_CHECK):] for i in v["incidents"] if (i.get("name") or "").startswith(MONO_CHECK)})
         jobs = sorted({i["key"].split("::")[1].removeprefix("job:") for i in v["incidents"] if not i.get("file") and not i.get("name")})
-        files = ", ".join(sorted({Path(f).name for f in v["files"]})) or ("none" if checks else f"none (job-level failures of: {', '.join(jobs)})")
+        files = ", ".join(sorted({Path(f).name for f in v["files"]})) or "none"
         files += f"; failed checks: {', '.join(checks)}" if checks else ""
+        files += f"; job-level failures of: {', '.join(jobs)}" if jobs else ""
         if v["kind"] == "quiet":
             if not v["pr_test"]:
                 quiet.append(f"- {v['id']}: {note.get('title') or files}; last seen {v['last_seen'][:16]}")

@@ -71,11 +71,14 @@ _GENERIC_ERROR_RE = re.compile(
     # check that started it.
     r"|(?:[\w.-]+(?: [\w.-]+)*: )*(?:the )?server did not start\.?(?: · .*)?|)$")
 # A job-level failure's exception that says what happened, not why (an OOM, a time-out, a lost
-# connection, a HIP or RCCL runtime error, a crash, a server that did not start): many causes end
-# that way, so it joins no other job's failure.
-_JOB_APART_RE = re.compile(r"out of memory|\bOOM\b|OutOfMemory|timed? ?out|deadline exceeded|connect|RemoteDisconnected"
-                           r"|BrokenPipe|Max retries|\bHIP\b|hipError|HSA_STATUS|memory access fault|\b[NR]CCL\b"
-                           r"|Segmentation fault|core dump|\bAborted\b|\bKilled\b|did not start", re.I)
+# connection, a HIP, CUDA or RCCL runtime error, a crash or signal, a full disk, a server that did
+# not start): many causes end that way, so it joins no other job's failure.
+# Matched outside quotes: a quoted name (a module, an attribute) is the cause, whatever it says. An
+# exception with no message says nothing either.
+_JOB_APART_RE = re.compile(r"out of memory|\bOOM\b|OutOfMemory|MemoryError|allocate memory|timed? ?out|deadline exceeded"
+                           r"|connect|RemoteDisconnected|BrokenPipe|Max retries|HTTPError|\bHIP\b|hipError|HSA_STATUS"
+                           r"|\bCUDA\b|memory access fault|[NR]CCL|Segmentation fault|core dump|\bSIG[A-Z]+\b|\bAborted\b"
+                           r"|\bKilled\b|No space left|quota|did not start|failed to start|^[\w.]+:?\s*$", re.I)
 # Jobs that list other jobs' failures again (sgl-amd-mono's `report`, which fails whenever another
 # job of its run did): no failure of their own then. One that is the only failed job of its run
 # failed for itself (the PR test's CODEOWNERS rule) and is an incident.
@@ -734,7 +737,7 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         sig = job_signature(err.get("exception") or "")
         key = f"{job['repo']}::job:{job_base(job['name'])}::{what}" + (f"::{sig}" if sig else "") + scope
         out.append((key, {"file": "", "name": "", "context": "", "pr": pr,
-                          "error": err.get("exception") or err.get("excerpt", ""), "job_level": what}))
+                          "error": err.get("exception") or err.get("excerpt", ""), "job_level": what, "exception_sig": sig}))
     return out
 
 
@@ -945,8 +948,8 @@ def job_exception_of(state: dict, p: dict) -> tuple | None:
     incs = [state["incidents"][k] for k in p["incidents"] if k in state["incidents"]]
     if not incs or any(i.get("file") or i.get("name") for i in incs):
         return None
-    sigs = {re.sub(r" #pr-?\d+$", "", i["key"].split("::", 3)[3]) if i["key"].count("::") >= 3 else "" for i in incs}
-    if len(sigs) != 1 or not (sig := sigs.pop()) or _JOB_APART_RE.search(sig):
+    sigs = {i.get("exception_sig") or "" for i in incs}
+    if len(sigs) != 1 or not (sig := sigs.pop()) or _JOB_APART_RE.search(re.sub(r"'[^']*'|\"[^\"]*\"", "''", sig)):
         return None
     return incs[0]["repo"], sig, incs[0].get("pr") or 0
 
@@ -1017,17 +1020,18 @@ def assign_groups(state: dict, floor: int = 0, report_numbers: bool = False) -> 
             held.setdefault(p["group"], set()).add(p["id"])
     nxt = max(state.get("next_rid") or 0, floor, SHADOW_ID_BASE if report_numbers else 0,
               1 + max((_rid(g) for g in held if _rid(g) < 1 << 30), default=0))
-    # Job-level failures of different jobs with one specific exception show under the display ID of
-    # the oldest of them, unless the agent split one off.
-    lead: dict[str, dict] = {}
-    first: dict[tuple, dict] = {}
+    # Job-level failures of different jobs with one specific exception show under one display ID: the
+    # one the oldest of them that has one holds (a job read late never moves the others), unless the
+    # agent split one off.
+    same: dict[tuple, list] = {}
     for p in sorted(problems.values(), key=lambda p: (p["first_seen"], p["id"])):
         if not p.get("apart") and (k := job_exception_of(state, p)):
-            lead[p["id"]] = first.setdefault(k, p)
+            same.setdefault(k, []).append(p)
+    lead = {p["id"]: next((q for q in ps if q.get("group")), ps[0]) for ps in same.values() for p in ps}
     for p in sorted(problems.values(), key=lambda p: (p["first_seen"], p["id"])):
         if (q := lead.get(p["id"], p)) is not p and q.get("group") and p.get("group") != q["group"]:
             held.get(p.get("group"), set()).discard(p["id"])
-            p["group"], p["group_at"] = q["group"], state.get("updated")
+            p["group"], p["group_at"] = q["group"], q.get("group_at") or state.get("updated")
             held.setdefault(p["group"], set()).add(p["id"])
         if p.get("group"):
             continue
