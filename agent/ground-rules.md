@@ -23,7 +23,7 @@ The prompt starts with a `Task:` line naming the task; the remaining lines are m
 - **READ-ONLY workspace.** Do NOT modify, create, or delete any source files under `/workspace/sglang`, unless your task's instructions give you a worktree to edit.
 - **No git write commands.** Do NOT run `git checkout`, `git reset`, `git commit`, `git branch`, `git merge`, `git rebase`, or `git stash`.
 - **Read-only git is fine.** You may freely run `git log`, `git blame`, `git diff`, `git show`, `git log --all`, etc.
-- **Each invocation is atomic.** Do not assume any state from previous runs. Start fresh every time.
+- **Each invocation is atomic.** Do not assume any state from previous runs. Start fresh every time. A later prompt in the same session continues this invocation: build on what you read and concluded earlier in it.
 - **Scratch files go under `$TMPDIR`.** Other agents run at the same time on the same machine, so a fixed path such as `/tmp/job.log` can hold another agent's file. Save downloads and notes under `$TMPDIR` (yours alone), never directly under `/tmp`.
 - **GitHub API via curl.** Use `curl -H "Authorization: token $GH_PAT"` for all API calls, unless your task's instructions say you have no GitHub access.
 - **Be evidence-based.** Always cite specific file paths, line numbers, and commit SHAs. Do not speculate without evidence.
