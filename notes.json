@@ -139,34 +139,35 @@
  ],
  "day": {
   "ask": [
-   "**Run Nightly Test (AMD), PR Test (AMD) and Nightly Benchmark (AMD) by hand on main at or after [`bd0c28e1c4`](https://github.com/sgl-project/sglang/commit/bd0c28e1c4b79e5e45f2fb747be06c9be17840c8)**: every AMD run on main on Dec 17 stopped at the `sglang.kernels` import, so the day has no AMD signal.",
-   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to `sglang-miles` before about 11:00 UTC** (or set `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles image), so image 20261218 fixes the Miles Qwen3.5 weight sync that fails seven files every night.",
+   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to `sglang-miles` before about 11:00 UTC** (or set `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles image), so image 20261218 fixes the Miles Qwen3.5 weight sync that failed all seven files again last night.",
+   "**Read [PR Test (AMD), Dec 18 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50198746058) once its runners pick it up**: it is the first AMD run on main after the `sglang.kernels` import fix. If it stays queued, run it by hand on main at or after [`bd0c28e1c4`](https://github.com/sgl-project/sglang/commit/bd0c28e1c4b79e5e45f2fb747be06c9be17840c8).",
    "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: it fixes the Miles MI30X image build, which has produced no image since Dec 8.",
    "**Rename `_track_mamba_state_decode` in sgl-amd-mono's `glm53_flash/spec.py`**: that fixes the GLM-5.3-Flash startup crash."
   ],
   "better": "[PR Test (AMD), Dec 17 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/49948087496) failed only one diffusion memory check. The MI355X disagg nightly is down to one failure (the Kimi-K2.6 FP8 1P1D leg's time limit). The Qwen3.8-Flash-Next server starts again on image 20261217.",
   "more": [
    "No Miles ROCm 10 MI30X image has been built since Dec 8, so the MI30X Miles nightly stops at image lookup. The fix [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) has been open since Dec 7.",
-   "GLM-5.3-Flash servers with sgl-amd-mono crash at startup: sgl-amd-mono still calls `_track_mamba_state_decode`, which SGLang renamed on Dec 16, and no PR follows the rename yet."
+   "GLM-5.3-Flash servers with sgl-amd-mono crash at startup: sgl-amd-mono still calls `_track_mamba_state_decode`, which SGLang renamed on Dec 16, and no PR follows the rename yet.",
+   "The Miles DSv4.1 indexer `torch` case is not a regression: it has failed on ROCm since [radixark/miles#4740](https://github.com/radixark/miles/pull/4740) added it on Nov 10."
   ],
   "new": "Five problems first seen Dec 17, none an SGLang regression: the sgl-amd-mono cluster scheduler (`spurctld`) went down at 18:56 UTC and failed 7 PR-test jobs; sgl-amd-mono main pins Ergo forward digests newer than image 20261217, so 4 forward-drift cases fail until image 20261218; two sgl-amd-mono GLM-5.3 jobs lost their cluster node mid-test; and the Miles fully-async colocate test lost one straggling group at teardown.",
   "since_last": [
-   "The Miles ROCm 10 nightly of Dec 17 22:09 ran on image `miles-rocm10-mi35x-20261217` (3 of 5 jobs still running at 00:30 UTC). The Qwen3.5 weight-sync failure is still there: the image's sglang is the `sglang-miles` head, which does not have [#56410](https://github.com/sgl-project/sglang/pull/56410).",
-   "The same run brought back the Miles kill-train fault-tolerance test, which passed Dec 15\u201316: after the injected fault, an optimizer-state checksum differs between two data-parallel cells. No SGLang server runs in that test.",
-   "Still no AMD run on sglang main since the `sglang.kernels` import fix [#59131](https://github.com/sgl-project/sglang/pull/59131) landed at 18:41 UTC (checked 00:30 UTC). One job of [PR Test (AMD), Dec 17 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50060362115) is still queued on the broken commit."
+   "The Miles ROCm 10 nightly of Dec 17 22:09 finished at 00:54 UTC with 4 of 5 jobs failed. All seven Qwen3.5 weight-sync files failed again on image `miles-rocm10-mi35x-20261217`: `sglang-miles` is still at [`d30d08d4c9`](https://github.com/sgl-project/sglang/commit/d30d08d4c9bbf97416e641179f869d52d11e13ea), without the gate of [#56410](https://github.com/sgl-project/sglang/pull/56410), and no PR into that branch ports it (checked 01:10 UTC).",
+   "The same run failed the Miles Kimi-K3 4-layer pair (`hipIpcGetMemHandle` while loading) and the DSv4.1 indexer `torch` case again; [`test-miles-mi35x (nightly-stage-c-4-gpu-mi350, part 2/2)`](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713896118) passed.",
+   "[PR Test (AMD), Dec 18 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50198746058) is queued on main [`b7b7727686`](https://github.com/sgl-project/sglang/commit/b7b7727686), which has the `sglang.kernels` import fix [#59131](https://github.com/sgl-project/sglang/pull/59131): the first AMD run on main since that fix. One job of [PR Test (AMD), Dec 17 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50060362115) is still queued on the broken commit."
   ],
   "status": "RED",
   "workflows": {
    "nightly-amd-mi355x-disagg.yml": "Only the Kimi-K2.6 FP8 1P1D leg, past its 1-hour Slurm limit",
    "nightly-benchmark-amd.yml": "Ran on the commit that broke the `sglang.kernels` import",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "No MI30X Miles image since Dec 8: all 5 jobs stop at image lookup",
-   "nightly-test-amd-miles-rocm10.yml": "Dec 17 run still running; Qwen3.5 weight sync still fails on image 20261217",
+   "nightly-test-amd-miles-rocm10.yml": "Dec 17 run: all seven Qwen3.5 weight-sync files, the Kimi-K3 pair and the DSv4.1 indexer `torch` case failed again",
    "nightly-test-amd.yml": "All 46 test jobs stopped at the `sglang.kernels` import (fixed on main at 18:41 UTC)",
-   "pr-test-amd.yml": "Dec 17 13:09: 39 jobs stopped at the `sglang.kernels` import; one is still queued on that commit",
+   "pr-test-amd.yml": "Dec 17 13:09: 39 jobs stopped at the `sglang.kernels` import, one still queued; the Dec 18 01:09 run on fixed main is queued",
    "release-docker-amd-miles-rocm10-nightly.yml": "MI30X build failed again; the MI35X image was pushed"
   }
  },
- "day_at": "2026-12-18T00:24:45Z",
+ "day_at": "2026-12-18T01:04:11Z",
  "failures": {
   "ids": []
  },
@@ -296,6 +297,8 @@
   "R10126:153846585748",
   "R10126:154713896200",
   "R10126:154713896036",
+  "R10126:154713895980",
+  "R10126:154713895991",
   "R603:154252942061",
   "R603:154713163974",
   "R603:154713163892",
@@ -312,11 +315,13 @@
   "R706:154068033817",
   "R706:154133236385",
   "R706:154294950865",
+  "R503:153846585748",
+  "R503:154713895980",
+  "R10132:153846585935",
+  "R10132:154713895991",
   "R10603:154133236344",
   "R10603:154294950838",
-  "R503:153846585748",
   "R438:154217904721",
-  "R10132:153846585935",
   "R629:154044070473",
   "R679:154068033817",
   "R729:153952870578",
@@ -347,7 +352,7 @@
   "R733": "continuing",
   "R734": "continuing"
  },
- "notes_at": "2026-12-18T00:24:45Z",
+ "notes_at": "2026-12-18T01:04:11Z",
  "problems": {
   "R10009": {
    "at": "2026-12-16T21:08:45Z",
@@ -392,11 +397,11 @@
    "triage": "Re-run the job. If it hangs again at the first GSM8K wave, bisect that window, starting with [#57119](https://github.com/sgl-project/sglang/pull/57119) ([`2f0861ab7f`](https://github.com/sgl-project/sglang/commit/2f0861ab7f28ae36f089e7af469ad0be39d93030)), which changes prefill admission, and [#53221](https://github.com/sgl-project/sglang/pull/53221) ([`0b35e1ce13`](https://github.com/sgl-project/sglang/commit/0b35e1ce134449279cea2d647ee9aec4f72f0e9d)), which edits `deepseek_v4.py`."
   },
   "R10126": {
-   "at": "2026-12-18T00:24:45Z",
+   "at": "2026-12-18T01:04:11Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713896036#step:8:25789",
-    "https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713896200#step:8:29264",
-    "https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713896036#step:8:23244",
+    "https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895991#step:8:1023393",
+    "https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895991#step:8:1025039",
+    "https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895980#step:8:16243",
     "https://github.com/sgl-project/sglang/blob/d30d08d4c9bbf97416e641179f869d52d11e13ea/python/sglang/srt/models/qwen3_5.py#L515",
     "https://github.com/sgl-project/sglang/commit/d470851ee754346973536b9ce58a489baf59714a"
    ],
@@ -405,10 +410,10 @@
     "number": 56410,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Merged to main Dec 16 21:26 UTC as [`d470851ee7`](https://github.com/sgl-project/sglang/commit/d470851ee754346973536b9ce58a489baf59714a). It waits for a port to `sglang-miles`: that branch's head [`d30d08d4c9`](https://github.com/sgl-project/sglang/commit/d30d08d4c9bbf97416e641179f869d52d11e13ea) (Dec 16 21:52 UTC, in image 20261217) still turns online MXFP4 on with no checkpoint check at \u2026",
+   "fix_note": "Merged to main Dec 16 21:26 UTC as [`d470851ee7`](https://github.com/sgl-project/sglang/commit/d470851ee754346973536b9ce58a489baf59714a), but not on `sglang-miles`: that branch's head [`d30d08d4c9`](https://github.com/sgl-project/sglang/commit/d30d08d4c9bbf97416e641179f869d52d11e13ea) (Dec 16 21:52 UTC, still the head at 01:10 UTC Dec 18) turns online MXFP4 on with no checkpoint check at \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "The logs do not name the failing parameter; that it is a GDN projection rests on #56410's reproduction on `miles-rocm10-mi35x-20261207` and on the online-MXFP4 line each rank logs at startup. #43839 merged on Oct 27, so the failures began with the Miles image's move to sglang v1.0.0, not with the merge.",
+    "disconfirming": "#43839 merged on Oct 27, so the failures began with the Miles image's move to sglang v1.0.0, not with the merge. The LoRA test logs `Online MXFP4 GDN in_proj_qkvz,out_proj: 0 projections` yet fails the same way; its log shows MXFP4 `a4w4` GEMMs at the TP8 GDN shapes (N 1536 \u00d7 K 2048, N 2048 \u00d7 K 512), so the count probably misses the LoRA-wrapped layers, but that is inferred, not traced.",
     "text": "[#43839](https://github.com/sgl-project/sglang/pull/43839) ([`3145c7ae66`](https://github.com/sgl-project/sglang/commit/3145c7ae6650686f02485ff5d5ccde35afba9803)) made ROCm quantize the BF16 GDN `in_proj_qkvz` and `out_proj` of every Qwen3.5 checkpoint to MXFP4 online on gfx95x by default. The replaced parameters have no `weight_loader` and a packed shape, so a BF16 weight update cannot load into them. Main limits this to quantized checkpoints since [#56410](https://github.com/sgl-project/sglang/pull/56410); the `sglang-miles` branch the Miles image builds has #43839 but not that gate."
    },
    "jobs": [
@@ -417,13 +422,15 @@
     153846585907,
     153846585748,
     154713896200,
-    154713896036
+    154713896036,
+    154713895980,
+    154713895991
    ],
-   "status": "`[FACT]` Image `miles-rocm10-mi35x-20261217` (`sha256:caf1753c\u2026`) did not fix it: its sglang is the `sglang-miles` head [`d30d08d4c9`](https://github.com/sgl-project/sglang/commit/d30d08d4c9bbf97416e641179f869d52d11e13ea), and every rank still logs `Online MXFP4 GDN in_proj_qkvz,out_proj: 60 projections`. In [Nightly Test Miles (AMD ROCm 10), Dec 17 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50169630997), the four Qwen3.5-35B-A3B files that have finished failed at the first weight update with `'Parameter' object has no attribute 'weight_loader'` (`qwen3_5.py:2869`): two in [`test-miles-mi35x (nightly-stage-c-4-gpu-mi350, part 1/2)`](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713896036#step:8:25789), two in [`test-miles-mi35x (nightly-stage-c-8-gpu-mi350, part 1/2)`](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713896200#step:8:29264). The jobs with the other three files were still running at 00:30 UTC.",
+   "status": "`[FACT]` In [Nightly Test Miles (AMD ROCm 10), Dec 17 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50169630997), finished at 00:54 UTC on image `miles-rocm10-mi35x-20261217`, all seven files failed at the first weight update. Six hit `'Parameter' object has no attribute 'weight_loader'` (`qwen3_5.py:2869`), among them the [LoRA test](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895991#step:8:1023393) and the [0.8B checkpoint test](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895980#step:8:16243). The FSDP `test_qwen3_5_35b_a3b_r3.py` [failed](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895991#step:8:1025039) in the default loader instead: `Attempted to load weight (torch.Size([2048, 4096])) into parameter (torch.Size([2048, 1024]))`, a TP2 `out_proj` packed to MXFP4.",
    "suspect": {
     "cluster": "R10126",
     "confidence": "HIGH",
-    "evidence": "On MI355X, the online MXFP4 path replaces the GDN `in_proj_qkvz`/`out_proj` weights of BF16 Qwen3.5 checkpoints, so Miles' first weight update fails in `load_weights` at `param.weight_loader`. Seven files failed this way on Dec 16, and the four finished so far did again on Dec 17 with image 20261217. The fix #56410 is on main but not on `sglang-miles`, the branch the Miles image builds.",
+    "evidence": "On MI355X the online MXFP4 path replaces the GDN `in_proj_qkvz`/`out_proj` weights of BF16 Qwen3.5 checkpoints with packed MXFP4 parameters, so Miles' first weight update fails in `load_weights` (`'Parameter' object has no attribute 'weight_loader'`, or a `[2048, 4096]` weight into a `[2048, 1024]` parameter). All seven files failed this way on Dec 16 and Dec 17; the fix #56410 is on main but not ",
     "first_fail_sha": null,
     "fix_pr": null,
     "last_pass_sha": null,
@@ -433,26 +440,27 @@
     "sha": "3145c7ae6650686f02485ff5d5ccde35afba9803"
    },
    "title": "Miles Qwen3.5 RL tests fail at the first weight sync: ROCm's online MXFP4 GDN projections can't take BF16 weights (fixed on main, not on the `sglang-miles` branch the Miles image uses)",
-   "triage": "Open a `[sglang-miles]` cherry-pick of #56410 (the gate is the `quant_config is not None` condition in `qwen3_5.py`), or set `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles image or test environment (the branch reads it at [`qwen3_5.py:188`](https://github.com/sgl-project/sglang/blob/d30d08d4c9bbf97416e641179f869d52d11e13ea/python/sglang/srt/models/qwen3_5.py#L188)). The Miles image builds at about 11:00 UTC, so a port merged before then reaches image 20261218; check the seven files in that night's Miles ROCm 10 nightly."
+   "triage": "Open a `[sglang-miles]` cherry-pick of #56410 (the `quant_config is not None` condition in `qwen3_5.py`), or set `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles image or test environment (the branch reads it at [`qwen3_5.py:188`](https://github.com/sgl-project/sglang/blob/d30d08d4c9bbf97416e641179f869d52d11e13ea/python/sglang/srt/models/qwen3_5.py#L188)). The Miles image builds at about 11:00 UTC, so a port merged before then reaches image 20261218; check the seven files in that night's Miles ROCm 10 nightly."
   },
   "R10132": {
-   "at": "2026-12-17T08:11:58Z",
+   "at": "2026-12-18T01:04:11Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/49917371765/job/153846585935#step:8:39758",
-    "https://github.com/sgl-project/sglang/actions/runs/49917371765/job/153846585935#step:8:1010193",
-    "https://github.com/sgl-project/sglang/actions/runs/49917371765/job/153846585935#step:8:2190026",
+    "https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895991#step:8:38167",
+    "https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895991#step:8:1029390",
+    "https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895991#step:8:993311",
     "https://github.com/sgl-project/sglang/commit/9e5c4a78e82823375115926e651337f335641771"
    ],
-   "fix_note": "No fix PR found in sglang or radixark/miles.",
+   "fix_note": "No fix PR found in sglang or radixark/miles (searched 01:15 UTC Dec 18).",
    "hypothesis": {
     "confidence": "MEDIUM",
     "disconfirming": "That the buffer comes from the memory saver's pool is inferred from `enable_memory_saver: True` and the error, not traced. Whether the same model starts with the memory saver outside Miles was not tried.",
-    "text": "[#50998](https://github.com/sgl-project/sglang/pull/50998) ([`9e5c4a78e8`](https://github.com/sgl-project/sglang/commit/9e5c4a78e82823375115926e651337f335641771)) creates the Kimi-K3 LL communicator's IPC buffer during model construction, not at distributed init like the regular custom all-reduce. Under the memory saver, allocations made while loading are virtual-memory allocations, which `hipIpcGetMemHandle` refuses. Miles hits it since its image moved to sglang v1.0.0, which has it."
+    "text": "[#50998](https://github.com/sgl-project/sglang/pull/50998) ([`9e5c4a78e8`](https://github.com/sgl-project/sglang/commit/9e5c4a78e82823375115926e651337f335641771)) creates the Kimi-K3 LL communicator, a dedicated aiter `CustomAllreduce` whose buffer is shared by IPC ([`k3_ll_comm_hip.py:39`](https://github.com/sgl-project/sglang/blob/d30d08d4c9bbf97416e641179f869d52d11e13ea/python/sglang/kernels/ops/communication/k3_ll_comm_hip.py#L39)), during model construction, not at distributed init like the regular custom all-reduce. Under the memory saver, allocations made while loading are virtual-memory allocations, which `hipIpcGetMemHandle` refuses. Miles hits it since its image moved to sglang v1.0.0, which has it."
    },
    "jobs": [
-    153846585935
+    153846585935,
+    154713895991
    ],
-   "status": "In [`test-miles-mi35x (nightly-stage-c-8-gpu-mi350, part 2/2)`](https://github.com/sgl-project/sglang/actions/runs/49917371765/job/153846585935#step:8:39758) of [Nightly Test Miles (AMD ROCm 10), Dec 16 22:09](https://github.com/sgl-project/sglang/actions/runs/49917371765), both files failed as on Dec 15: their TP8 rollout engines (`enable_memory_saver: True`, custom all-reduce on) aborted while loading, at 06:10 and 07:04 UTC, with aiter `custom_all_reduce.cu:518 fail to call hipIpcGetMemHandle ... invalid argument` from `create_ll_comm` (`k3_ll_comm_hip.py:39`, via `kimi_k3_amd/moe.py`). The router was left with no worker (`min() iterable argument is empty`) and each file hit its 1800 s timeout. Image `miles-rocm10-mi35x-20261216`.",
+   "status": "`[FACT]` Both files failed the same way in [`test-miles-mi35x (nightly-stage-c-8-gpu-mi350, part 2/2)`](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895991#step:8:38167) of [Nightly Test Miles (AMD ROCm 10), Dec 17 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50169630997), on image `miles-rocm10-mi35x-20261217`: their TP8 rollout engines (`enable_memory_saver: True`) aborted while loading, at 23:23 and [00:16 UTC](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895991#step:8:1029390), with aiter `custom_all_reduce.cu:518 fail to call hipIpcGetMemHandle ... invalid argument` from `create_ll_comm`. The router was left with no worker (`min() iterable argument is empty`), and each file hit its 1800 s [timeout](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895991#step:8:993311).",
    "suspect": {
     "cluster": "R10132",
     "confidence": "MEDIUM",
@@ -1155,22 +1163,25 @@
    "triage": "Decide whether these bitwise checks must hold on ROCm 7.2. If not, skip them on Triton older than 3.9 and state the reason in the skip. If they must, run `test_fused_kda_conv_recurrent_verify.py` on the `rocm724-mi35x` image with Triton 3.9 swapped in to confirm the toolchain is the cause."
   },
   "R503": {
-   "at": "2026-12-17T09:53:25Z",
+   "at": "2026-12-18T01:04:11Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/49917371765/job/153846585748#step:8:107198",
-    "https://github.com/sgl-project/sglang/actions/runs/49660576491/job/152957749852"
+    "https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895980#step:8:108780",
+    "https://github.com/sgl-project/sglang/actions/runs/43109672660/job/130822063687",
+    "https://github.com/radixark/miles/commit/a6f0c683e694452ff32a710b22fc005e427083b4",
+    "https://github.com/radixark/miles/pull/4740"
    ],
    "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "It fails every night rather than now and then, so the two passes differ systematically; for example, the record pass may run top-k on a differently shaped score tensor. Whether the case passes on CUDA was not checked.",
-    "text": "The test feeds all-zero `q`, `index_k` and `weights`, so every score ties, then requires the fall-through and record passes of `indexer_select` to return the same indices. With the `torch` backend, the choice among tied scores is left to `torch.topk`, which promises no order among ties; for the 127-key row the record pass picked keys `0, 64\u2026126`. The `canonical` backend, which fixes a tie order, passes."
+    "confidence": "MEDIUM",
+    "disconfirming": "Not reproduced outside the test: score-row padding left unwritten between the two calls would look the same. Whether the case passes in Miles' H200 suite (it is registered there too) was not checked.",
+    "text": "Not a replay bug and not a regression: the case has failed on ROCm since it was added. Both passes run `indexer_select` on the same all-zero `q`, `index_k` and `weights`; `get_replay_indices` returns None in both the `record` and `fallthrough` stages, and `record` only stores the indices after top-k. So two calls of `torch.topk` (`torch_dsa_topk`) on fully tied rows return different keys on ROCm; for the 127-key row the record pass kept `0, 64\u2026126`. The `canonical` backend, which fixes the tie order, passes."
    },
    "jobs": [
-    153846585748
+    153846585748,
+    154713895980
    ],
-   "status": "`test_candidate_selection_bypasses_token_replay[torch-None]` failed again in [`test-miles-mi35x (nightly-stage-c-2-gpu-mi350)`](https://github.com/sgl-project/sglang/actions/runs/49917371765/job/153846585748#step:8:107198) of [Nightly Test Miles (AMD ROCm 10), Dec 16 22:09](https://github.com/sgl-project/sglang/actions/runs/49917371765), on image `miles-rocm10-mi35x-20261216`: `recorded_indices` differs from `fallthrough_indices`. The `canonical-None` case passed, the flashinfer cases were skipped, and 46 of the 47 cases that ran passed. It has failed 13 times in this nightly since Dec 2, including each of the last four nights.",
-   "title": "Miles DSv4.1 indexer test: the `torch` top-k backend picks different tied positions in its record and fall-through passes on ROCm",
-   "triage": "Run the case on an MI355X, comparing both passes' indices with and without `torch.use_deterministic_algorithms(True)`. If the tie order is the cause, give the test untied scores or compare per-row sets for the `torch` backend (in radixark/miles). No fix PR was found."
+   "status": "`[FACT]` `test_candidate_selection_bypasses_token_replay[torch-None]` failed again in [`test-miles-mi35x (nightly-stage-c-2-gpu-mi350)`](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713895980#step:8:108780) of [Nightly Test Miles (AMD ROCm 10), Dec 17 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50169630997), image `miles-rocm10-mi35x-20261217`; the other 46 cases that ran passed. [radixark/miles#4740](https://github.com/radixark/miles/pull/4740) ([`a6f0c683e6`](https://github.com/radixark/miles/commit/a6f0c683e694452ff32a710b22fc005e427083b4)) added the case on Nov 10, and it already failed on the first MI35X night with it, in [`test-miles-mi35x (nightly-stage-c-2-gpu-mi350)`](https://github.com/sgl-project/sglang/actions/runs/43109672660/job/130822063687) of [Nightly Test Miles (AMD ROCm 10), Nov 11 22:11, rocm10](https://github.com/sgl-project/sglang/actions/runs/43109672660) (image `miles-rocm10-mi35x-20261111`), and on Nov 30.",
+   "title": "Miles DSv4.1 indexer test: the `torch` top-k case has never passed on ROCm; its record and fall-through passes pick different tied keys",
+   "triage": "On an MI355X, call `torch.topk` twice on one tied score block like the test's (2\u00d78 rows, 549 keys, `-inf` past each length) and compare the picks. If they differ, change the test in radixark/miles to use untied scores, or to run only the `canonical` backend on ROCm. No fix PR was found in radixark/miles."
   },
   "R554": {
    "at": "2026-12-16T20:06:30Z",
