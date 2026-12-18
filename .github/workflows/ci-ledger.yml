@@ -6,7 +6,9 @@ name: CI Ledger (shadow)
 # (ledger-summary.yml). After each CI-monitor run, so it never delays the monitor, its finalize
 # steps or autofix; with DAILY_SUMMARY_SOURCE=ledger the monitor runs the tick itself and this
 # workflow only backfills. The tick runs no agent and no code from the monitored repos, so it
-# runs on a GitHub-hosted runner.
+# runs on a GitHub-hosted runner. With FAILURE_TRACKER_SOURCE=shadow it also renders the upstream
+# Failure Tracker from the ledger into a shadow issue of this repo (failure_tracker.py --from-ledger),
+# to compare with the one finalize writes from the per-job analyses.
 
 on:
   workflow_run:
@@ -77,3 +79,33 @@ jobs:
     with:
       mode: shadow
     secrets: inherit
+
+  tracker:
+    needs: [ledger, summary]
+    # After the tick and the notes when this workflow ran them (their fix PRs), else
+    # (DAILY_SUMMARY_SOURCE=ledger) on the monitor's own.
+    if: ${{ !cancelled() && github.event_name == 'workflow_run' && vars.FAILURE_TRACKER_SOURCE == 'shadow' && contains(fromJSON('["success", "skipped"]'), needs.ledger.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read  # the ledger branch
+      issues: write  # the shadow issue
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Render the Failure Tracker from the ledger
+        env:
+          GH_PAT: ${{ secrets.GH_PAT }}
+          LEDGER_TOKEN: ${{ github.token }}
+          BOT_REPO: ${{ github.repository }}
+        run: python scripts/failure_tracker.py --bot-repo "$BOT_REPO" --from-ledger
