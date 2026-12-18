@@ -1079,7 +1079,10 @@ class SelectionTest(unittest.TestCase):
                              ("2026-11-11T13:10:00Z", {r10: False}), ("2026-11-10T19:05:00Z", {r720: False})])
         plan, why = self.build(two_rocm_problem(), gh)
         self.assertIsNone(plan)
-        self.assertIn("not failing for sure: its latest scheduled runs were passed", why)
+        self.assertIn("its latest scheduled runs were passed", why)
+        # The message names the jobs whose runs it read: they may not be where most of the problem failed.
+        self.assertTrue(why.startswith("not failing for sure in `stage-b-test-1-gpu-small-amd` (rocm10), "
+                                       "the jobs it would re-run: its latest scheduled runs were"), why)
 
     def test_tests_of_another_dispatch_are_left_out(self):
         # R636: one problem's tests failed in jobs of several dispatches; the attempt takes one dispatch's.
@@ -1173,7 +1176,7 @@ class SelectionTest(unittest.TestCase):
         gh.logs = {2010: other_only, 2011: other_only, 2020: other_only, 2021: other_only}
         gh.timeline[1] = ("2026-11-09T19:05:00Z", {p3: False, p1: True})
         why = self.build(problem(), gh)[1]
-        self.assertTrue(why.startswith("not failing for sure: its latest scheduled runs were failed"), why)
+        self.assertIn(", the jobs it would re-run: its latest scheduled runs were failed", why)
         self.assertIn("passed", why)
 
     def test_what_one_run_says(self):
@@ -1682,6 +1685,33 @@ class TickTest(unittest.TestCase):
         with mock.patch.object(autofix, "poll_dispatched", return_value=("waiting", {})) as poll:
             autofix.check_dispatched("R1", e, mock.Mock(), state, NOW, TEMPLATE)
         poll.assert_called_once()
+
+    def test_a_pr_closed_unmerged_gives_the_problem_up(self):
+        pr_url = "https://github.com/sgl-project/sglang/pull/58122"
+        for pr, status in (({"state": "closed", "merged_at": None}, "gave-up"),
+                           ({"state": "closed", "merged_at": "2026-12-17T10:00:00Z"}, "opened"),
+                           ({"state": "open", "merged_at": None}, "opened"), (None, "opened")):
+            state = autofix.new_day_state({}, "2026-12-18", NOW)
+            state["problems"]["R708"] = e = {"name": "x", "attempts": 1, "status": "opened", "pr": pr_url,
+                                             "updated": NOW.isoformat()}
+            gh = mock.Mock()
+            gh.pull.return_value = pr
+            autofix.check_opened("R708", e, gh, state, NOW)
+            self.assertEqual(e["status"], status, pr)
+            gh.pull.assert_called_once_with(58122)
+        # Given up with the PR named, in the day's log; never tried again by autofix.
+        self.assertEqual((state["events"], e.get("reason")), ([], None))
+        state["problems"]["R708"] = e = {"name": "x", "attempts": 1, "status": "opened", "pr": pr_url,
+                                         "updated": NOW.isoformat()}
+        gh = mock.Mock(**{"pull.return_value": {"state": "closed", "merged_at": None}})
+        autofix.check_opened("R708", e, gh, state, NOW)
+        self.assertEqual((e["reason"], state["events"][-1]["event"]),
+                         ("PR #58122 closed unmerged", "PR #58122 closed unmerged; gave up"))
+        # A merged PR is not read again.
+        merged = {"name": "x", "attempts": 1, "status": "opened", "pr": pr_url, "merged_at": "2026-12-17T10:00:00Z"}
+        gh = mock.Mock()
+        autofix.check_opened("R708", merged, gh, state, NOW)
+        gh.pull.assert_not_called()
 
     def test_the_audit_judges_workarounds_by_the_rules_of_their_day(self):
         import autofix_audit

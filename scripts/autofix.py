@@ -262,6 +262,19 @@ def end_attempt(state: dict, pid: str, entry: dict, now: datetime, what: str, re
         add_event(state, now, pid, f"{what} on attempt {entry['attempts']}; trying again", reason)
 
 
+def check_opened(pid: str, entry: dict, gh: GitHub, state: dict, now: datetime) -> None:
+    """An opened fix whose PR people closed without merging gives the problem up: people decide whether
+    it is tried again (repo owner's decision, 2026-12-18). A merged one is not read again."""
+    m = re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)", entry.get("pr") or "")
+    if not m or entry.get("merged_at"):
+        return
+    pr = for_repo(gh, repo_of(entry)).pull(int(m.group(1)))
+    if pr and pr.get("merged_at"):
+        entry["merged_at"] = pr["merged_at"]
+    elif pr and pr.get("state") == "closed":
+        give_up(state, pid, entry, now, f"PR #{m.group(1)} closed unmerged; gave up", f"PR #{m.group(1)} closed unmerged")
+
+
 def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: datetime, template: str) -> None:
     """Read a dispatched attempt's run; open the PR, retry, or give up."""
     rec = entry["attempt"]
@@ -617,6 +630,8 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
                                            if entry["plan"].get("arc_because") else ""))
             elif status == "dispatched":
                 check_dispatched(pid, entry, gh, state, now, template)
+            elif status == "opened":
+                check_opened(pid, entry, gh, state, now)
             elif status == "retry" and now - datetime.fromisoformat(entry["updated"]) > timedelta(days=3):
                 give_up(state, pid, entry, now, "waited 3 days for another attempt; gave up",
                         entry.get("skip") or "no second attempt started")
