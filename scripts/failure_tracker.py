@@ -874,8 +874,8 @@ def render_body(
         "",
         "## Quick Links",
         "",
-        f"- **[Daily report]({bot_daily_url})** - today's per-job analyses "
-        "(stack traces, suspected commits, in-flight fixes)",
+        f"- **[Daily report]({bot_daily_url})** - today's failures, with their errors, "
+        "suspected commits and in-flight fixes",
         f"- **[CI Failure Monitor]({CI_FAILURE_MONITOR_URL})** - sglang's own "
         "failure-streak report across backends",
         f"- **[Nightly CI dashboard]({NIGHTLY_DASHBOARD_URL})** - AMD nightly CI "
@@ -1545,7 +1545,7 @@ def adopt_history(state: dict, before: set[str], named: set[str]) -> int:
 
 
 def update_ledger_trackers(token: str, bot_repo: str, ledger_token: str, now: datetime | None = None,
-                           upstream: bool = False) -> dict[str, int | None]:
+                           upstream: bool = False, analyses: bool = True) -> dict[str, int | None]:
     """Each tracked workflow's tracker rendered from the CI ledger. With *upstream*
     (``FAILURE_TRACKER_SOURCE=ledger``) into its issue on sgl-project/sglang, written with *token*,
     as the trackers from the analyses are; else into a shadow issue of *bot_repo* (``SHADOW_TITLE``)
@@ -1557,7 +1557,8 @@ def update_ledger_trackers(token: str, bot_repo: str, ledger_token: str, now: da
     ``RUN_WINDOW_DAYS``, into what it holds; later ticks the days since the day before the last one
     (the newest run its state counted, or the issue's last update if earlier): a gap of ticks loses
     nothing. Day by day, as ticks would have merged them: a failure quiet for ``RETENTION_DAYS`` is
-    archived before it fails again. With no daily issue yet, nothing is done, as upstream."""
+    archived before it fails again. With no daily issue yet, nothing is done, as upstream. Without
+    *analyses* (``JOB_ANALYSES=off``) no row links a job's analysis: the daily issue holds none."""
     import ledger
     from itertools import groupby
     from ledger_render import JOBS_DAYS
@@ -1596,7 +1597,8 @@ def update_ledger_trackers(token: str, bot_repo: str, ledger_token: str, now: da
             for day, group in groupby(rows, key=lambda r: r["day"]):
                 archive_quiet(state, day)
                 # Today's rows link the job's analysis in today's daily issue; an older day's has none there.
-                state = merge_state(state, list(group), day, f"{bot_daily_url}#job-" if day == today else "", exact=True)
+                state = merge_state(state, list(group), day, f"{bot_daily_url}#job-" if analyses and day == today else "",
+                                    exact=True)
             if first and (adopted := adopt_history(state, before, {f"{r['test_file']}::{r['test_function']}" for r in rows})):
                 log.info("[%s] %d failures the analyses named otherwise gave their history to the ledger's names", wf, adopted)
             state.update(source="ledger", exact=True)
@@ -1628,6 +1630,10 @@ def main() -> int:
              "(FAILURE_TRACKER_SOURCE=shadow; the upstream trackers are not touched), or with --upstream into them",
     )
     parser.add_argument(
+        "--no-analysis", action="store_true",
+        help="with --from-ledger: the per-job analyses are off (JOB_ANALYSES=off), so no row links one",
+    )
+    parser.add_argument(
         "--upstream", action="store_true",
         help="with --from-ledger: into the upstream trackers themselves (FAILURE_TRACKER_SOURCE=ledger)",
     )
@@ -1652,10 +1658,13 @@ def main() -> int:
         parser.error("--from-ledger renders today's trackers from the ledger; --date is the daily issue's")
     if args.upstream and not args.from_ledger:
         parser.error("--upstream is for --from-ledger; the analyses' trackers are upstream already")
+    if args.no_analysis and not args.from_ledger:
+        parser.error("--no-analysis is for --from-ledger; the analyses' trackers are made of them")
     if args.from_ledger and not os.environ.get("LEDGER_TOKEN"):
         log.error("--from-ledger reads the ledger (and writes a shadow) with LEDGER_TOKEN, the bot repo's own token (github.token).")
         return 1
-    results = update_ledger_trackers(args.github_token, args.bot_repo, os.environ["LEDGER_TOKEN"], upstream=args.upstream) \
+    results = update_ledger_trackers(args.github_token, args.bot_repo, os.environ["LEDGER_TOKEN"], upstream=args.upstream,
+                                     analyses=not args.no_analysis) \
         if args.from_ledger else update_trackers(
         args.github_token, args.bot_repo,
         date_str=args.date, use_agent=args.use_agent,

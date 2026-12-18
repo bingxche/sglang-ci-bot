@@ -802,9 +802,15 @@ class MainExitCodeTest(unittest.TestCase):
         with patch.object(sys, "argv", argv), patch.dict("os.environ", {"LEDGER_TOKEN": "w"}), \
              patch.object(ft, "update_ledger_trackers", return_value={WF: 45847}) as ledger_path:
             self.assertEqual(ft.main(), 0)
-        self.assertEqual((ledger_path.call_args.args, ledger_path.call_args.kwargs), (("t", "b/r", "w"), {"upstream": True}))
-        with patch.object(sys, "argv", argv[:-2] + ["--upstream"]), self.assertRaises(SystemExit):
-            ft.main()  # --upstream alone: the analyses' trackers are upstream already
+        self.assertEqual((ledger_path.call_args.args, ledger_path.call_args.kwargs),
+                         (("t", "b/r", "w"), {"upstream": True, "analyses": True}))
+        with patch.object(sys, "argv", argv + ["--no-analysis"]), patch.dict("os.environ", {"LEDGER_TOKEN": "w"}), \
+             patch.object(ft, "update_ledger_trackers", return_value={WF: 45847}) as ledger_path:
+            self.assertEqual(ft.main(), 0)
+        self.assertFalse(ledger_path.call_args.kwargs["analyses"])  # JOB_ANALYSES=off
+        for alone in (["--upstream"], ["--no-analysis"]):  # the analyses' trackers are upstream, and made of them
+            with patch.object(sys, "argv", argv[:-2] + alone), self.assertRaises(SystemExit):
+                ft.main()
 
     def test_the_shadow_has_no_date_of_its_own(self):
         argv = ["failure_tracker.py", "--bot-repo", "b/r", "--github-token", "t", "--from-ledger", "--date", "2026-12-10"]
@@ -919,7 +925,7 @@ class LedgerRowsTest(unittest.TestCase):
 
 
 class UpdateLedgerTrackersTest(unittest.TestCase):
-    def _run(self, recs, now, ticks=1, updated_at="", body=""):
+    def _run(self, recs, now, ticks=1, updated_at="", body="", analyses=True):
         import ledger
         sent, asked = {"body": body} if body else {}, []
 
@@ -945,7 +951,7 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
              patch.object(ft, "collect_runs", return_value={}), patch.object(ft, "ledger_rows", side_effect=rows), \
              patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(token=t, repo=r, body=b)):
             for _ in range(ticks):
-                self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w", now), {WF: 5})
+                self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w", now, analyses=analyses), {WF: 5})
         self.merged = merged
         self.assertEqual(store.call_args.args, ("w", "b/r"))  # the bot repo's own token for the ledger and the issue
         self.assertEqual(runs.call_args.args[0], "t")  # sglang's runs with the reading one
@@ -970,6 +976,8 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
         self.assertIn("PR Test (AMD) (shadow, from the CI ledger)", body)
         self.assertEqual(e["detail_url"], "https://github.com/b/r/issues/287#job-2")
         self.assertEqual(state["active"]["test/registered/b/test_b.py::test_y"]["detail_url"], "")  # not in today's issue
+        state, _, _ = self._run(recs, now, analyses=False)  # JOB_ANALYSES=off: no analysis to link
+        self.assertEqual(state["active"]["test/registered/a/test_a.py::TestA.test_x"]["detail_url"], "")
         self._run(recs, now, ticks=2, updated_at="2026-11-09T22:00:00Z")  # no tick for three days
         self.assertEqual(self.merged, ["2026-11-01", "2026-11-09"])
         # Edited since (a comment, a hand edit): the newest run the state counted says when the last tick was.

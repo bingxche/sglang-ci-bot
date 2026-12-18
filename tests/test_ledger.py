@@ -1318,6 +1318,12 @@ class TestReviewCases(unittest.TestCase):
             self.assertEqual(run_summary("pr-test-amd.yml", run, order)["passed"], [])
         failed = run_summary("pr-test-amd.yml", run, [{**bench[1], "conclusion": "failure"}, bench[0]])
         self.assertEqual((failed["passed"], failed["failed"]), ([], {"8": "bench"}))  # each failed job by its ID
+        # Every attempt's failed jobs, but no gate's: the first attempt of a job that passed on a re-run failed too.
+        attempts = [{"id": 11, "name": "a", "run_attempt": 1, "status": "completed", "conclusion": "failure"},
+                    {"id": 12, "name": "a", "run_attempt": 2, "status": "completed", "conclusion": "success"},
+                    {"id": 13, "name": "pr-test-amd-finish", "run_attempt": 1, "status": "completed", "conclusion": "failure"}]
+        s = run_summary("pr-test-amd.yml", run, attempts)
+        self.assertEqual((s["failed"], s["failed_jobs"]), ({}, [11]))
 
     def test_the_reports_next_free_id(self):
         body = ("<!-- daily-cross-workflow-summary:start -->\n<!-- daily-cross-workflow-summary -->\n# x\n"

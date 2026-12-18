@@ -93,4 +93,8 @@ jobs:
           GH_PAT: ${{ secrets.GH_PAT }}
           LEDGER_TOKEN: ${{ github.token }}
           BOT_REPO: ${{ github.repository }}
-        run: python scripts/ledger_render.py publish --mode "${{ inputs.mode }}" --notes-file ledger-notes.json ${{ inputs.use_agent && ' ' || '--no-notes' }}
+        # JOB_ANALYSES=off (as ci-monitor.yml's monitor jobs have it): no analysis to read.
+        run: >-
+          python scripts/ledger_render.py publish --mode "${{ inputs.mode }}" --notes-file ledger-notes.json
+          ${{ inputs.use_agent && ' ' || '--no-notes' }}
+          ${{ (inputs.mode == 'ledger' && vars.JOB_ANALYSES == 'off' && vars.DAILY_SUMMARY_SOURCE == 'ledger' && vars.FAILURE_TRACKER_SOURCE == 'ledger' && github.event.inputs.output_mode != 'stdout') && '--no-analysis' || '' }}

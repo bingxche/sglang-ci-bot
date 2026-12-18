@@ -767,12 +767,13 @@ def _hidden(clusters: dict, unclustered: list[int], suspects: list[dict]) -> str
 
 
 def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day: str, pr_state=None,
-           analysed: set | None = None, notice: str = "") -> tuple[str, dict, list[dict]]:
+           analysed: set | None = None, notice: str = "", unread: set | None = None) -> tuple[str, dict, list[dict]]:
     """The summary as ``publish_summary()`` writes it, with its hidden blocks; the job -> display ID
     map it shows (``job-clusters``); and the suspects it hands to the suspect-PR comments.
 
     *analysed* holds the job IDs the daily issue's per-job analyses cover: those the ledger has
-    not read yet are listed, and the analysed jobs in no problem are ``unclustered``. Over GitHub's size limit,
+    not read yet are listed, as are those of *unread* (``unread_jobs()``, with no analyses to tell),
+    and the analysed jobs in no problem are ``unclustered``. Over GitHub's size limit,
     the drill-down goes first, then the quiet problems, then table rows, then whole sections
     become rows: every problem keeps its hidden ID and test files."""
     window = now - timedelta(hours=WINDOW_HOURS)
@@ -824,8 +825,8 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
     # A full section for a new or back-again problem and one the agent wrote about today.
     full = [v for v in today if v["kind"] in ("new", "back") or _t((pnotes.get(v["id"]) or {}).get("at")) >= window]
     compact = [v for v in today if v not in full]
-    missing = sorted(analysed - set(jobs))
-    note_missing = ["**⚠️ Not in the ledger yet**: these jobs have an analysis in this issue, but the ledger has not "
+    missing = sorted((analysed | set(unread or ())) - set(jobs))
+    note_missing = ["**⚠️ Not in the ledger yet**: these jobs failed, but the ledger has not "
                     "read their logs yet (it reads each finished job on its next tick): "
                     + ", ".join(str(j) for j in missing[:30]) + ("…" if len(missing) > 30 else ""), ""] if missing else []
     footer = ["## How this report is generated",
@@ -905,6 +906,15 @@ def load_runs(store, now: datetime, days: int = 14) -> dict:
         data, _ = store.get(f"runs/{now - timedelta(days=n):%Y-%m-%d}.json")
         runs.update({int(k): v for k, v in (data or {}).items()})
     return runs
+
+
+def unread_jobs(runs: dict, now: datetime) -> set[int]:
+    """The failed jobs, every attempt's, of the window's runs on main (``ledger.run_summary()``), which
+    the ledger's records are checked against when no per-job analysis tells which failed
+    (``JOB_ANALYSES=off``): a job whose log it could not read yet is missing from them."""
+    window = now - timedelta(hours=WINDOW_HOURS)
+    return {int(j) for r in runs.values() if not r.get("pr") and _t(r.get("updated_at")) >= window
+            for j in r.get("failed_jobs") or r.get("failed") or ()}
 
 
 def load_all(store, now: datetime) -> tuple[dict, dict, dict, dict, str | None]:
@@ -1598,12 +1608,13 @@ class _ReadOnly:
 
 
 def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Path | None, mode: str,
-                 write_token: str) -> tuple[str, list[str], str]:
+                 write_token: str, analyses: bool = True) -> tuple[str, list[str], str]:
     # notes_file None: the agent was not asked (use_agent false); the notes it wrote before stand.
     """GitHub-hosted, code only: check the agent's notes, keep them and any regrouping on the
     ledger branch, render the summary and publish it (the shadow issue, or the daily issue's
     summary; ``print`` writes nothing). Returns (body, the notes dropped and why, the agent's
-    error or "")."""
+    error or ""). Without *analyses* (``JOB_ANALYSES=off``) the daily issue's comments are not read:
+    the failed jobs the ledger has not read come from its own runs."""
     import ledger
     if mode == "print":
         store = _ReadOnly(store)
@@ -1676,8 +1687,10 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         store.put("notes.json", notes, notes_version, "ledger: summary notes")
     else:
         notes = {**notes, "problems": {rid: n for rid, n in (notes.get("problems") or {}).items() if rid in shown}}
-    analysed = None  # no daily issue: nothing to compare with
-    if issue:
+    analysed, unread = None, None  # no daily issue: nothing to compare with
+    if not analyses:
+        unread = unread_jobs(runs, now)
+    elif issue:
         from daily_cross_workflow_summary import collect_workflow_analyses
         analysed = {ja["job_id"] for jas in collect_workflow_analyses(token, bot_repo, issue).values() for ja in jas}
     notice = ""
@@ -1686,7 +1699,7 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
         notice = agent_failure_notice("the summary agent's notes", error) + (
             "\n> The problems its failed agents were asked about keep the notes of their last good run."
             if new is not None or record.get("partial") else "\n> The titles, hypotheses and asks below are from its last good run.")
-    body, _, _ = render(state, jobs, runs, notes, now, date, prs, analysed, notice)
+    body, _, _ = render(state, jobs, runs, notes, now, date, prs, analysed, notice, unread)
     if mode == "shadow":
         publish_shadow(write_token, bot_repo, date, body)
     elif mode == "ledger":
@@ -1725,6 +1738,9 @@ def main() -> int:
                     help="publish to the shadow issue, to the daily issue's summary, or print it")
     ap.add_argument("--local", help="keep the ledger in this directory")
     ap.add_argument("--no-notes", action="store_true", help="publish: the agent was not asked; keep its earlier notes")
+    ap.add_argument("--no-analysis", action="store_true",
+                    help="publish: the per-job analyses are off (JOB_ANALYSES=off): the jobs the ledger has not read "
+                         "come from its own runs, not from the daily issue's analyses")
     args = ap.parse_args()
     token = os.environ["GH_PAT"]
     bot_repo = os.environ.get("BOT_REPO", "bingxche/sglang-ci-bot")
@@ -1738,7 +1754,7 @@ def main() -> int:
     if args.step == "notes":
         return notes_step(token, bot_repo, store, now, Path(args.notes_file), args.mode)
     body, dropped, error = publish_step(token, bot_repo, store, now, None if args.no_notes else Path(args.notes_file),
-                                        args.mode, os.environ.get("LEDGER_TOKEN") or token)
+                                        args.mode, os.environ.get("LEDGER_TOKEN") or token, analyses=not args.no_analysis)
     for d in dropped:
         log.warning("note dropped: %s", d)
     if args.mode == "print":
