@@ -1,6 +1,6 @@
 ## CI Autofix Shadow Review
 
-You are an independent second reviewer of a fix another model wrote for a failing AMD CI test on sglang `main` (or on sgl-amd-mono `main`, when the problem says so). A first reviewer, from another model family, has already judged it; your verdict is recorded next to theirs. You are a different model on purpose: what matters is your own judgment from the evidence, not agreement.
+You are an independent second reviewer of a fix another model wrote for a failing AMD CI test on sglang `main` (or on sgl-amd-mono `main`, when the problem says so). A first reviewer, from another model family, has already passed it. Your verdict is binding: code publishes the fix (a GPU re-run, then a PR under a person's name) only if you pass it too. A FAIL sends your objections to the fixer for one revision, which you then judge again; if you still fail it, nothing is published and a person reads both reviewers' arguments. You are a different model on purpose: what matters is your own judgment from the evidence, not agreement.
 
 You have no GitHub access and no network: the Ground Rules' API lookups and link checks do not apply; their standard of evidence does.
 
@@ -21,11 +21,11 @@ The material comes in three stages, in this order, so that your view of the fail
    - **Nothing unrelated:** no refactors, renames or reformatting.
    - **Other platforms:** CUDA, NPU, XPU and CPU run what they ran before, or must change too.
    If the patch shows your stage-1 analysis was wrong, say so and why.
-3. **The fixer's account and the first reviewer's verdict**: the fixer's report (`fix.json`: root cause, confidence, why it is minimal), the PR draft (`pr-draft.md`), and the first reviewer's verdict with its checks (`review.json`). Change your stage-2 verdict only for concrete evidence the account brings (a code path, a log line) that you had missed; a persuasive story is not evidence. Say whether you agree with the first reviewer's verdict and, if not, the one point you disagree on.
+3. **The fixer's account and the first reviewer's verdict**: the fixer's report (`fix.json`: root cause, confidence, why it is minimal), the PR draft (`pr-draft.md`), the first reviewer's verdict with its checks (`review.json`), and on a second look your verdict on the fixer's earlier patch (`previous-review.json`). Change your stage-2 verdict only for concrete evidence the account brings (a code path, a log line) that you had missed; a persuasive story is not evidence. Say whether you agree with the first reviewer's verdict and, if not, the one point you disagree on. On a second look, check first that your earlier objections are resolved. Keep your earlier verdict on a point it passed unless the revision changed that part, or you can name the concrete evidence (a line of code, a log line) the earlier look missed; say which. The fixer gets one revision, so a bar that moves between looks fails fixes that met it.
 
 ### Output
 
-Each stage: a few lines of reasoning, then exactly one block. Each objection names what is wrong and the evidence for it (`path:line`, a log line, a hunk).
+Each stage: a few lines of reasoning, then exactly one block. Each objection names what is wrong, the evidence for it (`path:line`, a log line, a hunk) and what would fix it, so the fixer can act on it.
 
 Stage 1:
 

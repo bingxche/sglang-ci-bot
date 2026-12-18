@@ -5,11 +5,13 @@ import base64
 import json
 import logging
 import math
+import re
 import zlib
 from datetime import datetime, timedelta
 
 from autofix_config import MAX_ATTEMPTS, MAX_COMMENT_CHARS, MAX_PREVIOUS, MAX_STATE_DIFF, NOTIFY_USER
 from monitor_ci import get_issue_comments
+from suspect_pr_comments import neutralize_mentions
 from utils import gh_get, gh_headers
 
 log = logging.getLogger("autofix")
@@ -20,6 +22,7 @@ STATE_PREFIX = "<!-- ci-autofix-state:v1 "
 # A state whose JSON would not fit in the comment: zlib, then base64 (about 2/5 of the JSON).
 PACKED = "z:"
 QUEUE_NOTICE_MARKER = "<!-- ci-autofix-queue-notice -->"
+DISPUTE_MARKER = "<!-- ci-autofix-dispute -->"
 
 
 def hidden_json(data) -> str:
@@ -60,6 +63,7 @@ def new_day_state(state: dict, today: str, now: datetime) -> dict:
         "notices": [n for n in state.get("notices") or []
                     if datetime.fromisoformat(n["at"]) > now - timedelta(days=30)],
         "queue": list(state.get("queue") or []),
+        "pending_disputes": list(state.get("pending_disputes") or []),  # a notice whose post failed
         "events": list(state.get("events") or []) if state.get("date") == today else [],
     }
     for pid, p in list(state["problems"].items()):
@@ -189,6 +193,42 @@ def render_queue_notice(waiting: list[dict], cap: int, now: datetime, issue_url:
         "Raise `AUTOFIX_MAX_PER_HOUR` to clear the queue sooner, or set `AUTOFIX_MODE=off` to stop autofix.",
     ]
     return "\n".join(lines)
+
+
+def render_dispute_notice(d: dict, issue_url: str) -> str:
+    """The comment that hands NOTIFY_USER a fix the reviewers disagree on (GitHub emails the mention): the
+    Claude reviewer passes it, the GPT review still fails it after the fixer's revision, so nothing was
+    published. The reviewers' words mention no one; the patch is fenced, where a mention is plain text."""
+    diff = (d.get("diff") or "").rstrip("\n")
+    fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", diff)), default=0))
+    checks = (d.get("claude") or {}).get("checks") or {}
+    prose = neutralize_mentions("\n".join([
+        f"AMD CI autofix: the reviewers disagree on the fix for {_cell(d.get('name') or d['id'])} "
+        f"(attempt {d.get('attempt')}), so it was not published. You decide whether it should be opened.",
+        "",
+        f"**{_cell(d.get('title') or '(no title)')}**",
+        "",
+        "The Claude reviewer: **PASS**",
+        *([f"- {_cell(k)}: {_cell(v)}" for k, v in checks.items()] or ["- (no checks given)"]),
+        "",
+        "The GPT review, after the fixer's revision: **FAIL**",
+        *[f"- {_cell(o)}" for o in d.get("gpt") or ["(no objection given)"]],
+    ]))
+    return "\n".join([
+        DISPUTE_MARKER,
+        f"<!-- {d['id']} -->",
+        f"@{NOTIFY_USER} {prose}",
+        "",
+        f"<details><summary>The patch, on {(d.get('base_sha') or '')[:10]}</summary>",
+        "",
+        f"{fence}diff",
+        diff,
+        fence,
+        "",
+        "</details>",
+        "",
+        f"[Daily report]({issue_url})",
+    ])
 
 
 def find_issue(token: str, bot_repo: str, date_str: str) -> int | None:

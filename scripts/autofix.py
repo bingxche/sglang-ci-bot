@@ -109,6 +109,7 @@ from autofix_state import (  # noqa: E402
     find_log_comment,
     new_day_state,
     read_state,
+    render_dispute_notice,
     render_log_comment,
     render_queue_notice,
 )
@@ -362,13 +363,17 @@ def record_attempt(state: dict, pid: str, plan: dict, n: int, result: AttemptRes
     if result.status == "ready":
         entry.update(status="ready", attempt={k: v for k, v in result.record.items() if k != "patch"}, reason="")
         add_event(state, now, pid, f"attempt {n}: the fix passed the checks and the review")
+    elif result.status == "disputed":  # the publish job hands both arguments to the user
+        state.setdefault("pending_disputes", []).append({"id": pid, "name": plan["name"], "attempt": n, **result.record})
+        give_up(state, pid, entry, now, f"attempt {n}: the reviewers disagree; not published, for the user to decide",
+                result.reason)
     elif n >= MAX_ATTEMPTS or result.status == "no-fix":
         give_up(state, pid, entry, now, f"attempt {n}: gave up", result.reason)
     else:
         entry.update(status="retry", reason=result.reason,
                      previous=f"# Previous attempt: rejected before the GPU re-run\n\n{result.reason}\n")
         add_event(state, now, pid, f"attempt {n}: rejected before the GPU run", result.reason)
-    if result.shadow:  # shadow mode: recorded, never acted on
+    if result.shadow:  # the GPT review's last verdict (it acted already, in start_attempt())
         entry.setdefault("shadow", {})[str(n)] = result.shadow
         event, detail = shadow_summary(result.shadow)
         add_event(state, now, pid, f"attempt {n}: {event}", detail)
@@ -558,6 +563,12 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
             ids = {q["id"] for q in waiting}
             state["notified"] = [i for i in state["notified"] if i not in ids]
             state["notices"] = [n for n in state["notices"] if not ids & set(n["ids"])]
+    for dispute in state.pop("pending_disputes", []):
+        try:
+            post_comment(token, bot_repo, issue_num, render_dispute_notice(dispute, issue_url))
+        except requests.RequestException:  # the next tick posts it
+            log.exception("Posting the dispute notice of %s failed", dispute["id"])
+            state.setdefault("pending_disputes", []).append(dispute)
 
     for pid, entry in state["problems"].items():
         try:

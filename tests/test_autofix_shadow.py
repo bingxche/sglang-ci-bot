@@ -1,4 +1,4 @@
-"""The CI Autofix Shadow Review: staged evidence, the recorded verdict, and that it never blocks."""
+"""The GPT review (task CI Autofix Shadow Review): staged evidence, its verdict, and the dispute it hands to a person."""
 
 import json
 import subprocess
@@ -8,6 +8,8 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
+
+import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -113,13 +115,19 @@ class AgentReviewTest(unittest.TestCase):
             return answer
         return run
 
-    def review(self, agent_answers, seen=True):
+    def review(self, agent_answers, previous=None):
         self.calls = []
         with mock.patch.object(shadow, "claude_code_analyze", side_effect=self.fake_agent(agent_answers)):
             r = shadow.ShadowReview(self.plan, self.wt, self.base, self.context)
-            if seen:
-                r.saw(self.patch, FIX, "[AMD] Give the test a model config", CLAUDE)
-            return r.finish()
+            record, self.reasons = r.review(self.patch, FIX, "[AMD] Give the test a model config", CLAUDE, previous)
+            return record
+
+    def assert_patch_is_back(self):
+        """The worktree holds the base commit and the reviewed patch, unstaged, as staged_patch() leaves it."""
+        self.assertEqual(sh(self.wt, "diff", "--cached", "--name-only"), "")
+        sh(self.wt, "add", "-A", "--", ".", ":(exclude).ci-context")
+        self.assertEqual(git_bytes(self.wt, "diff", "--cached", "--binary"), self.patch)
+        sh(self.wt, "reset", "-q")
 
     def test_each_stage_sees_only_what_it_should(self):
         result = self.review([ANSWERS[0], ANSWERS[1], ANSWERS[2]])
@@ -149,28 +157,45 @@ class AgentReviewTest(unittest.TestCase):
         self.assertEqual(result["model"], "gpt-6.3-astra")
         self.assertNotIn("cost", result)
         self.assertEqual(shadow.summary(result), (
-            "GPT shadow review: FAIL, disagrees with the Claude reviewer's PASS",
+            "GPT review: FAIL, disagrees with the Claude reviewer's PASS",
             "the aiter check belongs above the Mamba2 check"))
+        # The fixer gets each objection with its evidence; the patch is back for its revision.
+        self.assertEqual(self.reasons, [f"stubs around the product's new call order ({HOOK}:506)"])
+        self.assert_patch_is_back()
 
-    def test_an_agent_failure_is_recorded_and_never_raised(self):
-        # A model that is not served, a timeout or a failed run is recorded as it is, never asked again.
-        for failure in (utils.ModelUnavailable("the session log shows claude-opus-5-5"),
-                        RuntimeError("Claude Code timed out after 900s"),
+    def test_a_second_look_sees_its_first_verdict_only_in_stage_3(self):
+        first = self.review(ANSWERS)
+        self.review(ANSWERS, previous=first)
+        self.assertEqual([("previous-review.json" in c["files"]) for c in self.calls], [False, False, True])
+        self.assertEqual(json.loads(self.calls[2]["files"]["previous-review.json"])["verdict"], "FAIL")
+        passed = block("autofix-shadow-review", {"verdict": "PASS", "changed": False, "objections": [],
+                                                 "agrees_with_reviewer": True})
+        self.review([ANSWERS[0], ANSWERS[1], passed])
+        self.assertEqual(self.reasons, [])  # a PASS sends nothing back
+
+    def test_an_agent_failure_is_recorded_and_an_unserved_model_raised(self):
+        # A timeout or a failed run is recorded as it is, never asked again; the patch is back either way.
+        for failure in (RuntimeError("Claude Code timed out after 900s"),
                         RuntimeError("Claude Code exited 1.\nstderr: API Error: 503\nstdout: "),
                         UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")):  # the harness's, not a block
             result = self.review([ANSWERS[0], failure])
             self.assertEqual(result["error"], f"{failure.__class__.__name__}: {failure}"[:300])
             self.assertEqual((set(result), len(self.calls)), ({"model", "error", "secs", "claude"}, 2))
+            self.assertEqual(self.reasons, [])
+            self.assert_patch_is_back()
+        # A model the gateway does not serve is the attempt's, as for the Claude agents (model-unavailable).
+        with self.assertRaises(utils.ModelUnavailable):
+            self.review([ANSWERS[0], utils.ModelUnavailable("the session log shows claude-opus-5-5")])
+        self.assert_patch_is_back()
         # A block missing again: both errors.
         result = self.review([ANSWERS[0], "no block here", utils.NoReply("Claude Code exited 0.")])
         self.assertEqual(result["error"], "ValueError: no ```json autofix-shadow-patch``` block; "
                                           "asked again: NoReply: Claude Code exited 0.")
         self.assertEqual((result["follow_ups"], len(self.calls)), (["patch"], 3))
-        self.assertEqual(shadow.summary(result)[0], "GPT shadow review: no verdict (ValueError: no ```json "
+        self.assertEqual(shadow.summary(result)[0], "GPT review: no verdict (ValueError: no ```json "
                                                     "autofix-shadow-patch``` block; asked again: NoReply: Clau)")
-        result = self.review([ANSWERS[0], "no block here", utils.ModelUnavailable("the session log shows no model")])
-        self.assertEqual((result["error"], result["follow_ups"]),
-                         ("ModelUnavailable: the session log shows no model", ["patch"]))
+        with self.assertRaises(utils.ModelUnavailable):
+            self.review([ANSWERS[0], "no block here", utils.ModelUnavailable("the session log shows no model")])
         result = self.review([ANSWERS[0], "no block here", OSError(28, "No space left on device")])
         self.assertEqual(result["error"], "ValueError: no ```json autofix-shadow-patch``` block; "
                                           "asked again: OSError: [Errno 28] No space left on device")
@@ -235,10 +260,6 @@ class AgentReviewTest(unittest.TestCase):
                                                 "agrees_with_reviewer": True})
         self.assertEqual(self.review([ANSWERS[0], ANSWERS[1], final])["objections"], [])
 
-    def test_no_patch_reviewed_means_no_verdict(self):
-        self.assertEqual(self.review(ANSWERS, seen=False), {})
-        self.assertEqual(self.calls, [])
-
     def test_the_three_stages_share_one_timeout(self):
         result = self.timed_review([ANSWERS[0], ANSWERS[1], ANSWERS[2]], 150)
         # The fake agent's turns take 50 s each, so stage 3 would have under a minute.
@@ -252,20 +273,62 @@ class StateTest(unittest.TestCase):
                "agrees": False, "disagreement": "the aiter check belongs above the Mamba2 check",
                "objections": ["stubs around the new call order — attention_hook.py:506"], "secs": 900}
 
-    def test_a_fail_is_recorded_and_does_not_stop_the_fix(self):
-        state = {"date": "2026-12-14", "problems": {}, "events": []}
-        result = autofix.AttemptResult("ready", record={"diff": DIFF, "fix": FIX}, shadow=self.VERDICT)
+    def test_a_dispute_publishes_nothing_and_asks_the_owner(self):
+        state = af_state.new_day_state({}, "2026-12-14", NOW)
+        record = {"base_sha": "0123456789abcdef", "title": "[AMD] Give the test a model config", "diff": DIFF,
+                  "claude": {"verdict": "PASS", "checks": {"root_cause": "the hook's call order, says @someone"}},
+                  "gpt": ["stubs around the new call order (attention_hook.py:506)"]}
+        result = autofix.AttemptResult("disputed", "GPT review: stubs around the new call order", record=record,
+                                       shadow={**self.VERDICT, "turn": 2})
         autofix.record_attempt(state, "R671", self.PLAN, 1, result, NOW)
         entry = state["problems"]["R671"]
-        self.assertEqual(entry["status"], "ready")
+        self.assertEqual((entry["status"], entry["reason"]), ("gave-up", "GPT review: stubs around the new call order"))
         self.assertEqual(entry["shadow"]["1"]["verdict"], "FAIL")
-        event = state["events"][-1]
-        self.assertEqual(event["event"],
-                         "attempt 1: GPT shadow review: FAIL, disagrees with the Claude reviewer's PASS")
-        self.assertIn("above the Mamba2 check", event["detail"])
+        self.assertEqual([e["event"] for e in state["events"]], [
+            "attempt 1: the reviewers disagree; not published, for the user to decide",
+            "attempt 1: GPT review (turn 2): FAIL, disagrees with the Claude reviewer's PASS"])
+        self.assertEqual(state["pending_disputes"], [{"id": "R671", "name": "gdn test_aiter", "attempt": 1, **record}])
         body = af_state.render_log_comment(state, "live", 3, NOW)
-        self.assertIn("GPT shadow review: FAIL", body)
+        self.assertIn("GPT review (turn 2): FAIL", body)
         self.assertEqual(af_state.load_state(body)["problems"]["R671"]["shadow"]["1"]["agrees"], False)
+
+        # The publish job posts the notice; one that failed waits in the state for the next tick.
+        posted, failures = [], [requests.ConnectionError("reset")]
+
+        def post(token, repo, num, body):
+            if af_state.DISPUTE_MARKER in body and failures:
+                raise failures.pop()
+            posted.append(body)
+            return {"id": len(posted)}
+
+        def publish(state: dict) -> dict:
+            with tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.multiple(autofix, find_log_comment=mock.Mock(return_value=None), ensure_sglang_repo=mock.Mock(),
+                                        pr_template=mock.Mock(return_value=""), post_comment=post,
+                                        get_issue_comments=mock.Mock(return_value=[]),
+                                        update_open_prs=mock.Mock(return_value=None)):
+                autofix.save_handoff(Path(tmp), 5, state)
+                autofix.publish_phase("t", "o/r", "live", 3, mock.Mock(), Path(tmp), NOW)
+            return af_state.load_state(posted[-1])
+
+        state = publish(state)
+        self.assertEqual((len(posted), [d["id"] for d in state["pending_disputes"]]), (1, ["R671"]))
+        state = publish(state)
+        notice, log = posted[1], posted[2]
+        self.assertFalse(state.get("pending_disputes"))
+        self.assertIn(af_state.LOG_MARKER, log)
+        self.assertTrue(notice.startswith(af_state.DISPUTE_MARKER + "\n<!-- R671 -->\n@bingxche AMD CI autofix: "))
+        self.assertIn("- root_cause: the hook's call order, says `@someone`", notice)  # pings only the owner
+        self.assertIn("- stubs around the new call order (attention_hook.py:506)", notice)
+        self.assertIn("```diff\n" + DIFF.rstrip("\n") + "\n```\n", notice)
+        self.assertIn("https://github.com/o/r/issues/5", notice)
+
+    def test_a_dispute_notice_fences_any_patch(self):
+        diff = "+    x = 1\n+    ````python\n+    @pytest.mark.skip\n"
+        notice = af_state.render_dispute_notice({"id": "R1", "diff": diff, "gpt": []}, "u")
+        self.assertIn("`````diff\n" + diff.rstrip("\n") + "\n`````\n", notice)  # longer than any fence inside
+        self.assertIn("- (no objection given)", notice)
+        self.assertIn("- (no checks given)", notice)
 
     def test_shadow_details_go_before_the_events(self):
         # A record of Dec 17 also holds the one-shot review's verdicts, which go too.
@@ -283,10 +346,10 @@ class StateTest(unittest.TestCase):
 
     def test_an_error_event(self):
         event, _ = shadow.summary({"error": "TimeoutError: stage 3: no time left of 1200 s"})
-        self.assertEqual(event, "GPT shadow review: no verdict (TimeoutError: stage 3: no time left of 1200 s)")
+        self.assertEqual(event, "GPT review: no verdict (TimeoutError: stage 3: no time left of 1200 s)")
         # The harness's error spans lines (stderr, stdout); the event stays one list item.
         event, _ = shadow.summary({"error": "RuntimeError: Claude Code exited 0.\nstderr: x\n\n```\nstdout: "})
-        self.assertEqual(event, "GPT shadow review: no verdict (RuntimeError: Claude Code exited 0. stderr: x ``` stdout:)")
+        self.assertEqual(event, "GPT review: no verdict (RuntimeError: Claude Code exited 0. stderr: x ``` stdout:)")
 
 
 class TaskTest(unittest.TestCase):

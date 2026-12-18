@@ -220,10 +220,10 @@ def run_checks(wt: Path, files: list[str], repo: str = REPO) -> tuple[list[str],
 
 @dataclass
 class AttemptResult:
-    status: str                  # ready / failed / model-unavailable / no-fix
+    status: str                  # ready / failed / model-unavailable / no-fix / disputed
     reason: str = ""
     record: dict = field(default_factory=dict)
-    shadow: dict = field(default_factory=dict)  # the GPT shadow review's verdict (autofix_shadow.py)
+    shadow: dict = field(default_factory=dict)  # the GPT review's last verdict (autofix_shadow.py)
 
 
 def deepen_clone(plans: list[dict]) -> None:
@@ -254,11 +254,11 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
     source = source_repo_path(repo)
     gh = for_repo(gh, repo)
     sglang_dir = ""
-    shadow: ShadowReview | None = None
+    last_gpt: dict | None = None  # the GPT review's last verdict, recorded with the result
 
     def done(result: AttemptResult) -> AttemptResult:
-        if shadow:
-            result.shadow = shadow.finish()
+        if last_gpt:
+            result.shadow = last_gpt
         return result
 
     with REPO_LOCK:  # `git worktree add` on the shared clone is not safe to run concurrently
@@ -301,13 +301,16 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                 f"- {c['sha'][:10]} {c['commit']['message'].splitlines()[0]}" for c in commits[-250:]) or "(none)"
         if previous:
             context["previous-attempt.md"] = previous
-        shadow = ShadowReview(plan, wt, base_sha, context)
+        gpt = ShadowReview(plan, wt, base_sha, context)
 
         feedback = ""
         last_review: dict | None = None
         was_workaround = False
-        for turn in (1, 2):
+        # One revision for what code and the Claude reviewer reject, one for what the GPT review does.
+        revised: set[str] = set()
+        for turn in (1, 2, 3):
             fix, review, checks, diff, title = None, {}, {}, "", ""
+            by = "checks"
             try:
                 fix = run_fix_agent(wt, plan, attempt, base_sha, context, feedback)
             except ValueError as exc:  # no report block, bad JSON, missing fields
@@ -339,14 +342,27 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                         last_review = review
                     except ValueError as exc:
                         review = {"verdict": "FAIL", "reasons": [f"the review agent's report: {exc}"]}
-                    shadow.saw(patch, fix, title, review)
                     if review["verdict"] != "PASS":
                         problems = [f"review: {r}" for r in review.get("reasons") or ["FAIL"]]
+                    else:  # binding: only a fix both reviewers pass is published
+                        last_gpt, objections = gpt.review(patch, fix, title, review, last_gpt)
+                        last_gpt["turn"] = turn
+                        if last_gpt.get("error"):
+                            return done(AttemptResult("failed", f"the GPT review did not finish: {last_gpt['error']}"[:500]))
+                        if last_gpt["verdict"] != "PASS":
+                            problems, by = [f"GPT review: {o}" for o in objections], "gpt"
             if not problems:
                 break
             log.info("%s attempt %d, turn %d rejected: %s", plan["id"], attempt, turn, problems)
-            if turn == 2:
+            if by in revised and by == "gpt":
+                # The Claude reviewer passes what the GPT review still fails after its revision: a person decides.
+                return done(AttemptResult("disputed", "; ".join(problems)[:500], record={
+                    "base_sha": base_sha, "title": title, "diff": diff[-MAX_STATE_DIFF:],
+                    "claude": {"verdict": review.get("verdict", ""), "checks": review.get("checks") or {}},
+                    "gpt": objections}))
+            if by in revised:
                 return done(AttemptResult("failed", "; ".join(problems)[:500]))
+            revised.add(by)
             feedback = "# Rejected\n\n" + "\n".join(f"- {p}" for p in problems) + "\n"
 
         final = staged_diff(wt)  # what is pushed is gated too, after pre-commit and pytest ran
@@ -358,7 +374,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
             "branch": f"{BRANCH_PREFIX}{branch_tag}{plan['id'].lower()}-{_slug(plan['name'])}",
             "base_sha": base_sha, "fix": fix, "title": title, "message": message,
             "patch": staged_patch(wt), "diff": final[-MAX_STATE_DIFF:],
-            "checks": {**checks, "review": review.get("verdict", "")},
+            "checks": {**checks, "review": review.get("verdict", ""), "gpt_review": last_gpt.get("verdict", "")},
         }))
     except ModelUnavailable as exc:
         return AttemptResult("model-unavailable", str(exc)[:300])
