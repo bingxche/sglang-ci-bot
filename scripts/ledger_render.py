@@ -1398,11 +1398,11 @@ def coverage(state: dict, jobs: dict, record: dict, written: set[str], now: date
     then (after a split, a regrouping or a move of the ledger it is asked again)."""
     old, shapes, at = record.get("inputs") or [], record.get("shapes") or {}, record.get("at") or f"{now:%Y-%m-%dT%H:%M:%SZ}"
     shown, saw = set(old) - {e for e in old if e.split(":")[0] in set(record.get("unread") or [])}, set(record.get("jobs") or [])
-    then = [v for v in views(state, {j: r for j, r in jobs.items() if (r.get("completed_at") or "") <= at}, _t(at), runs)
-            if v["kind"] != "quiet"]
+    every = views(state, {j: r for j, r in jobs.items() if (r.get("completed_at") or "") <= at}, _t(at), runs)
+    then = [v for v in every if v["kind"] != "quiet"]
     held = {v["id"] for v in then if v["id"] in written or shapes.get(v["id"]) == sorted(v["incident_keys"])}
     # A job that left an ID it did not write about stays in its inputs: asked again (notes_step()).
-    left = sorted(e for e in left_ids(shown, job_ids(then)) if e.split(":")[0] not in written)
+    left = sorted(e for e in left_ids(shown, job_ids(every)) if e.split(":")[0] not in written)
     return old[:1] + [f"{v['id']}:{r['job_id']}" for v in then for r in v["today"]
                       if (v["id"] in written and r["job_id"] in saw)
                       or (v["id"] not in written and v["id"] in held and f"{v['id']}:{r['job_id']}" in shown)] + left, \

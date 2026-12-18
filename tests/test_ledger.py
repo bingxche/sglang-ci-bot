@@ -872,6 +872,18 @@ class TestJobLevelCauses(unittest.TestCase):
             self.assertEqual(list(ledger.group_problems(ledger.build_incidents([crash(1, at)]), before)), [pid])
         self.assertNotIn(pid, ledger.group_problems(ledger.build_incidents([crash(2, "")]), before))  # another job's is another failure
 
+    def test_a_re_read_over_two_ticks_keeps_the_old_id(self):
+        import ledger
+
+        def crash(jid, at):
+            err = {"kind": "step-failed", "steps": ["Run tests"], "excerpt": "", "exception": "KeyError: 'k'", "exception_at": at}
+            return {**job(jid, [], run=jid, when=f"2026-12-1{jid}T03:00:00Z"), "error": err}
+        first = ledger.group_problems(ledger.build_incidents([crash(1, "setup/a.py"), crash(2, "setup/a.py")]))
+        (pid,) = first
+        half = ledger.group_problems(ledger.build_incidents([crash(1, "setup/a.py"), crash(2, "srt/b.py")]), first)
+        full = ledger.group_problems(ledger.build_incidents([crash(1, "srt/b.py"), crash(2, "srt/b.py")]), half)
+        self.assertEqual((list(full), full[pid]["jobs"]), ([pid], [1, 2]))
+
     def test_a_job_level_failure_read_again_as_a_check_keeps_its_id_though_its_message_fails_with_a_file_elsewhere(self):
         import ledger
 
@@ -885,6 +897,13 @@ class TestJobLevelCauses(unittest.TestCase):
         after = ledger.group_problems(ledger.build_incidents([{**rec(1), "failures": check}, rec(9, "srt/x.py")]), before)
         self.assertIn(pid, after)
         self.assertEqual(after[pid]["jobs"], [1])  # job 9's failure is another one
+        # Two read again as one check both pass their IDs to it: a merge, which keeps the oldest.
+        two = [{**rec(j), "job_id": j, "completed_at": f"2026-12-1{j}T03:00:00Z",
+                "error": {**rec(j)["error"], "exception": e}} for j, e in ((1, "KeyError: 'x'"), (2, "ValueError: y"))]
+        before = ledger.group_problems(ledger.build_incidents(two))
+        p1, p2 = sorted(before, key=lambda p: before[p]["first_seen"])
+        after = ledger.group_problems(ledger.build_incidents([{**r, "failures": check, "error": {**r["error"], "infra": None}} for r in two]), before)
+        self.assertEqual([(pid, p["merged_ids"]) for pid, p in after.items()], [(p1, [p2])])
 
     def test_a_job_level_failure_read_again_goes_to_the_check_that_ended_its_newest_job(self):
         import ledger

@@ -848,6 +848,27 @@ class TestNotesBudget(unittest.TestCase):
         self.assertEqual(tick(LATER), ([self.rid("test_d.py")], []))  # a new problem first; its suspect waits
         self.assertEqual(tick(LATER + timedelta(minutes=10))[0], [a])
 
+    def test_an_id_whose_covered_job_moved_to_a_quiet_id_stays_asked_while_it_waits(self):
+        self.add(*JOBS, job(6, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'")],
+                            run=6, when="2026-12-16T10:00:00Z"))
+        a, b = self.rid("test_a.py"), self.rid("test_b.py")
+        state, version = self.st.get("problems.json")
+        lr.apply_regroup(state, [{"from": [b], "into": a}])
+        self.st.put("problems.json", state, version, "")
+        self.assertEqual(self.run_at(NOW), {a})
+        notes, version = self.st.get("notes.json")  # a split that left the ID's keys as they were
+        state, _ = self.st.get("problems.json")
+        notes["shapes"][a] = sorted(next(p for p in state["problems"].values() if "test_a.py" in p["incidents"][0])["incidents"])
+        self.st.put("notes.json", notes, version, "")
+        state, version = self.st.get("problems.json")
+        next(p for p in state["problems"].values() if "test_b.py" in p["incidents"][0])["group"] = "R800"
+        self.st.put("problems.json", state, version, "")
+        self.add(job(5, [("test/registered/d/test_d.py", "test_w", "KeyError: 'd'")], run=5, when="2026-12-17T05:00:00Z"))
+        day2 = datetime(2026, 12, 17, 6, 0, tzinfo=timezone.utc)  # test_b failed over a day ago: R800 is quiet
+        with mock.patch.object(lr, "NOTES_PROBLEMS_PER_RUN", 1):
+            self.assertEqual(self.run_at(day2), {self.rid("test_d.py")})
+            self.assertEqual(self.run_at(day2 + timedelta(minutes=10)), {a})
+
     def test_a_job_read_again_since_the_notes_asks_again_and_holds_the_suspect(self):
         self.add(*JOBS)
         a = self.rid("test_a.py")

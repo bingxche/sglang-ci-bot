@@ -886,24 +886,22 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # and a merge keeps the oldest ID and every old ID's links.
     # A job-level problem whose logs, read again, name failed sgl-amd-mono checks goes to the check
     # of its newest job (of several, the one that failed least in other jobs: what ended that job).
-    heir = {}
-    for pid in gone:
+    heir: dict[str, set] = {}
+    for pid in sorted(gone):
         js = set(previous[pid]["jobs"])
         cands = [k for k, inc in incidents.items() if inc["name"].startswith(MONO_CHECK) and not inc["file"] and js & set(inc["jobs"])]
         if cands:
-            heir[min(cands, key=lambda k: (-max(js & set(incidents[k]["jobs"])), len(set(incidents[k]["jobs"]) - js), k))] = pid
+            heir.setdefault(min(cands, key=lambda k: (-max(js & set(incidents[k]["jobs"])), len(set(incidents[k]["jobs"]) - js), k)), set()).add(pid)
 
     def was(k) -> set:  # its old problems: by its key, or (a job-level failure split by its exception) its unsigned key
-        # (or its key with another file or none, where the exception was raised, PARSER_VERSION 4 and 5)
-        if k in old:
-            found = {old[k]}
-        elif placed := {pid for pid in by_unplaced.get(unplaced(k), ()) if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}:
-            found = placed  # the same jobs read again: not a new failure with a file the old one lacked
-        elif unsigned(k) in old and set(previous[old[unsigned(k)]]["jobs"]) & set(incidents[k]["jobs"]):
-            found = {old[unsigned(k)]}  # (the same jobs read again, as above)
-        else:
-            found = set()
-        found |= {heir[k]} if k in heir else set()
+        # The same jobs read again by a newer parser: its key with another file or none (PARSER_VERSION 4,
+        # 5) or without the exception (2); not a new failure with a file or an exception the old one lacked.
+        # A key that has its own old problem also takes one none of whose keys is left (a re-read over ticks).
+        again = {pid for pid in by_unplaced.get(unplaced(k), set()) | ({old[unsigned(k)]} if unsigned(k) in old else set())
+                 if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
+        found = {old[k]} | {pid for pid in again if not {canonical_key(x) for x in previous[pid]["incidents"]} & set(incidents)} \
+            if k in old else again
+        found |= heir.get(k, set())
         return found | {pid for pid in lost.get(k, ()) if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
     wases = {k: was(k) for k in incidents}
     split = {unsigned(k) for k in incidents if unsigned(k) != k}  # job-level failures told apart by their exception
