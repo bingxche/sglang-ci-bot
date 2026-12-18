@@ -1252,6 +1252,7 @@ def monitor_workflow(
     auto_rerun_records: dict | None = None,
     auto_rerun_mode: str = "off",
     rerun_token: str = "",
+    analyze: bool = True,
 ) -> tuple[list[dict], list[int], list[dict]]:
     """Monitor a single workflow.
 
@@ -1259,7 +1260,8 @@ def monitor_workflow(
     pending_info). An analysis may be reused from earlier-day state when the
     current GitHub lookup contains the exact same job ID. When
     *auto_rerun_records* is given, each failed run is also passed to
-    ``auto_rerun.consider_run``, which records its decision there.
+    ``auto_rerun.consider_run``, which records its decision there. Without
+    *analyze* (``JOB_ANALYSES=off``) that is all it does: nothing to report.
     """
     log.info("Monitoring: %s (branch: %s, event: %s)", workflow_file, branch, event or "all")
     repo, _ = workflow_repo(workflow_file)
@@ -1308,6 +1310,8 @@ def monitor_workflow(
                 )
             except Exception as exc:
                 log.warning("    Auto-rerun check failed for run %d: %s", run_id, exc)
+        if not analyze:
+            continue
 
         # Failures from the lookback window only. A long run's earlier failures
         # were analysed by earlier ticks, while it was unfinished and in view,
@@ -1363,6 +1367,8 @@ def monitor_workflow(
             if pi["count"] > 0:
                 pending_info.append(pi)
 
+    if not analyze:
+        return [], [], []
     new_job_analyses: list[dict] = list(reused_job_analyses)
     new_job_ids: list[int] = [ja["job_id"] for ja in reused_job_analyses]
 
@@ -1719,14 +1725,17 @@ def run_oneshot(
     branch: str,
     job_name_filter: str | None = None,
     use_agent: bool = True,
+    analyze: bool = True,
 ):
     """Run the CI monitor once and exit.
 
     Returns the workflows (and "Daily Cross-Workflow Summary") that errored.
+    Without *analyze* (``JOB_ANALYSES=off``) it only re-runs transient
+    failures: no agent, no report, no summary.
     """
     date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     agent_repo_path = None
-    if use_agent:
+    if use_agent and analyze:
         try:
             if not claude_code_available():
                 raise RuntimeError("Claude Code CLI not found on the runner")
@@ -1767,7 +1776,7 @@ def run_oneshot(
     # None (not []) when unknown, so publish_workflow_report fetches the
     # comments itself instead of treating the issue as empty.
     gh_comments: list[dict] | None = None
-    if bot_repo and daily.get("issue_number"):
+    if analyze and bot_repo and daily.get("issue_number"):
         try:
             gh_comments = get_issue_comments(token, bot_repo, daily["issue_number"])
         except Exception:
@@ -1802,7 +1811,11 @@ def run_oneshot(
                 auto_rerun_records=rerun_records,
                 auto_rerun_mode=rerun_mode,
                 rerun_token=rerun_token,
+                analyze=analyze,
             )
+            if not analyze:
+                save_state(state)  # the re-run decisions
+                continue
             new_reruns = any(
                 r.get("decision") != "skip"
                 for key, r in (rerun_records or {}).items()
@@ -1933,6 +1946,11 @@ def main():
         default=os.environ.get("BOT_PAT", os.environ.get("GH_PAT", os.environ.get("GITHUB_TOKEN", ""))),
         help="GitHub token",
     )
+    parser.add_argument(
+        "--no-analysis", action="store_true",
+        help="only re-run transient failures: no per-job analysis, report or summary "
+             "(JOB_ANALYSES=off, with the summary and the trackers from the CI ledger)",
+    )
 
     args = parser.parse_args()
 
@@ -1947,7 +1965,7 @@ def main():
         log.error("GitHub token required. Set GH_PAT.")
         sys.exit(1)
 
-    if not args.use_agent:
+    if not args.use_agent and not args.no_analysis:
         if not os.environ.get("LLM_GATEWAY_KEY"):
             log.error("LLM_GATEWAY_KEY env var required.")
             sys.exit(1)
@@ -1958,7 +1976,7 @@ def main():
     failed = run_oneshot(
         args.github_token, args.bot_repo, args.output,
         args.workflows, args.hours_back, args.branch, args.job_name,
-        use_agent=args.use_agent,
+        use_agent=args.use_agent, analyze=not args.no_analysis,
     )
     # A workflow whose report could not be published fails the job, so the
     # breakage shows in Actions instead of only in the log.

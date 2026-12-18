@@ -218,6 +218,27 @@ class MonitorWorkflowReuseTests(unittest.TestCase):
         )
         analyze.assert_not_called()
 
+    @patch.object(monitor_ci, "get_pending_job_info")
+    @patch.object(monitor_ci.auto_rerun, "consider_run")
+    @patch.object(monitor_ci, "analyze_job_with_agent")
+    @patch.object(monitor_ci, "get_failed_jobs")
+    @patch.object(monitor_ci, "get_workflow_runs")
+    def test_without_analyses_only_the_reruns_are_considered(self, get_runs, get_jobs, analyze, consider, pending):
+        running = {**self.run, "id": 2, "status": "in_progress", "html_url": "https://example.test/run/2"}
+        get_runs.return_value = [self.run, running]
+        get_jobs.return_value = [self.reused_job]
+        records: dict = {}
+
+        out = monitor_ci.monitor_workflow(
+            "token", "target.yml", use_agent=True, agent_repo_path=Path("/workspace/sglang"),
+            auto_rerun_records=records, auto_rerun_mode="on", rerun_token="t", analyze=False,
+        )
+
+        self.assertEqual(out, ([], [], []))
+        self.assertEqual(consider.call_count, 2)  # every run's failed jobs
+        analyze.assert_not_called()
+        pending.assert_not_called()
+
     @patch.object(monitor_ci.auto_rerun, "consider_run")
     @patch.object(monitor_ci, "get_failed_jobs")
     @patch.object(monitor_ci, "get_workflow_runs")
@@ -713,6 +734,31 @@ class RunOneshotFailureTests(unittest.TestCase):
             )
         publish.assert_called_once()
 
+    @patch.dict(os.environ, {"BUILD_DAILY_SUMMARY": "true", "AUTO_RERUN": "on", "AUTO_RERUN_TOKEN": "t"}, clear=False)
+    @patch.object(monitor_ci, "claude_code_available")
+    @patch.object(monitor_ci, "save_state")
+    @patch.object(monitor_ci, "publish_workflow_report")
+    @patch.object(monitor_ci, "get_issue_comments")
+    @patch.object(monitor_ci, "find_daily_issue", return_value=77)
+    @patch.object(monitor_ci, "load_state", return_value={})
+    def test_without_analyses_nothing_is_published(self, _load, _find, comments, publish, save, agent):
+        def monitor(*_args, auto_rerun_records=None, **kwargs):
+            self.assertFalse(kwargs["analyze"])
+            auto_rerun_records["1:1"] = {"workflow": "a.yml", "decision": "rerun-failed-jobs"}
+            return [], [], []
+
+        with patch.object(monitor_ci, "monitor_workflow", side_effect=monitor), \
+             patch("daily_cross_workflow_summary.build_and_publish_summary") as summary:
+            failed = monitor_ci.run_oneshot(
+                "token", "owner/bot", "daily-issue", ["a.yml"], 24, "main", use_agent=True, analyze=False,
+            )
+        self.assertEqual(failed, [])
+        agent.assert_not_called()  # no agent needed
+        comments.assert_not_called()
+        publish.assert_not_called()  # a new re-run too: no report
+        summary.assert_not_called()
+        self.assertTrue(save.called)  # the re-run decisions are kept
+
     @patch.dict(os.environ, {"AUTO_RERUN": "on", "AUTO_RERUN_TOKEN": "t"}, clear=False)
     @patch.object(monitor_ci, "save_state")
     @patch.object(monitor_ci, "monitor_workflow", return_value=([], [], []))
@@ -722,6 +768,17 @@ class RunOneshotFailureTests(unittest.TestCase):
             "token", None, "stdout", ["a.yml"], 24, "main", use_agent=False,
         )
         self.assertIsNone(monitor.call_args.kwargs["auto_rerun_records"])
+
+
+class MainTests(unittest.TestCase):
+    def test_no_analysis_needs_no_llm_and_runs_without_analyses(self):
+        argv = ["monitor_ci.py", "--output", "daily-issue", "--bot-repo", "o/b", "--github-token", "t",
+                "--no-use-agent", "--no-analysis", "--workflows", "a.yml"]
+        env = {k: v for k, v in os.environ.items() if not k.startswith("LLM_GATEWAY")}
+        with patch.object(sys, "argv", argv), patch.dict(os.environ, env, clear=True), \
+             patch.object(monitor_ci, "run_oneshot", return_value=[]) as run:
+            monitor_ci.main()
+        self.assertFalse(run.call_args.kwargs["analyze"])
 
 
 class IssueCommentPaginationTests(unittest.TestCase):

@@ -41,7 +41,7 @@ Three more things the picture does not show:
 
 | Feature | Trigger | Workflow → script | Agent tasks | Writes to |
 |---|---|---|---|---|
-| [CI monitor and daily report](#51-ci-monitor-and-the-daily-report) | runner-1, hourly | [`ci-monitor.yml`](.github/workflows/ci-monitor.yml) → [`monitor_ci.py`](scripts/monitor_ci.py), [`daily_cross_workflow_summary.py`](scripts/daily_cross_workflow_summary.py), [`order_daily_comments.py`](scripts/order_daily_comments.py), [`runner_health.py`](scripts/runner_health.py), [`auto_rerun.py`](scripts/auto_rerun.py) | Job Failure Analysis, Cross-Job Summary, Cross-Run Pattern Analysis, Daily Cross-Workflow Summary | Daily issue in this repo |
+| [CI monitor and daily report](#51-ci-monitor-and-the-daily-report) | runner-1, hourly | [`ci-monitor.yml`](.github/workflows/ci-monitor.yml) → [`monitor_ci.py`](scripts/monitor_ci.py), [`daily_cross_workflow_summary.py`](scripts/daily_cross_workflow_summary.py), [`order_daily_comments.py`](scripts/order_daily_comments.py), [`runner_health.py`](scripts/runner_health.py), [`auto_rerun.py`](scripts/auto_rerun.py) | Job Failure Analysis, Cross-Job Summary, Cross-Run Pattern Analysis, Daily Cross-Workflow Summary (none with `JOB_ANALYSES=off`) | Daily issue in this repo |
 | [Suspect PR comments](#52-suspect-pr-comments) | `finalize` job of the CI monitor | [`suspect_pr_comments.py`](scripts/suspect_pr_comments.py) | — | Comments on merged sglang and radixark/miles PRs; a log comment on the daily issue |
 | [Failure Trackers](#53-failure-trackers) | `finalize` job of the CI monitor | [`failure_tracker.py`](scripts/failure_tracker.py) | Failure Tracker Data (none with `FAILURE_TRACKER_SOURCE=ledger`) | One issue per tracked workflow on sgl-project/sglang |
 | [PR commands](#54-pr-commands-the-comment-watcher) | `@amd-bot …` on a sglang PR | runner-1 daemon + [`comment-watcher.yml`](.github/workflows/comment-watcher.yml) → [`watch_comments.py`](scripts/watch_comments.py) | — | Dispatches the two workflows below; help replies |
@@ -250,6 +250,7 @@ Each agent works in an isolated worktree of a shared sglang clone ([`ensure_sgla
    3. **Summarise the workflow.** A Cross-Job Summary groups the jobs into symptom clusters. A Cross-Run Pattern Analysis runs when the window holds two or more runs.
    4. **Publish.** It renders and edits the workflow's comment(s) on the daily issue ([`publish_workflow_report()`](scripts/monitor_ci.py)).
    5. **Refresh the summary.** If anything was new, it rebuilds the Daily Cross-Workflow Summary in the issue body ([`build_and_publish_summary()`](scripts/daily_cross_workflow_summary.py)). This step reads every workflow's comments back, adds yesterday's summary for trends and the summary it replaces for problem IDs (a problem keeps its ID all day: autofix and the suspect-PR comments are keyed by it), and keeps the summary's `job-clusters` and `suspect-prs` blocks as hidden comments. Then code adds the fix PRs the agent missed ([`add_test_file_fix_prs()`](scripts/daily_cross_workflow_summary.py)): for a problem its In-flight fix line shows ❌ for, and whose suspect entry names no fix, a PR that names one of its test files and was not in its newest failing run ([`find_fix_pr()`](scripts/autofix_select.py), without scanning open PRs' diffs) is appended to that line. The suspect entries stay as the agent wrote them: the suspect-PR comments act on them, and a PR that only names the file is a lead, not a checked fix. Why: a per-job analysis can leave out one of two tests that failed in the same job, and then the agent never searches for the other one's fix (#55520 for the sparse-MLA LSE test on Dec 7). With the repository variable `DAILY_SUMMARY_SOURCE` set to `ledger`, this step is skipped and the summary is rendered from the CI ledger after the matrix instead ([§5.10](#510-ci-ledger-shadow)).
+   **Without analyses** (`JOB_ANALYSES=off`, which takes effect only while the summary and the Failure Trackers both come from the [CI ledger](#510-ci-ledger-shadow), `DAILY_SUMMARY_SOURCE=ledger` and `FAILURE_TRACKER_SOURCE=ledger`, so turning either back to the analyses brings them back): each monitor job only finds the failed jobs and passes each run to [Auto-rerun](#auto-rerun) (`--no-analysis`, [`monitor_workflow()`](scripts/monitor_ci.py)). No agent runs, no workflow report is posted and no summary is built from them; nothing reads them then: the summary, autofix, the suspect-PR comments and the trackers read the ledger.
 3. **finalize** (once, after the matrix):
    1. [`order_daily_comments.py`](scripts/order_daily_comments.py) puts the reports in priority order.
    2. **Runner health** ([`runner_health.py`](scripts/runner_health.py), code only). A workflow whose runners are offline has no failed jobs, so the reports above never mention it: its jobs sit queued, and each newer scheduled run is cancelled before it starts (`nightly-amd-mi355x-disagg.yml` went four days like that). For every monitored workflow this lists, at the top of the issue body:
@@ -285,7 +286,7 @@ A run is looked at only if it is a `schedule` run, finished as `failure`, is on 
 | Exactly one transient, others not | `POST /actions/jobs/{id}/rerun` for that job |
 | None, or several transient mixed with real failures | Nothing |
 
-Each decision is kept in the monitor state under `auto_rerun`, keyed `<run_id>:<attempt>`, for 3 days, so a run's logs are read once. Re-runs (and dry-run or failed re-runs) appear in an **Auto-rerun** table at the top of the workflow's report in the daily issue, with the matching log line. The original failed job is still analysed as usual; its re-run is a new job that the next tick picks up if it fails again.
+Each decision is kept in the monitor state under `auto_rerun`, keyed `<run_id>:<attempt>`, for 3 days, so a run's logs are read once. Re-runs (and dry-run or failed re-runs) appear in an **Auto-rerun** table at the top of the workflow's report in the daily issue, with the matching log line (with `JOB_ANALYSES=off` there is no report: only the monitor job's log shows them). The original failed job is still analysed as usual; its re-run is a new job that the next tick picks up if it fails again.
 
 | `AUTO_RERUN` | Behavior |
 |---|---|
@@ -561,6 +562,7 @@ Settings → Secrets and variables → Actions.
 | `SUSPECT_PR_COMMENTS` | `dry-run` (default), `post`, `off` |
 | `SUSPECT_PR_COMMENTS_MILES` | The same for radixark/miles PRs: `dry-run` (default), `post`, `off` |
 | `AUTO_RERUN` | `on` (default when unset), `dry-run`, `off`. See [Auto-rerun](#auto-rerun) |
+| `JOB_ANALYSES` | `on` (default when unset), `off`: the CI monitor's jobs only re-run transient failures, with no per-job analysis or workflow report, while `DAILY_SUMMARY_SOURCE` and `FAILURE_TRACKER_SOURCE` are both `ledger` ([§5.1](#51-ci-monitor-and-the-daily-report)) |
 | `AUTOFIX_MODE` | CI autofix's switch: `off` (default, also when unset), `live` |
 | `DAILY_SUMMARY_SOURCE` | The daily summary: `agent` (default when unset: the Daily Cross-Workflow Summary agent writes it), `shadow` (that, plus the ledger's in a `[CI Ledger]` shadow issue), `ledger` (rendered from the [CI ledger](#510-ci-ledger-shadow)) |
 | `FAILURE_TRACKER_SOURCE` | `agent` (default when unset: each Failure Tracker from the per-job analyses only), `shadow` (that, plus each tracker from the [CI ledger](#510-ci-ledger-shadow) in a shadow issue of this repo), `ledger` (each upstream tracker from the CI ledger, with no agent; no shadow; only with `DAILY_SUMMARY_SOURCE=ledger`, else as `agent`) ([§5.3](#53-failure-trackers)) |
@@ -663,7 +665,7 @@ The same list is `DEFAULT_WORKFLOWS` in [`ci-monitor.yml`](.github/workflows/ci-
 Every script prints its options with `--help`. The common ones:
 
 ```bash
-python scripts/monitor_ci.py --output stdout --hours-back 24 --workflows pr-test-amd.yml
+python scripts/monitor_ci.py --output stdout --hours-back 24 --workflows pr-test-amd.yml [--no-analysis]
 python scripts/daily_cross_workflow_summary.py --bot-repo bingxche/sglang-ci-bot [--date YYYY-MM-DD]
 python scripts/runner_health.py --output stdout [--workflows nightly-amd-mi355x-disagg.yml]
 python scripts/suspect_pr_comments.py --bot-repo bingxche/sglang-ci-bot --mode dry-run
