@@ -546,7 +546,7 @@ def job_exception_at(raw_log: str) -> str:
 
     def place(path: str) -> str:
         parts = [c for c in re.split(r"[/\\]", path) if c not in ("", ".", "..")]
-        if any(re.match(r"tmp|\.cache|torchinductor|__pycache__|pytest-\d", c, re.I) for c in parts[:-1]) or len(parts) < 2:
+        if any(re.match(r"tmp|_temp|\.cache|torchinductor|__pycache__|pytest-\d", c, re.I) for c in parts[:-1]) or len(parts) < 2:
             return ""  # made at run time, or a file pytest names without its folder
         return "/".join(parts[-2:])
     # pytest's long report names the place below its E lines: `path:N: <the exception's type>`.
@@ -556,9 +556,11 @@ def job_exception_at(raw_log: str) -> str:
             if (m := re.match(r"^(\S+\.py):\d+: (\w+)$", line)) and m.group(2) == kind:
                 return place(m.group(1))
     for line in reversed(lines[max(0, i - 40):i]):
-        if m := _TB_FRAME_RE.match(line):
-            return place(m.group(1) or m.group(2))
-        if line.strip() and not line[:1].isspace() and not line.startswith(("E ", "<frozen ")):
+        if m := _TB_FRAME_RE.match(line) or re.match(r'^E\s+File "([^"]+\.py)", line \d+', line):
+            return place(m.group(1) or m.group(2))  # (pytest's E lines name a SyntaxError's file)
+        if re.match(r'^\s*File "<[^"]*>", line \d+|^<[^>]+>:\d+: ', line):
+            return ""  # raised in code with no file of its own (`<string>`, frozen importlib)
+        if line.strip() and not line[:1].isspace() and not line.startswith("E "):
             return ""  # not the traceback of that exception
     return ""
 

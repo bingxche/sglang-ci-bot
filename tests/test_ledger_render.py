@@ -802,6 +802,23 @@ class TestNotesBudget(unittest.TestCase):
         self.assertEqual(self.run_at(LATER), {a, "R800"})
         self.assertIsNone(self.run_at(LATER + timedelta(minutes=5)))
 
+    def test_an_id_whose_covered_jobs_moved_to_another_is_asked_again(self):
+        self.add(*JOBS)
+        a, b = self.rid("test_a.py"), self.rid("test_b.py")
+        state, version = self.st.get("problems.json")
+        lr.apply_regroup(state, [{"from": [b], "into": a}])
+        self.st.put("problems.json", state, version, "")
+        self.assertEqual(self.run_at(NOW), {a})
+        # A split that only added the file its exception was raised in leaves the ID's keys as they were.
+        notes, version = self.st.get("notes.json")
+        state, _ = self.st.get("problems.json")
+        notes["shapes"][a] = sorted(next(p for p in state["problems"].values() if "test_a.py" in p["incidents"][0])["incidents"])
+        self.st.put("notes.json", notes, version, "")
+        state, version = self.st.get("problems.json")
+        next(p for p in state["problems"].values() if "test_b.py" in p["incidents"][0])["group"] = "R800"
+        self.st.put("problems.json", state, version, "")
+        self.assertEqual(self.run_at(LATER), {a, "R800"})  # its note may be about the part that left
+
     def test_a_job_read_again_since_the_notes_asks_again_and_holds_the_suspect(self):
         self.add(*JOBS)
         a = self.rid("test_a.py")

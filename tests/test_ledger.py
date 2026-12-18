@@ -773,6 +773,14 @@ class TestJobLevelCauses(unittest.TestCase):
             p["report_ids"] = []
         ledger.link_report(state, [rp, bare])
         self.assertEqual([p.get("report_ids") for p in after.values() if 2 in p["jobs"]], [["R734"]])
+        # A job that failed another way too (a failed check) is no crash of that report problem's.
+        mono = {**crash(5, "layernorm/__init__.py", 17), "repo": "sgl-project/sgl-amd-mono", "name": "nightly (q)",
+                "failures": [{"file": "", "name": "check server-startup", "error": "TypeError: x", "context": ""}],
+                "error": {**crash(5, "layernorm/__init__.py", 17)["error"], "infra": "disk full"}}
+        st2 = {"incidents": ledger.build_incidents([mono])}
+        st2["problems"] = ledger.group_problems(st2["incidents"])
+        ledger.link_report(st2, [SimpleNamespace(id="R760", jobs=[{"job_id": 5}], tests=[("test/x.py", "test_y")], suspect=None, fix_pr=None)])
+        self.assertEqual([p.get("report_ids") for p in st2["problems"].values() if not any("check " in k for k in p["incidents"])], [[]])
         lost = {**job(2, [], run=2), "error": {"kind": "runner-lost", "steps": [], "excerpt": "", "infra": None}}
         st = {"incidents": ledger.build_incidents([lost])}
         st["problems"] = ledger.group_problems(st["incidents"])
@@ -789,6 +797,17 @@ class TestJobLevelCauses(unittest.TestCase):
         # A check's key keeps an " @ " of its own.
         self.assertEqual(ledger.unplaced("r::job:nightly (m)::check accuracy::x @ a/b.py"), "r::job:nightly (m)::check accuracy::x @ a/b.py")
         self.assertEqual(ledger.unplaced("r::job:a (rocm10)::step Run::KeyError: 'k' @ a/b.py #pr-5"), "r::job:a (rocm10)::step Run::KeyError: 'k' #pr-5")
+        # A failure with a file takes the ID of the same message without one only for the same jobs read again.
+        bare = {**crash(1, "", 16), "error": {**crash(1, "", 16)["error"], "exception": "KeyError: 'k'"}}
+        first = ledger.group_problems(ledger.build_incidents([bare]))
+        (old_pid,) = first
+        new = [{**crash(j, "managers/x.py", 17), "error": {**crash(j, "managers/x.py", 17)["error"], "exception": "KeyError: 'k'"}} for j in (2, 3)]
+        again = ledger.group_problems(ledger.build_incidents([bare] + new), first)
+        self.assertEqual(again[old_pid]["jobs"], [1])  # the failure with no traceback keeps its ID
+        # A message's own " @ HIP" is the message: such an exception says what happened.
+        hipm = {**crash(4, "", 17), "error": {**crash(4, "", 17)["error"], "exception": "RuntimeError: launch failed @ HIP"}}
+        one = {"incidents": ledger.build_incidents([hipm])}
+        self.assertIsNone(ledger.job_exception_of(one, {"incidents": list(one["incidents"])}))
         # The file it was raised in is no message: one raised in a connector module still joins.
         conn = {**crash(3, "connector/__init__.py", 17), "error": {**crash(3, "", 17)["error"], "exception_at": "connector/__init__.py",
                                                                    "exception": "KeyError: 'x'"}}

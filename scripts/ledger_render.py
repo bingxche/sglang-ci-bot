@@ -1454,7 +1454,15 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
 
         def reread(v):  # a parser fix changed what its logs say since the notes
             return any((r.get("reread_at") or "") > (notes.get("notes_at") or "") for r in v["today"])
-        changed = [v for v in today if not entries(v) <= prev or reshaped(v) or reread(v)]
+        where: dict[int, set] = {}  # each job's display IDs now
+        for x in vs:
+            for r in x["jobs"]:
+                where.setdefault(r["job_id"], set()).add(x["id"])
+
+        def split_off(v):  # jobs its notes covered now sit under another ID only: its note may be theirs
+            return any(e.split(":", 1)[0] == v["id"] and (ids := where.get(int(e.split(":", 1)[1]))) and v["id"] not in ids
+                       for e in prev if ":" in e and e.split(":", 1)[1].isdigit())
+        changed = [v for v in today if not entries(v) <= prev or reshaped(v) or reread(v) or split_off(v)]
         # A new or back-again problem never covered first, then the longest waiting: problems
         # that fail again every tick cannot keep one waiting. The batch of a failed run goes
         # last, so a problem the agent cannot finish does not hold up the others' notes.
