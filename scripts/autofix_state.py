@@ -208,6 +208,8 @@ def render_dispute_notice(d: dict, issue_url: str) -> str:
     checks = checks if isinstance(checks, dict) else {}
     objections = d.get("gpt") if isinstance(d.get("gpt"), list) else [d["gpt"]] if d.get("gpt") else []
     cut = f"; its first {len(raw):,} of {d['diff_chars']:,} characters" if d.get("diff_chars", 0) > len(raw) else ""
+    if d.get("lossy"):
+        cut += "; not UTF-8, so shown with replacement characters and not applicable as shown"
     prose = defang_mentions("\n".join([
         f"AMD CI autofix: the reviewers disagree on the fix for {_cell(d.get('name') or d['id'])} "
         f"(attempt {d.get('attempt')}), so it was not published. You decide whether it should be opened.",
@@ -248,8 +250,9 @@ def find_issue(token: str, bot_repo: str, date_str: str) -> int | None:
 
 
 def find_log_comment(token: str, bot_repo: str, issue_num: int) -> dict | None:
+    """The comment that starts with the marker: a dispute notice's patch may hold the marker too."""
     return next((c for c in get_issue_comments(token, bot_repo, issue_num)
-                 if LOG_MARKER in (c.get("body") or "")), None)
+                 if (c.get("body") or "").lstrip().startswith(LOG_MARKER)), None)
 
 
 def read_state(token: str, bot_repo: str, issue_num: int, now: datetime) -> tuple[dict, dict | None]:

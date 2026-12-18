@@ -375,6 +375,10 @@ class StateTest(unittest.TestCase):
         state = self.publish({**day, "pending_disputes": [{**dispute, "tries": 1, "issue": 4}]}, post, posted, [landed])
         self.assertEqual(([af_state.DISPUTE_MARKER in b for b in posted], state.get("pending_disputes")), ([False], None))
 
+        # A malformed entry (one another comment's marker could carry) is dropped, not a crash.
+        state = self.publish({**day, "pending_disputes": [{}, "R1", {"name": "no id"}]}, post, posted)
+        self.assertEqual((posted[-1].startswith(af_state.LOG_MARKER), state.get("pending_disputes")), (True, None))
+
         # Any failure (a 422, a record that cannot be rendered) leaves the tick to write its state; after
         # DISPUTE_TRIES ticks the notice is given up, and the day's log says so.
         def refuse(token, repo, num, body):
@@ -382,12 +386,12 @@ class StateTest(unittest.TestCase):
                 raise AttributeError("'list' object has no attribute 'items'")
             return post(token, repo, num, body)
 
-        state = {**day, "pending_disputes": [dispute]}
+        state = {**day, "pending_disputes": [{**dispute, "diff": DIFF * 1000, "diff_chars": len(DIFF) * 1000}]}
         for tick in range(1, af_config.DISPUTE_TRIES + 1):
             state = self.publish(state, refuse, posted)
             self.assertIn(af_state.LOG_MARKER, posted[-1])
-            self.assertEqual([(d.get("tries"), d.get("issue")) for d in state.get("pending_disputes") or []],
-                             [(tick, 5)] if tick < af_config.DISPUTE_TRIES else [])
+            self.assertEqual([(d.get("tries"), d.get("issue"), len(d["diff"])) for d in state.get("pending_disputes") or []],
+                             [(tick, 5, af_config.MAX_STATE_DIFF)] if tick < af_config.DISPUTE_TRIES else [])
         self.assertEqual(state["events"][-1]["event"], "the dispute notice was not posted after 3 tries")
         # A notice still waiting is carried into the next day.
         waiting = {**dispute, "tries": 1, "issue": 4}
@@ -407,7 +411,14 @@ class StateTest(unittest.TestCase):
         self.assertIn(f"The patch, on sgl-project/sgl-amd-mono at abcdef1234; its first {len(diff)} of 99,999 characters",
                       notice)
         self.assertIn("- (no checks given)", notice)
+        lossy = af_state.render_dispute_notice({"id": "R1", "diff": diff, "lossy": True}, "u")
+        self.assertIn("not UTF-8, so shown with replacement characters", lossy)
 
+    def test_the_log_comment_is_the_one_that_starts_with_its_marker(self):
+        notice = {"body": af_state.DISPUTE_MARKER + "\n```diff\n+" + af_state.LOG_MARKER + "\n```"}
+        log = {"body": af_state.LOG_MARKER + "\n### CI autofix"}
+        with mock.patch.object(af_state, "get_issue_comments", return_value=[notice, log]):
+            self.assertIs(af_state.find_log_comment("t", "o/r", 5), log)
 
     def test_shadow_details_go_before_the_events(self):
         # A record of Dec 17 also holds the one-shot review's verdicts, which go too.
@@ -439,6 +450,13 @@ class ReasonsTest(unittest.TestCase):
         final = {"verdict": "FAIL", "objections": [{"claim": "stub", "evidence": "a.py:1", "fix": "reject first"}]}
         self.assertEqual(shadow.reasons_of(final, stage2), ["stub (a.py:1) — fix: reject first"])
 
+    def test_no_earlier_block_stands_in_for_a_broken_last_one(self):
+        name = "autofix-shadow-review"
+        changed = f"```json {name}\n{{\"verdict\": \"PASS\"}}\n```\nOn second thought:\n```json {name}\n{{\"verdict\": \"FA"
+        with self.assertRaises(ValueError):
+            shadow.parse_block(changed, name)
+        self.assertEqual(shadow.parse_block(changed + 'IL"}\n```\n', name), {"verdict": "FAIL"})
+
 
 class GatewayTest(unittest.TestCase):
     """gateway_serves(): asked before an attempt, whose GPT review would come only after the fix work."""
@@ -449,20 +467,26 @@ class GatewayTest(unittest.TestCase):
         with mock.patch.dict(os.environ, env), mock.patch.object(utils.requests, "get", get):
             return utils.gateway_serves(shadow.SHADOW_TASK), get
 
+    @staticmethod
+    def ok(data) -> mock.Mock:
+        return mock.Mock(status_code=200, **{"json.return_value": data})
+
     def test_the_gateways_model_list(self):
-        listed = mock.Mock(**{"json.return_value": {"data": [{"id": "gpt-6.2-astra"}, {"id": "gpt-6.3-astra"}]}})
-        served, get = self.serves(listed)
+        served, get = self.serves(self.ok({"data": [{"id": "gpt-6.2-astra"}, {"id": "gpt-6.3-astra"}]}))
         self.assertTrue(served)
         self.assertEqual((get.call_args.args[0], get.call_args.kwargs["headers"]),
                          ("https://gw.example/Unified/v1/models", {"Ocp-Apim-Subscription-Key": "k"}))
-        self.assertFalse(self.serves(mock.Mock(**{"json.return_value": {"data": [{"id": "gpt-6.3-astra-mini"}]}}))[0])
+        self.assertFalse(self.serves(self.ok({"data": [{"id": "gpt-6.3-astra-mini"}]}))[0])
         # A gateway that cannot be asked, or none configured, is taken as serving it: the run finds out.
         self.assertTrue(self.serves(error=requests.ConnectionError("reset"))[0])
         for data in ({"data": []}, {"models": ["x"]}, {"data": [{"id": "a"}], "has_more": True}, {"data": [{"id": None}]}):
-            self.assertTrue(self.serves(mock.Mock(**{"json.return_value": data}))[0], data)
-        self.assertTrue(self.serves(mock.Mock(**{"json.return_value": {"data": ["gpt-6.3-astra"]}}))[0])
+            self.assertTrue(self.serves(self.ok(data))[0], data)
+        self.assertTrue(self.serves(self.ok({"data": ["gpt-6.3-astra"]}))[0])
         served, get = self.serves(base="")
         self.assertEqual((served, get.call_count), (True, 0))
+        # A redirect is not followed: the gateway key would go to its target.
+        served, get = self.serves(mock.Mock(status_code=302))
+        self.assertEqual((served, get.call_args.kwargs["allow_redirects"]), (True, False))
 
 
 class TaskTest(unittest.TestCase):

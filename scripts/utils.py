@@ -2611,9 +2611,11 @@ def gateway_serves(task: str) -> bool:
         name, sep, value = line.partition(":")
         if sep:
             headers[name.strip()] = value.strip()
-    try:
-        resp = requests.get(f"{host.scheme}://{host.netloc}{spec.gateway_path}/v1/models", headers=headers, timeout=30)
-        resp.raise_for_status()
+    try:  # no redirects: the gateway key goes to this host only
+        resp = requests.get(f"{host.scheme}://{host.netloc}{spec.gateway_path}/v1/models", headers=headers, timeout=30,
+                            allow_redirects=False)
+        if resp.status_code != 200:
+            raise requests.HTTPError(f"HTTP {resp.status_code}")
         data = resp.json()
         listed = [m for m in (m.get("id") if isinstance(m, dict) else m for m in data.get("data") or [])
                   if isinstance(m, str) and m]

@@ -229,6 +229,14 @@ class AttemptResult:
     shadow: dict = field(default_factory=dict)  # the GPT review's last verdict (autofix_shadow.py)
 
 
+def _is_utf8(data: bytes) -> bool:
+    try:
+        data.decode()
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
 def deepen_clone(plans: list[dict]) -> None:
     """Fetch sglang's main back to the oldest failure window of *plans*, once, before the attempts
     start; for another repo's plan (a full clone already), back to the commit its image has.
@@ -368,7 +376,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                 checks_given = review.get("checks")
                 return done(AttemptResult("disputed", defang_mentions("; ".join(problems))[:500], record={
                     "repo": repo, "base_sha": base_sha, "title": title,
-                    "diff": diff[:MAX_DISPUTE_DIFF], "diff_chars": len(diff),
+                    "diff": diff[:MAX_DISPUTE_DIFF], "diff_chars": len(diff), "lossy": not _is_utf8(patch),
                     "claude": {"verdict": review.get("verdict", ""),
                                "checks": checks_given if isinstance(checks_given, dict) else {}},
                     "gpt": objections}))
@@ -378,7 +386,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
             rejected += [f"turn {turn}, {p}" for p in problems]
             feedback = "# Rejected\n\n" + "\n".join(f"- {p}" for p in rejected) + "\n"
 
-        final = staged_diff(wt)  # what is pushed is gated too, after pre-commit and pytest ran
+        final = patch.decode(errors="replace")  # the bytes both reviewers passed, gated once more
         late = gate_patch(final, fix)
         if late:
             return done(AttemptResult("failed", "; ".join(late)[:500]))
@@ -386,7 +394,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
         return done(AttemptResult("ready", record={
             "branch": f"{BRANCH_PREFIX}{branch_tag}{plan['id'].lower()}-{_slug(plan['name'])}",
             "base_sha": base_sha, "fix": fix, "title": title, "message": message,
-            "patch": staged_patch(wt), "diff": final[-MAX_STATE_DIFF:],
+            "patch": patch, "diff": final[-MAX_STATE_DIFF:],
             "checks": {**checks, "review": review.get("verdict", ""), "gpt_review": last_gpt.get("verdict", "")},
         }))
     except ModelUnavailable as exc:

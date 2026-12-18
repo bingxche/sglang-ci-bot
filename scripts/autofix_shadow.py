@@ -19,6 +19,7 @@ from pathlib import Path
 
 from autofix_config import FOLLOW_UP_MAX_TURNS, REVIEW_MAX_TURNS, SHADOW_TIMEOUT_SECS
 from autofix_github import git
+from autofix_pr import last_block
 from autofix_probe import PROBES_DIR
 from suspect_pr_comments import defang_mentions
 from utils import AGENT_TASKS, ModelUnavailable, NoReply, claude_code_analyze, redact_secrets
@@ -35,10 +36,12 @@ log = logging.getLogger("autofix")
 
 
 def parse_block(text: str, name: str) -> dict:
-    m = list(re.finditer(rf"^```json[ \t]+{name}[ \t]*\n(.*?)^```", text or "", re.DOTALL | re.MULTILINE))
-    if not m:
+    """The last ``json <name>`` block's object, read as the Claude agents' are (``last_block()``): no
+    earlier block stands in for a broken last one, a verdict the reviewer changed included."""
+    opening = re.compile(rf"^```json[ \t]+{name}[ \t]*\n", re.MULTILINE)
+    if not opening.search(text or ""):
         raise ValueError(f"no ```json {name}``` block")
-    data = json.loads(m[-1].group(1))
+    data = last_block(text, opening, f"json {name}")
     if not isinstance(data, dict):
         raise ValueError(f"the {name} block is not an object")
     return data

@@ -67,6 +67,7 @@ from autofix_config import (  # noqa: E402
     DISPUTE_TRIES,
     FIX_REPOS,
     MAX_ATTEMPTS,
+    MAX_STATE_DIFF,
     MAX_UNAVAILABLE,
     MODES,
     RERUN_SKIPS,
@@ -264,9 +265,19 @@ def end_attempt(state: dict, pid: str, entry: dict, now: datetime, what: str, re
 def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: datetime, template: str) -> None:
     """Read a dispatched attempt's run; open the PR, retry, or give up."""
     rec = entry["attempt"]
+    gpt = (rec.get("checks") or {}).get("gpt_review") or \
+        ((entry.get("shadow") or {}).get(str(entry.get("attempts"))) or {}).get("verdict")
     if (rec.get("fix") or {}).get("fix_kind") == "workaround" or workaround_signals(rec.get("diff") or ""):
-        # Dispatched before the bot stopped opening workarounds (2026-12-16): never opened from here. A PR
-        # already opened from its branch, at any head, keeps it; the shepherd's table says what it needs.
+        event, why = "a workaround, which the bot no longer opens; gave up", "a workaround (dispatched before 2026-12-16)"
+    elif gpt != "PASS":
+        event, why = ("the GPT review did not pass it, which it now must; gave up",
+                      f"no GPT review PASS ({gpt or 'none'}; dispatched before 2026-12-18)")
+    else:
+        event = why = ""
+    if why:
+        # Dispatched before the bot stopped opening workarounds (2026-12-16), or before the GPT review bound
+        # (2026-12-18) without its PASS: never opened from here. A PR already opened from its branch, at any
+        # head, keeps it; the shepherd's table says what it needs.
         prs = for_repo(gh, repo_of(entry)).prs_for_branch(rec["branch"])
         if any(p.get("state") == "open" for p in prs):
             pr = next(p for p in prs if p.get("state") == "open")
@@ -274,8 +285,7 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
             entry.update(status="opened", pr=pr["html_url"], updated=now.isoformat(timespec="seconds"))
             _slim(entry)
             return
-        give_up(state, pid, entry, now, "a workaround, which the bot no longer opens; gave up",
-                "a workaround (dispatched before 2026-12-16)")
+        give_up(state, pid, entry, now, event, why)
         if not prs:
             delete_pushed(entry, gh)
         return
@@ -565,7 +575,7 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
             ids = {q["id"] for q in waiting}
             state["notified"] = [i for i in state["notified"] if i not in ids]
             state["notices"] = [n for n in state["notices"] if not ids & set(n["ids"])]
-    for dispute in state.pop("pending_disputes", []):
+    for dispute in [d for d in state.pop("pending_disputes", None) or [] if isinstance(d, dict) and d.get("id")]:
         try:
             # A post that failed may have landed: look on its issue before posting again.
             if dispute.get("tries") and any(
@@ -575,7 +585,9 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
             post_comment(token, bot_repo, issue_num, render_dispute_notice(dispute, issue_url))
         except Exception as exc:  # the state is written either way; the next tick tries again
             log.exception("Posting the dispute notice of %s failed", dispute["id"])
-            dispute.update(tries=dispute.get("tries", 0) + 1, issue=issue_num)  # where a timed-out post may be
+            # Where a timed-out post may be; the state keeps only the patch's head (the notice says so).
+            dispute.update(tries=dispute.get("tries", 0) + 1, issue=issue_num,
+                           diff=str(dispute.get("diff") or "")[:MAX_STATE_DIFF])
             if dispute["tries"] < DISPUTE_TRIES:
                 state.setdefault("pending_disputes", []).append(dispute)
             else:

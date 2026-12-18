@@ -1662,6 +1662,27 @@ class TickTest(unittest.TestCase):
         poll.assert_not_called()
         self.assertEqual(e["status"], "gave-up")
 
+    def test_a_fix_dispatched_before_the_gpt_review_bound_opens_only_with_its_pass(self):
+        entry = {"status": "dispatched", "updated": NOW.isoformat(), "attempts": 1, "pushed": ["bingxche/autofix-r1-x"],
+                 "plan": {"tests": []}, "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "abc",
+                                                    "fix": {"fix_kind": "root-cause"}, "checks": {"review": "PASS"}}}
+        for shadow, opens in (({}, False), ({"1": {"verdict": "FAIL"}}, False), ({"1": {"error": "TimeoutError"}}, False),
+                              ({"1": {"verdict": "PASS"}}, True)):
+            state = autofix.new_day_state({}, "2026-12-17", NOW)
+            state["problems"]["R1"] = e = {**json.loads(json.dumps(entry)), "shadow": shadow}
+            gh = mock.Mock()
+            gh.prs_for_branch.return_value = []
+            with mock.patch.object(autofix, "poll_dispatched", return_value=("waiting", {})) as poll:
+                autofix.check_dispatched("R1", e, gh, state, NOW, TEMPLATE)
+            self.assertEqual((poll.called, e["status"]), (opens, "dispatched" if opens else "gave-up"), shadow)
+        # Today's attempts carry the GPT review's PASS in their checks.
+        state = autofix.new_day_state({}, "2026-12-18", NOW)
+        state["problems"]["R1"] = e = json.loads(json.dumps(entry))
+        e["attempt"]["checks"]["gpt_review"] = "PASS"
+        with mock.patch.object(autofix, "poll_dispatched", return_value=("waiting", {})) as poll:
+            autofix.check_dispatched("R1", e, mock.Mock(), state, NOW, TEMPLATE)
+        poll.assert_called_once()
+
     def test_the_audit_judges_workarounds_by_the_rules_of_their_day(self):
         import autofix_audit
         files = [{"filename": "test/registered/a/test_x.py", "patch": "@@ -1 +1 @@\n+@unittest.skipIf(is_hip(), 'x')"}]
@@ -1682,7 +1703,7 @@ class TickTest(unittest.TestCase):
                  first_fail=None, failing_runs=2)
         record = {"branch": "bingxche/autofix-r386-x", "base_sha": "base", "fix": fix_report(),
                   "title": "[Fix] [AMD] attention: x", "message": "m", "patch": b"diff --git a/x b/x\r\n\xff",
-                  "diff": "d", "checks": {"pre_commit": True, "review": "PASS"}}
+                  "diff": "d", "checks": {"pre_commit": True, "review": "PASS", "gpt_review": "PASS"}}
         gh = mock.Mock()
         common = dict(
             find_issue=mock.Mock(return_value=5), ensure_sglang_repo=mock.Mock(), ensure_source_repo=mock.Mock(),
@@ -1741,7 +1762,7 @@ class TickTest(unittest.TestCase):
         state = autofix.new_day_state({}, "2026-11-09", NOW)
         entry = {"name": "x", "attempts": 1, "status": "dispatched", "updated": NOW.isoformat(),
                  "pushed": ["bingxche/autofix-r1-x"], "plan": {"tests": [], "stalled_fix_prs": [48701]},
-                 "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "dispatched_at": NOW.isoformat()}}
+                 "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "checks": {"gpt_review": "PASS"}, "dispatched_at": NOW.isoformat()}}
         state["problems"]["R1"] = entry
         verified = {"done": True, "ok": True, "reasons": [], "results": []}
         opened = mock.Mock()
@@ -1762,7 +1783,7 @@ class TickTest(unittest.TestCase):
         entry = {"name": "x", "attempts": 1, "status": "dispatched", "updated": NOW.isoformat(),
                  "pushed": ["bingxche/autofix-r1-x"],
                  "plan": {"tests": [[TEST_FILE, TEST_FUNC]], "last_pass": {"at": "2026-11-05T01:00:00Z"}},
-                 "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "dispatched_at": planned.isoformat()}}
+                 "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "checks": {"gpt_review": "PASS"}, "dispatched_at": planned.isoformat()}}
         state["problems"]["R1"] = entry
         verified = {"done": True, "ok": True, "reasons": [], "results": []}
         with mock.patch.multiple(autofix, poll_dispatched=mock.Mock(return_value=("verified", verified)),
@@ -1777,7 +1798,7 @@ class TickTest(unittest.TestCase):
         state = autofix.new_day_state({}, "2026-11-09", NOW)
         entry = {"name": "x", "attempts": 1, "status": "dispatched", "updated": NOW.isoformat(),
                  "plan": {"tests": [], "stalled_fix_prs": [48701]},
-                 "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "dispatched_at": NOW.isoformat()}}
+                 "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "checks": {"gpt_review": "PASS"}, "dispatched_at": NOW.isoformat()}}
         state["problems"]["R1"] = entry
         verified = {"done": True, "ok": True, "reasons": [], "results": []}
         opened = mock.Mock()
@@ -1794,7 +1815,7 @@ class TickTest(unittest.TestCase):
         state = autofix.new_day_state({}, "2026-11-09", NOW)
         plan = {"tests": [], "stalled_fix_prs": [48701, 48702]}
         entry = {"name": "x", "attempts": 1, "status": "dispatched", "updated": NOW.isoformat(), "plan": plan,
-                 "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "dispatched_at": NOW.isoformat()}}
+                 "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "checks": {"gpt_review": "PASS"}, "dispatched_at": NOW.isoformat()}}
         state["problems"]["R1"] = entry
         verified = {"done": True, "ok": True, "reasons": [], "results": []}
         opened = mock.Mock(return_value={"html_url": "https://github.com/sgl-project/sglang/pull/1"})
@@ -1808,7 +1829,7 @@ class TickTest(unittest.TestCase):
         state = autofix.new_day_state({}, "2026-11-09", NOW)
         entry = {"name": "x", "attempts": 1, "status": "dispatched", "updated": NOW.isoformat(),
                  "pushed": ["bingxche/autofix-r1-x"],
-                 "plan": {"tests": []}, "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "diff": ""}}
+                 "plan": {"tests": []}, "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": "a", "checks": {"gpt_review": "PASS"}, "diff": ""}}
         state["problems"]["R1"] = entry
         failed = {"done": True, "ok": False, "reasons": ["`t.py::f` failed"], "results": []}
         with mock.patch.object(autofix, "poll_dispatched", return_value=("failed", failed)):
@@ -1897,6 +1918,8 @@ class AttemptTest(unittest.TestCase):
         self.assertIsNone(review.call_args_list[0].args[6])
         self.assertEqual(review.call_args_list[1].args[6], first)
         self.assertEqual(result.record["checks"]["review"], "PASS")
+        # What is published is the bytes both reviewers passed, not the worktree read again after them.
+        self.assertEqual(result.record["patch"], self.shadow.return_value.review.call_args.args[0])
         self.assertTrue(result.record["branch"].startswith("bingxche/autofix-r386-"))
         self.assertNotIn("Co-Authored-By", result.record["message"])  # commits carry no AI attribution
         # The GPT review judges only the patch the Claude reviewer passed, and passes it too.
