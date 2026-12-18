@@ -222,8 +222,9 @@ def load_ledger_problems(token: str, bot_repo: str, now: datetime | None = None,
     state, jobs, runs, notes, _ = ledger_render.load_all(store or ledger.GitHubStore(token, bot_repo), now)
     pnotes = notes.get("problems") or {}
     pr_state = ledger_render.pr_state_reader(token)
-    problems = []
-    for v in ledger_render.views(state, jobs, now, runs):
+    problems, vs = [], ledger_render.views(state, jobs, now, runs)
+    where = ledger_render.job_ids(vs)
+    for v in vs:
         if v["kind"] == "quiet":
             continue
         mine, tests = [], []
@@ -242,7 +243,7 @@ def load_ledger_problems(token: str, bot_repo: str, now: datetime | None = None,
             v["id"], note.get("title") or ledger_render._title(v, {}), mine,
             # Held back as the summary holds it back; a past day's report (a smoke test) is read
             # against today's notes, which were not written on its jobs.
-            note.get("suspect") if past or ledger_render.judged(v, note) else None,
+            note.get("suspect") if past or ledger_render.judged(v, note, where) else None,
             # Its repo decides only once the dispatch is chosen: a problem can span sglang and mono.
             fix_pr=fix["number"] if fix else None, fix_repo=fix["repo"] if fix else None, report_fix=bool(fix),
             tests=list(dict.fromkeys(tests))))

@@ -648,6 +648,10 @@ class TestExcerptIsTheTestsOwn(unittest.TestCase):
                      "../../ops/attention/__init__.py:662: in <module>", "    register_kernel(",
                      "E   NameError: name 'register_kernel' is not defined", "##[error]Process completed with exit code 1.")
         self.assertEqual(job_exception_at(frozen), "attention/__init__.py")
+        self.assertEqual(job_exception_at(log("../../ops/attention/__init__.py:662: in <module>", "    register_kernel(",
+                                              "<frozen importlib._bootstrap>:1331: in _find_and_load_unlocked", "    ???",
+                                              "E   NameError: name 'register_kernel' is not defined",
+                                              "##[error]Process completed with exit code 1.")), "")
         string = log("Traceback (most recent call last):", '  File "/repo/setup/a.py", line 3, in main', "    exec(code)",
                      '  File "<string>", line 1, in <module>', "KeyError: 'k'", "##[error]Process completed with exit code 1.")
         self.assertEqual(job_exception_at(string), "")
@@ -655,9 +659,17 @@ class TestExcerptIsTheTestsOwn(unittest.TestCase):
         syntax = log("python/sglang/srt/x.py:3: in <module>", "    import b", 'E     File "/repo/python/sglang/srt/b.py", line 3',
                      "E       def f(:", "E             ^", "E   SyntaxError: invalid syntax", "##[error]Process completed with exit code 1.")
         self.assertEqual(job_exception_at(syntax), "srt/b.py")
+        # pytest's long report names the compiler below them; a source with no file is no place.
+        compiled = log("/usr/lib/python3.12/ast.py:52: in parse", "    return compile(source, filename, mode, flags,",
+                       'E     File "/repo/python/sglang/srt/b.py", line 3', "E       def f(:", "E             ^",
+                       "E   SyntaxError: invalid syntax", "", "/usr/lib/python3.12/ast.py:52: SyntaxError",
+                       "##[error]Process completed with exit code 1.")
+        self.assertEqual(job_exception_at(compiled), "srt/b.py")
+        self.assertEqual(job_exception_at(compiled.replace("/repo/python/sglang/srt/b.py", "<unknown>")), "")
         actions = log("Traceback (most recent call last):", '  File "/home/runner/work/_temp/3f2a9c1e.py", line 4, in <module>',
                       "    run()", "KeyError: 'k'", "##[error]Process completed with exit code 1.")
         self.assertEqual(job_exception_at(actions), "")
+        self.assertEqual(job_exception_at(actions.replace("_temp/3f2a9c1e.py", "_templates/render.py")), "_templates/render.py")
         self.assertEqual(job_exception_at(log("conftest.py:4: in <module>", "    import x",
                                               "E   NameError: name 'x' is not defined", "##[error]Process completed with exit code 1.")), "")
         # pytest's long report: the place below its E lines, its source line above.
