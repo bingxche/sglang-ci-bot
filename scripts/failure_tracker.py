@@ -511,8 +511,8 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str, exa
 
     A day earlier than a failure's ``last_seen`` (the CI ledger's trackers merge days again) adds
     only its run: it neither ends the failure nor replaces its newer job, error or links, nor brings
-    back an archived one it failed before, nor joins one that came back (or failed again after as
-    long as an archive takes) the failure before. With
+    back an archived one it failed before, nor joins one that failed again after as long as an
+    archive takes (came back) the failure before. With
     *exact*, a row names one test as it ran (the ledger's), not the agent's text to normalize.
     """
     active, archive = state["active"], state["archive"]
@@ -545,8 +545,8 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str, exa
                     archive.remove(back)
                 e.update(first_seen=today, fail_runs=[])
                 active[key] = e
-            if today <= (e.get("back_from") or "") or _days_between(today, e.get("first_seen") or "") > RETENTION_DAYS:
-                continue  # a day merged again from the failure before: archived, or as long quiet as one
+            if _days_between(today, e.get("first_seen") or "") > RETENTION_DAYS:
+                continue  # a day merged again from the failure before (one that came back is as long quiet)
             if run_id and run_id not in e.setdefault("fail_runs", []):
                 e["fail_runs"].append(run_id)
             if today >= (e.get("last_seen") or ""):
