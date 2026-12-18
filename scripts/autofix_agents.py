@@ -39,8 +39,7 @@ from autofix_pr import (
 )
 from autofix_select import run_id_of
 from autofix_shadow import SHADOW_TASK, ShadowReview
-from suggested_tests import neutralize_outside_code
-from suspect_pr_comments import neutralize_mentions
+from suspect_pr_comments import defang_mentions, neutralize_mentions
 from utils import (
     AGENT_TASKS,
     REPO,
@@ -356,9 +355,9 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                         last_gpt, objections = gpt.review(patch, fix, title, review)
                         last_gpt["turn"] = turn
                         if last_gpt.get("error"):
-                            return done(AttemptResult("failed", neutralize_outside_code(
+                            return done(AttemptResult("failed", defang_mentions(
                                 "the GPT review did not finish, so the patch the Claude reviewer passed was not "
-                                f"judged: {last_gpt['error']}", neutralize_mentions)[:500]))
+                                f"judged: {last_gpt['error']}")[:500]))
                         if last_gpt["verdict"] != "PASS":
                             problems, by = [f"GPT review: {o}" for o in objections], "gpt"
             if not problems:
@@ -367,14 +366,14 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
             if by in revised and by == "gpt":
                 # The Claude reviewer passes what the GPT review still fails after its revision: a person decides.
                 checks_given = review.get("checks")
-                return done(AttemptResult("disputed", neutralize_outside_code("; ".join(problems), neutralize_mentions)[:500], record={
+                return done(AttemptResult("disputed", defang_mentions("; ".join(problems))[:500], record={
                     "repo": repo, "base_sha": base_sha, "title": title,
                     "diff": diff[:MAX_DISPUTE_DIFF], "diff_chars": len(diff),
                     "claude": {"verdict": review.get("verdict", ""),
                                "checks": checks_given if isinstance(checks_given, dict) else {}},
                     "gpt": objections}))
             if by in revised:
-                return done(AttemptResult("failed", neutralize_outside_code("; ".join(problems), neutralize_mentions)[:500]))
+                return done(AttemptResult("failed", defang_mentions("; ".join(problems))[:500]))
             revised.add(by)
             rejected += [f"turn {turn}, {p}" for p in problems]
             feedback = "# Rejected\n\n" + "\n".join(f"- {p}" for p in rejected) + "\n"

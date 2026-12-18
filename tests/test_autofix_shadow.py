@@ -236,6 +236,13 @@ class AgentReviewTest(unittest.TestCase):
         with mock.patch.object(shadow, "compact", side_effect=TypeError("bad")):
             self.assertEqual(self.review(ANSWERS)["error"], "TypeError: bad")
 
+    def test_a_stage_it_cannot_judge_is_no_verdict(self):
+        unknown = block("autofix-shadow-patch", {"verdict": "UNKNOWN", "disagreement": "cannot see the kernel source"})
+        result = self.review([ANSWERS[0], unknown])
+        self.assertEqual((result["error"], len(self.calls), self.reasons),
+                         ("CannotJudge: stage 2: cannot see the kernel source", 2, []))  # not asked again, nothing to fix
+        self.assert_patch_is_back()
+
     def test_a_verdict_must_be_pass_or_fail(self):
         final = block("autofix-shadow-review", {"objections": []})
         self.assertIn("no PASS/FAIL verdict", self.review([ANSWERS[0], ANSWERS[1], final, final])["error"])
@@ -338,7 +345,7 @@ class StateTest(unittest.TestCase):
         self.assertFalse(state.get("pending_disputes"))
         self.assertIn(af_state.LOG_MARKER, log)
         self.assertTrue(notice.startswith(af_state.DISPUTE_MARKER + "\n<!-- R671 -->\n@bingxche AMD CI autofix: "))
-        self.assertIn("- root_cause: the hook's call order, says `@someone`", notice)  # pings only the owner
+        self.assertIn("- root_cause: the hook's call order, says @\u2060someone", notice)  # pings only the owner
         self.assertIn("- stubs around the new call order (attention_hook.py:506)", notice)
         self.assertIn("```diff\n" + DIFF.rstrip("\n") + "\n```\n", notice)
         self.assertIn("https://github.com/o/r/issues/5", notice)
@@ -379,8 +386,8 @@ class StateTest(unittest.TestCase):
         for tick in range(1, af_config.DISPUTE_TRIES + 1):
             state = self.publish(state, refuse, posted)
             self.assertIn(af_state.LOG_MARKER, posted[-1])
-            self.assertEqual([d.get("tries") for d in state.get("pending_disputes") or []],
-                             [tick] if tick < af_config.DISPUTE_TRIES else [])
+            self.assertEqual([(d.get("tries"), d.get("issue")) for d in state.get("pending_disputes") or []],
+                             [(tick, 5)] if tick < af_config.DISPUTE_TRIES else [])
         self.assertEqual(state["events"][-1]["event"], "the dispute notice was not posted after 3 tries")
         # A notice still waiting is carried into the next day.
         waiting = {**dispute, "tries": 1, "issue": 4}
@@ -396,7 +403,7 @@ class StateTest(unittest.TestCase):
         notice = af_state.render_dispute_notice({
             "id": "R1", "repo": "sgl-project/sgl-amd-mono", "base_sha": "abcdef123456", "diff": diff, "diff_chars": 99_999,
             "gpt": ["adds `+    @pytest.mark.skip` for @alice"], "claude": {"checks": ["root cause ok"]}}, "u")
-        self.assertIn("- adds `+    @pytest.mark.skip` for `@alice`", notice)  # code left whole, prose neutralized
+        self.assertIn("- adds `+    @\u2060pytest.mark.skip` for @\u2060alice", notice)  # GitHub links neither
         self.assertIn(f"The patch, on sgl-project/sgl-amd-mono at abcdef1234; its first {len(diff)} of 99,999 characters",
                       notice)
         self.assertIn("- (no checks given)", notice)
@@ -451,6 +458,9 @@ class GatewayTest(unittest.TestCase):
         self.assertFalse(self.serves(mock.Mock(**{"json.return_value": {"data": [{"id": "gpt-6.3-astra-mini"}]}}))[0])
         # A gateway that cannot be asked, or none configured, is taken as serving it: the run finds out.
         self.assertTrue(self.serves(error=requests.ConnectionError("reset"))[0])
+        for data in ({"data": []}, {"models": ["x"]}, {"data": [{"id": "a"}], "has_more": True}, {"data": [{"id": None}]}):
+            self.assertTrue(self.serves(mock.Mock(**{"json.return_value": data}))[0], data)
+        self.assertTrue(self.serves(mock.Mock(**{"json.return_value": {"data": ["gpt-6.3-astra"]}}))[0])
         served, get = self.serves(base="")
         self.assertEqual((served, get.call_count), (True, 0))
 

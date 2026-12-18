@@ -1919,7 +1919,7 @@ class AttemptTest(unittest.TestCase):
         objection = {**self.GPT_FAIL, "objection": "cc @alice: `mask = @x` is wrong"}
         result, _ = self.attempt([claude] * 2, gpt=[self.GPT_FAIL, objection])
         self.assertEqual((result.status, self.fix.call_count), ("disputed", 2))
-        self.assertEqual(result.reason, "GPT review: cc `@alice`: `mask = @x` is wrong")  # the daily log pings no one
+        self.assertEqual(result.reason, "GPT review: cc @\u2060alice: `mask = @\u2060x` is wrong")  # links no one
         self.assertEqual(result.record["claude"], {"verdict": "PASS", "checks": {"root_cause": "the mask is the cause"}})
         self.assertEqual((result.record["gpt"], result.record["diff"], result.record["diff_chars"]),
                          (["cc @alice: `mask = @x` is wrong"], self.DIFF, len(self.DIFF)))
@@ -2524,7 +2524,8 @@ class ArtifactTest(unittest.TestCase):
             return {"status": "no-fix", "reason": "x"}
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
-                af_agents, git=mock.Mock(return_value="base\n"), create_agent_worktree=mock.Mock(return_value=Path(tmp)),
+                af_agents, gateway_serves=mock.Mock(return_value=True),
+                git=mock.Mock(return_value="base\n"), create_agent_worktree=mock.Mock(return_value=Path(tmp)),
                 remove_agent_worktree=mock.Mock(), collect_ci_runtime_env=mock.Mock(return_value=""),
                 run_fix_agent=fix_agent, ShadowReview=mock.Mock()):
             af_agents.start_attempt(plan, 1, gh, "base")
@@ -2546,7 +2547,8 @@ class ArtifactTest(unittest.TestCase):
             return {"status": "no-fix", "reason": "x"}
 
         with tempfile.TemporaryDirectory() as tmp, mock.patch.multiple(
-                af_agents, git=mock.Mock(return_value="base\n"), create_agent_worktree=mock.Mock(return_value=Path(tmp)),
+                af_agents, gateway_serves=mock.Mock(return_value=True),
+                git=mock.Mock(return_value="base\n"), create_agent_worktree=mock.Mock(return_value=Path(tmp)),
                 remove_agent_worktree=mock.Mock(), collect_ci_runtime_env=mock.Mock(return_value=""),
                 run_fix_agent=fix_agent, ShadowReview=mock.Mock()):
             af_agents.start_attempt(plan, 1, gh, "base")
@@ -3295,7 +3297,8 @@ class MonoTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             created.return_value = Path(tmp)
             with mock.patch.multiple(
-                    af_agents, git=mock.Mock(return_value="base\n"), create_agent_worktree=created,
+                    af_agents, gateway_serves=mock.Mock(return_value=True),
+                    git=mock.Mock(return_value="base\n"), create_agent_worktree=created,
                     remove_agent_worktree=mock.Mock(), collect_ci_runtime_env=mock.Mock(side_effect=AssertionError),
                     attach_sglang=attached, run_fix_agent=mock.Mock(return_value={"status": "no-fix", "reason": "x"}),
                     ShadowReview=mock.Mock()):

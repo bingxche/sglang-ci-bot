@@ -11,8 +11,7 @@ from datetime import datetime, timedelta
 
 from autofix_config import MAX_ATTEMPTS, MAX_COMMENT_CHARS, MAX_PREVIOUS, MAX_STATE_DIFF, NOTIFY_USER
 from monitor_ci import get_issue_comments
-from suggested_tests import neutralize_outside_code
-from suspect_pr_comments import neutralize_mentions
+from suspect_pr_comments import defang_mentions
 from utils import REPO, gh_get, gh_headers
 
 log = logging.getLogger("autofix")
@@ -201,7 +200,7 @@ def render_queue_notice(waiting: list[dict], cap: int, now: datetime, issue_url:
 def render_dispute_notice(d: dict, issue_url: str) -> str:
     """The comment that hands NOTIFY_USER a fix the reviewers disagree on (GitHub emails the mention): the
     Claude reviewer passes it, the GPT review still fails it after the fixer's revision, so nothing was
-    published. The reviewers' words mention no one; the patch is fenced, where a mention is plain text."""
+    published. The reviewers' words link no one (``defang_mentions()``); the patch is fenced, where a mention is plain text."""
     raw = d.get("diff") or ""
     diff = raw.rstrip("\n")
     fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", diff)), default=0))
@@ -209,7 +208,7 @@ def render_dispute_notice(d: dict, issue_url: str) -> str:
     checks = checks if isinstance(checks, dict) else {}
     objections = d.get("gpt") if isinstance(d.get("gpt"), list) else [d["gpt"]] if d.get("gpt") else []
     cut = f"; its first {len(raw):,} of {d['diff_chars']:,} characters" if d.get("diff_chars", 0) > len(raw) else ""
-    prose = neutralize_outside_code("\n".join([
+    prose = defang_mentions("\n".join([
         f"AMD CI autofix: the reviewers disagree on the fix for {_cell(d.get('name') or d['id'])} "
         f"(attempt {d.get('attempt')}), so it was not published. You decide whether it should be opened.",
         "",
@@ -221,7 +220,7 @@ def render_dispute_notice(d: dict, issue_url: str) -> str:
         "",
         "The GPT review, after the fixer's revision: **FAIL**",
         *[f"- {_cell(o)[:NOTICE_ITEM_CHARS]}" for o in objections[:20] or ["(no objection given)"]],
-    ]), neutralize_mentions)
+    ]))
     return "\n".join([
         DISPUTE_MARKER,
         f"<!-- {d['id']} -->",

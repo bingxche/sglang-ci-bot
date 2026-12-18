@@ -20,7 +20,7 @@ from pathlib import Path
 from autofix_config import FOLLOW_UP_MAX_TURNS, REVIEW_MAX_TURNS, SHADOW_TIMEOUT_SECS
 from autofix_github import git
 from autofix_probe import PROBES_DIR
-from suspect_pr_comments import neutralize_mentions
+from suspect_pr_comments import defang_mentions
 from utils import AGENT_TASKS, ModelUnavailable, NoReply, claude_code_analyze, redact_secrets
 
 SHADOW_TASK = "CI Autofix Shadow Review"
@@ -48,9 +48,13 @@ def stage_result(key: str, block: str, text: str) -> dict:
     result = parse_block(text, block)
     if key == "expect" and not all(str(result.get(k) or "").strip() for k in ("expected_behavior", "defect_location")):
         raise ValueError(f"the {block} block has no expected_behavior or defect_location")
-    if key != "expect" and result.get("verdict") not in ("PASS", "FAIL"):
+    if key != "expect" and result.get("verdict") not in ("PASS", "FAIL", "UNKNOWN"):
         raise ValueError(f"the {block} block has no PASS/FAIL verdict")
     return result
+
+
+class CannotJudge(RuntimeError):
+    """A stage the reviewer answered with ``"verdict": "UNKNOWN"``: no verdict, its reason kept."""
 
 
 def pr_draft(title: str, fix: dict) -> str:
@@ -65,8 +69,11 @@ def listing(files: dict[str, str]) -> str:
 
 
 def objections_of(final: dict, patch: dict) -> list:
-    """Stage 3's objections, or stage 2's when stage 3 gives none."""
-    objections = final.get("objections") or patch.get("objections") or []
+    """Stage 3's objections; stage 2's when stage 3 still fails the patch but lists none (a PASS withdraws them)."""
+    objections = final.get("objections")
+    if not objections and final.get("verdict") != "PASS":
+        objections = patch.get("objections")
+    objections = objections or []
     return objections if isinstance(objections, list) else [objections]
 
 
@@ -110,7 +117,7 @@ def summary(shadow: dict) -> tuple[str, str]:
         verdict = f"{shadow.get('verdict')}, {agree} the Claude reviewer's {shadow.get('claude')}"
     turn = f" (turn {shadow['turn']})" if shadow.get("turn") else ""
     detail = str(shadow.get("disagreement") or "; ".join(map(str, shadow.get("objections") or [])))
-    return neutralize_mentions(f"GPT review{turn}: {verdict}"), neutralize_mentions(detail)
+    return defang_mentions(f"GPT review{turn}: {verdict}"), defang_mentions(detail)
 
 
 class ShadowReview:
@@ -148,11 +155,12 @@ class ShadowReview:
             try:
                 self._reset(SHADOW_TIMEOUT_SECS)
                 git(self.wt, "apply", "-", input=patch)
+            except Exception as exc:  # a git timeout too: the attempt cannot go on from this worktree
+                raise RuntimeError(f"putting the fixer's worktree back after the GPT review: {exc}") from exc
+            finally:
                 if probes:
                     shutil.move(str(probes), str(self.wt / PROBES_DIR))
                     probes.parent.rmdir()
-            except Exception as exc:  # a git timeout too: the attempt cannot go on from this worktree
-                raise RuntimeError(f"putting the fixer's worktree back after the GPT review: {exc}") from exc
         if self.follow_ups:
             record["follow_ups"] = self.follow_ups
         return record, reasons
@@ -214,9 +222,12 @@ class ShadowReview:
             else:
                 try:
                     results[key] = stage_result(key, block, text)
-                    continue
                 except ValueError as exc:
                     first, why = exc, str(exc)
+                else:
+                    if results[key].get("verdict") == "UNKNOWN":
+                        raise CannotJudge(f"stage {n}: {results[key].get('disagreement') or 'no reason given'}")
+                    continue
             secs = int(deadline - time.monotonic())
             if secs < 60:
                 raise first
@@ -229,7 +240,9 @@ class ShadowReview:
                     work_dir=self.wt, context_files=files, max_turns=FOLLOW_UP_MAX_TURNS, timeout_secs=secs,
                     output_must_contain=f"```json {block}", session_id=session, resume=True, tools=("Read",))
                 results[key] = stage_result(key, block, text)
-            except ModelUnavailable:
+                if results[key].get("verdict") == "UNKNOWN":
+                    raise CannotJudge(f"stage {n}: {results[key].get('disagreement') or 'no reason given'}")
+            except (ModelUnavailable, CannotJudge):
                 raise
             except Exception as exc:  # the stage's own error is kept, whatever stopped the follow-up
                 raise ValueError(f"{why}; asked again: {exc.__class__.__name__}: {exc}") from None

@@ -2614,12 +2614,18 @@ def gateway_serves(task: str) -> bool:
     try:
         resp = requests.get(f"{host.scheme}://{host.netloc}{spec.gateway_path}/v1/models", headers=headers, timeout=30)
         resp.raise_for_status()
-        listed = [m.get("id", "") for m in resp.json().get("data") or [] if isinstance(m, dict)]
-    except (requests.RequestException, ValueError, AttributeError) as exc:
-        _agent_log.warning("%s: the gateway's model list is unreadable (%s); taking %s as served",
-                           task, exc.__class__.__name__, spec.model)
-        return True
-    return any(model_matches(spec.model, m) for m in listed)
+        data = resp.json()
+        listed = [m for m in (m.get("id") if isinstance(m, dict) else m for m in data.get("data") or [])
+                  if isinstance(m, str) and m]
+        if any(model_matches(spec.model, m) for m in listed):
+            return True
+        if listed and not data.get("has_more"):  # the whole list, without it
+            return False
+        why = "an empty or partial list"
+    except (requests.RequestException, ValueError, AttributeError, TypeError) as exc:
+        why = exc.__class__.__name__
+    _agent_log.warning("%s: the gateway's model list is unreadable (%s); taking %s as served", task, why, spec.model)
+    return True
 
 
 def model_matches(expected: str, used: str) -> bool:

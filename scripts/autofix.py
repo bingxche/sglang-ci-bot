@@ -575,7 +575,7 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
             post_comment(token, bot_repo, issue_num, render_dispute_notice(dispute, issue_url))
         except Exception as exc:  # the state is written either way; the next tick tries again
             log.exception("Posting the dispute notice of %s failed", dispute["id"])
-            dispute.update(tries=dispute.get("tries", 0) + 1, issue=dispute.get("issue", issue_num))
+            dispute.update(tries=dispute.get("tries", 0) + 1, issue=issue_num)  # where a timed-out post may be
             if dispute["tries"] < DISPUTE_TRIES:
                 state.setdefault("pending_disputes", []).append(dispute)
             else:
