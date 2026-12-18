@@ -1500,6 +1500,34 @@ def ledger_fixes(token: str, store, now: datetime, keys: set[str], recs: list[di
     return out
 
 
+def adopt_history(state: dict, before: set[str], named: set[str]) -> int:
+    """At a tracker's first run from the ledger: a test the ledger names (*named*) that the tracker
+    did not have (*before*) takes the history of the one the analyses named for it and the ledger
+    does not, a path without its ``python/sglang/`` or a test without its parameters: the earlier
+    Broken since and the later last day. That one then gives way to it. A failure outside a test
+    is no one test: none is adopted. Returns how many gave way."""
+    def parts(path: str) -> list[str]:
+        return [p for p in path.split("/") if p]
+
+    def same(old: dict, new: dict) -> bool:
+        a, b = parts(old.get("test_file") or ""), parts(new.get("test_file") or "")
+        fn = new.get("test_function") or ""
+        return bool(a) and a[-1].endswith(".py") and b[-len(a):] == a and (old.get("test_function") or "") in (fn, fn.split("[")[0])
+    old = {k: e for k, e in state["active"].items() if k in before and k not in named}
+    taken: set[str] = set()
+    for k, e in state["active"].items():
+        if k in before:
+            continue
+        for ok, o in old.items():
+            if same(o, e):
+                e["first_seen"] = min(e.get("first_seen") or "9", o.get("first_seen") or "9")
+                e["last_seen"] = max(e.get("last_seen") or "", o.get("last_seen") or "")
+                taken.add(ok)
+    for ok in taken:
+        del state["active"][ok]
+    return len(taken)
+
+
 def update_ledger_trackers(token: str, bot_repo: str, ledger_token: str, now: datetime | None = None,
                            upstream: bool = False) -> dict[str, int | None]:
     """Each tracked workflow's tracker rendered from the CI ledger. With *upstream*
@@ -1548,10 +1576,13 @@ def update_ledger_trackers(token: str, bot_repo: str, ledger_token: str, now: da
             mine = [r for r in recs if (r.get("completed_at") or "")[:10] >= since]
             fixes = ledger_fixes(token, store, now, {key for _, key, _ in _tracked_failures(mine, wf)}, recs)
             rows = ledger_rows(mine, wf, fixes, now)
+            first, before = state.get("source") != "ledger", set(state["active"])
             for day, group in groupby(rows, key=lambda r: r["day"]):
                 archive_quiet(state, day)
                 # Today's rows link the job's analysis in today's daily issue; an older day's has none there.
                 state = merge_state(state, list(group), day, f"{bot_daily_url}#job-" if day == today else "", exact=True)
+            if first and (adopted := adopt_history(state, before, {f"{r['test_file']}::{r['test_function']}" for r in rows})):
+                log.info("[%s] %d failures the analyses named otherwise gave their history to the ledger's names", wf, adopted)
             state["source"] = "ledger"
             results[wf] = _publish(token, repo, num, issue, wf, target, state, snapshot_utc, bot_daily_url,
                                    sum(1 for r in rows if r["day"] == today), issue_token)
