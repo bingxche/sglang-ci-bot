@@ -508,7 +508,9 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str, exa
 
     - Active key → keep ``first_seen``; record the row's run in ``fail_runs``.
     - Archived key → back to active, dated today, with ``back_from`` set to
-      the day it was last seen before; its run history starts again.
+      the day it was last seen before; its run history starts again. One
+      archived before ``RETENTION_DAYS`` quiet days (for the size bound, or a
+      day merged again from before its archive) resumes its Broken since.
     - New key → ``first_seen = last_seen = today``.
     - Absent key → untouched → renders under "No longer failing".
 
@@ -543,10 +545,11 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str, exa
                 back = next((a for a in archive if a[0] == key), None)
                 if back is not None and today <= back[2]:
                     continue  # a day merged again, which the archived failure already holds
-                e = {"back_from": back[2]} if back is not None else {}
+                resumed = back is not None and _days_between(back[2], today) <= RETENTION_DAYS
+                e = {"back_from": back[2]} if back is not None and not resumed else {}
                 if back is not None:
                     archive.remove(back)
-                e.update(first_seen=today, fail_runs=[])
+                e.update(first_seen=back[1] if resumed else today, fail_runs=[])
                 active[key] = e
             if _days_between(today, e.get("first_seen") or "") > RETENTION_DAYS:
                 continue  # a day merged again from the failure before (one that came back is as long quiet)

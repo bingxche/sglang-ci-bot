@@ -1,6 +1,8 @@
 import base64
 import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -144,6 +146,18 @@ class UpgradeStateTest(unittest.TestCase):
         with patch.dict("os.environ", {"LEDGER_TOKEN": "ghs_x", "PATH": "/bin"}):
             self.assertNotIn("LEDGER_TOKEN", utils.env_without_tokens())
         self.assertIn("LEDGER_TOKEN", utils._SECRET_ENV)
+        seen = []  # nor the tracker's own agent, which keeps a GitHub token
+
+        def fake_run(cmd, **kwargs):
+            seen.append(kwargs["env"])
+            return subprocess.CompletedProcess(cmd, 0, stdout="rows", stderr="")
+
+        env = {"ANTHROPIC_BASE_URL": "https://gw", "ANTHROPIC_DEFAULT_SONNET_MODEL": "S",
+               "AGENT_MODEL_FAILURE_TRACKER_DATA": "sonnet", "GH_PAT": "ghp_x", "LEDGER_TOKEN": "ghs_x"}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", env, clear=True), \
+                patch.object(utils.subprocess, "run", side_effect=fake_run):
+            utils.claude_code_analyze("Task: Failure Tracker Data\nDate: x", work_dir=Path(tmp))
+        self.assertTrue(seen and all("LEDGER_TOKEN" not in e and e.get("GH_PAT") for e in seen))
 
     def test_the_ledger_as_its_source_is_kept(self):
         body = f"{ft.STATE_PREFIX}\n{json.dumps({**_state(), 'source': 'ledger', 'exact': True})}\n{ft.STATE_SUFFIX}"
@@ -301,6 +315,14 @@ class MergeStateTest(unittest.TestCase):
         self.assertEqual((state["active"], len(state["archive"])), ({}, 1))
         ft.merge_state(state, [_row("t/a.py", "f", run="200")], "2026-11-12", "", exact=True)
         self.assertEqual(state["active"]["t/a.py::f"]["back_from"], "2026-10-01")
+
+    def test_a_failure_archived_before_its_quiet_days_resumes(self):
+        # Archived for the size bound, or a day merged again from before its archive: as long fails no comeback.
+        for day, expected in (("2026-12-02", ("2026-10-01", None)), ("2026-12-03", ("2026-12-03", "2026-11-02"))):
+            state = _state(archive=[["t/a.py::f", "2026-10-01", "2026-11-02", 2, 5, "old"]])
+            ft.merge_state(state, [_row("t/a.py", "f", run="300")], day, "", exact=True)
+            e = state["active"]["t/a.py::f"]
+            self.assertEqual(((e["first_seen"], e.get("back_from")), e["fail_runs"], state["archive"]), (expected, ["300"], []))
 
     def test_a_date_in_the_agents_row_is_not_kept(self):
         state = _state()
@@ -963,9 +985,12 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
         import ledger
         now = datetime(2026, 11, 12, 10, 0, tzinfo=timezone.utc)
         recs = [_rec(1, "2026-11-05", [("test/registered/a/test_a.py", "TestA.test_x", "boom")]),
-                _rec(2, "2026-11-12", [("test/registered/a/test_a.py", "TestA.test_x", "boom")])]
+                _rec(2, "2026-11-12", [("test/registered/a/test_a.py", "TestA.test_x", "boom")]),
+                _rec(3, "2026-11-12", [("test/registered/b/test_b.py", "test_y", "boom")])]
         kept = _state(_entry("registered/a/test_a", "2026-10-20", "2026-11-11", test_function="TestA.test_x", fail_runs=["900"]),
-                      _entry("only_agent", "2026-11-01", "2026-11-12", test_file="test/x/only_agent.py"))
+                      _entry("only_agent", "2026-11-01", "2026-11-12", test_file="test/x/only_agent.py"),
+                      _entry("b", "2026-10-25", "2026-11-12", test_file="registered/b/test_b.py", test_function="test_y",
+                             fix_pr="[#5](u)"))
         sent, asked = {"body": ft.render_body(WF, "x", kept, SNAPSHOT, DAILY)}, []
 
         def load_jobs(store, until, days):
@@ -989,6 +1014,8 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
         e = state["active"]["test/registered/a/test_a.py::TestA.test_x"]
         self.assertEqual((e["first_seen"], e["last_seen"], e["fail_runs"]), ("2026-10-20", "2026-11-12", ["900", "1001", "1002"]))
         self.assertIn("test/x/only_agent.py::test_x", state["active"])  # what the analyses named stays, to go quiet
+        b = state["active"]["test/registered/b/test_b.py::test_y"]  # the analyses' short path gave it its history
+        self.assertEqual((b["first_seen"], b["fix_pr"], "registered/b/test_b.py::test_y" in state["active"]), ("2026-10-25", "[#5](u)", False))
 
     def test_no_daily_issue_yet_is_no_update(self):
         with patch.object(ft, "find_daily_issue", return_value=None), patch("ledger.GitHubStore"), \
