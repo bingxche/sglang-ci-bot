@@ -64,8 +64,10 @@ from autofix_ci import (  # noqa: E402
 from autofix_config import (  # noqa: E402
     AUTOFIX_WORKFLOWS,
     DISPATCH_TIMEOUT_HOURS,
+    DISPUTE_TRIES,
     FIX_REPOS,
     MAX_ATTEMPTS,
+    MAX_STATE_DIFF,
     MAX_UNAVAILABLE,
     MODES,
     RERUN_SKIPS,
@@ -104,11 +106,13 @@ from autofix_select import (  # noqa: E402
 from autofix_shadow import summary as shadow_summary  # noqa: E402
 from autofix_shepherd import table_comment, update_open_prs  # noqa: E402
 from autofix_state import (  # noqa: E402
+    DISPUTE_MARKER,
     add_event,
     find_issue,
     find_log_comment,
     new_day_state,
     read_state,
+    render_dispute_notice,
     render_log_comment,
     render_queue_notice,
 )
@@ -261,9 +265,19 @@ def end_attempt(state: dict, pid: str, entry: dict, now: datetime, what: str, re
 def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: datetime, template: str) -> None:
     """Read a dispatched attempt's run; open the PR, retry, or give up."""
     rec = entry["attempt"]
+    gpt = (rec.get("checks") or {}).get("gpt_review") or \
+        ((entry.get("shadow") or {}).get(str(entry.get("attempts"))) or {}).get("verdict")
     if (rec.get("fix") or {}).get("fix_kind") == "workaround" or workaround_signals(rec.get("diff") or ""):
-        # Dispatched before the bot stopped opening workarounds (2026-12-16): never opened from here. A PR
-        # already opened from its branch, at any head, keeps it; the shepherd's table says what it needs.
+        event, why = "a workaround, which the bot no longer opens; gave up", "a workaround (dispatched before 2026-12-16)"
+    elif gpt != "PASS":
+        event, why = ("the GPT review did not pass it, which it now must; gave up",
+                      f"no GPT review PASS ({gpt or 'none'}; dispatched before 2026-12-18)")
+    else:
+        event = why = ""
+    if why:
+        # Dispatched before the bot stopped opening workarounds (2026-12-16), or before the GPT review bound
+        # (2026-12-18) without its PASS: never opened from here. A PR already opened from its branch, at any
+        # head, keeps it; the shepherd's table says what it needs.
         prs = for_repo(gh, repo_of(entry)).prs_for_branch(rec["branch"])
         if any(p.get("state") == "open" for p in prs):
             pr = next(p for p in prs if p.get("state") == "open")
@@ -271,8 +285,7 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
             entry.update(status="opened", pr=pr["html_url"], updated=now.isoformat(timespec="seconds"))
             _slim(entry)
             return
-        give_up(state, pid, entry, now, "a workaround, which the bot no longer opens; gave up",
-                "a workaround (dispatched before 2026-12-16)")
+        give_up(state, pid, entry, now, event, why)
         if not prs:
             delete_pushed(entry, gh)
         return
@@ -362,13 +375,17 @@ def record_attempt(state: dict, pid: str, plan: dict, n: int, result: AttemptRes
     if result.status == "ready":
         entry.update(status="ready", attempt={k: v for k, v in result.record.items() if k != "patch"}, reason="")
         add_event(state, now, pid, f"attempt {n}: the fix passed the checks and the review")
+    elif result.status == "disputed":  # the publish job hands both arguments to the user
+        state.setdefault("pending_disputes", []).append({"id": pid, "name": plan["name"], "attempt": n, **result.record})
+        give_up(state, pid, entry, now, f"attempt {n}: the reviewers disagree; not published, for the user to decide",
+                result.reason)
     elif n >= MAX_ATTEMPTS or result.status == "no-fix":
         give_up(state, pid, entry, now, f"attempt {n}: gave up", result.reason)
     else:
         entry.update(status="retry", reason=result.reason,
                      previous=f"# Previous attempt: rejected before the GPU re-run\n\n{result.reason}\n")
         add_event(state, now, pid, f"attempt {n}: rejected before the GPU run", result.reason)
-    if result.shadow:  # shadow mode: recorded, never acted on
+    if result.shadow:  # the GPT review's last verdict (it acted already, in start_attempt())
         entry.setdefault("shadow", {})[str(n)] = result.shadow
         event, detail = shadow_summary(result.shadow)
         add_event(state, now, pid, f"attempt {n}: {event}", detail)
@@ -558,6 +575,24 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
             ids = {q["id"] for q in waiting}
             state["notified"] = [i for i in state["notified"] if i not in ids]
             state["notices"] = [n for n in state["notices"] if not ids & set(n["ids"])]
+    for dispute in [d for d in state.pop("pending_disputes", None) or [] if isinstance(d, dict) and d.get("id")]:
+        try:
+            # A post that failed may have landed: look on its issue before posting again.
+            if dispute.get("tries") and any(
+                    DISPUTE_MARKER in (c.get("body") or "") and f"<!-- {dispute['id']} -->" in (c.get("body") or "")
+                    for c in get_issue_comments(token, bot_repo, dispute["issue"])):
+                continue
+            post_comment(token, bot_repo, issue_num, render_dispute_notice(dispute, issue_url))
+        except Exception as exc:  # the state is written either way; the next tick tries again
+            log.exception("Posting the dispute notice of %s failed", dispute["id"])
+            # Where a timed-out post may be; the state keeps only the patch's head (the notice says so).
+            dispute.update(tries=dispute.get("tries", 0) + 1, issue=issue_num,
+                           diff=str(dispute.get("diff") or "")[:MAX_STATE_DIFF])
+            if dispute["tries"] < DISPUTE_TRIES:
+                state.setdefault("pending_disputes", []).append(dispute)
+            else:
+                add_event(state, now, dispute["id"], f"the dispute notice was not posted after {DISPUTE_TRIES} tries",
+                          f"{exc.__class__.__name__}: {exc}"[:300])
 
     for pid, entry in state["problems"].items():
         try:

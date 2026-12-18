@@ -132,6 +132,12 @@ def suspect_repo(suspect: dict) -> str:
     return suspect.get("repo") or REPO
 
 
+def defang_mentions(text: str) -> str:
+    """A word joiner after each ``@``, so GitHub links no one in prose or code however the text is cut
+    or wrapped later; ``neutralize_mentions``' backticks come undone at a stray or cut-off backtick."""
+    return str(text).replace("@", "@\u2060")
+
+
 def neutralize_mentions(text: str) -> str:
     """Put ``@handle`` in code so the comment pings nobody."""
     return _MENTION_RE.sub(r"`@\1`", text)
