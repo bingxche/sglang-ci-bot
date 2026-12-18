@@ -2471,11 +2471,11 @@ def _remove_deployed_claude_md(target_dir: Path | None = None):
 
 
 _SECRET_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_CUSTOM_HEADERS", "GH_PAT", "GH_TOKEN",
-               "GITHUB_TOKEN", "AGENT_GH_TOKEN", "LLM_GATEWAY_KEY", "BOT_PAT", "AUTOFIX_TOKEN")
+               "GITHUB_TOKEN", "AGENT_GH_TOKEN", "LLM_GATEWAY_KEY", "BOT_PAT", "AUTOFIX_TOKEN", "LEDGER_TOKEN")
 # Every GitHub token a workflow may export; a task with
 # ``github_token=False`` gets none of them.
 _TOKEN_ENV = ("GH_PAT", "GH_TOKEN", "GITHUB_TOKEN", "AGENT_GH_TOKEN", "BOT_PAT", "AUTOFIX_TOKEN",
-              "RUNNER_STATUS_TOKEN", "SGLANG_CI_TOKEN")
+              "RUNNER_STATUS_TOKEN", "SGLANG_CI_TOKEN", "LEDGER_TOKEN")
 
 
 def env_without_tokens() -> dict:
@@ -2840,7 +2840,7 @@ def claude_code_analyze(
     if spec.github_token and env.get("AGENT_GH_TOKEN"):
         env["GH_PAT"] = env["GH_TOKEN"] = env["AGENT_GH_TOKEN"]
         env.pop("GITHUB_TOKEN", None)
-    for name in ("BOT_PAT", "LLM_GATEWAY_KEY", "AUTOFIX_TOKEN"):
+    for name in ("BOT_PAT", "LLM_GATEWAY_KEY", "AUTOFIX_TOKEN", "LEDGER_TOKEN"):
         env.pop(name, None)
     if spec.gateway_path:  # every call of the session goes to the task's model, background ones too
         host = urlsplit(env.get("ANTHROPIC_BASE_URL", ""))

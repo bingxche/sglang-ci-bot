@@ -1,6 +1,8 @@
 import base64
 import json
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -140,6 +142,29 @@ class UpgradeStateTest(unittest.TestCase):
         self.assertEqual(state["archive"], [["t/z.py::f", "2026-09-01", "2026-09-02", 0, 0, "old"]])
         self.assertTrue(ft.needs_backfill(state))
 
+    def test_no_agent_holds_the_ledgers_token(self):
+        with patch.dict("os.environ", {"LEDGER_TOKEN": "ghs_x", "PATH": "/bin"}):
+            self.assertNotIn("LEDGER_TOKEN", utils.env_without_tokens())
+        self.assertIn("LEDGER_TOKEN", utils._SECRET_ENV)
+        seen = []  # nor the tracker's own agent, which keeps a GitHub token
+
+        def fake_run(cmd, **kwargs):
+            seen.append(kwargs["env"])
+            return subprocess.CompletedProcess(cmd, 0, stdout="rows", stderr="")
+
+        env = {"ANTHROPIC_BASE_URL": "https://gw", "ANTHROPIC_DEFAULT_SONNET_MODEL": "S",
+               "AGENT_MODEL_FAILURE_TRACKER_DATA": "sonnet", "GH_PAT": "ghp_x", "LEDGER_TOKEN": "ghs_x"}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", env, clear=True), \
+                patch.object(utils.subprocess, "run", side_effect=fake_run):
+            utils.claude_code_analyze("Task: Failure Tracker Data\nDate: x", work_dir=Path(tmp))
+        self.assertTrue(seen and all("LEDGER_TOKEN" not in e and e.get("GH_PAT") for e in seen))
+
+    def test_the_ledger_as_its_source_is_kept(self):
+        body = f"{ft.STATE_PREFIX}\n{json.dumps({**_state(), 'source': 'ledger', 'exact': True})}\n{ft.STATE_SUFFIX}"
+        self.assertEqual((ft.load_state(body).get("source"), ft.load_state(body).get("exact")), ("ledger", True))
+        body = f"{ft.STATE_PREFIX}\n{json.dumps({**_state(), 'source': 'other'})}\n{ft.STATE_SUFFIX}"
+        self.assertNotIn("source", ft.load_state(body))
+
     def test_version_1_still_loads(self):
         state = ft.upgrade_state({"t/c.py::N/A": {"test_file": "t/c.py", "test_function": "N/A",
                                                   "first_seen": "2026-10-21", "last_seen": "2026-10-21"}})
@@ -202,6 +227,102 @@ class MergeStateTest(unittest.TestCase):
         state = _state()
         ft.merge_state(state, [_row("t/a.py", "test_op[a / b]"), _row("t/a.py", "test_op[FOO::item]")], TODAY, "", exact=True)
         self.assertEqual(sorted(state["active"]), ["t/a.py::test_op[FOO::item]", "t/a.py::test_op[a / b]"])
+
+    def test_the_ledgers_names_stay_as_they_ran_through_the_issue(self):
+        state = {**_state(), "source": "ledger", "exact": True}
+        rows = [_row(f"{SUITE}: step: Run test", "RuntimeError: worker 3 died", run="100"),
+                _row(f"{SUITE}: step: Run test", "RuntimeError: x", run="101"), _row("t/a.py", "test_op[a / b]", run="100")]
+        ft.merge_state(state, rows, TODAY, "", exact=True)
+        state["archive"] = [[f"{SUITE}: step: Run test::ValueError: y", "2026-09-01", "2026-10-01", 1, 1, "y"]]
+        back = ft.load_state(ft.render_body(WF, "x", state, SNAPSHOT, DAILY))
+        self.assertEqual((sorted(back["active"]), back["archive"]), (sorted(state["active"]), state["archive"]))
+        ft.merge_state(back, rows, TODAY, "", exact=True)  # the next tick finds them
+        self.assertEqual(len(back["active"]), 3)
+        back.pop("source")  # the analyses write the tracker again: what they read back keeps the names too
+        self.assertEqual(sorted(ft.load_state(ft.render_body(WF, "x", back, SNAPSHOT, DAILY))["active"]), sorted(state["active"]))
+
+    def test_a_day_merged_again_from_before_a_comeback_is_the_failure_before(self):
+        state = _state(_entry("a", "2026-11-11", TODAY, test_file="t/a.py", test_function="f", fail_runs=["300"],
+                              back_from="2026-10-01"))
+        ft.merge_state(state, [_row("t/a.py", "f", run="100")], "2026-09-20", "", exact=True)
+        self.assertEqual(state["active"]["t/a.py::f"]["fail_runs"], ["300"])
+        ft.merge_state(state, [_row("t/a.py", "f", run="101")], "2026-10-05", "", exact=True)  # quiet over 30 days before
+        self.assertEqual(state["active"]["t/a.py::f"]["fail_runs"], ["300"])
+        ft.merge_state(state, [_row("t/a.py", "f", run="102")], "2026-11-01", "", exact=True)
+        self.assertEqual(state["active"]["t/a.py::f"]["fail_runs"], ["300", "102"])
+
+    def test_a_test_the_analyses_named_otherwise_gives_its_history_to_the_ledgers_name(self):
+        state = _state(_entry("a", "2026-10-21", "2026-12-16", test_file="multimodal_gen/test/unit/test_a.py", test_function="test_x",
+                              fail_runs=["50", "60"], fix_pr="[#42](u)", back_from="2026-09-01"),
+                       _entry("b", "2026-10-01", "2026-12-16", test_file="python/sglang/t/test_b.py", test_function="test_y"),
+                       _entry("c", "2026-10-05", "2026-11-12", test_file="python/sglang/t/test_c.py", test_function="test_z"),
+                       _entry("s", "2026-10-02", "2026-11-12", test_file="step: Run test", test_function=""),
+                       _entry("x", "2026-09-01", "2026-11-12", test_file="x/test_a.py", test_function="test_x"),
+                       _entry("o", "2026-09-15", "2026-11-12", test_file="t/test_b.py", test_function="test_other"),
+                       _entry("n", "2026-10-03", "2026-12-17", test_file="t/test_n.py", test_function="test_n"),
+                       _entry("g", "2026-09-03", "2026-10-01", test_file="t/test_g.py", test_function="test_g"),
+                       _entry("e", "2026-10-04", "2026-11-20", test_file="t/test_e.py", test_function="test_e", fix_pr="[#8](w)"),
+                       _entry("E", "2026-11-25", "2026-12-16", test_file="python/sglang/t/test_e.py", test_function="test_e",
+                              fix_pr="[#7](v)"))
+        before = set(state["active"])
+        ft.merge_state(state, [_row("python/sglang/t/test_n.py", "test_n", run="90")], "2026-12-10", "", exact=True)
+        rows = [_row("python/sglang/multimodal_gen/test/unit/test_a.py", "test_x"), _row("python/sglang/t/test_b.py", "test_y[p1]"),
+                _row("python/sglang/t/test_b.py", "test_y[p2]"), _row("python/sglang/t/test_c.py", "test_z"),
+                _row("python/sglang/t/test_c.py", "test_z[p]"), _row(f"{SUITE}: step: Run test", "RuntimeError: x"),
+                _row("python/sglang/t/test_g.py", "test_g"), _row("python/sglang/t/test_e.py", "test_e")]
+        ft.merge_state(state, rows, "2026-12-17", "", exact=True)
+        named = {f"{r['test_file']}::{r['test_function']}" for r in rows} | {"python/sglang/t/test_n.py::test_n"}
+        self.assertEqual(ft.adopt_history(state, before, named), 2)  # test_a's path, and test_e's into a name both had
+        a, active = state["active"]["python/sglang/multimodal_gen/test/unit/test_a.py::test_x"], state["active"]
+        self.assertEqual((a["first_seen"], a["back_from"], a["last_seen"], set(a["fail_runs"]), a["fix_pr"]),
+                         ("2026-10-21", "2026-09-01", "2026-12-17", {"50", "60", "100"}, "[#42](u)"))
+        e = active["python/sglang/t/test_e.py::test_e"]
+        self.assertEqual((e["first_seen"], e["fix_pr"]), ("2026-10-04", "[#7](v)"))  # the ledger's own fix stays
+        self.assertFalse({"multimodal_gen/test/unit/test_a.py::test_x", "t/test_e.py::test_e"} & set(active))
+        self.assertEqual({active[f"python/sglang/t/test_b.py::test_y[{p}]"]["first_seen"] for p in ("p1", "p2")}, {"2026-12-17"})
+        self.assertEqual(active["python/sglang/t/test_b.py::test_y"]["last_seen"], "2026-12-16")  # each parameter its own failure
+        self.assertEqual(active["python/sglang/t/test_c.py::test_z"]["first_seen"], "2026-10-05")  # the same name, merged as it is
+        self.assertEqual(active["python/sglang/t/test_c.py::test_z[p]"]["first_seen"], "2026-12-17")  # the ledger names test_z too
+        self.assertEqual(active["x/test_a.py::test_x"]["first_seen"], "2026-09-01")  # another directory
+        self.assertEqual(active["t/test_b.py::test_other"]["first_seen"], "2026-09-15")  # another test
+        self.assertIn("t/test_n.py::test_n", active)  # failed later than the ledger saw it
+        self.assertEqual(active["python/sglang/t/test_n.py::test_n"]["first_seen"], "2026-12-10")
+        self.assertIn("t/test_g.py::test_g", active)  # quiet as long as an archive takes before the ledger's
+        self.assertEqual(active["python/sglang/t/test_g.py::test_g"]["first_seen"], "2026-12-17")
+        self.assertEqual(active[f"{SUITE}: step: Run test::RuntimeError: x"]["first_seen"], "2026-12-17")  # no one test
+        self.assertIn("step: Run test::", active)
+        # A name more than one of the ledger's files ends in is no one test, nor a name that is no test file.
+        state = _state(_entry("d", "2026-10-01", "2026-12-16", test_file="test_d.py", test_function="test_w"),
+                       _entry("r", "2026-10-01", "2026-12-16", test_file="Run test", test_function=""))
+        rows = [_row("python/sglang/a/test_d.py", "test_w"), _row("test/registered/b/test_d.py", "test_w"), _row("x/Run test", "")]
+        before = set(state["active"])
+        ft.merge_state(state, rows, "2026-12-17", "", exact=True)
+        self.assertEqual(ft.adopt_history(state, before, {f"{r['test_file']}::{r['test_function']}" for r in rows}), 0)
+
+    def test_a_lead_by_a_files_name_leaves_the_fix_an_agent_named(self):
+        state = _state(_entry("a", "2026-11-01", "2026-11-11", test_file="t/a.py", test_function="f", fix_pr="[#42](u)"))
+        fix = lambda f: (ft.merge_state(state, [_row("t/a.py", "f", fix_pr=f)], "2026-11-12", "", exact=True),
+                         state["active"]["t/a.py::f"]["fix_pr"])[1]
+        self.assertEqual(fix(f"{ft._LEAD}[#86](v)"), "[#42](u)")
+        self.assertEqual(fix("[#90](w)"), "[#90](w)")  # one an agent named
+        self.assertEqual(fix(""), "")  # none, an agent says
+        self.assertEqual(fix(f"{ft._LEAD}[#86](v)"), f"{ft._LEAD}[#86](v)")  # a lead where there is none
+        self.assertEqual(fix(f"{ft._LEAD}[#91](x)"), f"{ft._LEAD}[#91](x)")  # a newer lead
+
+    def test_an_archived_failure_comes_back_only_on_a_later_day(self):
+        state = _state(archive=[["t/a.py::f", "2026-09-01", "2026-10-01", 2, 5, "old"]])
+        ft.merge_state(state, [_row("t/a.py", "f", run="100")], "2026-09-15", "", exact=True)  # a day it already holds
+        self.assertEqual((state["active"], len(state["archive"])), ({}, 1))
+        ft.merge_state(state, [_row("t/a.py", "f", run="200")], "2026-11-12", "", exact=True)
+        self.assertEqual(state["active"]["t/a.py::f"]["back_from"], "2026-10-01")
+
+    def test_a_failure_archived_before_its_quiet_days_resumes(self):
+        # Archived for the size bound, or a day merged again from before its archive: as long fails no comeback.
+        for day, expected in (("2026-12-02", ("2026-10-01", None)), ("2026-12-03", ("2026-12-03", "2026-11-02"))):
+            state = _state(archive=[["t/a.py::f", "2026-10-01", "2026-11-02", 2, 5, "old"]])
+            ft.merge_state(state, [_row("t/a.py", "f", run="300")], day, "", exact=True)
+            e = state["active"]["t/a.py::f"]
+            self.assertEqual(((e["first_seen"], e.get("back_from")), e["fail_runs"], state["archive"]), (expected, ["300"], []))
 
     def test_a_date_in_the_agents_row_is_not_kept(self):
         state = _state()
@@ -348,6 +469,10 @@ class RenderTest(unittest.TestCase):
         self.assertIn("| 2026-11-05 | `quiet.py::test_x` — AssertionError "
                       "(failed 2 of 6 runs since 2026-11-01) | - |", body)
         self.assertIn("`z.py::f` — old error (failed 2 of 5 runs since 2026-09-01)", body)
+
+    def test_a_job_level_failure_keeps_its_whole_name(self):
+        self.assertEqual(ft._test_cell("S (rocm10): step: Cancel jobs on failure/cancel", "RuntimeError: x"),
+                         "`S (rocm10): step: Cancel jobs on failure/cancel::RuntimeError: x`")
 
     def test_a_pipe_in_a_name_stays_in_its_cell(self):
         self.assertEqual(ft._test_cell("t/a.py", "test_op[a|b]"), "`a.py::test_op[a\\|b]`")
@@ -612,6 +737,15 @@ class UpdateOneWorkflowTest(unittest.TestCase):
             )
         self.assertIn("test/a.py::test_a", ft.load_state(captured["sent"])["active"])
 
+    def test_the_analyses_tracker_is_the_ledgers_no_more(self):
+        sent = {"body": ft.render_body(WF, "x", {**_state(), "source": "ledger", "exact": True}, SNAPSHOT, DAILY)}
+        with patch.object(ft, "find_or_create_tracker_issue", return_value=45847), \
+             patch.object(ft, "get_issue", side_effect=lambda t, r, n: {"body": sent["body"]}), \
+             patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(body=b)):
+            ft.update_one_workflow("t", WF, CFG, "bingxche/sglang-ci-bot", 287, self.ROWS, SNAPSHOT)
+        self.assertNotIn("source", ft.load_state(sent["body"]))  # a return to the ledger merges all its days
+        self.assertTrue(ft.load_state(sent["body"])["exact"])  # its names as they ran
+
 
 class FindTrackerIssueTest(unittest.TestCase):
     TITLE = CFG["title"]
@@ -663,6 +797,15 @@ class MainExitCodeTest(unittest.TestCase):
         self.assertEqual((agent.called, shadow.called), (not extra, bool(extra)))
         return code
 
+    def test_upstream_from_the_ledger(self):
+        argv = ["failure_tracker.py", "--bot-repo", "b/r", "--github-token", "t", "--from-ledger", "--upstream"]
+        with patch.object(sys, "argv", argv), patch.dict("os.environ", {"LEDGER_TOKEN": "w"}), \
+             patch.object(ft, "update_ledger_trackers", return_value={WF: 45847}) as ledger_path:
+            self.assertEqual(ft.main(), 0)
+        self.assertEqual((ledger_path.call_args.args, ledger_path.call_args.kwargs), (("t", "b/r", "w"), {"upstream": True}))
+        with patch.object(sys, "argv", argv[:-2] + ["--upstream"]), self.assertRaises(SystemExit):
+            ft.main()  # --upstream alone: the analyses' trackers are upstream already
+
     def test_the_shadow_has_no_date_of_its_own(self):
         argv = ["failure_tracker.py", "--bot-repo", "b/r", "--github-token", "t", "--from-ledger", "--date", "2026-12-10"]
         with patch.object(sys, "argv", argv), patch.object(ft, "update_ledger_trackers") as shadow, \
@@ -696,6 +839,9 @@ def _rec(jid, day, failures=(), *, error=None, pr=0, event="schedule", workflow=
             "failures": [{"file": f, "name": n, "error": e, "context": ""} for f, n, e in failures], "error": error}
 
 
+SUITE = "stage-b-test-1-gpu-amd (rocm10)"  # _rec()'s jobs, without partition or runner
+
+
 class LedgerRowsTest(unittest.TestCase):
     RECS = [
         _rec(1, "2026-11-11", [("test/registered/a/test_a.py", "TestA.test_x", "AssertionError: 1 != 2")]),
@@ -718,29 +864,32 @@ class LedgerRowsTest(unittest.TestCase):
         import ledger
         key = ledger.incident_keys(self.RECS[0])[0][0]
         crash = ledger.incident_keys(self.RECS[1])[0][0]
-        fixes = {key: ("R700", {"repo": "sgl-project/sglang", "number": 9, "by": "agent"}),
-                 crash: ("R701", {"repo": "sgl-project/sgl-amd-mono", "number": 5, "by": "code"})}
+        fixes = {key: ("R700", {"repo": "sgl-project/sglang", "number": 9, "by": "agent"}, True),
+                 crash: ("R701", {"repo": "sgl-project/sgl-amd-mono", "number": 5, "by": "code"}, False)}
         from datetime import datetime, timezone
         now = datetime(2026, 11, 13, 2, 0, tzinfo=timezone.utc)  # job 1 ended over a day ago, the others in it
         rows = ft.ledger_rows(list(reversed(self.RECS)), WF, fixes, now)
-        got = [(r["day"], r["test_file"], r["test_function"], r["error"], r["cluster"], r["fix_pr"], r["job_id"]) for r in rows]
+        got = [(r["day"], r["test_file"], r["test_function"], r["error"], r["cluster"], r.get("fix_pr", "kept"), r["job_id"]) for r in rows]
         self.assertEqual(got, [
             ("2026-11-11", "test/registered/a/test_a.py", "TestA.test_x", "AssertionError: 1 != 2", "R700",
              "[#9](https://github.com/sgl-project/sglang/pull/9)", 1),
-            ("2026-11-13", "step: Run test", "", "RuntimeError: x", "R701",
+            ("2026-11-13", f"{SUITE}: step: Run test", "RuntimeError: x", "RuntimeError: x", "R701",
              "⚠️ [sgl-project/sgl-amd-mono#5](https://github.com/sgl-project/sgl-amd-mono/pull/5)", 2),
-            ("2026-11-13", "runner lost during Run test", "", "runner lost: The runner has received a shutdown signal.", "", "", 3),
-            ("2026-11-13", "step: Run test", "", "timed out: timed out after 60 minutes", "", "", 4),
-            ("2026-11-13", "runner lost", "", "runner-lost", "", "", 8),  # a lost runner fails no step
-            ("2026-11-13", "step: Run test", "", "disk full: No space left", "", "", 9),
-            ("2026-11-13", "test/registered/b/test_b.py", "test_y", "AssertionError: @\u200bsomeone &lt;!-- hidden --&gt;", "", "", 10),
-            ("2026-11-13", "cancelled", "", "cancelled", "", "", 11),
-            ("2026-11-13", "step: Run test", "", "timed out: RuntimeError: worker 3 died", "", "", 12),
+            ("2026-11-13", f"{SUITE}: runner lost during Run test", "", "runner lost: The runner has received a shutdown signal.", "", "kept", 3),
+            ("2026-11-13", f"{SUITE}: timed out in Run test", "", "timed out: timed out after 60 minutes", "", "kept", 4),  # apart from 9's
+            ("2026-11-13", f"{SUITE}: runner lost", "", "runner-lost", "", "kept", 8),  # a lost runner fails no step
+            ("2026-11-13", f"{SUITE}: step: Run test", "", "disk full: No space left", "", "kept", 9),
+            ("2026-11-13", "test/registered/b/test_b.py", "test_y", "AssertionError: @\u200bsomeone &lt;!-- hidden --&gt;", "", "kept", 10),
+            ("2026-11-13", f"{SUITE}: cancelled", "", "cancelled", "", "kept", 11),
+            # Its cause as the ledger keys it: the exception its timed-out step showed last.
+            ("2026-11-13", f"{SUITE}: step: Run test", "RuntimeError: worker 3 died", "timed out: RuntimeError: worker 3 died", "", "kept", 12),
         ])
         self.assertEqual(rows[0]["job_url"], "https://github.com/sgl-project/sglang/actions/runs/1001/job/1")
         state = _state()
-        ft.merge_state(state, rows, "2026-11-12", "")
-        self.assertEqual(sorted(state["active"]), ["cancelled::", "runner lost during Run test::", "runner lost::", "step: Run test::",
+        ft.merge_state(state, rows, "2026-11-12", "", exact=True)  # as update_ledger_trackers() merges them
+        self.assertEqual(sorted(state["active"]), [f"{SUITE}: cancelled::", f"{SUITE}: runner lost during Run test::", f"{SUITE}: runner lost::",
+                                                   f"{SUITE}: step: Run test::", f"{SUITE}: step: Run test::RuntimeError: worker 3 died",
+                                                   f"{SUITE}: step: Run test::RuntimeError: x", f"{SUITE}: timed out in Run test::",
                                                    "test/registered/a/test_a.py::TestA.test_x", "test/registered/b/test_b.py::test_y"])
 
     def test_fixes_are_the_summarys_per_display_id(self):
@@ -760,9 +909,13 @@ class LedgerRowsTest(unittest.TestCase):
             store.put("jobs/2026-11-12.json", {"1": recs[0]}, None, "")
             store.put("notes.json", {"problems": {rid: {"fix": {"repo": "sgl-project/sglang", "number": 9}}}}, None, "")
             with patch.object(lr, "pr_state_reader", return_value=None):
-                fixes = ft.ledger_fixes("t", store, now, set(incs))
-                self.assertEqual(ft.ledger_fixes("t", store, now, {"other"}), {})  # only the problems asked about
-        self.assertEqual({k: (r, f["number"], f["by"]) for k, (r, f) in fixes.items()}, {next(iter(incs)): (rid, 9, "agent")})
+                fixes = ft.ledger_fixes("t", store, now, set(incs), recs)
+                self.assertEqual(ft.ledger_fixes("t", store, now, {"other"}, recs), {})  # only the problems asked about
+        self.assertEqual({k: (r, f["number"], f["by"], noted) for k, (r, f, noted) in fixes.items()}, {next(iter(incs)): (rid, 9, "agent", True)})
+        rows = ft.ledger_rows(recs, WF, {k: (rid, None, False) for k in incs}, now)
+        self.assertNotIn("fix_pr", rows[0])  # no notes yet: the fix PR the tracker had stays
+        rows = ft.ledger_rows(recs, WF, {k: (rid, None, True) for k in incs}, now)
+        self.assertEqual(rows[0]["fix_pr"], "")  # the notes name none
 
 
 class UpdateLedgerTrackersTest(unittest.TestCase):
@@ -778,14 +931,22 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
             self.assertEqual((token, repo), ("w", "b/r"))
             return {"body": sent.get("body", ""), "updated_at": updated_at}
 
+        merged = []  # the oldest day of the jobs each tick merged
+
+        def rows(recs, *args):
+            merged.append(min(r["completed_at"][:10] for r in recs))
+            return real_rows(recs, *args)
+
+        real_rows = ft.ledger_rows
         with patch.object(ledger, "GitHubStore") as store, patch.object(ledger, "load_jobs", side_effect=load_jobs), \
              patch.object(ft, "find_daily_issue", return_value=287), patch.object(ft, "ledger_fixes", return_value={}), \
              patch.object(ft, "find_or_create_tracker_issue", return_value=5) as find, \
              patch.object(ft, "get_issue", side_effect=fake_get), patch.object(ft, "scheduled_runs", return_value=[]) as runs, \
-             patch.object(ft, "collect_runs", return_value={}), \
+             patch.object(ft, "collect_runs", return_value={}), patch.object(ft, "ledger_rows", side_effect=rows), \
              patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(token=t, repo=r, body=b)):
             for _ in range(ticks):
                 self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w", now), {WF: 5})
+        self.merged = merged
         self.assertEqual(store.call_args.args, ("w", "b/r"))  # the bot repo's own token for the ledger and the issue
         self.assertEqual(runs.call_args.args[0], "t")  # sglang's runs with the reading one
         self.assertEqual((sent["token"], sent["repo"]), ("w", "b/r"))  # never the upstream repo
@@ -799,21 +960,62 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
         now = datetime(2026, 11, 12, 10, 0, tzinfo=timezone.utc)
         recs = [_rec(1, "2026-11-01", [("test/registered/a/test_a.py", "TestA.test_x", "boom")]),
                 _rec(2, "2026-11-12", [("test/registered/a/test_a.py", "TestA.test_x", "boom")]),
-                _rec(3, "2026-11-05", [("test/registered/b/test_b.py", "test_y", "boom")])]
+                _rec(3, "2026-11-05", [("test/registered/b/test_b.py", "test_y", "boom")]),
+                _rec(4, "2026-11-09", [("test/registered/c/test_c.py", "test_z", "boom")])]
         state, asked, body = self._run(recs, now, ticks=2, updated_at="2026-11-12T09:00:00Z")
-        self.assertEqual(asked, [ft.RUN_WINDOW_DAYS, 2])
+        self.assertEqual(asked, [ft.RUN_WINDOW_DAYS, 15])  # read once, the summary's days for the fixes too
+        self.assertEqual(self.merged, ["2026-11-01", "2026-11-12"])  # then the days since the day before the last tick
         e = state["active"]["test/registered/a/test_a.py::TestA.test_x"]
         self.assertEqual((e["first_seen"], e["last_seen"], e["fail_runs"]), ("2026-11-01", "2026-11-12", ["1001", "1002"]))
         self.assertIn("PR Test (AMD) (shadow, from the CI ledger)", body)
         self.assertEqual(e["detail_url"], "https://github.com/b/r/issues/287#job-2")
         self.assertEqual(state["active"]["test/registered/b/test_b.py::test_y"]["detail_url"], "")  # not in today's issue
-        _, asked, _ = self._run(recs, now, ticks=2, updated_at="2026-11-09T22:00:00Z")  # no tick for three days
-        self.assertEqual(asked, [ft.RUN_WINDOW_DAYS, 5])
+        self._run(recs, now, ticks=2, updated_at="2026-11-09T22:00:00Z")  # no tick for three days
+        self.assertEqual(self.merged, ["2026-11-01", "2026-11-09"])
         # Edited since (a comment, a hand edit): the newest run the state counted says when the last tick was.
-        old = _state(_entry("a", "2026-11-01", "2026-11-08"))
-        old["runs"] = {"1": ["2026-11-08T13:10:00Z", "rocm10"]}
-        _, asked, _ = self._run(recs, now, updated_at="2026-11-12T09:00:00Z", body=ft.render_body(WF, "x", old, SNAPSHOT, DAILY))
-        self.assertEqual(asked, [6])
+        old = _state(_entry("a", "2026-11-01", "2026-11-08"),
+                     _entry("c", "2026-11-02", "2026-11-03", test_file="registered/c/test_c.py", test_function="test_z"))
+        old.update(runs={"1": ["2026-11-08T13:10:00Z", "rocm10"]}, source="ledger", exact=True)
+        state, _, _ = self._run(recs, now, updated_at="2026-11-12T09:00:00Z", body=ft.render_body(WF, "x", old, SNAPSHOT, DAILY))
+        self.assertEqual(self.merged, ["2026-11-09"])  # since Nov 7: Nov 9 and 12
+        self.assertIn("registered/c/test_c.py::test_z", state["active"])  # history is adopted at the first run only
+
+    def test_the_upstream_tracker_takes_the_ledgers_days_into_what_the_analyses_kept(self):
+        from datetime import datetime, timezone
+        import ledger
+        now = datetime(2026, 11, 12, 10, 0, tzinfo=timezone.utc)
+        recs = [_rec(1, "2026-11-05", [("test/registered/a/test_a.py", "TestA.test_x", "boom")]),
+                _rec(2, "2026-11-12", [("test/registered/a/test_a.py", "TestA.test_x", "boom")]),
+                _rec(3, "2026-11-12", [("test/registered/b/test_b.py", "test_y", "boom")])]
+        kept = _state(_entry("registered/a/test_a", "2026-10-20", "2026-11-11", test_function="TestA.test_x", fail_runs=["900"]),
+                      _entry("only_agent", "2026-11-01", "2026-11-12", test_file="test/x/only_agent.py"),
+                      _entry("b", "2026-10-25", "2026-11-12", test_file="registered/b/test_b.py", test_function="test_y",
+                             fix_pr="[#5](u)"))
+        sent, asked = {"body": ft.render_body(WF, "x", kept, SNAPSHOT, DAILY)}, []
+
+        def load_jobs(store, until, days):
+            asked.append(days)
+            return recs
+
+        with patch.object(ledger, "GitHubStore") as store, patch.object(ledger, "load_jobs", side_effect=load_jobs), \
+             patch.object(ft, "find_daily_issue", return_value=287), patch.object(ft, "ledger_fixes", return_value={}), \
+             patch.object(ft, "find_or_create_tracker_issue", return_value=45847) as find, \
+             patch.object(ft, "get_issue", side_effect=lambda t, r, n: {"body": sent["body"], "updated_at": "2026-11-12T09:00:00Z"}), \
+             patch.object(ft, "scheduled_runs", return_value=[]), patch.object(ft, "collect_runs", return_value={}), \
+             patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(token=t, repo=r, body=b)):
+            for _ in range(2):
+                self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w", now, upstream=True), {WF: 45847})
+        self.assertEqual(asked, [ft.RUN_WINDOW_DAYS, 15])  # the first run from the ledger takes all its days
+        self.assertEqual((sent["token"], sent["repo"]), ("t", ft.REPO))  # amd-bot's, as the analyses' tracker
+        self.assertEqual((find.call_args.args[:2], find.call_args.kwargs), (("t", CFG), {"repo": ft.REPO, "label": ft.TRACKER_LABEL}))
+        self.assertEqual(store.call_args.args, ("w", "b/r"))
+        state = ft.load_state(sent["body"])
+        self.assertEqual(state["source"], "ledger")
+        e = state["active"]["test/registered/a/test_a.py::TestA.test_x"]
+        self.assertEqual((e["first_seen"], e["last_seen"], e["fail_runs"]), ("2026-10-20", "2026-11-12", ["900", "1001", "1002"]))
+        self.assertIn("test/x/only_agent.py::test_x", state["active"])  # what the analyses named stays, to go quiet
+        b = state["active"]["test/registered/b/test_b.py::test_y"]  # the analyses' short path gave it its history
+        self.assertEqual((b["first_seen"], b["fix_pr"], "registered/b/test_b.py::test_y" in state["active"]), ("2026-10-25", "[#5](u)", False))
 
     def test_no_daily_issue_yet_is_no_update(self):
         with patch.object(ft, "find_daily_issue", return_value=None), patch("ledger.GitHubStore"), \

@@ -106,6 +106,8 @@ TRACKER_LABEL = "ci-failure-tracker"
 # issue of the bot repo under this title and label, to compare with the upstream one.
 SHADOW_TITLE = "{title} (shadow, from the CI ledger)"
 SHADOW_LABEL = "ci-failure-tracker-shadow"
+# Before a fix PR the ledger found by its files, which no agent named: a lead.
+_LEAD = "⚠️ "
 
 # A failure not seen for this many days moves to the one-line Archived list.
 # One still failing keeps its first_seen however old it is.
@@ -446,6 +448,14 @@ def upgrade_state(raw: dict) -> dict:
     them so the caller can rebuild their runs from the daily issues once.
     """
     version = raw.get("version")
+    if version == STATE_VERSION and raw.get("exact"):
+        # The ledger's keys name each test as it ran, and the analyses' were made canonical when
+        # merged: none is made canonical again (a cause "RuntimeError: x" is no list of tests), also
+        # once the analyses write the tracker again.
+        return {"version": STATE_VERSION, "exact": True, **({"source": "ledger"} if raw.get("source") == "ledger" else {}),
+                "active": {k: e for k, e in (raw.get("active") or {}).items() if isinstance(e, dict)},
+                "archive": [a for a in raw.get("archive") or [] if isinstance(a, list) and len(a) == 6],
+                "runs": raw.get("runs") if isinstance(raw.get("runs"), dict) else {}}
     if version == STATE_VERSION:
         old_active = [e for e in (raw.get("active") or {}).values() if isinstance(e, dict)]
         archive_rows = [a for a in raw.get("archive") or [] if isinstance(a, list) and len(a) == 6]
@@ -498,12 +508,16 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str, exa
 
     - Active key → keep ``first_seen``; record the row's run in ``fail_runs``.
     - Archived key → back to active, dated today, with ``back_from`` set to
-      the day it was last seen before; its run history starts again.
+      the day it was last seen before; its run history starts again. One
+      archived before ``RETENTION_DAYS`` quiet days (for the size bound, or a
+      day merged again from before its archive) resumes its Broken since.
     - New key → ``first_seen = last_seen = today``.
     - Absent key → untouched → renders under "No longer failing".
 
-    A day earlier than a failure's ``last_seen`` (the CI ledger's shadow merges days again) adds
-    only its run: it neither ends the failure nor replaces its newer job, error or links. With
+    A day earlier than a failure's ``last_seen`` (the CI ledger's trackers merge days again) adds
+    only its run: it neither ends the failure nor replaces its newer job, error or links, nor brings
+    back an archived one it failed before, nor joins one that failed again after as long as an
+    archive takes (came back) the failure before. With
     *exact*, a row names one test as it ran (the ledger's), not the agent's text to normalize.
     """
     active, archive = state["active"], state["archive"]
@@ -529,15 +543,23 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str, exa
             e = active.get(key)
             if e is None:
                 back = next((a for a in archive if a[0] == key), None)
-                e = {"back_from": back[2]} if back is not None else {}
+                if back is not None and today <= back[2]:
+                    continue  # a day merged again, which the archived failure already holds
+                resumed = back is not None and _days_between(back[2], today) <= RETENTION_DAYS
+                e = {"back_from": back[2]} if back is not None and not resumed else {}
                 if back is not None:
                     archive.remove(back)
-                e.update(first_seen=today, fail_runs=[])
+                e.update(first_seen=back[1] if resumed else today, fail_runs=[])
                 active[key] = e
+            if _days_between(today, e.get("first_seen") or "") > RETENTION_DAYS:
+                continue  # a day merged again from the failure before (one that came back is as long quiet)
             if run_id and run_id not in e.setdefault("fail_runs", []):
                 e["fail_runs"].append(run_id)
             if today >= (e.get("last_seen") or ""):
+                kept = e.get("fix_pr") or ""
                 e.update(latest, test_file=tf, test_function=fn, last_seen=today)
+                if (latest.get("fix_pr") or "").startswith(_LEAD) and kept and not kept.startswith(_LEAD):
+                    e["fix_pr"] = kept  # a PR found by its files is no word against one an agent named
     return state
 
 
@@ -723,7 +745,7 @@ def _notes_cell(entry: dict, today: str) -> str:
 def _test_cell(test_file: str, test_function: str) -> str:
     # The file name alone, like sgl-project/sglang#17050; the job log has the path.
     name = test_file or "—"
-    if test_function or name.endswith(".py"):  # a path, not a step descriptor
+    if (test_function and ": " not in name) or name.endswith(".py"):  # a path, not a step descriptor
         name = name.rsplit("/", 1)[-1]
     if test_function:
         name += f"::{test_function}"
@@ -1186,6 +1208,7 @@ def update_one_workflow(
         backfill_runs(token, bot_repo, state, workflow)
     state = merge_state(state, rows, today, detail_base)
     record_table_runs(state, analyses or [])
+    state.pop("source", None)  # the next ledger run merges every day it keeps again
     return _publish(token, REPO, issue_num, issue, workflow, cfg, state, snapshot_utc, bot_daily_url, len(rows))
 
 
@@ -1394,14 +1417,17 @@ def update_trackers(
 def _job_descriptor(rec: dict, what: str) -> str:
     """A job-level failure as a tracker names a failure outside a test: ``step: <the step that
     failed>``, ``runner lost`` (``during <step>`` when one is known: a runner that went away fails
-    none, one shut down cancels its step), or how the job ended when no step did (``cancelled``
-    while it waited for a runner); *what* is the ledger's ``job_level``."""
+    none, one shut down cancels its step), or how else the job ended (``timed out in <step>``,
+    ``cancelled`` while it waited for a runner); *what* is the ledger's ``job_level``."""
     err = rec.get("error") or {}
     steps = err.get("steps") or (rec.get("ended") or {}).get("steps") or []
     step = what[len("step "):] if what.startswith("step ") else (steps[-1] if steps else "")
     if "runner lost" in (what.replace("-", " "), err.get("infra")):
         return canonical_test(f"{_LOST_PREFIX}{step}" if step else "runner lost", "")[0]
-    return canonical_test(f"step: {step}" if step else what.replace("-", " "), "")[0]
+    if what.startswith("step "):
+        return canonical_test(f"step: {step}", "")[0]
+    # Another end (a time limit, a cancel, an infrastructure failure), as the ledger keys it apart.
+    return what.replace("-", " ") + (f" in {step}" if step else "")
 
 
 def _plain(text: str) -> str:
@@ -1426,7 +1452,7 @@ def _fix_link(fix: dict | None) -> str:
         return ""
     repo, n = fix["repo"], fix["number"]
     link = f"[{'' if repo == REPO else repo}#{n}](https://github.com/{repo}/pull/{n})"
-    return f"⚠️ {link}" if fix.get("by") == "code" else link
+    return f"{_LEAD}{link}" if fix.get("by") == "code" else link
 
 
 def ledger_rows(recs: list[dict], workflow: str, fixes: dict, now: datetime) -> list[dict]:
@@ -1436,6 +1462,7 @@ def ledger_rows(recs: list[dict], workflow: str, fixes: dict, now: datetime) -> 
     it is merged on: today when its job ended in the last ``WINDOW_HOURS``, as the per-job analyses
     look back that far (a failure of yesterday evening still fails after midnight), else the day
     it ended. Every failing job is a row, so no run needs to be added from the analyses' tables."""
+    import ledger
     from ledger_render import WINDOW_HOURS
     today, recent = f"{now:%Y-%m-%d}", f"{now - timedelta(hours=WINDOW_HOURS):%Y-%m-%dT%H:%M:%SZ}"
     rows = []
@@ -1447,78 +1474,136 @@ def ledger_rows(recs: list[dict], workflow: str, fixes: dict, now: datetime) -> 
         err = rec.get("error") or {}
         hung = "timed out" if re.search(r"\btimed out\b", err.get("excerpt") or "") else ""
         reason = (err.get("infra") or hung or ("" if what.startswith("step ") else what)) if job_level else ""
-        rid, fix = fixes.get(key, ("", None))
+        rid, fix, noted = fixes.get(key, ("", None, False))
         rows.append({
             "workflow": workflow, "day": today if (rec.get("completed_at") or "") >= recent else (rec.get("completed_at") or "")[:10],
-            "test_file": _plain(f["file"]) or (_job_descriptor(rec, what) if job_level else ""), "test_function": _plain(f["name"]),
+            # A job-level failure is its suite's, by its cause (its ledger key's exception signature), as
+            # the ledger keeps it: two suites' crashes, or one suite's two causes, are two failures, each
+            # broken since its own first run.
+            "test_file": _plain(f["file"]) or (f"{ledger.job_base(rec.get('name') or '')}: {_job_descriptor(rec, what)}" if job_level else ""),
+            "test_function": _plain(f["name"] or (key.split("::", 3)[3] if job_level and key.count("::") >= 3 else "")),
             "error": _plain(": ".join(x for x in (reason, f["error"]) if x)),
-            "cluster": rid, "fix_pr": _fix_link(fix),
-            "job_url": rec.get("url") or "", "job_id": rec.get("job_id"), "job_name": _plain(rec.get("name") or ""),
+            "cluster": rid, "job_url": rec.get("url") or "", "job_id": rec.get("job_id"), "job_name": _plain(rec.get("name") or ""),
+            # No fix where the problem has no notes yet is no word on it: the fix PR the tracker had stays.
+            **({"fix_pr": _fix_link(fix)} if fix or noted else {}),
         })
     return rows
 
 
-def ledger_fixes(token: str, store, now: datetime, keys: set[str]) -> dict[str, tuple[str, dict | None]]:
-    """The display ID of each ledger incident key in *keys* and the fix PR the daily summary shows
-    for its problem (``ledger_render._fix()``: the one the agent named, checked by code, else a
-    possible one the ledger found). Only the problems that hold *keys* are looked up: each fix's
-    PR state is a request. The runs are not read: only a problem's kind needs them."""
-    import ledger
+def ledger_fixes(token: str, store, now: datetime, keys: set[str], recs: list[dict]) -> dict[str, tuple[str, dict | None, bool]]:
+    """The display ID of each ledger incident key in *keys*, the fix PR the daily summary shows for
+    its problem (``ledger_render._fix()``: the one the agent named, checked by code, else a possible
+    one the ledger found) and whether the problem has notes yet (with none, no fix says there is
+    none). Only the problems that hold *keys* are looked up: each fix's
+    PR state is a request. The runs are not read: only a problem's kind needs them; the jobs are
+    *recs*, the summary's ``JOBS_DAYS`` of them."""
     import ledger_render as lr
     state, notes = store.get("problems.json")[0], store.get("notes.json")[0] or {}
-    jobs = {int(r["job_id"]): r for r in ledger.load_jobs(store, now, days=lr.JOBS_DAYS)}
+    cut = f"{now - timedelta(days=lr.JOBS_DAYS - 1):%Y-%m-%d}"
+    jobs = {int(r["job_id"]): r for r in recs if (r.get("completed_at") or "")[:10] >= cut}
     prs, pnotes, out = lr.pr_state_reader(token), notes.get("problems") or {}, {}
     for v in lr.views(state or {"incidents": {}, "problems": {}}, jobs, now):
         if keys & set(v["incident_keys"]):
             fix, _ = lr._fix(v, pnotes.get(v["id"]) or {}, prs)
-            out.update((k, (v["id"], fix)) for k in v["incident_keys"])
+            out.update((k, (v["id"], fix, v["id"] in pnotes)) for k in v["incident_keys"])
     return out
 
 
-def update_ledger_trackers(token: str, bot_repo: str, write_token: str,
-                           now: datetime | None = None) -> dict[str, int | None]:
-    """Each tracked workflow's tracker rendered from the CI ledger into a shadow issue of *bot_repo*
-    (``SHADOW_TITLE``), to compare with the upstream one, which this never touches: *token* reads
-    sglang, *write_token* (the bot repo's own, required) reads the ledger and writes the issue.
-    A new shadow takes every day of jobs the ledger keeps, within ``RUN_WINDOW_DAYS``; later ticks
-    the days since the day before the last one (the newest run its state counted, or the issue's
-    last update if earlier): a gap of ticks loses nothing. Day by day, as ticks would have merged
-    them: a failure quiet for ``RETENTION_DAYS`` is archived before it fails again. With no daily
-    issue yet, nothing is done, as upstream."""
+def adopt_history(state: dict, before: set[str], named: set[str]) -> int:
+    """At a tracker's first run from the ledger: a failure the analyses named otherwise (in
+    *before*, not among the ledger's names *named*), a path without its ``python/sglang/`` or a test
+    without its parameters, gives its history to the one test of the ledger's it names: its Broken
+    since where earlier (as it began), its failing runs, and its fix PR where the ledger's has none.
+    Then it gives way. Only where it names one test of the ledger's, which failed as late, and
+    within the quiet days that archive a failure: else it stays, to go quiet (each parameter of a
+    test is its own failure). A failure outside a test is no one test. Returns how many gave way."""
+    def parts(path: str) -> list[str]:
+        return [p for p in path.split("/") if p]
+
+    def same(old: dict, new: dict) -> bool:
+        a, b = parts(old.get("test_file") or ""), parts(new.get("test_file") or "")
+        fn = new.get("test_function") or ""
+        return bool(a) and a[-1].endswith(".py") and b[-len(a):] == a and (old.get("test_function") or "") in (fn, fn.split("[")[0])
+    active, taken = state["active"], 0
+    for ok, o in [(k, e) for k, e in active.items() if k in before and k not in named]:
+        mine = [active[k] for k in named if k in active and same(o, active[k])]
+        if len(mine) != 1 or (o.get("last_seen") or "") > (mine[0].get("last_seen") or "") \
+                or _days_between(o.get("last_seen") or "", mine[0].get("first_seen") or "") > RETENTION_DAYS:
+            continue
+        e = mine[0]
+        if (o.get("first_seen") or "9") < (e.get("first_seen") or "9"):
+            e["first_seen"] = o["first_seen"]
+            e.pop("back_from", None)
+            if o.get("back_from"):
+                e["back_from"] = o["back_from"]
+        e["fail_runs"] = sorted(set(e.get("fail_runs", [])) | set(o.get("fail_runs", [])))
+        if not e.get("fix_pr") and o.get("fix_pr"):
+            e["fix_pr"] = o["fix_pr"]
+        del active[ok]
+        taken += 1
+    return taken
+
+
+def update_ledger_trackers(token: str, bot_repo: str, ledger_token: str, now: datetime | None = None,
+                           upstream: bool = False) -> dict[str, int | None]:
+    """Each tracked workflow's tracker rendered from the CI ledger. With *upstream*
+    (``FAILURE_TRACKER_SOURCE=ledger``) into its issue on sgl-project/sglang, written with *token*,
+    as the trackers from the analyses are; else into a shadow issue of *bot_repo* (``SHADOW_TITLE``)
+    written with *ledger_token*, the bot repo's own (never upstream), to compare with the upstream
+    one. *token* reads sglang, *ledger_token* the ledger.
+
+    A tracker's first run from the ledger (a new shadow, or the upstream one the analyses kept until
+    then, ``"source"`` in its state) merges every day of jobs the ledger keeps, within
+    ``RUN_WINDOW_DAYS``, into what it holds; later ticks the days since the day before the last one
+    (the newest run its state counted, or the issue's last update if earlier): a gap of ticks loses
+    nothing. Day by day, as ticks would have merged them: a failure quiet for ``RETENTION_DAYS`` is
+    archived before it fails again. With no daily issue yet, nothing is done, as upstream."""
     import ledger
     from itertools import groupby
-    if bot_repo.casefold() == REPO.casefold() or not write_token:  # GitHub's repo names ignore case
+    from ledger_render import JOBS_DAYS
+    if not ledger_token or (not upstream and bot_repo.casefold() == REPO.casefold()):  # repo names ignore case
         raise ValueError(f"the shadow tracker is written with the bot repo's own token, never to {REPO}")
     now = now or datetime.now(timezone.utc)
     snapshot_utc = f"{now:%Y-%m-%d %H:%M} UTC"
     today = snapshot_utc.split(" ")[0]
-    store = ledger.GitHubStore(write_token, bot_repo)
-    daily = find_daily_issue(write_token, bot_repo, today)
+    store = ledger.GitHubStore(ledger_token, bot_repo)
+    daily = find_daily_issue(ledger_token, bot_repo, today)
     if not daily:
         log.info("No daily issue for %s; nothing to track", today)
         return {}
     bot_daily_url = f"https://github.com/{bot_repo}/issues/{daily}"
     results: dict[str, int | None] = {}
     for wf, cfg in TRACKED_WORKFLOWS.items():
-        shadow = {"title": SHADOW_TITLE.format(title=cfg["title"]), "display": f"{cfg['display']} (shadow, from the CI ledger)"}
+        if upstream:
+            target, repo, label, issue_token = cfg, REPO, TRACKER_LABEL, token
+        else:
+            target = {"title": SHADOW_TITLE.format(title=cfg["title"]), "display": f"{cfg['display']} (shadow, from the CI ledger)"}
+            repo, label, issue_token = bot_repo, SHADOW_LABEL, ledger_token
         try:
-            num = find_or_create_tracker_issue(write_token, shadow, repo=bot_repo, label=SHADOW_LABEL)
-            issue = get_issue(write_token, bot_repo, num)
+            num = find_or_create_tracker_issue(issue_token, target, repo=repo, label=label)
+            issue = get_issue(issue_token, repo, num)
             state = load_state(issue.get("body", ""))
             last = min(d for d in (max((r[0] for r in state["runs"].values()), default="")[:10],
                                    (issue.get("updated_at") or "")[:10], today) if d)
-            days = min(RUN_WINDOW_DAYS, _days_between(last, today) + 2) if state["active"] or state["archive"] else RUN_WINDOW_DAYS
-            recs = ledger.load_jobs(store, now, days=days)
-            fixes = ledger_fixes(token, store, now, {key for _, key, _ in _tracked_failures(recs, wf)})
-            rows = ledger_rows(recs, wf, fixes, now)
+            days = min(RUN_WINDOW_DAYS, _days_between(last, today) + 2) if state.get("source") == "ledger" else RUN_WINDOW_DAYS
+            # Read once: the days to merge, and the summary's for the fixes.
+            recs = ledger.load_jobs(store, now, days=max(days, JOBS_DAYS))
+            since = f"{now - timedelta(days=days - 1):%Y-%m-%d}"
+            mine = [r for r in recs if (r.get("completed_at") or "")[:10] >= since]
+            fixes = ledger_fixes(token, store, now, {key for _, key, _ in _tracked_failures(mine, wf)}, recs)
+            rows = ledger_rows(mine, wf, fixes, now)
+            first, before = state.get("source") != "ledger", set(state["active"])
             for day, group in groupby(rows, key=lambda r: r["day"]):
                 archive_quiet(state, day)
                 # Today's rows link the job's analysis in today's daily issue; an older day's has none there.
                 state = merge_state(state, list(group), day, f"{bot_daily_url}#job-" if day == today else "", exact=True)
-            results[wf] = _publish(token, bot_repo, num, issue, wf, shadow, state, snapshot_utc, bot_daily_url,
-                                   sum(1 for r in rows if r["day"] == today), write_token)
+            if first and (adopted := adopt_history(state, before, {f"{r['test_file']}::{r['test_function']}" for r in rows})):
+                log.info("[%s] %d failures the analyses named otherwise gave their history to the ledger's names", wf, adopted)
+            state.update(source="ledger", exact=True)
+            results[wf] = _publish(token, repo, num, issue, wf, target, state, snapshot_utc, bot_daily_url,
+                                   sum(1 for r in rows if r["day"] == today), issue_token)
         except Exception as exc:
-            log.error("[%s] shadow tracker update failed (%s)", wf, exc)
+            log.error("[%s] tracker update from the ledger failed (%s)", wf, exc)
             results[wf] = None
     return results
 
@@ -1539,8 +1624,12 @@ def main() -> int:
     )
     parser.add_argument(
         "--from-ledger", action="store_true",
-        help="render each tracker from the CI ledger into a shadow issue of --bot-repo instead "
-             "(the repository variable FAILURE_TRACKER_SOURCE=shadow); the upstream trackers are not touched",
+        help="render each tracker from the CI ledger instead: into a shadow issue of --bot-repo "
+             "(FAILURE_TRACKER_SOURCE=shadow; the upstream trackers are not touched), or with --upstream into them",
+    )
+    parser.add_argument(
+        "--upstream", action="store_true",
+        help="with --from-ledger: into the upstream trackers themselves (FAILURE_TRACKER_SOURCE=ledger)",
     )
     parser.add_argument(
         "--github-token",
@@ -1560,11 +1649,13 @@ def main() -> int:
         return 1
 
     if args.from_ledger and args.date:
-        parser.error("--from-ledger renders today's shadow from the ledger; --date is the daily issue's")
+        parser.error("--from-ledger renders today's trackers from the ledger; --date is the daily issue's")
+    if args.upstream and not args.from_ledger:
+        parser.error("--upstream is for --from-ledger; the analyses' trackers are upstream already")
     if args.from_ledger and not os.environ.get("LEDGER_TOKEN"):
-        log.error("--from-ledger writes with LEDGER_TOKEN, the bot repo's own token (github.token).")
+        log.error("--from-ledger reads the ledger (and writes a shadow) with LEDGER_TOKEN, the bot repo's own token (github.token).")
         return 1
-    results = update_ledger_trackers(args.github_token, args.bot_repo, os.environ["LEDGER_TOKEN"]) \
+    results = update_ledger_trackers(args.github_token, args.bot_repo, os.environ["LEDGER_TOKEN"], upstream=args.upstream) \
         if args.from_ledger else update_trackers(
         args.github_token, args.bot_repo,
         date_str=args.date, use_agent=args.use_agent,
