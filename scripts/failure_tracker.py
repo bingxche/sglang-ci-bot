@@ -106,6 +106,8 @@ TRACKER_LABEL = "ci-failure-tracker"
 # issue of the bot repo under this title and label, to compare with the upstream one.
 SHADOW_TITLE = "{title} (shadow, from the CI ledger)"
 SHADOW_LABEL = "ci-failure-tracker-shadow"
+# Before a fix PR the ledger found by its files, which no agent named: a lead.
+_LEAD = "⚠️ "
 
 # A failure not seen for this many days moves to the one-line Archived list.
 # One still failing keeps its first_seen however old it is.
@@ -446,10 +448,11 @@ def upgrade_state(raw: dict) -> dict:
     them so the caller can rebuild their runs from the daily issues once.
     """
     version = raw.get("version")
-    if version == STATE_VERSION and raw.get("source") == "ledger":
+    if version == STATE_VERSION and raw.get("exact"):
         # The ledger's keys name each test as it ran, and the analyses' were made canonical when
-        # merged: none is made canonical again (a cause "RuntimeError: x" is no list of tests).
-        return {"version": STATE_VERSION, "source": "ledger",
+        # merged: none is made canonical again (a cause "RuntimeError: x" is no list of tests), also
+        # once the analyses write the tracker again.
+        return {"version": STATE_VERSION, "exact": True, **({"source": "ledger"} if raw.get("source") == "ledger" else {}),
                 "active": {k: e for k, e in (raw.get("active") or {}).items() if isinstance(e, dict)},
                 "archive": [a for a in raw.get("archive") or [] if isinstance(a, list) and len(a) == 6],
                 "runs": raw.get("runs") if isinstance(raw.get("runs"), dict) else {}}
@@ -550,7 +553,10 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str, exa
             if run_id and run_id not in e.setdefault("fail_runs", []):
                 e["fail_runs"].append(run_id)
             if today >= (e.get("last_seen") or ""):
+                kept = e.get("fix_pr") or ""
                 e.update(latest, test_file=tf, test_function=fn, last_seen=today)
+                if (latest.get("fix_pr") or "").startswith(_LEAD) and kept and not kept.startswith(_LEAD):
+                    e["fix_pr"] = kept  # a PR found by its files is no word against one an agent named
     return state
 
 
@@ -1443,7 +1449,7 @@ def _fix_link(fix: dict | None) -> str:
         return ""
     repo, n = fix["repo"], fix["number"]
     link = f"[{'' if repo == REPO else repo}#{n}](https://github.com/{repo}/pull/{n})"
-    return f"⚠️ {link}" if fix.get("by") == "code" else link
+    return f"{_LEAD}{link}" if fix.get("by") == "code" else link
 
 
 def ledger_rows(recs: list[dict], workflow: str, fixes: dict, now: datetime) -> list[dict]:
@@ -1501,12 +1507,13 @@ def ledger_fixes(token: str, store, now: datetime, keys: set[str], recs: list[di
 
 
 def adopt_history(state: dict, before: set[str], named: set[str]) -> int:
-    """At a tracker's first run from the ledger: a test the ledger names (*named*) that the tracker
-    did not have (*before*) takes the history of the one the analyses named for it and the ledger
-    does not, a path without its ``python/sglang/`` or a test without its parameters: the earlier
-    Broken since and the later last day. That one then gives way to it. A failure outside a test
-    is no one test, nor is a path that more than one of the ledger's files ends in: none is adopted.
-    Returns how many gave way."""
+    """At a tracker's first run from the ledger: a failure the analyses named otherwise (in
+    *before*, not among the ledger's names *named*), a path without its ``python/sglang/`` or a test
+    without its parameters, gives its history to the one test of the ledger's it names: its Broken
+    since where earlier (as it began), its failing runs, and its fix PR where the ledger's has none.
+    Then it gives way. Only where it names one test of the ledger's, which failed as late, and
+    within the quiet days that archive a failure: else it stays, to go quiet (each parameter of a
+    test is its own failure). A failure outside a test is no one test. Returns how many gave way."""
     def parts(path: str) -> list[str]:
         return [p for p in path.split("/") if p]
 
@@ -1514,16 +1521,22 @@ def adopt_history(state: dict, before: set[str], named: set[str]) -> int:
         a, b = parts(old.get("test_file") or ""), parts(new.get("test_file") or "")
         fn = new.get("test_function") or ""
         return bool(a) and a[-1].endswith(".py") and b[-len(a):] == a and (old.get("test_function") or "") in (fn, fn.split("[")[0])
-    new = {k: e for k, e in state["active"].items() if k not in before}
-    taken = 0
-    for ok, o in [(k, e) for k, e in state["active"].items() if k in before and k not in named]:
-        mine = [e for e in new.values() if same(o, e)]
-        if len({e["test_file"] for e in mine}) != 1:
+    active, taken = state["active"], 0
+    for ok, o in [(k, e) for k, e in active.items() if k in before and k not in named]:
+        mine = [active[k] for k in named if k in active and same(o, active[k])]
+        if len(mine) != 1 or (o.get("last_seen") or "") > (mine[0].get("last_seen") or "") \
+                or _days_between(o.get("last_seen") or "", mine[0].get("first_seen") or "") > RETENTION_DAYS:
             continue
-        for e in mine:
-            e["first_seen"] = min(e.get("first_seen") or "9", o.get("first_seen") or "9")
-            e["last_seen"] = max(e.get("last_seen") or "", o.get("last_seen") or "")
-        del state["active"][ok]
+        e = mine[0]
+        if (o.get("first_seen") or "9") < (e.get("first_seen") or "9"):
+            e["first_seen"] = o["first_seen"]
+            e.pop("back_from", None)
+            if o.get("back_from"):
+                e["back_from"] = o["back_from"]
+        e["fail_runs"] = sorted(set(e.get("fail_runs", [])) | set(o.get("fail_runs", [])))
+        if not e.get("fix_pr") and o.get("fix_pr"):
+            e["fix_pr"] = o["fix_pr"]
+        del active[ok]
         taken += 1
     return taken
 
@@ -1583,7 +1596,7 @@ def update_ledger_trackers(token: str, bot_repo: str, ledger_token: str, now: da
                 state = merge_state(state, list(group), day, f"{bot_daily_url}#job-" if day == today else "", exact=True)
             if first and (adopted := adopt_history(state, before, {f"{r['test_file']}::{r['test_function']}" for r in rows})):
                 log.info("[%s] %d failures the analyses named otherwise gave their history to the ledger's names", wf, adopted)
-            state["source"] = "ledger"
+            state.update(source="ledger", exact=True)
             results[wf] = _publish(token, repo, num, issue, wf, target, state, snapshot_utc, bot_daily_url,
                                    sum(1 for r in rows if r["day"] == today), issue_token)
         except Exception as exc:

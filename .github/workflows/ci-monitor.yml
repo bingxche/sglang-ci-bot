@@ -249,7 +249,6 @@ jobs:
       # agent then runs beside; the issues are written as amd-bot either way. A ledger this run did
       # not update waits for the next run rather than showing the last one's.
       - name: Update upstream Failure Trackers
-        timeout-minutes: 40
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
           LEDGER_TOKEN: ${{ (vars.FAILURE_TRACKER_SOURCE == 'ledger' && vars.DAILY_SUMMARY_SOURCE == 'ledger') && github.token || '' }}
@@ -262,13 +261,15 @@ jobs:
         run: |
           USE_AGENT="${{ github.event.inputs.use_agent || 'true' }}"
           ARGS="--bot-repo ${{ github.repository }}"
+          LIMIT=""
           if [ "$SOURCE" = "ledger" ]; then
             if [ "$LEDGER_RESULT" != "success" ]; then
               echo "The ledger was not updated this run ($LEDGER_RESULT); the trackers wait for the next run."
               exit 0
             fi
             ARGS="$ARGS --from-ledger --upstream"
+            LIMIT="timeout 40m"  # code only: a hung read must not hold the next monitor run
           elif [ "$USE_AGENT" != "true" ]; then
             ARGS="$ARGS --no-use-agent"
           fi
-          python scripts/failure_tracker.py $ARGS
+          $LIMIT python scripts/failure_tracker.py $ARGS
