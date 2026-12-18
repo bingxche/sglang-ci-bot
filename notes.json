@@ -159,34 +159,34 @@
  ],
  "day": {
   "ask": [
-   "**Run Release Docker Images Nightly ROCm 10 (AMD) by hand on main after 00:00 UTC**, so a new `v1.0.0-rocm10-mi35x-20261219` tag carrying [#59323](https://github.com/sgl-project/sglang/pull/59323) lands before the 05:20 UTC sgl-amd-mono Nightly, to end the DeepSeek-V4.1 `fused_accept_tail` startup crash in the baked copy. To confirm the Nightly Benchmark side now, dispatch Nightly Benchmark (AMD) on main with `dsv41_flash_point: tp2-c1`: it takes the sgl-amd-mono pin from its checkout and needs no new image. Close [#59164](https://github.com/sgl-project/sglang/pull/59164), the older pin it supersedes.",
-   "**Fix the sgl-amd-mono draft-sampler path**: change the `SGLANG_READS` key `kernels/plugin_kernels/nvidia/spec.py` to `kernels/plugin_kernels/megakernel/spec.py` in `deepseek_v41/draft_sampler.py` on sgl-amd-mono main, and in the new `deepseek_v4/draft_sampler.py` of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341), whose model jobs are skipped until `test (common)` passes.",
-   "**Merge [sgl-project/sgl-amd-mono#186](https://github.com/sgl-project/sgl-amd-mono/pull/186)** to fix the GLM-5.3-Flash renamed-method crash (PR Test passed, GitHub reports it mergeable); then bump SGLang's sgl-amd-mono pin once more past both sgl-amd-mono fixes.",
-   "**Unblock and merge [#58969](https://github.com/sgl-project/sglang/pull/58969)** to fix the GLM-5.2 TP4 HiCache AgentX points (`KV_OFFLOAD_DRAM_SIZE`), which failed again today; GitHub still reports it blocked. **Rebase [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298)** to fix the Qwen3.8-Flash-Next check timeout; it still conflicts with main.",
-   "**Miles**: cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` (still missing at 20:40 UTC) to fix the Qwen3.5 weight syncs, and get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged: the MI30X Miles image build has failed for 15 days."
+   "**Run Release Docker Images Nightly ROCm 10 (AMD) by hand on main after 00:00 UTC.** A `v1.0.0-rocm10-mi35x-20261219` tag with [#59323](https://github.com/sgl-project/sglang/pull/59323) then lands before the 05:20 UTC sgl-amd-mono Nightly and should end the DeepSeek-V4.1 `fused_accept_tail` startup crash of the images' sgl-amd-mono copy. When today's Nightly Benchmark (AMD) has finished, dispatch it on main with `dsv41_flash_point: tp2-c1` and `glm52_mxfp4_point: tp4-c4`; that one run checks both the pin bump and the GLM-5.2 DRAM-pool fix. Close [#59164](https://github.com/sgl-project/sglang/pull/59164), the older pin.",
+   "**Fix the sgl-amd-mono draft-sampler path**: change the `SGLANG_READS` key `kernels/plugin_kernels/nvidia/spec.py` to `kernels/plugin_kernels/megakernel/spec.py`. Do it in `deepseek_v41/draft_sampler.py` on sgl-amd-mono main and in the new `deepseek_v4/draft_sampler.py` of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341), whose model jobs are skipped until `test (common)` passes. No PR does this yet (searched 21:25 UTC).",
+   "**Land the GLM-5.3-Flash renamed-method fix**: ask the reviewer of [sgl-project/sgl-amd-mono#186](https://github.com/sgl-project/sgl-amd-mono/pull/186) to re-check [`471f44e36d`](https://github.com/sgl-project/sgl-amd-mono/commit/471f44e36d2ede1bf70fa65a404e6f92af8e7d2d) and merge. Or put its 7-line rename ([`d7de7ac687`](https://github.com/sgl-project/sgl-amd-mono/commit/d7de7ac68795f5f86b594b83822397194a339e32)) in its own sgl-amd-mono PR. Then bump SGLang's sgl-amd-mono pin past both sgl-amd-mono fixes.",
+   "**Rebase [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298)** to fix the Qwen3.8-Flash-Next check timeout; it still conflicts with main (checked 21:25 UTC).",
+   "**Miles**: cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` to fix the Qwen3.5 weight syncs; no PR does this yet (21:25 UTC). Also get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged: the MI30X Miles image build has failed for 15 days."
   ],
-  "better": "SGLang's own AMD CI on main is green: Nightly Test (AMD) passed all 46 jobs (46 failed on Dec 17 on the import break), and [PR Test (AMD), Dec 18 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/50301800108) has 41 passed and none failed, with only its MI35X disaggregation job still waiting for a runner.",
+  "better": "SGLang's own AMD CI on main is green. [Nightly Test (AMD), Dec 18 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/50334144069) passed all 46 jobs, and [PR Test (AMD), Dec 18 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/50301800108) has 41 passed and none failed. The GLM-5.2 HiCache fix is merged.",
   "more": [
-   "`[MEDIUM]` A new image alone will not make the sgl-amd-mono baked-copy unit tests green: pin [`37ea81e84e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) still fails the GLM-5.3-Flash rename and draft-sampler path contract cases, so one more SGLang pin bump is needed after both are fixed in sgl-amd-mono.",
-   "Still to come today (UTC): the last 27 points of Nightly Benchmark (AMD) (11 DeepSeek-V4.1-Flash, which will most likely crash the same way, 11 Qwen3.5 MXFP4, 4 Muse Spark, 1 MiniMax-M3.1-Flash) \u00b7 22:08 Miles nightlies, where the MI30X one will again find no image and the MI35X one runs `miles-rocm10-mi35x-20261218`, built without the Qwen3.5 GDN fix."
+   "`[MEDIUM]` A new image alone will not make the sgl-amd-mono baked-copy unit tests green. Pin [`37ea81e84e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) still fails the GLM-5.3-Flash rename and draft-sampler path contract cases. SGLang needs one more pin bump once both are fixed in sgl-amd-mono.",
+   "Still to come today (UTC): the last 24 points of Nightly Benchmark (AMD); its 11 DeepSeek-V4.1-Flash points will most likely crash on `fused_accept_tail` again \u00b7 22:08 Miles nightlies: the MI30X one will again find no image (fourth night), and the MI35X one runs `miles-rocm10-mi35x-20261218`, which was built without the Qwen3.5 GDN fix."
   ],
-  "new": "The DeepSeek-V4/V4.1 draft-sampler contract case in sgl-amd-mono: [#53199](https://github.com/sgl-project/sglang/pull/53199) moved `kernels/plugin_kernels/nvidia/spec.py` to `megakernel/spec.py`, and sgl-amd-mono main and SGLang's new pin [`37ea81e84e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) still name the old path. It fails on sgl-amd-mono main itself from image 20261218 on, so the Dec 19 sgl-amd-mono Nightly will show it too.",
+  "new": "Two sgl-amd-mono problems are new today. The Qwen3.8-Flash-Next eager check test runs past its 3-hour limit on FlyDSL 0.5.0; its fix, [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298), needs a rebase. The DeepSeek-V4/V4.1 draft-sampler contract case still names the file that [#53199](https://github.com/sgl-project/sglang/pull/53199) moved on Dec 17. Nothing new since the last update.",
   "since_last": [
-   "`[FACT]` [Nightly Test (AMD), Dec 18 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/50334144069) finished at 20:12 UTC with all 46 jobs passed: the first full nightly on main since the `sglang.kernels` import fix.",
-   "`[FACT]` In [Nightly Benchmark (AMD), Dec 18 14:09](https://github.com/sgl-project/sglang/actions/runs/50312095571), both DeepSeek-V4.1-Flash AgentX points that ran crashed on `fused_accept_tail`, as expected: the run checked out [`5a035f770d`](https://github.com/sgl-project/sglang/commit/5a035f770d05384acb2df7b29459a6479859d50f), from before the sgl-amd-mono pin bump, and installs the old sgl-amd-mono copy from it. Its 11 queued DeepSeek-V4.1-Flash points use the same checkout.",
-   "`[FACT]` The [sgl-amd-mono PR Test of sgl-project/sgl-amd-mono#341, Dec 18 19:24, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50371002023), on image 20261218, failed `test (common)` on three contract cases, so its model jobs were skipped: the known GLM-5.3-Flash rename case, and a new one, the DeepSeek-V4/V4.1 draft sampler, which still names a file SGLang moved on Dec 17.",
-   "No ROCm 10 image has been built since the pin bump merged: the newest `v1.0.0-rocm10-mi35x-20261218` was pushed at 12:17 UTC from [`99092dd9cb`](https://github.com/sgl-project/sglang/commit/99092dd9cb88c3b6bb8dc288ea2e31ce6e0ee6d3)."
+   "`[FACT]` [#58969](https://github.com/sgl-project/sglang/pull/58969) merged at 20:53 UTC as [`e588da5fd3`](https://github.com/sgl-project/sglang/commit/e588da5fd37927266d0427c63491d06218a6dd4a). The GLM-5.2 AgentX test now gives the InferenceX client the 766GB DRAM pool it requires, which should end the GLM-5.2 TP4 HiCache point failures. The scheduled AgentX curves next run on Dec 20; a dispatch can confirm sooner.",
+   "`[FACT]` [Nightly Benchmark (AMD), Dec 18 14:09](https://github.com/sgl-project/sglang/actions/runs/50312095571) passed three more Qwen3.5 MXFP4 points (`tp2-c12`, `tp2-c20`, `tp2-c28`) by 21:14 UTC. It now has 21 passed, 4 failed and 24 still to run. 11 of those are DeepSeek-V4.1-Flash points, on a checkout from before the sgl-amd-mono pin bump.",
+   "`[FACT]` The GLM-5.3-Flash rename fix needs a re-review, not only a merge. On Dec 17 12:35 UTC the reviewer of [sgl-project/sgl-amd-mono#186](https://github.com/sgl-project/sgl-amd-mono/pull/186) asked for two wide-path fixes before merge. The author pushed [`471f44e36d`](https://github.com/sgl-project/sgl-amd-mono/commit/471f44e36d2ede1bf70fa65a404e6f92af8e7d2d) at 04:49 UTC Dec 18, and there has been no review or comment since. sgl-amd-mono main is still [`37ea81e84e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) (05:38 UTC).",
+   "`[FACT]` No ROCm 10 image has been built on main since the pin bump. The newest is `v1.0.0-rocm10-mi35x-20261218`, pushed at 12:17 UTC from [`99092dd9cb`](https://github.com/sgl-project/sglang/commit/99092dd9cb88c3b6bb8dc288ea2e31ce6e0ee6d3). `sglang-miles` is still at [`486f3f5186`](https://github.com/sgl-project/sglang/commit/486f3f51860944fb9db3a69c2a5c27d964793fd4), without [#56410](https://github.com/sgl-project/sglang/pull/56410)."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-benchmark-amd.yml": "DeepSeek-V4.1-Flash `tp2-c1` and `tp2-c2` crashed on `fused_accept_tail` (checkout before the pin bump); GLM-5.2 TP4 HiCache points failed on `KV_OFFLOAD_DRAM_SIZE`; 11 DeepSeek-V4.1-Flash points still queued",
-   "nightly-test-amd.yml": "Dec 18 16:06 finished 20:12 UTC: all 46 jobs passed",
-   "pr-test-amd.yml": "Dec 18 13:08: 41 passed, none failed; the MI35X disaggregation job has waited for a runner since 13:08",
-   "release-docker-amd-rocm10.yml": "Image 20261218 built at 09:05 from `99092dd9cb`, before the sgl-amd-mono pin bump; no hand run since it merged",
-   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "[sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) on image 20261218: `test (common)` failed the GLM-5.3-Flash rename and draft-sampler path contract cases, so its model jobs were skipped"
+   "nightly-benchmark-amd.yml": "Dec 18 14:09, at 21:25 UTC: 21 passed, 4 failed (DeepSeek-V4.1-Flash `tp2-c1` and `tp2-c2` on `fused_accept_tail`; GLM-5.2 `tp4-c4` and `tp4-c16` on `KV_OFFLOAD_DRAM_SIZE`, fixed on main at 20:53); 11 DeepSeek-V4.1-Flash points still queued on the pre-bump checkout",
+   "nightly-test-amd.yml": "Dec 18 16:06 finished at 20:12 UTC: all 46 jobs passed",
+   "pr-test-amd.yml": "Dec 18 13:08: 41 passed, none failed; the MI35X disaggregation job is still waiting for a runner",
+   "release-docker-amd-rocm10.yml": "Image 20261218 was built from `99092dd9cb`, before the sgl-amd-mono pin bump; no run on main since the bump merged",
+   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "sgl-project/sgl-amd-mono#341 on image 20261218: `test (common)` failed the GLM-5.3-Flash rename and draft-sampler path contract cases, so its model jobs were skipped"
   }
  },
- "day_at": "2026-12-18T20:42:20Z",
+ "day_at": "2026-12-18T21:25:06Z",
  "failures": {
   "ids": []
  },
@@ -197,13 +197,6 @@
   "R11107:155033329939",
   "R11112:155397939932",
   "R10369:154713896200",
-  "R734:154655148330",
-  "R734:154655437563",
-  "R734:154693935165",
-  "R734:154694093062",
-  "R734:154717924161",
-  "R734:154718017949",
-  "R734:154732865331",
   "R603:154713163974",
   "R603:154713163892",
   "R603:154713163479",
@@ -216,6 +209,11 @@
   "R735:154718017949",
   "R735:154732865331",
   "R735:154922428213",
+  "R734:154693935165",
+  "R734:154694093062",
+  "R734:154717924161",
+  "R734:154718017949",
+  "R734:154732865331",
   "R10126:154713896200",
   "R10126:154713896036",
   "R10126:154713895980",
@@ -226,15 +224,13 @@
   "R713:155192707298",
   "R10009:155192706853",
   "R10009:155192706890",
+  "R706:154922428213",
+  "R706:155397939932",
   "R503:154713895980",
   "R10132:154713895991",
   "R629:154892729001",
   "R679:154922428213",
-  "R733:154329384230",
-  "R11109:155397939932",
-  "R11110:155397939932",
-  "R11111:155397939932",
-  "R11113:155397939932"
+  "R733:154329384230"
  ],
  "kinds": {
   "R10009": "continuing",
@@ -253,26 +249,25 @@
   "R734": "continuing",
   "R735": "continuing"
  },
- "notes_at": "2026-12-18T20:42:20Z",
+ "notes_at": "2026-12-18T21:25:06Z",
  "problems": {
   "R10009": {
-   "at": "2026-12-18T16:38:36Z",
+   "at": "2026-12-18T21:25:06Z",
    "evidence": [
     "https://github.com/sgl-project/sglang/actions/runs/50312095571/job/155192706890#step:4:2423",
     "https://github.com/sgl-project/sglang/actions/runs/50312095571/job/155192706853#step:4:2583",
     "https://github.com/SemiAnalysisAI/InferenceX/blob/32da29d820e322e142c192a939f5c26b949e2888/inferencex-e2e/benchmarks/single_node/srt-slurm-recipes/glm5.2/sglang/mi355x-fp4-mtp/agentic.yaml#L52-L66",
     "https://github.com/sgl-project/sglang/commit/23288252ab850724d1e71d5379763367a474ece4",
-    "https://github.com/sgl-project/sglang/blob/5a035f770d05384acb2df7b29459a6479859d50f/python/sglang/test/agentx_common.py#L46",
     "https://github.com/sgl-project/sglang/actions/runs/48565362824",
-    "https://github.com/sgl-project/sglang/actions/runs/49987279893",
-    "https://github.com/sgl-project/sglang/pull/58969"
+    "https://github.com/sgl-project/sglang/pull/58969",
+    "https://github.com/sgl-project/sglang/commit/e588da5fd37927266d0427c63491d06218a6dd4a"
    ],
    "fix": {
-    "linked": "changes `agentx_common.py` and 1 more of its files",
+    "linked": "changes `test_glm52_mxfp4_agentx_mi35x.py`",
     "number": 58969,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Two approvals (Dec 18 03:26 and 03:50 UTC) and `run-ci`, still blocked at 16:40 UTC: its PR Test (Base) [was skipped on Dec 17 07:08](https://github.com/sgl-project/sglang/actions/runs/49998031242), before the commit had a `run-ci` approval, and never reran; a maintainer's `/approve-ci` reruns it. A [Nightly Benchmark (AMD) dispatch of its \u2026",
+   "fix_note": "Merged Dec 18 20:53 UTC as [`e588da5fd3`](https://github.com/sgl-project/sglang/commit/e588da5fd37927266d0427c63491d06218a6dd4a). The GLM-5.2 test now passes `KV_OFFLOAD_DRAM_SIZE=766GB` to the client for dram points whose recipe leaves it out. Nightly Benchmark (AMD) takes the harness from its checkout, so the next run on main gets the fix without a new image; today's 14:09 run checked out the \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "That the size check is new in the client at `32da29d820` rests on the passes at the old pin on Dec 10, not on a diff of the two InferenceX commits. [#56812](https://github.com/sgl-project/sglang/pull/56812), merged a minute after [#57025](https://github.com/sgl-project/sglang/pull/57025), also changed `agentx_common.py`, but only rewrites server options SGLang 1.0 removed.",
@@ -282,7 +277,7 @@
     155192706853,
     155192706890
    ],
-   "status": "`[FACT]` In [Nightly Benchmark (AMD), Dec 18 14:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50312095571) on main [`5a035f770`](https://github.com/sgl-project/sglang/commit/5a035f770d05384acb2df7b29459a6479859d50f), both TP4 HiCache points failed the same way: [`glm52-mxfp4-agentx-mi35x tp4-c16`](https://github.com/sgl-project/sglang/actions/runs/50312095571/job/155192706853#step:4:2583) at 15:40 and [`glm52-mxfp4-agentx-mi35x tp4-c4`](https://github.com/sgl-project/sglang/actions/runs/50312095571/job/155192706890#step:4:2423) at 15:48 UTC. Each server answered `/health_generate` with 200, then the InferenceX client exited at once with `KV_OFFLOAD_DRAM_SIZE is required when KV_OFFLOADING=dram`. The GLM-5.2 TP8 and DCP4-c16 points passed. Both TP4 HiCache points passed on [Dec 10](https://github.com/sgl-project/sglang/actions/runs/48565362824) and have failed on every GLM-5.2 run since (Dec 12, 14, 16, 18).",
+   "status": "`[FACT]` In [Nightly Benchmark (AMD), Dec 18 14:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50312095571) on main [`5a035f770`](https://github.com/sgl-project/sglang/commit/5a035f770d05384acb2df7b29459a6479859d50f), both TP4 HiCache points failed the same way: [`glm52-mxfp4-agentx-mi35x tp4-c16`](https://github.com/sgl-project/sglang/actions/runs/50312095571/job/155192706853#step:4:2583) at 15:40 and [`glm52-mxfp4-agentx-mi35x tp4-c4`](https://github.com/sgl-project/sglang/actions/runs/50312095571/job/155192706890#step:4:2423) at 15:48 UTC. Each server answered `/health_generate` with 200, then the InferenceX client exited at once with `KV_OFFLOAD_DRAM_SIZE is required when KV_OFFLOADING=dram`. The GLM-5.2 TP8 and DCP4 points passed. Both TP4 HiCache points passed on [Dec 10](https://github.com/sgl-project/sglang/actions/runs/48565362824) and have failed on every GLM-5.2 run since (Dec 12, 14, 16, 18).",
    "suspect": {
     "cluster": "R10009",
     "confidence": "HIGH",
@@ -296,7 +291,7 @@
     "sha": "23288252ab850724d1e71d5379763367a474ece4"
    },
    "title": "GLM-5.2 AgentX TP4 HiCache points (`tp4-c4`, `tp4-c16`): the pinned InferenceX client refuses to start without `KV_OFFLOAD_DRAM_SIZE`",
-   "triage": "Get [#58969](https://github.com/sgl-project/sglang/pull/58969) through `/approve-ci` and merged, then run Nightly Benchmark (AMD) by hand with `glm52_mxfp4_point` set to `tp4-c4`, then `tp4-c16`, before the next scheduled GLM-5.2 run on Dec 20."
+   "triage": "When today's Nightly Benchmark (AMD) run has finished, dispatch it on main with `glm52_mxfp4_point: tp4-c4`, then `tp4-c16`. Check that the job logs `KV_OFFLOAD_DRAM_SIZE=766GB: from the test` and that the point passes, before the Dec 20 scheduled run."
   },
   "R10038": {
    "at": "2026-12-16T21:08:45Z",
@@ -1548,33 +1543,37 @@
    "triage": "Review [#57693](https://github.com/sgl-project/sglang/pull/57693), and run `test_motubrain2_action_api.py` on the ROCm 7.2.0 image on its branch."
   },
   "R706": {
-   "at": "2026-12-18T12:34:14Z",
+   "at": "2026-12-18T21:25:06Z",
    "evidence": [
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/50371002023/job/155397939932#step:4:3475",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/50371002023/job/155397939932#step:4:10618",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/50231496411/job/154922428213#step:4:5089",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/50242036223",
     "https://github.com/sgl-project/sglang/commit/f36848b6e75436b7360b580b3cbab7027c94e837",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a/sgl_amd_mono/glm53_flash/spec.py#L653",
     "https://github.com/sgl-project/sgl-amd-mono/commit/d7de7ac68795f5f86b594b83822397194a339e32",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/186"
+    "https://github.com/sgl-project/sgl-amd-mono/pull/186",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/49219560132/job/151417852326#step:4:4940"
    ],
    "fix": {
     "linked": "changes `test_glm53_flash_server.py`",
     "number": 186,
     "repo": "sgl-project/sgl-amd-mono"
    },
-   "fix_note": "Its commit [`d7de7ac687`](https://github.com/sgl-project/sgl-amd-mono/commit/d7de7ac68795f5f86b594b83822397194a339e32) (2 files, 8 lines) renames the call and the six `SGLANG_READS` entries, inside a GLM-5.3-Flash wide-verify feature PR (22 files) open since Nov 24 and approved Dec 8. Its PR Test passed and GitHub reports it mergeable (checked 12:34 UTC Dec 18); it waits only for a merge. The \u2026",
+   "fix_note": "Its commit [`d7de7ac687`](https://github.com/sgl-project/sgl-amd-mono/commit/d7de7ac68795f5f86b594b83822397194a339e32) (2 files, 8 lines) makes the rename, inside a 22-file GLM-5.3-Flash wide-verify feature PR that has been open since Nov 24. GitHub shows it approved (Dec 8) and mergeable, and its [PR Test](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50242036223) passed at 11:07 UTC \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "none found: the server's error names the old method and suggests the new one, and the PR Test of the branch that follows the rename passes.",
-    "text": "[#50991](https://github.com/sgl-project/sglang/pull/50991) ([`f36848b6e7`](https://github.com/sgl-project/sglang/commit/f36848b6e75436b7360b580b3cbab7027c94e837)) renamed `_track_mamba_state_decode` to `track_mamba_state_decode` on Dec 16, with no alias. sgl-amd-mono's `glm53_flash/spec.py` still lists the old name in `SGLANG_READS` and calls it at line 653, so its contract case fails and a GLM-5.3-Flash server with the plugin raises `AttributeError` on every image from 20261216 on."
+    "disconfirming": "The problem's first failure, on Dec 14, came before the rename. The case then [missed `accept_lens_pool`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/49219560132/job/151417852326#step:4:4940), which [#57182](https://github.com/sgl-project/sglang/pull/57182) ([`2b868ee863`](https://github.com/sgl-project/sglang/commit/2b868ee86357662f51d3aeec9efa1f28e52fbca4)) removed. sgl-amd-mono \u2026",
+    "text": "[#50991](https://github.com/sgl-project/sglang/pull/50991) ([`f36848b6e7`](https://github.com/sgl-project/sglang/commit/f36848b6e75436b7360b580b3cbab7027c94e837)) renamed `MambaAttnBackendBase._track_mamba_state_decode` to `track_mamba_state_decode` on Dec 16 (01:25 UTC) and left no alias. sgl-amd-mono's `glm53_flash/spec.py` still lists the old name in `SGLANG_READS` and calls it at [line 653](https://github.com/sgl-project/sgl-amd-mono/blob/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a/sgl_amd_mono/glm53_flash/spec.py#L653). So on every image from 20261216 on, its contract case fails and a GLM-5.3-Flash server with the plugin raises `AttributeError`."
    },
    "jobs": [
-    154922428213
+    154922428213,
+    155397939932
    ],
-   "status": "`[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50231496411/job/154922428213#step:4:5089) of [sgl-amd-mono Nightly, Dec 18 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50231496411), the `glm53_flash/spec.py` contract case failed on sgl-amd-mono main (six `_track_mamba_state_decode` reads) and on the image's Dec 8 copy (the same six plus `accept_lens_pool`). The `deepseek_v41/glue/accept.py` contract case listed here belongs to the DeepSeek-V4.1 `fused_accept_tail` problem. With the rename, [sgl-project/sgl-amd-mono#186](https://github.com/sgl-project/sgl-amd-mono/pull/186) passed its [whole PR Test](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50242036223) by 11:07 UTC, `test (common)` and `test (glm53_flash)` included.",
+   "status": "`[FACT]` In the [sgl-amd-mono PR Test of sgl-project/sgl-amd-mono#341, Dec 18 19:24, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50371002023) on image 20261218 (SGLang [`99092dd9cb`](https://github.com/sgl-project/sglang/commit/99092dd9cb88c3b6bb8dc288ea2e31ce6e0ee6d3)), [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50371002023/job/155397939932#step:4:3475) failed the `glm53_flash/spec.py` contract case on the PR's base and [on the PR head](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50371002023/job/155397939932#step:4:10618). It missed the same six `_track_mamba_state_decode` reads as in the Dec 18 05:20 sgl-amd-mono Nightly. sgl-amd-mono main [`37ea81e84e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a), SGLang's new pin, still reads the old name. The `deepseek_v41/glue/accept.py` row belongs to the images' Dec 8 sgl-amd-mono copy (the DeepSeek-V4.1 `fused_accept_tail` problem).",
    "suspect": {
     "cluster": "R706",
     "confidence": "HIGH",
-    "evidence": "sgl-amd-mono's GLM-5.3-Flash spec calls `linear_attn_backend._track_mamba_state_decode(...)` (`glm53_flash/spec.py:653`) and declares it in `SGLANG_READS`. This PR renamed the method without an alias, so on SGLang from Dec 16 on the plugin's contract test fails and its GLM-5.3-Flash server exits at startup with `AttributeError`. The update belongs in sgl-amd-mono, where [sgl-project/sgl-amd-mono#1",
+    "evidence": "sgl-amd-mono's GLM-5.3-Flash spec calls `linear_attn_backend._track_mamba_state_decode(...)` (`glm53_flash/spec.py:653`) and declares it in `SGLANG_READS`. This PR renamed the method to `track_mamba_state_decode` without an alias. From the Dec 16 image on, the plugin's contract test fails and its GLM-5.3-Flash server cannot start. The update belongs in sgl-amd-mono, where commit `d7de7ac687` of sg",
     "first_fail_sha": "cb4f3ce0d99c1fca3fde51c94d8bb0168df92566",
     "fix_pr": null,
     "last_pass_sha": null,
@@ -1583,8 +1582,8 @@
     "repo": "sgl-project/sglang",
     "sha": "f36848b6e75436b7360b580b3cbab7027c94e837"
    },
-   "title": "GLM-5.3-Flash: sgl-amd-mono still calls `_track_mamba_state_decode`, which SGLang renamed on Dec 16, so its server crashes at startup; the fix passed its PR Test inside a large open sgl-amd-mono PR",
-   "triage": "Merge [sgl-project/sgl-amd-mono#186](https://github.com/sgl-project/sgl-amd-mono/pull/186), or move [`d7de7ac687`](https://github.com/sgl-project/sgl-amd-mono/commit/d7de7ac68795f5f86b594b83822397194a339e32) into its own PR if the feature needs more review; then read the `glm53_flash/spec.py` contract case in the next `nightly (common)`."
+   "title": "GLM-5.3-Flash: sgl-amd-mono still reads `_track_mamba_state_decode`, renamed in SGLang on Dec 16, so its contract case fails and its server can't start; the fix awaits a re-review in sgl-amd-mono",
+   "triage": "Ask the reviewer of [sgl-project/sgl-amd-mono#186](https://github.com/sgl-project/sgl-amd-mono/pull/186) to re-check [`471f44e36d`](https://github.com/sgl-project/sgl-amd-mono/commit/471f44e36d2ede1bf70fa65a404e6f92af8e7d2d) and merge. Or make the same 7-line rename as [`d7de7ac687`](https://github.com/sgl-project/sgl-amd-mono/commit/d7de7ac68795f5f86b594b83822397194a339e32) in its own sgl-amd-mono PR. Then check the `glm53_flash/spec.py` contract case in the next `nightly (common)`, and bump SGLang's sgl-amd-mono pin past the fix."
   },
   "R708": {
    "at": "2026-12-16T22:07:50Z",
@@ -2037,7 +2036,9 @@
    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_on_the_kernels #pr292",
    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/glue/accept.py] @image-baked-mono-unit-tests",
    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py]",
-   "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] @image-baked-mono-unit-tests"
+   "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] #pr341",
+   "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] @image-baked-mono-unit-tests",
+   "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] @unit-tests-base #pr341"
   ],
   "R713": [
    "sgl-project/sgl-amd-mono::job:nightly (deepseek_v41)::check image-baked-mono-server-startup::the server did not start: TypeError: DsparkVerifyEpilogue.__init__() got an unexpected keyword argument 'fused_accept_tail' @image-baked-mono-server-startup",
