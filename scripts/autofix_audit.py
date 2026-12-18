@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Check ci-autofix against its done criteria.
 
-``recipes`` (E2): of the AMD scheduled jobs that failed in the daily reports
-of the last N days, how many have a dispatch recipe (``autofix_ci.recipe_for()``),
-and which do not.
+``recipes`` (E2): of the AMD jobs the CI monitor watches that failed in the
+last N days (from the CI ledger), how many have a dispatch recipe
+(``autofix_ci.recipe_for()``), and which do not.
 
 ``prs`` (D0–D4): every PR the bot opened on sgl-project/sglang (and
 sgl-amd-mono, ``FIX_REPOS``), and the autofix state on the daily issues:
@@ -38,7 +38,7 @@ import autofix_config as af_config  # noqa: E402
 import autofix_ci as af_ci  # noqa: E402
 import autofix_pr as af_pr  # noqa: E402
 import autofix_state as af_state  # noqa: E402
-from monitor_ci import MONITORED_WORKFLOWS, get_issue_comments  # noqa: E402
+from monitor_ci import MONITORED_WORKFLOWS, get_issue_comments, workflow_branch_filter, workflow_event_filter  # noqa: E402
 from utils import REPO, SGLANG_REPO_PATH, gh_get, gh_headers, workflow_repo  # noqa: E402
 
 log = logging.getLogger("autofix-audit")
@@ -107,13 +107,18 @@ def render_coverage(cov: dict, days: int, instances: Counter) -> str:
 
 
 def recipe_jobs(token: str, bot_repo: str, days: int, now: datetime, store=None) -> list[tuple[str, str]]:
-    """(workflow, job name) of every failed scheduled job of a monitored workflow on ``main`` in the
-    last *days*, from the CI ledger, which has every failed job, analysed by an agent or not (with
-    ``JOB_ANALYSES=off`` none is)."""
+    """(workflow, job name) of every failed job of the last *days* the CI monitor watches (its
+    workflows' runs as ``monitor_workflow()`` reads them: scheduled ones on ``main``, any of a per-PR
+    workflow, every event of AITER Scout's), from the CI ledger, which has each one, analysed by an
+    agent or not (with ``JOB_ANALYSES=off`` none is)."""
     import ledger
+
+    def watched(r: dict) -> bool:
+        wf = r.get("workflow")
+        return wf in MONITORED_WORKFLOWS and workflow_event_filter(wf) in (None, r.get("event")) \
+            and (workflow_branch_filter(wf, "main") is None or not r.get("pr"))
     recs = ledger.load_jobs(store or ledger.GitHubStore(token, bot_repo), now, days=days)
-    return [(r["workflow"], r.get("name") or "") for r in recs
-            if r.get("workflow") in MONITORED_WORKFLOWS and r.get("event") == "schedule" and not r.get("pr")]
+    return [(r["workflow"], r.get("name") or "") for r in recs if watched(r)]
 
 
 def cmd_recipes(args, token: str) -> int:

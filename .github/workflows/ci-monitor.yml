@@ -142,8 +142,8 @@ jobs:
           BUILD_DAILY_SUMMARY: ${{ vars.DAILY_SUMMARY_SOURCE == 'ledger' && 'false' || 'true' }}
           # JOB_ANALYSES=off: the jobs only re-run transient failures, once nothing reads their
           # analyses (the summary and the trackers both from the ledger); either source back to the
-          # analyses brings them back.
-          ANALYSES: ${{ (vars.JOB_ANALYSES == 'off' && vars.DAILY_SUMMARY_SOURCE == 'ledger' && vars.FAILURE_TRACKER_SOURCE == 'ledger') && 'off' || 'on' }}
+          # analyses brings them back, and so does a dispatch that prints them (output_mode stdout).
+          ANALYSES: ${{ (vars.JOB_ANALYSES == 'off' && vars.DAILY_SUMMARY_SOURCE == 'ledger' && vars.FAILURE_TRACKER_SOURCE == 'ledger' && github.event.inputs.output_mode != 'stdout') && 'off' || 'on' }}
         run: |
           HOURS="${{ github.event.inputs.hours_back || '24' }}"
           OUTPUT="${{ github.event.inputs.output_mode || 'daily-issue' }}"
@@ -264,6 +264,8 @@ jobs:
           TRACKER_AGENT_TIMEOUT_SECS: '1800'
           SOURCE: ${{ (vars.FAILURE_TRACKER_SOURCE == 'ledger' && vars.DAILY_SUMMARY_SOURCE == 'ledger') && 'ledger' || 'agent' }}
           LEDGER_RESULT: ${{ needs.ledger.result }}
+          # As the monitor jobs' ANALYSES: with none, no row links an analysis.
+          ANALYSES: ${{ (vars.JOB_ANALYSES == 'off' && vars.DAILY_SUMMARY_SOURCE == 'ledger' && vars.FAILURE_TRACKER_SOURCE == 'ledger' && github.event.inputs.output_mode != 'stdout') && 'off' || 'on' }}
         run: |
           USE_AGENT="${{ github.event.inputs.use_agent || 'true' }}"
           ARGS="--bot-repo ${{ github.repository }}"
@@ -274,6 +276,9 @@ jobs:
               exit 0
             fi
             ARGS="$ARGS --from-ledger --upstream"
+            if [ "$ANALYSES" = "off" ]; then
+              ARGS="$ARGS --no-analysis"
+            fi
             LIMIT="timeout 40m"  # code only: a hung read must not hold the next monitor run
           elif [ "$USE_AGENT" != "true" ]; then
             ARGS="$ARGS --no-use-agent"

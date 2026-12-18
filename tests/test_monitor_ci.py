@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -238,6 +239,11 @@ class MonitorWorkflowReuseTests(unittest.TestCase):
         self.assertEqual(consider.call_count, 2)  # every run's failed jobs
         analyze.assert_not_called()
         pending.assert_not_called()
+        # Nothing it could re-run (another repo's, or AUTO_RERUN=off): its runs are not even read.
+        get_runs.reset_mock()
+        for workflow, kept in (("sgl-project/sgl-amd-mono/nightly-amd.yml", records), ("target.yml", None)):
+            self.assertEqual(monitor_ci.monitor_workflow("token", workflow, auto_rerun_records=kept, analyze=False), ([], [], []))
+        get_runs.assert_not_called()
 
     @patch.object(monitor_ci.auto_rerun, "consider_run")
     @patch.object(monitor_ci, "get_failed_jobs")
@@ -742,17 +748,27 @@ class RunOneshotFailureTests(unittest.TestCase):
     @patch.object(monitor_ci, "find_daily_issue", return_value=77)
     @patch.object(monitor_ci, "load_state", return_value={})
     def test_without_analyses_nothing_is_published(self, _load, _find, comments, publish, save, agent):
+        result = "rerun"
+
         def monitor(*_args, auto_rerun_records=None, **kwargs):
             self.assertFalse(kwargs["analyze"])
-            auto_rerun_records["1:1"] = {"workflow": "a.yml", "decision": "rerun-failed-jobs"}
+            auto_rerun_records[f"{len(auto_rerun_records) + 1}:1"] = {
+                "workflow": "a.yml", "decision": "rerun-failed-jobs", "result": result, "reason": "HTTP 401",
+                "run_url": "https://github.com/o/r/actions/runs/1", "jobs": [{"name": "stage-a", "id": 9, "cause": "lost"}]}
             return [], [], []
 
-        with patch.object(monitor_ci, "monitor_workflow", side_effect=monitor), \
-             patch("daily_cross_workflow_summary.build_and_publish_summary") as summary:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": f"{tmp}/s.md"}), \
+                patch.object(monitor_ci, "monitor_workflow", side_effect=monitor), \
+                patch("daily_cross_workflow_summary.build_and_publish_summary") as summary:
             failed = monitor_ci.run_oneshot(
                 "token", "owner/bot", "daily-issue", ["a.yml"], 24, "main", use_agent=True, analyze=False,
             )
-        self.assertEqual(failed, [])
+            shown = Path(f"{tmp}/s.md").read_text(encoding="utf-8")
+            result = "error"  # GitHub refused the re-run: the job fails
+            refused = monitor_ci.run_oneshot("token", "owner/bot", "daily-issue", ["a.yml"], 24, "main", analyze=False)
+        self.assertEqual((failed, refused), ([], ["a.yml"]))
+        self.assertIn("## `a.yml`", shown)  # the job's summary page shows its re-runs
+        self.assertIn("🔁 re-run", shown)
         agent.assert_not_called()  # no agent needed
         comments.assert_not_called()
         publish.assert_not_called()  # a new re-run too: no report
@@ -779,6 +795,10 @@ class MainTests(unittest.TestCase):
              patch.object(monitor_ci, "run_oneshot", return_value=[]) as run:
             monitor_ci.main()
         self.assertFalse(run.call_args.kwargs["analyze"])
+        stdout = [a if a != "daily-issue" else "stdout" for a in argv]  # re-runs only from the daily-issue path
+        with patch.object(sys, "argv", stdout), patch.object(monitor_ci, "run_oneshot") as run, self.assertRaises(SystemExit):
+            monitor_ci.main()
+        run.assert_not_called()
 
 
 class IssueCommentPaginationTests(unittest.TestCase):

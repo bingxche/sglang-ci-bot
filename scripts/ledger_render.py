@@ -772,7 +772,8 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
     map it shows (``job-clusters``); and the suspects it hands to the suspect-PR comments.
 
     *analysed* holds the job IDs the daily issue's per-job analyses cover: those the ledger has
-    not read yet are listed, and the analysed jobs in no problem are ``unclustered``. Over GitHub's size limit,
+    not read yet are listed, as are the failed jobs of the window's runs on main it has not read
+    (``runs``, with no analysis to tell), and the analysed jobs in no problem are ``unclustered``. Over GitHub's size limit,
     the drill-down goes first, then the quiet problems, then table rows, then whole sections
     become rows: every problem keeps its hidden ID and test files."""
     window = now - timedelta(hours=WINDOW_HOURS)
@@ -824,8 +825,10 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
     # A full section for a new or back-again problem and one the agent wrote about today.
     full = [v for v in today if v["kind"] in ("new", "back") or _t((pnotes.get(v["id"]) or {}).get("at")) >= window]
     compact = [v for v in today if v not in full]
-    missing = sorted(analysed - set(jobs))
-    note_missing = ["**⚠️ Not in the ledger yet**: these jobs have an analysis in this issue, but the ledger has not "
+    unread = {int(j) for r in runs.values() if not r.get("pr") and _t(r.get("updated_at")) >= window
+              for j in r.get("failed") or {}}
+    missing = sorted((analysed | unread) - set(jobs))
+    note_missing = ["**⚠️ Not in the ledger yet**: these jobs failed, but the ledger has not "
                     "read their logs yet (it reads each finished job on its next tick): "
                     + ", ".join(str(j) for j in missing[:30]) + ("…" if len(missing) > 30 else ""), ""] if missing else []
     footer = ["## How this report is generated",

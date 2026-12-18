@@ -344,6 +344,15 @@ class TestRender(unittest.TestCase):
         self.assertIn("**⚠️ Not in the ledger yet**", body)
         self.assertIn(f"<!-- next-free-id: R{state['next_rid']} -->", body)
 
+    def test_a_failed_job_of_main_the_ledger_has_not_read_is_listed_with_no_analysis(self):
+        recent, old = (f"{NOW - timedelta(hours=h):%Y-%m-%dT%H:%M:%SZ}" for h in (1, 30))
+        runs = {"500": {"workflow": "x.yml", "pr": 0, "updated_at": recent, "failed": {"555": "a", "1": "b"}},
+                "501": {"workflow": "x.yml", "pr": 7, "updated_at": recent, "failed": {"556": "a PR's"}},
+                "502": {"workflow": "x.yml", "pr": 0, "updated_at": old, "failed": {"557": "before the window"}}}
+        body, _, _ = lr.render(ledger_state(JOBS), BY_ID, runs, {}, NOW, "2026-12-16", None, set())  # JOB_ANALYSES=off
+        line = next(x for x in body.splitlines() if "Not in the ledger yet" in x)
+        self.assertEqual(re.findall(r"\d+", line.split(": ", 1)[1].split("):", 1)[1]), ["555"])
+
     def test_clusters_take_every_job_analysed_or_not(self):
         _, body, clusters, _ = self.render(analysed={1})
         self.assertEqual(sorted(j for ids in clusters.values() for j in ids), [1, 3])

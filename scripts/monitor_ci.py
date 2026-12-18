@@ -528,8 +528,8 @@ def _initial_issue_body(date_str: str) -> str:
         f"**Repo**: [{REPO}](https://github.com/{REPO})\n\n"
         f"**Monitored Workflows**:\n"
         f"{wf_list}\n\n"
-        f"*Per-workflow failure reports are appended as comments below; "
-        f"the Daily Cross-Workflow Summary is rendered above this section.*\n"
+        f"*Per-workflow failure reports, while the per-job analyses run, are appended as comments "
+        f"below; the Daily Cross-Workflow Summary is rendered above this section.*\n"
     )
 
 
@@ -1265,6 +1265,9 @@ def monitor_workflow(
     """
     log.info("Monitoring: %s (branch: %s, event: %s)", workflow_file, branch, event or "all")
     repo, _ = workflow_repo(workflow_file)
+    if not analyze and (auto_rerun_records is None or repo != REPO):
+        log.info("  No analysis, and no re-run of its jobs: nothing to do.")
+        return [], [], []
     recent_since = datetime.now(timezone.utc) - timedelta(hours=hours_back)
 
     runs = get_workflow_runs(token, workflow_file, hours_back=hours_back, branch=branch, event=event)
@@ -1815,6 +1818,17 @@ def run_oneshot(
             )
             if not analyze:
                 save_state(state)  # the re-run decisions
+                # No report shows them: the job's summary page does, and a re-run GitHub refused (a
+                # token gone, say) fails the job.
+                new = [r for key, r in (rerun_records or {}).items() if key not in known_reruns]
+                block = auto_rerun.render_records(new)
+                if block and os.environ.get("GITHUB_STEP_SUMMARY"):
+                    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+                        f.write(f"## `{wf}`\n\n{block}")
+                refused = [r.get("reason") or "" for r in new if r.get("result") == "error"]
+                if refused:
+                    log.error("Auto-rerun of %s failed: %s", wf, "; ".join(refused))
+                    failed_workflows.append(wf)
                 continue
             new_reruns = any(
                 r.get("decision") != "skip"
@@ -1900,7 +1914,10 @@ def run_oneshot(
             if total_reports:
                 f.write(f"failure_count={total_reports}\n")
 
-    log.info("Done. %d workflow(s) had failures.", total_reports)
+    if analyze:
+        log.info("Done. %d workflow(s) had failures.", total_reports)
+    else:
+        log.info("Done: failed runs passed to Auto-rerun only (no analysis).")
     if failed_workflows:
         log.error("Monitoring errored for: %s", ", ".join(failed_workflows))
     return failed_workflows
@@ -1948,11 +1965,13 @@ def main():
     )
     parser.add_argument(
         "--no-analysis", action="store_true",
-        help="only re-run transient failures: no per-job analysis, report or summary "
-             "(JOB_ANALYSES=off, with the summary and the trackers from the CI ledger)",
+        help="with --output daily-issue: only re-run transient failures, no per-job analysis, report or "
+             "summary (JOB_ANALYSES=off, with the summary and the trackers from the CI ledger)",
     )
 
     args = parser.parse_args()
+    if args.no_analysis and args.output != "daily-issue":
+        parser.error("--no-analysis only re-runs failed jobs, which only --output daily-issue does")
 
     logging.basicConfig(
         format="%(asctime)s [%(levelname)s] %(message)s",
