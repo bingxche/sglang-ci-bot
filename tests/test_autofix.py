@@ -1699,7 +1699,7 @@ class TickTest(unittest.TestCase):
             gh = mock.Mock()
             gh.pull.return_value = pr
             autofix.check_opened("R708", e, gh, state, NOW)
-            self.assertEqual(e["status"], status, pr)
+            self.assertEqual((e["status"], e.get("merged_at")), (status, (pr or {}).get("merged_at")), pr)
             gh.pull.assert_called_once_with(58122)
         # Given up with the PR named with its repo (a bare #N links to this repo's own), in the day's log.
         self.assertEqual((state["events"], e.get("reason")), ([], None))
@@ -1714,7 +1714,7 @@ class TickTest(unittest.TestCase):
         state["date"] = NOW.strftime("%Y-%m-%d")
         self.assertIn(f"| ❌ gave up | 1 | PR {link} closed unmerged |", autofix.render_log_comment(state, "live", 3, NOW))
         # An sgl-amd-mono PR is read in its repo; a PR that cannot be read now is read next tick, quietly.
-        mono = {"name": "x", "attempts": 1, "status": "opened", "repo": "sgl-project/sgl-amd-mono",
+        mono = {"name": "x", "attempts": 1, "status": "opened",  # no "repo": the URL names it
                 "pr": "https://github.com/sgl-project/sgl-amd-mono/pull/337", "updated": NOW.isoformat()}
         gh = mock.Mock()
         gh.at.return_value.pull.side_effect = requests.HTTPError("403 rate limit")
