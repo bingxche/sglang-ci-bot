@@ -139,35 +139,35 @@
  ],
  "day": {
   "ask": [
-   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to `sglang-miles` before about 11:00 UTC** (or set `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles image), so image 20261218 fixes the Miles Qwen3.5 weight sync that failed all seven files again last night.",
-   "**Read [PR Test (AMD), Dec 18 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50198746058) once its runners pick it up**: it is the first AMD run on main after the `sglang.kernels` import fix. If it stays queued, run it by hand on main at or after [`bd0c28e1c4`](https://github.com/sgl-project/sglang/commit/bd0c28e1c4b79e5e45f2fb747be06c9be17840c8).",
+   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to `sglang-miles` before about 11:00 UTC** (or set `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles image), so image 20261218 fixes the Miles Qwen3.5 weight sync, which failed all seven files again last night.",
+   "**Read Nightly Benchmark (AMD) at 14:05 and Nightly Test (AMD) at 16:06 UTC**, the first nightlies on main since the `sglang.kernels` import fix (or start them by hand now to get the coverage back sooner). Do not re-run the Dec 17 runs, which would test the broken commit again. Close [#59110](https://github.com/sgl-project/sglang/pull/59110), the last open duplicate fix.",
    "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: it fixes the Miles MI30X image build, which has produced no image since Dec 8.",
    "**Rename `_track_mamba_state_decode` in sgl-amd-mono's `glm53_flash/spec.py`**: that fixes the GLM-5.3-Flash startup crash."
   ],
-  "better": "[PR Test (AMD), Dec 17 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/49948087496) failed only one diffusion memory check. The MI355X disagg nightly is down to one failure (the Kimi-K2.6 FP8 1P1D leg's time limit). The Qwen3.8-Flash-Next server starts again on image 20261217.",
+  "better": "The `sglang.kernels` import break is fixed on main: the first PR Test (AMD) after the fix passes every test job that has run. The MI355X disagg nightly is down to one failure (the Kimi-K2.6 FP8 1P1D leg's time limit). The Qwen3.8-Flash-Next server starts again on image 20261217.",
   "more": [
+   "Nightly Test (AMD) and Nightly Benchmark (AMD) lost all of yesterday's coverage to the import break. Their next scheduled runs, at 14:05 and 16:06 UTC today, are the first nightlies on fixed main.",
    "No Miles ROCm 10 MI30X image has been built since Dec 8, so the MI30X Miles nightly stops at image lookup. The fix [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) has been open since Dec 7.",
-   "GLM-5.3-Flash servers with sgl-amd-mono crash at startup: sgl-amd-mono still calls `_track_mamba_state_decode`, which SGLang renamed on Dec 16, and no PR follows the rename yet.",
-   "The Miles DSv4.1 indexer `torch` case is not a regression: it has failed on ROCm since [radixark/miles#4740](https://github.com/radixark/miles/pull/4740) added it on Nov 10."
+   "GLM-5.3-Flash servers with sgl-amd-mono crash at startup: sgl-amd-mono still calls `_track_mamba_state_decode`, which SGLang renamed on Dec 16, and no PR follows the rename yet (searched 03:55 UTC)."
   ],
   "new": "Five problems first seen Dec 17, none an SGLang regression: the sgl-amd-mono cluster scheduler (`spurctld`) went down at 18:56 UTC and failed 7 PR-test jobs; sgl-amd-mono main pins Ergo forward digests newer than image 20261217, so 4 forward-drift cases fail until image 20261218; two sgl-amd-mono GLM-5.3 jobs lost their cluster node mid-test; and the Miles fully-async colocate test lost one straggling group at teardown.",
   "since_last": [
-   "The Miles ROCm 10 nightly of Dec 17 22:09 finished at 00:54 UTC with 4 of 5 jobs failed. All seven Qwen3.5 weight-sync files failed again on image `miles-rocm10-mi35x-20261217`: `sglang-miles` is still at [`d30d08d4c9`](https://github.com/sgl-project/sglang/commit/d30d08d4c9bbf97416e641179f869d52d11e13ea), without the gate of [#56410](https://github.com/sgl-project/sglang/pull/56410), and no PR into that branch ports it (checked 01:10 UTC).",
-   "The same run failed the Miles Kimi-K3 4-layer pair (`hipIpcGetMemHandle` while loading) and the DSv4.1 indexer `torch` case again; [`test-miles-mi35x (nightly-stage-c-4-gpu-mi350, part 2/2)`](https://github.com/sgl-project/sglang/actions/runs/50169630997/job/154713896118) passed.",
-   "[PR Test (AMD), Dec 18 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50198746058) is queued on main [`b7b7727686`](https://github.com/sgl-project/sglang/commit/b7b7727686), which has the `sglang.kernels` import fix [#59131](https://github.com/sgl-project/sglang/pull/59131): the first AMD run on main since that fix. One job of [PR Test (AMD), Dec 17 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50060362115) is still queued on the broken commit."
+   "[PR Test (AMD), Dec 18 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50198746058), the first AMD run on main after the `sglang.kernels` import fix [#59131](https://github.com/sgl-project/sglang/pull/59131), passed every test job that has run on [`b7b7727686`](https://github.com/sgl-project/sglang/commit/b7b7727686cbabff55741a970831ab6f140542b9). That includes `test_glm52_dcp4_hicache_amd.py`, which had failed in the fix's own run. Only `base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10)` is still queued for its runner.",
+   "The last queued job of [PR Test (AMD), Dec 17 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50060362115), [`base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329384230#step:12:63), got its runner after 13 hours and stopped at the same `register_kernel` import error on the broken commit, as expected. That run is now complete.",
+   "[#59124](https://github.com/sgl-project/sglang/pull/59124), a duplicate fix that put the two old imports back, merged at 02:25 UTC and was reverted 10 minutes later by [#59248](https://github.com/sgl-project/sglang/pull/59248), so main's `layernorm/__init__.py` matches [#59131](https://github.com/sgl-project/sglang/pull/59131) again. `sglang-miles` is still at [`d30d08d4c9`](https://github.com/sgl-project/sglang/commit/d30d08d4c9bbf97416e641179f869d52d11e13ea), with no port of the Qwen3.5 weight-sync fix (checked 03:55 UTC)."
   ],
   "status": "RED",
   "workflows": {
    "nightly-amd-mi355x-disagg.yml": "Only the Kimi-K2.6 FP8 1P1D leg, past its 1-hour Slurm limit",
-   "nightly-benchmark-amd.yml": "Ran on the commit that broke the `sglang.kernels` import",
+   "nightly-benchmark-amd.yml": "Ran on the commit that broke the `sglang.kernels` import; the 14:05 UTC run today is the first on fixed main",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "No MI30X Miles image since Dec 8: all 5 jobs stop at image lookup",
    "nightly-test-amd-miles-rocm10.yml": "Dec 17 run: all seven Qwen3.5 weight-sync files, the Kimi-K3 pair and the DSv4.1 indexer `torch` case failed again",
-   "nightly-test-amd.yml": "All 46 test jobs stopped at the `sglang.kernels` import (fixed on main at 18:41 UTC)",
-   "pr-test-amd.yml": "Dec 17 13:09: 39 jobs stopped at the `sglang.kernels` import, one still queued; the Dec 18 01:09 run on fixed main is queued",
+   "nightly-test-amd.yml": "All 46 test jobs stopped at the `sglang.kernels` import (fixed on main at 18:41 UTC); the 16:06 UTC run today is the first on fixed main",
+   "pr-test-amd.yml": "Dec 17 13:09: every test job stopped at the `sglang.kernels` import; Dec 18 01:09, on fixed main: every test job that has run passed, the MI35X disaggregation job is still queued",
    "release-docker-amd-miles-rocm10-nightly.yml": "MI30X build failed again; the MI35X image was pushed"
   }
  },
- "day_at": "2026-12-18T01:04:11Z",
+ "day_at": "2026-12-18T03:53:34Z",
  "failures": {
   "ids": []
  },
@@ -282,6 +282,7 @@
   "R733:154455964441",
   "R733:154455964613",
   "R733:154455963905",
+  "R733:154329384230",
   "R734:154650364657",
   "R734:154650592953",
   "R734:154655148330",
@@ -324,7 +325,6 @@
   "R438:154217904721",
   "R629:154044070473",
   "R679:154068033817",
-  "R729:153952870578",
   "R661:154133236350"
  ],
  "kinds": {
@@ -348,11 +348,10 @@
   "R706": "continuing",
   "R713": "continuing",
   "R718": "back",
-  "R729": "continuing",
   "R733": "continuing",
   "R734": "continuing"
  },
- "notes_at": "2026-12-18T01:04:11Z",
+ "notes_at": "2026-12-18T03:53:34Z",
  "problems": {
   "R10009": {
    "at": "2026-12-16T21:08:45Z",
@@ -1870,25 +1869,27 @@
    "triage": "Re-run [`multimodal-gen-test-1-gpu-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/49948087496/job/153952870578) once its run ends. Either way, make the check robust: call `gc.collect()` and `torch.cuda.synchronize()` before taking the baseline, or count the module's own device bytes instead of `memory_allocated()`. If it fails again, deselect halves of the earlier cases in the file to find the one whose device tensors outlive it."
   },
   "R733": {
-   "at": "2026-12-17T20:24:43Z",
+   "at": "2026-12-18T03:53:34Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329384230#step:12:63",
     "https://github.com/sgl-project/sglang/actions/runs/50096343559/job/154455963905#step:7:37",
-    "https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329445048#step:5:31",
     "https://github.com/sgl-project/sglang/commit/67f95eeeb5bb0cfcafa0ebdad1a919a46277a717",
     "https://github.com/sgl-project/sglang/commit/944ac4e132050e81240548eb50fa8ddc54ef9de5",
     "https://github.com/sgl-project/sglang/pull/59131",
-    "https://github.com/sgl-project/sglang/actions/runs/50081377499"
+    "https://github.com/sgl-project/sglang/actions/runs/50198746058",
+    "https://github.com/sgl-project/sglang/actions/runs/50198746058/job/154814487543#step:6:12744",
+    "https://github.com/sgl-project/sglang/pull/59248"
    ],
    "fix": {
     "linked": "changes `__init__.py`",
     "number": 59131,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Merged Dec 17 18:41 UTC as [`bd0c28e1c4`](https://github.com/sgl-project/sglang/commit/bd0c28e1c4b79e5e45f2fb747be06c9be17840c8). It waits for an AMD run on main after it (the next scheduled one is PR Test (AMD) at 01:09 UTC). The duplicate fixes [#59110](https://github.com/sgl-project/sglang/pull/59110) and [#59124](https://github.com/sgl-project/sglang/pull/59124) are still open.",
+   "fix_note": "Merged Dec 17 18:41 UTC as [`bd0c28e1c4`](https://github.com/sgl-project/sglang/commit/bd0c28e1c4b79e5e45f2fb747be06c9be17840c8) and confirmed by [PR Test (AMD), Dec 18 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50198746058). Nightly Benchmark (AMD) and Nightly Test (AMD) have yet to run on it (14:05 and 16:06 UTC today). The duplicate \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "none found. [#59131](https://github.com/sgl-project/sglang/pull/59131) only rewrites that call with `register_op`. In [its own PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/50081377499), run on the broken commit plus the fix, every AMD test job passed except one GLM-5.2 HiCache job.",
-    "text": "[#56577](https://github.com/sgl-project/sglang/pull/56577) ([`67f95eeeb5`](https://github.com/sgl-project/sglang/commit/67f95eeeb5bb0cfcafa0ebdad1a919a46277a717)) added `register_kernel(KernelSpec(...))` for `layernorm.mhc_mix_sinkhorn_sm103` at `layernorm/__init__.py:65`, where every traceback ends. `[FACT]` Its branch did not contain [#58453](https://github.com/sgl-project/sglang/pull/58453) ([`944ac4e132`](https://github.com/sgl-project/sglang/commit/944ac4e132050e81240548eb50fa8ddc54ef9de5)), which removed the `register_kernel` and `KernelSpec` imports from that file on Dec 16. So the PR's own CI passed, and the squash merge broke the import on every platform."
+    "disconfirming": "none found.",
+    "text": "[#56577](https://github.com/sgl-project/sglang/pull/56577) ([`67f95eeeb5`](https://github.com/sgl-project/sglang/commit/67f95eeeb5bb0cfcafa0ebdad1a919a46277a717)) added `register_kernel(KernelSpec(...))` for `layernorm.mhc_mix_sinkhorn_sm103` at `layernorm/__init__.py:65`, where every traceback ends. `[FACT]` Its branch did not contain [#58453](https://github.com/sgl-project/sglang/pull/58453) ([`944ac4e132`](https://github.com/sgl-project/sglang/commit/944ac4e132050e81240548eb50fa8ddc54ef9de5)), which removed the `register_kernel` and `KernelSpec` imports from that file on Dec 16, so the PR's own CI passed and the squash merge broke the import on every platform. [#59131](https://github.com/sgl-project/sglang/pull/59131) rewrote only that call with `register_op`, and the next PR Test (AMD) on main passed."
    },
    "jobs": [
     154329444978,
@@ -1981,13 +1982,14 @@
     154455963685,
     154455964441,
     154455964613,
-    154455963905
+    154455963905,
+    154329384230
    ],
-   "status": "`[FACT]` Every AMD workflow that ran on main after 01:09 UTC today tested [`0353a669f6`](https://github.com/sgl-project/sglang/commit/0353a669f65f62d5d4373d0130c4037f936da4f8) and stopped at `kernels/ops/layernorm/__init__.py:65` before any test: [PR Test (AMD), Dec 17 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50060362115), [Nightly Benchmark (AMD), Dec 17 14:05](https://github.com/sgl-project/sglang/actions/runs/50071139256) and [Nightly Test (AMD), Dec 17 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/50096343559) (all 46 test jobs). No AMD run on main has started since the fix landed at 18:41 UTC (checked 20:27 UTC). [`base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329384230) of the PR Test is still queued on the broken commit and can only fail the same way.",
+   "status": "`[FACT]` The last failure was expected: [`base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329384230#step:12:63) of [PR Test (AMD), Dec 17 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50060362115) waited 13 hours for its runner, then ran at 02:21 UTC on the broken commit and stopped at `layernorm/__init__.py:65`. [PR Test (AMD), Dec 18 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50198746058), on main [`b7b7727686`](https://github.com/sgl-project/sglang/commit/b7b7727686cbabff55741a970831ab6f140542b9) after the fix, passed every test job that has run, including [`test_glm52_dcp4_hicache_amd.py`](https://github.com/sgl-project/sglang/actions/runs/50198746058/job/154814487543#step:6:12744) in `base-c-test-large-8-gpu-amd-mi35x (rocm10, 0)`; its MI35X disaggregation job is still queued. No nightly has run on main since the fix.",
    "suspect": {
     "cluster": "R733",
     "confidence": "HIGH",
-    "evidence": "AMD CI jobs on main failed at import with `NameError: name 'register_kernel' is not defined` at `python/sglang/kernels/ops/layernorm/__init__.py:65`, the call this PR added. [#58453](https://github.com/sgl-project/sglang/pull/58453) had removed that import from the file on Dec 16, and this PR's branch did not include it. [#59131](https://github.com/sgl-project/sglang/pull/59131) has fixed it on ma",
+    "evidence": "AMD CI jobs on main stopped at import with `NameError: name 'register_kernel' is not defined` at `python/sglang/kernels/ops/layernorm/__init__.py:65`, the call this PR added. [#58453](https://github.com/sgl-project/sglang/pull/58453) had removed that import from the file on Dec 16, and this PR's branch did not include it. [#59131](https://github.com/sgl-project/sglang/pull/59131) fixed it on main ",
     "first_fail_sha": "0353a669f65f62d5d4373d0130c4037f936da4f8",
     "fix_pr": null,
     "last_pass_sha": "01af80f515d309565e97da4697060f7629c680a4",
@@ -1998,8 +2000,8 @@
     "repo": "sgl-project/sglang",
     "sha": "67f95eeeb5bb0cfcafa0ebdad1a919a46277a717"
    },
-   "title": "`sglang.kernels` failed to import on main from Dec 17 12:01 to 18:41 UTC (`register_kernel` in `layernorm/__init__.py`); fix merged, no AMD run on it yet",
-   "triage": "Start Nightly Test (AMD), PR Test (AMD) and Nightly Benchmark (AMD) by hand on main at or after [`bd0c28e1c4`](https://github.com/sgl-project/sglang/commit/bd0c28e1c4b79e5e45f2fb747be06c9be17840c8) to recover today's coverage; re-running today's runs would test [`0353a669f6`](https://github.com/sgl-project/sglang/commit/0353a669f65f62d5d4373d0130c4037f936da4f8) again. Cancel the queued [`base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/50060362115/job/154329384230) and close [#59110](https://github.com/sgl-project/sglang/pull/59110) and [#59124](https://github.com/sgl-project/sglang/pull/59124). In the first run, watch `test_glm52_dcp4_hicache_amd.py`, which failed in [#59131](https://github.com/sgl-project/sglang/pull/59131)'s own run."
+   "title": "`sglang.kernels` failed to import on main from Dec 17 12:01 to 18:41 UTC (`register_kernel` in `layernorm/__init__.py`); fixed, and the first PR Test (AMD) on fixed main passes",
+   "triage": "Nothing left to fix. Read today's Nightly Benchmark (AMD) at 14:05 and Nightly Test (AMD) at 16:06 UTC, or start them by hand on main now to recover yesterday's lost coverage sooner; re-running the Dec 17 runs would test [`0353a669f6`](https://github.com/sgl-project/sglang/commit/0353a669f65f62d5d4373d0130c4037f936da4f8) again. Close [#59110](https://github.com/sgl-project/sglang/pull/59110)."
   },
   "R734": {
    "at": "2026-12-17T23:47:23Z",
@@ -2163,15 +2165,13 @@
   "R718": [
    "sgl-project/sglang::tests/fast-gpu/test_nvme_optimizer_streamed_grads.py::test_capped_store_leaves_no_page_cache_after_a_step_save_load_or_refresh"
   ],
-  "R729": [
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_decode_holds_only_the_dtype_copies"
-  ],
   "R733": [
    "sgl-project/sglang::job:base-a-jit-kernel-benchmark-test-amd (rocm10)::step Run JIT kernel benchmarks::NameError: name 'register_kernel' is not defined @ layernorm/__init__.py",
    "sgl-project/sglang::job:base-a-jit-kernel-unit-test-amd (rocm10)::step Run JIT kernel unit tests::NameError: name 'register_kernel' is not defined @ layernorm/__init__.py",
    "sgl-project/sglang::job:base-a-sgl-kernel-unit-test-2-gpu-amd (rocm10)::step Run test::NameError: name 'register_kernel' is not defined @ layernorm/__init__.py",
    "sgl-project/sglang::job:base-a-sgl-kernel-unit-test-amd (rocm10)::step Run test::NameError: name 'register_kernel' is not defined @ layernorm/__init__.py",
    "sgl-project/sglang::job:base-a-test-1-gpu-small-amd (rocm10)::step Run test::NameError: name 'register_kernel' is not defined @ layernorm/__init__.py",
+   "sgl-project/sglang::job:base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10)::step Run test_disaggregation::NameError: name 'register_kernel' is not defined @ layernorm/__init__.py",
    "sgl-project/sglang::job:base-b-test-1-gpu-large-amd (rocm10)::step Run test::NameError: name 'register_kernel' is not defined @ layernorm/__init__.py",
    "sgl-project/sglang::job:base-b-test-1-gpu-small-amd (rocm10)::step Run test::NameError: name 'register_kernel' is not defined @ layernorm/__init__.py",
    "sgl-project/sglang::job:base-b-test-1-gpu-small-amd-mi35x (rocm10)::step Run test on a Spur cluster node::NameError: name 'register_kernel' is not defined @ layernorm/__init__.py",
