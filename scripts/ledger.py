@@ -678,6 +678,10 @@ def run_summary(workflow: str, run: dict, jobs: list[dict]) -> dict:
         "passed": sorted(n for n, js in named.items() if all(j.get("status") == "completed" and j.get("conclusion") == "success" for j in js)),
         "failed": {str(j.get("id")): n for n, js in named.items() for j in js
                    if j.get("status") == "completed" and j.get("conclusion") in FAILED},
+        # Every attempt's, as collect() records them: a re-run that passed leaves its first attempt's
+        # failure to be read (the summary checks its records against these with no analyses).
+        "failed_jobs": sorted(j["id"] for j in jobs if j.get("id") and j.get("status") == "completed"
+                              and j.get("conclusion") in FAILED and not is_gate_job(j)),
     }
 
 

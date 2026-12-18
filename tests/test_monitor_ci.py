@@ -766,7 +766,15 @@ class RunOneshotFailureTests(unittest.TestCase):
             shown = Path(f"{tmp}/s.md").read_text(encoding="utf-8")
             result = "error"  # GitHub refused the re-run: the job fails
             refused = monitor_ci.run_oneshot("token", "owner/bot", "daily-issue", ["a.yml"], 24, "main", analyze=False)
-        self.assertEqual((failed, refused), ([], ["a.yml"]))
+
+            def unreadable(*args, **kwargs):  # a later run of it could not be read: the re-run made still shows
+                monitor(*args, **kwargs)
+                raise RuntimeError("503")
+
+            with patch.object(monitor_ci, "monitor_workflow", side_effect=unreadable):
+                broken = monitor_ci.run_oneshot("token", "owner/bot", "daily-issue", ["a.yml"], 24, "main", analyze=False)
+            self.assertEqual(Path(f"{tmp}/s.md").read_text(encoding="utf-8").count("## `a.yml`"), 3)
+        self.assertEqual((failed, refused, broken), ([], ["a.yml"], ["a.yml"]))
         self.assertIn("## `a.yml`", shown)  # the job's summary page shows its re-runs
         self.assertIn("🔁 re-run", shown)
         agent.assert_not_called()  # no agent needed

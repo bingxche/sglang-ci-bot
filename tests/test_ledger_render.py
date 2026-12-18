@@ -346,12 +346,14 @@ class TestRender(unittest.TestCase):
 
     def test_a_failed_job_of_main_the_ledger_has_not_read_is_listed_with_no_analysis(self):
         recent, old = (f"{NOW - timedelta(hours=h):%Y-%m-%dT%H:%M:%SZ}" for h in (1, 30))
-        runs = {"500": {"workflow": "x.yml", "pr": 0, "updated_at": recent, "failed": {"555": "a", "1": "b"}},
+        runs = {"500": {"workflow": "x.yml", "pr": 0, "updated_at": recent, "failed": {}, "failed_jobs": [555, 1]},  # passed on a re-run
                 "501": {"workflow": "x.yml", "pr": 7, "updated_at": recent, "failed": {"556": "a PR's"}},
-                "502": {"workflow": "x.yml", "pr": 0, "updated_at": old, "failed": {"557": "before the window"}}}
-        body, _, _ = lr.render(ledger_state(JOBS), BY_ID, runs, {}, NOW, "2026-12-16", None, set())  # JOB_ANALYSES=off
+                "502": {"workflow": "x.yml", "pr": 0, "updated_at": old, "failed": {"557": "before the window"}},
+                "503": {"workflow": "x.yml", "pr": 0, "updated_at": recent, "failed": {"558": "an older record"}}}
+        self.assertEqual(lr.unread_jobs(runs, NOW), {555, 1, 558})
+        body, _, _ = lr.render(ledger_state(JOBS), BY_ID, runs, {}, NOW, "2026-12-16", None, None, "", lr.unread_jobs(runs, NOW))
         line = next(x for x in body.splitlines() if "Not in the ledger yet" in x)
-        self.assertEqual(re.findall(r"\d+", line.split(": ", 1)[1].split("):", 1)[1]), ["555"])
+        self.assertEqual(re.findall(r"\d+", line.split(": ", 1)[1].split("):", 1)[1]), ["555", "558"])  # job 1 is read
 
     def test_clusters_take_every_job_analysed_or_not(self):
         _, body, clusters, _ = self.render(analysed={1})
@@ -692,6 +694,29 @@ class TestSteps(unittest.TestCase):
             with self.patched():
                 _, _, error = lr.publish_step("t", "b/r", st, NOW, Path(d) / "none.json", "local", "")
             self.assertIn("left no notes", error)
+
+    def test_with_no_analyses_the_jobs_not_read_come_from_the_ledgers_runs(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = self.store(d)
+            st.put("runs/2026-12-16.json", {"900": {"workflow": "x.yml", "pr": 0, "updated_at": "2026-12-16T10:00:00Z",
+                                                    "failed": {}, "failed_jobs": [555]}}, None, "")
+            out = Path(d) / "out.json"
+            out.write_text(json.dumps({"raw": {"day": {"ask": ["a"]}}, "seen": {}, "inputs": []}))
+            for analyses in (False, True):
+                with mock.patch.multiple(lr, report_day=mock.Mock(return_value=("2026-12-16", 5)), evidence_context=mock.Mock(return_value=("", set())),
+                                         _shadow_issue=mock.Mock(return_value=None), pr_state_reader=mock.Mock(return_value=None)), \
+                        mock.patch("daily_cross_workflow_summary.collect_workflow_analyses", return_value={}) as collect:
+                    body, _, _ = lr.publish_step("t", "b/r", st, NOW, out, "print", "", analyses=analyses)
+                # JOB_ANALYSES=off reads no comment of the issue; on, the analyses alone say what failed, as before.
+                self.assertEqual((collect.called, "Not in the ledger yet" in body, "555" in body), (analyses, not analyses, not analyses))
+
+    def test_the_publish_step_is_told_the_analyses_are_off(self):
+        for flags, analyses in (([], True), (["--no-analysis"], False)):
+            argv = ["ledger_render.py", "publish", "--mode", "print", "--local", "x", *flags]
+            with mock.patch("sys.argv", argv), mock.patch.dict("os.environ", {"GH_PAT": "t"}), \
+                    mock.patch.object(lr, "publish_step", return_value=("", [], "")) as publish, mock.patch("builtins.print"):
+                self.assertEqual(lr.main(), 0)
+            self.assertEqual(publish.call_args.kwargs["analyses"], analyses)
 
     def test_print_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:

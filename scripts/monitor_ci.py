@@ -1719,6 +1719,19 @@ def order_workflow_comments(token: str, bot_repo: str, issue_num: int) -> int:
 # One-shot mode (triggered by GitHub Actions cron)
 # ---------------------------------------------------------------------------
 
+def _show_reruns(workflow: str, records: list[dict], failed: list[str]) -> None:
+    """With no report to show them (``JOB_ANALYSES=off``): a tick's new re-run decisions on the job's
+    summary page; a re-run GitHub refused (a token gone, say) fails the job."""
+    block = auto_rerun.render_records(records)
+    if block and os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(f"## `{workflow}`\n\n{block}")
+    refused = [r.get("reason") or "" for r in records if r.get("result") == "error"]
+    if refused:
+        log.error("Auto-rerun of %s failed: %s", workflow, "; ".join(refused))
+        failed.append(workflow)
+
+
 def run_oneshot(
     token: str,
     bot_repo: str | None,
@@ -1801,34 +1814,28 @@ def run_oneshot(
             )
             known_reruns = set(rerun_records or {})
 
-            new_analyses, new_ids, pending = monitor_workflow(
-                token, wf,
-                hours_back=hours_back,
-                processed_job_ids=processed_job_ids,
-                reusable_job_analyses=reusable_job_analyses,
-                job_name_filter=job_name_filter,
-                branch=workflow_branch_filter(wf, branch),
-                use_agent=use_agent,
-                agent_repo_path=source_path,
-                event=workflow_event_filter(wf),
-                auto_rerun_records=rerun_records,
-                auto_rerun_mode=rerun_mode,
-                rerun_token=rerun_token,
-                analyze=analyze,
-            )
+            try:
+                new_analyses, new_ids, pending = monitor_workflow(
+                    token, wf,
+                    hours_back=hours_back,
+                    processed_job_ids=processed_job_ids,
+                    reusable_job_analyses=reusable_job_analyses,
+                    job_name_filter=job_name_filter,
+                    branch=workflow_branch_filter(wf, branch),
+                    use_agent=use_agent,
+                    agent_repo_path=source_path,
+                    event=workflow_event_filter(wf),
+                    auto_rerun_records=rerun_records,
+                    auto_rerun_mode=rerun_mode,
+                    rerun_token=rerun_token,
+                    analyze=analyze,
+                )
+            finally:
+                if not analyze:  # also when a later run could not be read: the decisions made stand
+                    save_state(state)  # the re-run decisions
+                    _show_reruns(wf, [r for key, r in (rerun_records or {}).items() if key not in known_reruns],
+                                 failed_workflows)
             if not analyze:
-                save_state(state)  # the re-run decisions
-                # No report shows them: the job's summary page does, and a re-run GitHub refused (a
-                # token gone, say) fails the job.
-                new = [r for key, r in (rerun_records or {}).items() if key not in known_reruns]
-                block = auto_rerun.render_records(new)
-                if block and os.environ.get("GITHUB_STEP_SUMMARY"):
-                    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
-                        f.write(f"## `{wf}`\n\n{block}")
-                refused = [r.get("reason") or "" for r in new if r.get("result") == "error"]
-                if refused:
-                    log.error("Auto-rerun of %s failed: %s", wf, "; ".join(refused))
-                    failed_workflows.append(wf)
                 continue
             new_reruns = any(
                 r.get("decision") != "skip"
@@ -1881,7 +1888,8 @@ def run_oneshot(
         except Exception as e:
             log.error("Error monitoring %s: %s", wf, e)
             traceback.print_exc()
-            failed_workflows.append(wf)
+            if wf not in failed_workflows:
+                failed_workflows.append(wf)
 
     save_state(state)
 
