@@ -244,17 +244,23 @@ jobs:
           SUSPECT_PR_COMMENTS_MILES: ${{ vars.SUSPECT_PR_COMMENTS_MILES || 'dry-run' }}
         run: python scripts/suspect_pr_comments.py --bot-repo ${{ github.repository }}
 
+      # From the per-job analyses, or with FAILURE_TRACKER_SOURCE=ledger from the CI ledger (read
+      # with this job's token; the issues written as amd-bot either way).
       - name: Update upstream Failure Trackers
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
+          LEDGER_TOKEN: ${{ github.token }}
           LLM_GATEWAY_KEY: ${{ secrets.LLM_GATEWAY_KEY }}
           LLM_GATEWAY_URL: ${{ secrets.LLM_GATEWAY_URL }}
           TRACKER_AGENT_MAX_TURNS: '80'
           TRACKER_AGENT_TIMEOUT_SECS: '1800'
+          SOURCE: ${{ vars.FAILURE_TRACKER_SOURCE }}
         run: |
           USE_AGENT="${{ github.event.inputs.use_agent || 'true' }}"
           ARGS="--bot-repo ${{ github.repository }}"
-          if [ "$USE_AGENT" != "true" ]; then
+          if [ "$SOURCE" = "ledger" ]; then
+            ARGS="$ARGS --from-ledger --upstream"
+          elif [ "$USE_AGENT" != "true" ]; then
             ARGS="$ARGS --no-use-agent"
           fi
           python scripts/failure_tracker.py $ARGS
