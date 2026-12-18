@@ -451,7 +451,7 @@ def _read_mono(all_lines: list[str], result: JobResult) -> bool:
 
 # Raised whenever parse_job_log() reads a log differently: the ledger reads its records of older
 # parsers again (ledger.reread()), so a parser fix reaches the failures it would have read otherwise.
-PARSER_VERSION = 4  # 2: a job-level failure's last exception (job_exception()); 3: sgl-amd-mono's failed checks; 4: where it was raised
+PARSER_VERSION = 5  # 2: a job-level failure's last exception (job_exception()); 3: sgl-amd-mono's failed checks; 4: where it was raised; 5: a SyntaxError's own file, none for code with no file
 EXCERPT_LINES = 50
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _PY_SECTION_RE = re.compile(r"^(?:-+ Captured .* -+|=+ .* =+)$")
@@ -546,9 +546,16 @@ def job_exception_at(raw_log: str) -> str:
 
     def place(path: str) -> str:
         parts = [c for c in re.split(r"[/\\]", path) if c not in ("", ".", "..")]
-        if any(re.match(r"tmp|\.cache|torchinductor|__pycache__|pytest-\d", c, re.I) for c in parts[:-1]) or len(parts) < 2:
+        if any(re.match(r"tmp|_temp$|\.cache|torchinductor|__pycache__|pytest-\d", c, re.I) for c in parts[:-1]) or len(parts) < 2:
             return ""  # made at run time, or a file pytest names without its folder
         return "/".join(parts[-2:])
+    # A SyntaxError names its own file in pytest's E lines; pytest's frames end in the compiler (ast.py).
+    if re.match(r"(?:\w+\.)*(?:SyntaxError|IndentationError|TabError)\b", exc):
+        for line in reversed(lines[max(0, i - 40):i]):
+            if m := re.match(r'^E\s+File "([^"]+)", line \d+', line):
+                return place(m.group(1)) if m.group(1).endswith(".py") else ""
+            if not line.startswith("E "):
+                break
     # pytest's long report names the place below its E lines: `path:N: <the exception's type>`.
     if lines[i].startswith("E "):
         kind = exc.split(":", 1)[0].rsplit(".", 1)[-1]
@@ -558,7 +565,9 @@ def job_exception_at(raw_log: str) -> str:
     for line in reversed(lines[max(0, i - 40):i]):
         if m := _TB_FRAME_RE.match(line):
             return place(m.group(1) or m.group(2))
-        if line.strip() and not line[:1].isspace() and not line.startswith(("E ", "<frozen ")):
+        if re.match(r'^\s*File "<[^"]*>", line \d+|^<[^>]+>:\d+: ', line):
+            return ""  # raised in code with no file of its own (`<string>`, frozen importlib)
+        if line.strip() and not line[:1].isspace() and not line.startswith("E "):
             return ""  # not the traceback of that exception
     return ""
 

@@ -802,6 +802,93 @@ class TestNotesBudget(unittest.TestCase):
         self.assertEqual(self.run_at(LATER), {a, "R800"})
         self.assertIsNone(self.run_at(LATER + timedelta(minutes=5)))
 
+    def test_an_id_whose_covered_jobs_moved_to_another_is_asked_again(self):
+        self.add(*JOBS)
+        a, b = self.rid("test_a.py"), self.rid("test_b.py")
+        state, version = self.st.get("problems.json")
+        lr.apply_regroup(state, [{"from": [b], "into": a}])
+        self.st.put("problems.json", state, version, "")
+        self.assertEqual(self.run_at(NOW), {a})
+        # A split that only added the file its exception was raised in leaves the ID's keys as they were.
+        notes, version = self.st.get("notes.json")
+        state, _ = self.st.get("problems.json")
+        notes["shapes"][a] = sorted(next(p for p in state["problems"].values() if "test_a.py" in p["incidents"][0])["incidents"])
+        self.st.put("notes.json", notes, version, "")
+        state, version = self.st.get("problems.json")
+        next(p for p in state["problems"].values() if "test_b.py" in p["incidents"][0])["group"] = "R800"
+        self.st.put("problems.json", state, version, "")
+        self.assertEqual(self.run_at(LATER), {a, "R800"})  # its note may be about the part that left
+
+    def test_an_id_whose_covered_jobs_moved_holds_its_suspect_and_stays_asked_while_it_waits(self):
+        self.add(*JOBS)
+        a, b = self.rid("test_a.py"), self.rid("test_b.py")
+        state, version = self.st.get("problems.json")
+        lr.apply_regroup(state, [{"from": [b], "into": a}])
+        self.st.put("problems.json", state, version, "")
+        sus = {"cluster": a, "repo": "sgl-project/sglang", "pr": 133, "sha": SHA, "confidence": "HIGH", "evidence": "e"}
+        raw = {"day": {}, "problems": {a: {"title": "t", "hypothesis": {"confidence": "HIGH", "text": "h."},
+                                           "evidence": [EVIDENCE], "suspect": sus}}}
+
+        def tick(when, raw=None):
+            with mock.patch.object(lr, "NOTES_PROBLEMS_PER_RUN", 1), \
+                    mock.patch.object(lr, "run_notes_agent", return_value=raw or {"day": {}}):
+                lr.notes_step("t", "b/r", self.st, when, self.out)
+                asked = json.loads(self.out.read_text()).get("asked")
+                body, _, _ = lr.publish_step("t", "b/r", self.st, when, self.out, "local", "")
+            return asked, [s["pr"] for s in parse_suspect_prs_comment(body)]
+        self.assertEqual(tick(NOW, raw), ([a], [133]))
+        notes, version = self.st.get("notes.json")  # a split that left the ID's keys as they were
+        state, _ = self.st.get("problems.json")
+        notes["shapes"][a] = sorted(next(p for p in state["problems"].values() if "test_a.py" in p["incidents"][0])["incidents"])
+        self.st.put("notes.json", notes, version, "")
+        state, version = self.st.get("problems.json")
+        next(p for p in state["problems"].values() if "test_b.py" in p["incidents"][0])["group"] = "R800"
+        self.st.put("problems.json", state, version, "")
+        self.add(job(5, [("test/registered/d/test_d.py", "test_w", "KeyError: 'd'")], run=5, when="2026-12-16T11:00:00Z"))
+        self.assertEqual(tick(LATER), ([self.rid("test_d.py")], []))  # a new problem first; its suspect waits
+        self.assertEqual(tick(LATER + timedelta(minutes=10))[0], [a])
+
+    def test_an_id_whose_covered_job_moved_to_a_quiet_id_stays_asked_while_it_waits(self):
+        self.add(*JOBS, job(6, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'")],
+                            run=6, when="2026-12-16T10:00:00Z"))
+        a, b = self.rid("test_a.py"), self.rid("test_b.py")
+        state, version = self.st.get("problems.json")
+        lr.apply_regroup(state, [{"from": [b], "into": a}])
+        self.st.put("problems.json", state, version, "")
+        self.assertEqual(self.run_at(NOW), {a})
+        notes, version = self.st.get("notes.json")  # a split that left the ID's keys as they were
+        state, _ = self.st.get("problems.json")
+        notes["shapes"][a] = sorted(next(p for p in state["problems"].values() if "test_a.py" in p["incidents"][0])["incidents"])
+        self.st.put("notes.json", notes, version, "")
+        state, version = self.st.get("problems.json")
+        next(p for p in state["problems"].values() if "test_b.py" in p["incidents"][0])["group"] = "R800"
+        self.st.put("problems.json", state, version, "")
+        self.add(job(5, [("test/registered/d/test_d.py", "test_w", "KeyError: 'd'")], run=5, when="2026-12-17T05:00:00Z"))
+        day2 = datetime(2026, 12, 17, 6, 0, tzinfo=timezone.utc)  # test_b failed over a day ago: R800 is quiet
+        with mock.patch.object(lr, "NOTES_PROBLEMS_PER_RUN", 1):
+            self.assertEqual(self.run_at(day2), {self.rid("test_d.py")})
+            self.assertEqual(self.run_at(day2 + timedelta(minutes=10)), {a})
+
+    def test_an_id_whose_note_was_written_on_a_job_that_moved_after_the_day_left_it_is_asked_again(self):
+        self.add(*JOBS, job(6, [("test/registered/a/test_a.py", "TestA.test_x", "AttributeError: no 'accept_lens_pool'")],
+                            run=6, when="2026-12-16T10:00:00Z"))
+        a, b = self.rid("test_a.py"), self.rid("test_b.py")
+        state, version = self.st.get("problems.json")
+        lr.apply_regroup(state, [{"from": [b], "into": a}])
+        self.st.put("problems.json", state, version, "")
+        self.assertEqual(self.run_at(NOW, {"day": {}, "problems": {a: {"title": "t", "hypothesis": {"confidence": "LOW", "text": "h."}}}}), {a})
+        self.add(job(5, [("test/registered/d/test_d.py", "test_w", "KeyError: 'd'")], run=5, when="2026-12-17T05:00:00Z"))
+        day2 = datetime(2026, 12, 17, 6, 0, tzinfo=timezone.utc)
+        self.assertEqual(self.run_at(day2), {self.rid("test_d.py")})  # jobs 1 and 3 left the day, and the inputs
+        notes, version = self.st.get("notes.json")  # a split that left the ID's keys as they were
+        state, _ = self.st.get("problems.json")
+        notes["shapes"][a] = sorted(next(p for p in state["problems"].values() if "test_a.py" in p["incidents"][0])["incidents"])
+        self.st.put("notes.json", notes, version, "")
+        state, version = self.st.get("problems.json")
+        next(p for p in state["problems"].values() if "test_b.py" in p["incidents"][0])["group"] = "R800"
+        self.st.put("problems.json", state, version, "")
+        self.assertEqual(self.run_at(day2 + timedelta(minutes=10)), {a})  # its note, written on job 3, holds its suspect
+
     def test_a_job_read_again_since_the_notes_asks_again_and_holds_the_suspect(self):
         self.add(*JOBS)
         a = self.rid("test_a.py")
@@ -810,7 +897,7 @@ class TestNotesBudget(unittest.TestCase):
         jobs["1"] = {**jobs["1"], "reread_at": "2026-12-16T11:00:00Z"}
         self.st.put("jobs/2026-12-16.json", jobs, None, "")
         v = next(v for v in lr.views(self.st.get("problems.json")[0], {1: jobs["1"]}, LATER) if v["id"] == a)
-        self.assertFalse(lr.judged(v, {"jobs": [1], "at": "2026-12-16T10:40:00Z"}))
+        self.assertFalse(lr.judged(v, {"jobs": [1], "at": "2026-12-16T10:40:00Z"}, {}))
         self.assertEqual(self.run_at(LATER), {a})
 
     def test_a_deferred_problem_read_again_stays_changed_and_notes_date_from_the_reading(self):

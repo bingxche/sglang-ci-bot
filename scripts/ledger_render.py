@@ -792,10 +792,10 @@ def render(state: dict, jobs: dict, runs: dict, notes: dict, now: datetime, day:
     clusters = {v["id"]: sorted({r["job_id"] for r in v["today"]}) for v in today}
     analysed = set(analysed) if analysed is not None else set()
     unclustered = sorted(analysed - {j for ids in clusters.values() for j in ids})
-    suspects = []
+    suspects, where = [], job_ids(vs)
     for v in today:
         note = pnotes.get(v["id"]) or {}
-        if note.get("suspect") and v["id"] in clusters and judged(v, note):
+        if note.get("suspect") and v["id"] in clusters and judged(v, note, where):
             # Only a fix the agent judged: a PR the code found by file name is a lead, and the
             # suspect's author would be asked to review it.
             fix = note.get("fix")
@@ -1398,22 +1398,42 @@ def coverage(state: dict, jobs: dict, record: dict, written: set[str], now: date
     then (after a split, a regrouping or a move of the ledger it is asked again)."""
     old, shapes, at = record.get("inputs") or [], record.get("shapes") or {}, record.get("at") or f"{now:%Y-%m-%dT%H:%M:%SZ}"
     shown, saw = set(old) - {e for e in old if e.split(":")[0] in set(record.get("unread") or [])}, set(record.get("jobs") or [])
-    then = [v for v in views(state, {j: r for j, r in jobs.items() if (r.get("completed_at") or "") <= at}, _t(at), runs)
-            if v["kind"] != "quiet"]
+    every = views(state, {j: r for j, r in jobs.items() if (r.get("completed_at") or "") <= at}, _t(at), runs)
+    then = [v for v in every if v["kind"] != "quiet"]
     held = {v["id"] for v in then if v["id"] in written or shapes.get(v["id"]) == sorted(v["incident_keys"])}
+    # A job that left an ID it did not write about stays in its inputs: asked again (notes_step()).
+    left = sorted(e for e in left_ids(shown, job_ids(every)) if e.split(":")[0] not in written)
     return old[:1] + [f"{v['id']}:{r['job_id']}" for v in then for r in v["today"]
                       if (v["id"] in written and r["job_id"] in saw)
-                      or (v["id"] not in written and v["id"] in held and f"{v['id']}:{r['job_id']}" in shown)], \
+                      or (v["id"] not in written and v["id"] in held and f"{v['id']}:{r['job_id']}" in shown)] + left, \
         {**{v["id"]: v["kind"] for v in then}, **{i: k for i, k in (record.get("kinds") or {}).items() if i in {v["id"] for v in then}}}, \
         {v["id"]: sorted(v["incident_keys"]) if v["id"] in held else shapes[v["id"]] for v in then if v["id"] in held or v["id"] in shapes}
 
 
-def judged(v: dict, note: dict) -> bool:
+def job_ids(vs: list[dict]) -> dict[int, set]:
+    """Each job's display IDs in views *vs*."""
+    where: dict[int, set] = {}
+    for v in vs:
+        for r in v["jobs"]:
+            where.setdefault(r["job_id"], set()).add(v["id"])
+    return where
+
+
+def left_ids(inputs, where: dict[int, set]) -> set[str]:
+    """The notes' *inputs* ("R5:123") whose job now sits under other display IDs only (*where*,
+    ``job_ids()``): a split moved it, and the ID's note may be about it."""
+    return {e for e in inputs if ":" in e and e.split(":", 1)[1].isdigit()
+            and (ids := where.get(int(e.split(":", 1)[1]))) and e.split(":", 1)[0] not in ids}
+
+
+def judged(v: dict, note: dict, where: dict[int, set]) -> bool:
     """Whether *note* was written on every job of today's problem *v*: its suspect stands on the
     jobs it was judged on, so one with a job the agent did not write about (waiting for its turn,
-    or asked and left without a usable note), or whose log was read again since, is held back."""
+    or asked and left without a usable note), or whose log was read again since, or written on a
+    job that now sits under another ID only (*where*, ``job_ids()``: a split), is held back."""
     return {r["job_id"] for r in v["today"]} <= set(note.get("jobs") or []) \
-        and all((r.get("reread_at") or "") <= (note.get("at") or "") for r in v["today"])
+        and all((r.get("reread_at") or "") <= (note.get("at") or "") for r in v["today"]) \
+        and not left_ids({f"{v['id']}:{j}" for j in note.get("jobs") or []}, where)
 
 
 def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode: str = "shadow",
@@ -1454,7 +1474,13 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
 
         def reread(v):  # a parser fix changed what its logs say since the notes
             return any((r.get("reread_at") or "") > (notes.get("notes_at") or "") for r in v["today"])
-        changed = [v for v in today if not entries(v) <= prev or reshaped(v) or reread(v)]
+        # (what the last notes covered, and the jobs each note was written on, which judged() holds its suspect by)
+        moved = left_ids(prev | {f"{rid}:{j}" for rid, n in (notes.get("problems") or {}).items() for j in n.get("jobs") or []},
+                         job_ids(vs))
+
+        def split_off(v):  # jobs its notes covered now sit under another ID only: its note may be theirs
+            return any(e.split(":", 1)[0] == v["id"] for e in moved)
+        changed = [v for v in today if not entries(v) <= prev or reshaped(v) or reread(v) or split_off(v)]
         # A new or back-again problem never covered first, then the longest waiting: problems
         # that fail again every tick cannot keep one waiting. The batch of a failed run goes
         # last, so a problem the agent cannot finish does not hold up the others' notes.
@@ -1470,10 +1496,11 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
 
         def covered(left: set) -> list[str]:
             # What the notes will cover: a problem left for the next run (or whose agent failed)
-            # keeps only what they covered before, less a job read again since (so it stays
-            # changed until an agent writes about it).
-            return [date] + sorted(e for v in today for e in entries(v)
-                                   if v["id"] not in left or e in prev and int(e.split(":")[1]) not in reread_jobs)
+            # keeps only what they covered before, less a job read again since and with a job
+            # that left it (so it stays changed until an agent writes about it).
+            return [date] + sorted({e for v in today for e in entries(v)
+                                    if v["id"] not in left or e in prev and int(e.split(":")[1]) not in reread_jobs}
+                                   | {e for e in moved if e.split(":")[0] in left})
         inputs = covered(deferred)
         # The day's status and ask change with a problem gone from today or of another kind.
         if not changed and {v["id"]: v["kind"] for v in today} == notes.get("kinds") and date in prev:

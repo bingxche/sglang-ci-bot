@@ -741,7 +741,7 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         # An import, attribute or call error is raised where the caller is, which differs from job to
         # job (its message names the cause), and one that says what happened, not why (an OOM, a HIP
         # fault found at the next sync), where it happened to surface.
-        sig = job_signature(err.get("exception") or "")
+        sig = msg = job_signature(err.get("exception") or "")
         hung = re.search(r"\btimed out\b", err.get("excerpt") or "")
         if sig and err.get("exception_at") and not hung and not re.match(r"(?:\w+\.)*(?:ImportError|ModuleNotFoundError|AttributeError|TypeError)\b", sig) \
                 and not _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", sig)):
@@ -750,7 +750,8 @@ def incident_keys(job: dict) -> list[tuple[str, dict]]:
         # A step that hit its own time limit ended for that, whatever exception its log showed last.
         own = "" if hung else sig
         out.append((key, {"file": "", "name": "", "context": "", "pr": pr,
-                          "error": err.get("exception") or err.get("excerpt", ""), "job_level": what, "exception_sig": own}))
+                          "error": err.get("exception") or err.get("excerpt", ""), "job_level": what, "exception_sig": own,
+                          "exception_msg": "" if hung else msg}))
     return out
 
 
@@ -861,17 +862,20 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # problem (the oldest one, when the old and the new form were both in use).
     # A job-level key whose exception no longer tells causes apart (``signature()`` learned that it
     # says nothing) finds the problems of the keys it had: those keys are gone, and it holds their jobs.
-    old, old_group, lost, gone = {}, {}, {}, set()
-    placed_now = {unplaced(k) for k in incidents}  # a key that only gained its file is not gone
+    old, old_group, lost, gone, by_unplaced = {}, {}, {}, set(), {}
+    placed_now: dict[str, set] = {}  # a key whose file was found, changed or lost is not gone: in the same jobs
+    for k, i in incidents.items():
+        placed_now.setdefault(unplaced(k), set()).update(i["jobs"])
     for pid, p in sorted((previous or {}).items(), key=lambda kv: (kv[1]["first_seen"], kv[0]), reverse=True):
         for k in p["incidents"]:
             ck = canonical_key(k)
             old[ck] = pid
+            by_unplaced.setdefault(unplaced(ck), set()).add(pid)
             if p.get("group"):
                 old_group[ck] = p["group"]
             if unsigned(ck) != ck and ck not in incidents:
                 lost.setdefault(unsigned(ck), set()).add(pid)
-            if ck not in incidents and ck not in placed_now and "::job:" in ck and "::" + MONO_CHECK not in ck:
+            if ck not in incidents and not set(p["jobs"]) & placed_now.get(unplaced(ck), set()) and "::job:" in ck and "::" + MONO_CHECK not in ck:
                 gone.add(pid)  # a job-level failure no longer read as one
     groups: dict[str, list[str]] = {}
     for key in incidents:
@@ -882,18 +886,22 @@ def group_problems(incidents: dict[str, dict], previous: dict[str, dict] | None 
     # and a merge keeps the oldest ID and every old ID's links.
     # A job-level problem whose logs, read again, name failed sgl-amd-mono checks goes to the check
     # of its newest job (of several, the one that failed least in other jobs: what ended that job).
-    heir = {}
-    for pid in gone:
+    heir: dict[str, set] = {}
+    for pid in sorted(gone):
         js = set(previous[pid]["jobs"])
         cands = [k for k, inc in incidents.items() if inc["name"].startswith(MONO_CHECK) and not inc["file"] and js & set(inc["jobs"])]
         if cands:
-            heir[min(cands, key=lambda k: (-max(js & set(incidents[k]["jobs"])), len(set(incidents[k]["jobs"]) - js), k))] = pid
+            heir.setdefault(min(cands, key=lambda k: (-max(js & set(incidents[k]["jobs"])), len(set(incidents[k]["jobs"]) - js), k)), set()).add(pid)
 
     def was(k) -> set:  # its old problems: by its key, or (a job-level failure split by its exception) its unsigned key
-        # (or its key from before the ledger kept where the exception was raised, PARSER_VERSION 4)
-        placed = unplaced(k)
-        found = {old[k]} if k in old else {old[placed]} if placed in old else {old[unsigned(k)]} if unsigned(k) in old else set()
-        found |= {heir[k]} if k in heir else set()
+        # The same jobs read again by a newer parser: its key with another file or none (PARSER_VERSION 4,
+        # 5) or without the exception (2); not a new failure with a file or an exception the old one lacked.
+        # A key that has its own old problem also takes one none of whose keys is left (a re-read over ticks).
+        again = {pid for pid in by_unplaced.get(unplaced(k), set()) | ({old[unsigned(k)]} if unsigned(k) in old else set())
+                 if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
+        found = {old[k]} | {pid for pid in again if not {canonical_key(x) for x in previous[pid]["incidents"]} & set(incidents)} \
+            if k in old else again
+        found |= heir.get(k, set())
         return found | {pid for pid in lost.get(k, ()) if set(previous[pid]["jobs"]) & set(incidents[k]["jobs"])}
     wases = {k: was(k) for k in incidents}
     split = {unsigned(k) for k in incidents if unsigned(k) != k}  # job-level failures told apart by their exception
@@ -977,7 +985,7 @@ def job_exception_of(state: dict, p: dict) -> tuple | None:
     sigs = {i.get("exception_sig") or "" for i in incs}
     if len(sigs) != 1 or not (sig := sigs.pop()):
         return None
-    msg = re.sub(r" @ \S+$", "", sig)  # the message, not the file that raised it
+    msg = incs[0].get("exception_msg", re.sub(r" @ \S+\.py$", "", sig))  # the message, not the file that raised it
     if _JOB_APART_RE.search(re.sub(r"'[^'\s]*'|\"[^\"\s]*\"", "''", msg)) or classify_infra([msg]):
         return None  # (a download or another infrastructure failure: many causes end that way)
     return incs[0]["repo"], sig, incs[0].get("pr") or 0
@@ -1205,6 +1213,10 @@ def link_report(state: dict, report_problems) -> None:
     one of its test files (or, for a job-level problem, name none either), with their suspect
     and fix PR, marked as coming from the report."""
     inc = state["incidents"]
+    failed: dict[int, int] = {}  # how many failures each job has
+    for i in inc.values():
+        for j in i["jobs"]:
+            failed[j] = failed.get(j, 0) + 1
     found = []
     for p in state["problems"].values():
         files = {inc[k]["file"] for k in p["incidents"] if inc[k].get("file")}
@@ -1223,8 +1235,11 @@ def link_report(state: dict, report_problems) -> None:
             # runner is no test's failure); a problem with tests only one that names one of its
             # files. A report problem that names none shares jobs with every failure in them:
             # which is its own is not known.
-            if (not files and (not named or crash)) or any(same_file(a, b) for a in files for b in named):
+            alone = len({j for j in jobs & {j["job_id"] for j in rp.jobs} if failed.get(j) == 1})  # its jobs that failed that way only
+            if (not files and not named) or any(same_file(a, b) for a in files for b in named):
                 hits.append((shared, rp))
+            elif not files and crash and alone:
+                hits.append((alone, rp))
         if crash and any(not rp.tests for _, rp in hits):  # the report's own problem of no test first
             hits = [(n, rp) for n, rp in hits if not rp.tests]
         found.append((p, not files, hits))
