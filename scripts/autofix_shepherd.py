@@ -242,7 +242,7 @@ def bot_prs(gh: GitHub, state: dict) -> dict[tuple[str, int], str]:
     prs: dict[tuple[str, int], str] = {}
     for pid, entry in state["problems"].items():
         m = _PR_URL_RE.match(entry.get("pr") or "")
-        if m:
+        if m and not entry.get("merged_at"):  # a merged PR has no row
             prs[(m.group(1), int(m.group(2)))] = pid
     for repo in FIX_REPOS:
         try:

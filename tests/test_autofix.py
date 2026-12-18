@@ -1079,7 +1079,9 @@ class SelectionTest(unittest.TestCase):
                              ("2026-11-11T13:10:00Z", {r10: False}), ("2026-11-10T19:05:00Z", {r720: False})])
         plan, why = self.build(two_rocm_problem(), gh)
         self.assertIsNone(plan)
-        self.assertIn("not failing for sure: its latest scheduled runs were passed", why)
+        # It names the workflow whose runs it read, which may not be where most of the problem failed (R733).
+        self.assertIn("not failing for sure: its latest scheduled runs of pr-test-amd.yml, which it would re-run, "
+                      "were passed", why)
 
     def test_tests_of_another_dispatch_are_left_out(self):
         # R636: one problem's tests failed in jobs of several dispatches; the attempt takes one dispatch's.
@@ -1173,7 +1175,7 @@ class SelectionTest(unittest.TestCase):
         gh.logs = {2010: other_only, 2011: other_only, 2020: other_only, 2021: other_only}
         gh.timeline[1] = ("2026-11-09T19:05:00Z", {p3: False, p1: True})
         why = self.build(problem(), gh)[1]
-        self.assertTrue(why.startswith("not failing for sure: its latest scheduled runs were failed"), why)
+        self.assertIn("its latest scheduled runs of pr-test-amd.yml, which it would re-run, were failed", why)
         self.assertIn("passed", why)
 
     def test_what_one_run_says(self):
@@ -1648,6 +1650,9 @@ class TickTest(unittest.TestCase):
                 autofix.check_dispatched("R1", e, gh, state, NOW, TEMPLATE)
             poll.assert_not_called()  # no PR is opened from it, whatever its GPU run says
             self.assertEqual((e["status"], gh.delete_branch.call_count), (status, deleted))
+            # A branch a PR used stays (the publish job deletes what `pushed` lists), so people can reopen it.
+            if prs:
+                self.assertNotIn("pushed", e)
         # One labelled root-cause whose recorded diff skips a test is a workaround too.
         e = json.loads(json.dumps(entry))
         e["attempt"]["fix"]["fix_kind"] = "root-cause"
@@ -1682,6 +1687,59 @@ class TickTest(unittest.TestCase):
         with mock.patch.object(autofix, "poll_dispatched", return_value=("waiting", {})) as poll:
             autofix.check_dispatched("R1", e, mock.Mock(), state, NOW, TEMPLATE)
         poll.assert_called_once()
+
+    def test_a_pr_closed_unmerged_gives_the_problem_up(self):
+        pr_url = "https://github.com/sgl-project/sglang/pull/58122"
+        for pr, status in (({"state": "closed", "merged_at": None}, "gave-up"),
+                           ({"state": "closed", "merged_at": "2026-12-17T10:00:00Z"}, "opened"),
+                           ({"state": "open", "merged_at": None}, "opened"), (None, "opened")):
+            state = autofix.new_day_state({}, "2026-12-18", NOW)
+            state["problems"]["R708"] = e = {"name": "x", "attempts": 1, "status": "opened", "pr": pr_url,
+                                             "updated": NOW.isoformat()}
+            gh = mock.Mock()
+            gh.pull.return_value = pr
+            autofix.check_opened("R708", e, gh, state, NOW)
+            self.assertEqual((e["status"], e.get("merged_at")), (status, (pr or {}).get("merged_at")), pr)
+            gh.pull.assert_called_once_with(58122)
+        # Given up with the PR named with its repo (a bare #N links to this repo's own), in the day's log.
+        self.assertEqual((state["events"], e.get("reason")), ([], None))
+        state["problems"]["R708"] = e = {"name": "x", "attempts": 1, "status": "opened", "pr": pr_url,
+                                         "updated": NOW.isoformat()}
+        gh = mock.Mock(**{"pull.return_value": {"state": "closed", "merged_at": None}})
+        autofix.check_opened("R708", e, gh, state, NOW)
+        link = "[sglang#58122](https://redirect.github.com/sgl-project/sglang/pull/58122)"
+        self.assertEqual((e["reason"], state["events"][-1]["event"]),
+                         (f"PR {link} closed unmerged", f"PR {link} closed unmerged; gave up"))
+        # The log's table says so too, not only the day's decisions (which a long day trims).
+        state["date"] = NOW.strftime("%Y-%m-%d")
+        self.assertIn(f"| ❌ gave up | 1 | PR {link} closed unmerged |", autofix.render_log_comment(state, "live", 3, NOW))
+        # An sgl-amd-mono PR is read in its repo; a PR that cannot be read now is read next tick, quietly.
+        mono = {"name": "x", "attempts": 1, "status": "opened",  # no "repo": the URL names it
+                "pr": "https://github.com/sgl-project/sgl-amd-mono/pull/337", "updated": NOW.isoformat()}
+        gh = mock.Mock()
+        gh.at.return_value.pull.side_effect = requests.HTTPError("403 rate limit")
+        events = len(state["events"])
+        autofix.check_opened("R9", mono, gh, state, NOW)
+        gh.at.assert_called_once_with("sgl-project/sgl-amd-mono")
+        gh.at.return_value.pull.assert_called_once_with(337)
+        self.assertEqual((mono["status"], len(state["events"])), ("opened", events))
+        # Each publish job reads its opened problems.
+        state = autofix.new_day_state({}, "2026-12-18", NOW)
+        state["problems"]["R708"] = {"name": "x", "attempts": 1, "status": "opened", "pr": pr_url,
+                                     "updated": NOW.isoformat()}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.multiple(autofix, find_log_comment=mock.Mock(return_value=None), ensure_sglang_repo=mock.Mock(),
+                                    pr_template=mock.Mock(return_value=TEMPLATE), post_comment=mock.Mock(return_value={}),
+                                    get_issue_comments=mock.Mock(return_value=[]), check_opened=mock.Mock(),
+                                    update_open_prs=mock.Mock(return_value=None)):
+            autofix.save_handoff(Path(tmp), 5, state)
+            autofix.publish_phase("t", "o/r", "live", 3, mock.Mock(), Path(tmp), NOW)
+            self.assertEqual(autofix.check_opened.call_args.args[0], "R708")
+        # A merged PR is not read again.
+        merged = {"name": "x", "attempts": 1, "status": "opened", "pr": pr_url, "merged_at": "2026-12-17T10:00:00Z"}
+        gh = mock.Mock()
+        autofix.check_opened("R708", merged, gh, state, NOW)
+        gh.pull.assert_not_called()
 
     def test_the_audit_judges_workarounds_by_the_rules_of_their_day(self):
         import autofix_audit
@@ -2845,7 +2903,9 @@ class ShepherdTest(unittest.TestCase):
     def test_prs_come_from_the_state_and_a_search(self):
         # The state drops a PR when its problem is tried again (R347's #50404); search lags (#58122).
         state = {"problems": {"R708": {"status": "opened", "pr": "https://github.com/sgl-project/sglang/pull/58122"},
-                              "R1": {"status": "gave-up", "pr": None}}}
+                              "R1": {"status": "gave-up", "pr": None},
+                              "R2": {"status": "opened", "pr": "https://github.com/sgl-project/sglang/pull/2",
+                                     "merged_at": "2026-12-17T10:00:00Z"}}}  # merged: no row, not read
         gh = mock.Mock(search_prs=mock.Mock(return_value=[{"number": 50404}]))  # a fake is sglang's
         gh.at.return_value = mock.Mock(search_prs=mock.Mock(return_value=[]))
         self.assertEqual(af_shepherd.bot_prs(gh, state),
