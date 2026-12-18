@@ -1474,7 +1474,9 @@ def notes_step(token: str, bot_repo: str, store, now: datetime, out: Path, mode:
 
         def reread(v):  # a parser fix changed what its logs say since the notes
             return any((r.get("reread_at") or "") > (notes.get("notes_at") or "") for r in v["today"])
-        moved = left_ids(prev, job_ids(vs))
+        # (what the last notes covered, and the jobs each note was written on, which judged() holds its suspect by)
+        moved = left_ids(prev | {f"{rid}:{j}" for rid, n in (notes.get("problems") or {}).items() for j in n.get("jobs") or []},
+                         job_ids(vs))
 
         def split_off(v):  # jobs its notes covered now sit under another ID only: its note may be theirs
             return any(e.split(":", 1)[0] == v["id"] for e in moved)
