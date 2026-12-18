@@ -1,5 +1,5 @@
 """ci-autofix's state, kept in one comment on the daily issue (R8), and the
-queue notice that @-mentions ``NOTIFY_USER``."""
+queue and dispute notices that @-mention ``NOTIFY_USER``."""
 
 import base64
 import json
@@ -11,8 +11,9 @@ from datetime import datetime, timedelta
 
 from autofix_config import MAX_ATTEMPTS, MAX_COMMENT_CHARS, MAX_PREVIOUS, MAX_STATE_DIFF, NOTIFY_USER
 from monitor_ci import get_issue_comments
+from suggested_tests import neutralize_outside_code
 from suspect_pr_comments import neutralize_mentions
-from utils import gh_get, gh_headers
+from utils import REPO, gh_get, gh_headers
 
 log = logging.getLogger("autofix")
 
@@ -23,6 +24,8 @@ STATE_PREFIX = "<!-- ci-autofix-state:v1 "
 PACKED = "z:"
 QUEUE_NOTICE_MARKER = "<!-- ci-autofix-queue-notice -->"
 DISPUTE_MARKER = "<!-- ci-autofix-dispute -->"
+# One reviewer's point in a dispute notice, cut beyond: with the patch, the comment stays under GitHub's limit.
+NOTICE_ITEM_CHARS = 1_000
 
 
 def hidden_json(data) -> str:
@@ -199,27 +202,32 @@ def render_dispute_notice(d: dict, issue_url: str) -> str:
     """The comment that hands NOTIFY_USER a fix the reviewers disagree on (GitHub emails the mention): the
     Claude reviewer passes it, the GPT review still fails it after the fixer's revision, so nothing was
     published. The reviewers' words mention no one; the patch is fenced, where a mention is plain text."""
-    diff = (d.get("diff") or "").rstrip("\n")
+    raw = d.get("diff") or ""
+    diff = raw.rstrip("\n")
     fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", diff)), default=0))
-    checks = (d.get("claude") or {}).get("checks") or {}
-    prose = neutralize_mentions("\n".join([
+    checks = (d.get("claude") or {}).get("checks")
+    checks = checks if isinstance(checks, dict) else {}
+    objections = d.get("gpt") if isinstance(d.get("gpt"), list) else [d["gpt"]] if d.get("gpt") else []
+    cut = f"; its first {len(raw):,} of {d['diff_chars']:,} characters" if d.get("diff_chars", 0) > len(raw) else ""
+    prose = neutralize_outside_code("\n".join([
         f"AMD CI autofix: the reviewers disagree on the fix for {_cell(d.get('name') or d['id'])} "
         f"(attempt {d.get('attempt')}), so it was not published. You decide whether it should be opened.",
         "",
         f"**{_cell(d.get('title') or '(no title)')}**",
         "",
         "The Claude reviewer: **PASS**",
-        *([f"- {_cell(k)}: {_cell(v)}" for k, v in checks.items()] or ["- (no checks given)"]),
+        *([f"- {_cell(k)}: {_cell(v)[:NOTICE_ITEM_CHARS]}" for k, v in list(checks.items())[:10]]
+          or ["- (no checks given)"]),
         "",
         "The GPT review, after the fixer's revision: **FAIL**",
-        *[f"- {_cell(o)}" for o in d.get("gpt") or ["(no objection given)"]],
-    ]))
+        *[f"- {_cell(o)[:NOTICE_ITEM_CHARS]}" for o in objections[:20] or ["(no objection given)"]],
+    ]), neutralize_mentions)
     return "\n".join([
         DISPUTE_MARKER,
         f"<!-- {d['id']} -->",
         f"@{NOTIFY_USER} {prose}",
         "",
-        f"<details><summary>The patch, on {(d.get('base_sha') or '')[:10]}</summary>",
+        f"<details><summary>The patch, on {d.get('repo') or REPO} at {(d.get('base_sha') or '')[:10]}{cut}</summary>",
         "",
         f"{fence}diff",
         diff,

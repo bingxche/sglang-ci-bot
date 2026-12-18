@@ -1,6 +1,7 @@
 """The GPT review (task CI Autofix Shadow Review): staged evidence, its verdict, and the dispute it hands to a person."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import autofix  # noqa: E402
+import autofix_config as af_config  # noqa: E402
 import autofix_shadow as shadow  # noqa: E402
 import autofix_state as af_state  # noqa: E402
 import utils  # noqa: E402
@@ -107,6 +109,7 @@ class AgentReviewTest(unittest.TestCase):
                                "test": (wt / "test" / "test_x.py").read_bytes(),
                                "staged": sh(wt, "diff", "--cached", "--name-only").split(),
                                "scratch": any((wt / p).exists() for p in ("scratch.txt", ".ci-context/notes.md", "test/fixture")),
+                               "probes": (wt / ".ci-context" / "probes").exists(),
                                "sglang": [p.name for p in sorted((wt / ".ci-context" / "sglang").glob("*.py"))],
                                "sglang_x": (wt / ".ci-context" / "sglang" / "x.py").read_text()})
             answer = answers[len(self.calls) - 1]
@@ -115,11 +118,13 @@ class AgentReviewTest(unittest.TestCase):
             return answer
         return run
 
-    def review(self, agent_answers, previous=None):
+    def review(self, agent_answers, again=False):
+        """One review; with *again*, a second look by the same reviewer of the attempt."""
         self.calls = []
         with mock.patch.object(shadow, "claude_code_analyze", side_effect=self.fake_agent(agent_answers)):
-            r = shadow.ShadowReview(self.plan, self.wt, self.base, self.context)
-            record, self.reasons = r.review(self.patch, FIX, "[AMD] Give the test a model config", CLAUDE, previous)
+            if not again:
+                self.reviewer = shadow.ShadowReview(self.plan, self.wt, self.base, self.context)
+            record, self.reasons = self.reviewer.review(self.patch, FIX, "[AMD] Give the test a model config", CLAUDE)
             return record
 
     def assert_patch_is_back(self):
@@ -163,15 +168,40 @@ class AgentReviewTest(unittest.TestCase):
         self.assertEqual(self.reasons, [f"stubs around the product's new call order ({HOOK}:506)"])
         self.assert_patch_is_back()
 
-    def test_a_second_look_sees_its_first_verdict_only_in_stage_3(self):
-        first = self.review(ANSWERS)
-        self.review(ANSWERS, previous=first)
+    def test_a_second_look_sees_its_first_verdict_in_full_only_in_stage_3(self):
+        many = block("autofix-shadow-review", {"verdict": "FAIL", "changed": False, "objections": [
+            {"claim": f"objection {i}: " + "x" * 300, "evidence": f"{HOOK}:{i}"} for i in range(5)]})
+        self.review([ANSWERS[0], ANSWERS[1], many])
+        first = self.reasons
+        self.assertEqual((len(first), len(self.review(ANSWERS, again=True)["objections"])), (5, 1))
         self.assertEqual([("previous-review.json" in c["files"]) for c in self.calls], [False, False, True])
-        self.assertEqual(json.loads(self.calls[2]["files"]["previous-review.json"])["verdict"], "FAIL")
+        previous = json.loads(self.calls[2]["files"]["previous-review.json"])
+        self.assertEqual((previous["verdict"], previous["objections"]), ("FAIL", first))  # every one, uncut
         passed = block("autofix-shadow-review", {"verdict": "PASS", "changed": False, "objections": [],
                                                  "agrees_with_reviewer": True})
         self.review([ANSWERS[0], ANSWERS[1], passed])
         self.assertEqual(self.reasons, [])  # a PASS sends nothing back
+
+    def test_the_fixers_probes_skip_the_review_and_are_back_after_it(self):
+        probe = self.wt / ".ci-context" / "probes" / "repro.py"
+        probe.parent.mkdir(parents=True)
+        put(probe, "THE FIXER'S PROBE\n")
+        self.review(ANSWERS)
+        self.assertEqual([c["probes"] for c in self.calls], [False, False, False])
+        self.assertEqual(probe.read_text(), "THE FIXER'S PROBE\n")
+        self.assert_patch_is_back()
+
+    def test_a_worktree_that_cannot_be_put_back_ends_the_attempt(self):
+        real_git = shadow.git
+
+        def git(wt, *args, **kwargs):
+            if args == ("apply", "-"):  # putting the patch back, not staging it for stage 2
+                raise subprocess.TimeoutExpired("git apply", 300)
+            return real_git(wt, *args, **kwargs)
+
+        with mock.patch.object(shadow, "git", side_effect=git), \
+                self.assertRaisesRegex(RuntimeError, "putting the fixer's worktree back"):
+            self.review(ANSWERS)
 
     def test_an_agent_failure_is_recorded_and_an_unserved_model_raised(self):
         # A timeout or a failed run is recorded as it is, never asked again; the patch is back either way.
@@ -301,19 +331,9 @@ class StateTest(unittest.TestCase):
             posted.append(body)
             return {"id": len(posted)}
 
-        def publish(state: dict) -> dict:
-            with tempfile.TemporaryDirectory() as tmp, \
-                    mock.patch.multiple(autofix, find_log_comment=mock.Mock(return_value=None), ensure_sglang_repo=mock.Mock(),
-                                        pr_template=mock.Mock(return_value=""), post_comment=post,
-                                        get_issue_comments=mock.Mock(return_value=[]),
-                                        update_open_prs=mock.Mock(return_value=None)):
-                autofix.save_handoff(Path(tmp), 5, state)
-                autofix.publish_phase("t", "o/r", "live", 3, mock.Mock(), Path(tmp), NOW)
-            return af_state.load_state(posted[-1])
-
-        state = publish(state)
+        state = self.publish(state, post, posted)
         self.assertEqual((len(posted), [d["id"] for d in state["pending_disputes"]]), (1, ["R671"]))
-        state = publish(state)
+        state = self.publish(state, post, posted)
         notice, log = posted[1], posted[2]
         self.assertFalse(state.get("pending_disputes"))
         self.assertIn(af_state.LOG_MARKER, log)
@@ -323,12 +343,64 @@ class StateTest(unittest.TestCase):
         self.assertIn("```diff\n" + DIFF.rstrip("\n") + "\n```\n", notice)
         self.assertIn("https://github.com/o/r/issues/5", notice)
 
-    def test_a_dispute_notice_fences_any_patch(self):
+    def publish(self, state: dict, post, posted: list, comments=()) -> dict:
+        """A publish job on *state* whose comments go through *post* (into *posted*); the state it wrote."""
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.multiple(autofix, find_log_comment=mock.Mock(return_value=None), ensure_sglang_repo=mock.Mock(),
+                                    pr_template=mock.Mock(return_value=""), post_comment=post,
+                                    get_issue_comments=mock.Mock(return_value=list(comments)),
+                                    update_open_prs=mock.Mock(return_value=None)):
+            autofix.save_handoff(Path(tmp), 5, state)
+            autofix.publish_phase("t", "o/r", "live", 3, mock.Mock(), Path(tmp), NOW)
+        return af_state.load_state(posted[-1])
+
+    def test_a_dispute_notice_is_posted_once_and_given_up_after_its_tries(self):
+        dispute = {"id": "R671", "name": "x", "attempt": 1, "diff": DIFF, "gpt": ["no"], "claude": {}}
+        day = af_state.new_day_state({}, "2026-12-14", NOW)
+        posted = []
+
+        def post(token, repo, num, body):
+            posted.append(body)
+            return {"id": len(posted)}
+
+        # A post that failed but landed is found on its issue and not posted again.
+        landed = {"body": f"{af_state.DISPUTE_MARKER}\n<!-- R671 -->\n@bingxche AMD CI autofix: …"}
+        state = self.publish({**day, "pending_disputes": [{**dispute, "tries": 1, "issue": 4}]}, post, posted, [landed])
+        self.assertEqual(([af_state.DISPUTE_MARKER in b for b in posted], state.get("pending_disputes")), ([False], None))
+
+        # Any failure (a 422, a record that cannot be rendered) leaves the tick to write its state; after
+        # DISPUTE_TRIES ticks the notice is given up, and the day's log says so.
+        def refuse(token, repo, num, body):
+            if af_state.DISPUTE_MARKER in body:
+                raise AttributeError("'list' object has no attribute 'items'")
+            return post(token, repo, num, body)
+
+        state = {**day, "pending_disputes": [dispute]}
+        for tick in range(1, af_config.DISPUTE_TRIES + 1):
+            state = self.publish(state, refuse, posted)
+            self.assertIn(af_state.LOG_MARKER, posted[-1])
+            self.assertEqual([d.get("tries") for d in state.get("pending_disputes") or []],
+                             [tick] if tick < af_config.DISPUTE_TRIES else [])
+        self.assertEqual(state["events"][-1]["event"], "the dispute notice was not posted after 3 tries")
+        # A notice still waiting is carried into the next day.
+        waiting = {**dispute, "tries": 1, "issue": 4}
+        self.assertEqual(af_state.new_day_state({"pending_disputes": [waiting]}, "2026-12-15", NOW)["pending_disputes"],
+                         [waiting])
+
+    def test_a_dispute_notice_fences_any_patch_and_pings_only_the_owner(self):
         diff = "+    x = 1\n+    ````python\n+    @pytest.mark.skip\n"
         notice = af_state.render_dispute_notice({"id": "R1", "diff": diff, "gpt": []}, "u")
         self.assertIn("`````diff\n" + diff.rstrip("\n") + "\n`````\n", notice)  # longer than any fence inside
         self.assertIn("- (no objection given)", notice)
         self.assertIn("- (no checks given)", notice)
+        notice = af_state.render_dispute_notice({
+            "id": "R1", "repo": "sgl-project/sgl-amd-mono", "base_sha": "abcdef123456", "diff": diff, "diff_chars": 99_999,
+            "gpt": ["adds `+    @pytest.mark.skip` for @alice"], "claude": {"checks": ["root cause ok"]}}, "u")
+        self.assertIn("- adds `+    @pytest.mark.skip` for `@alice`", notice)  # code left whole, prose neutralized
+        self.assertIn(f"The patch, on sgl-project/sgl-amd-mono at abcdef1234; its first {len(diff)} of 99,999 characters",
+                      notice)
+        self.assertIn("- (no checks given)", notice)
+
 
     def test_shadow_details_go_before_the_events(self):
         # A record of Dec 17 also holds the one-shot review's verdicts, which go too.
@@ -350,6 +422,37 @@ class StateTest(unittest.TestCase):
         # The harness's error spans lines (stderr, stdout); the event stays one list item.
         event, _ = shadow.summary({"error": "RuntimeError: Claude Code exited 0.\nstderr: x\n\n```\nstdout: "})
         self.assertEqual(event, "GPT review: no verdict (RuntimeError: Claude Code exited 0. stderr: x ``` stdout:)")
+
+
+class ReasonsTest(unittest.TestCase):
+    def test_the_fixer_gets_every_objection_in_full(self):
+        stage2 = {"verdict": "FAIL", "objections": [{"claim": "stub", "evidence": "a.py:1"}]}
+        # Stage 3 keeps the FAIL but lists nothing: stage 2's objections, not "no objection given".
+        self.assertEqual(shadow.reasons_of({"verdict": "FAIL", "objections": []}, stage2), ["stub (a.py:1)"])
+        final = {"verdict": "FAIL", "objections": [{"claim": "stub", "evidence": "a.py:1", "fix": "reject first"}]}
+        self.assertEqual(shadow.reasons_of(final, stage2), ["stub (a.py:1) — fix: reject first"])
+
+
+class GatewayTest(unittest.TestCase):
+    """gateway_serves(): asked before an attempt, whose GPT review would come only after the fix work."""
+
+    def serves(self, response=None, error=None, base="https://gw.example/Anthropic"):
+        get = mock.Mock(side_effect=error, return_value=response)
+        env = {"ANTHROPIC_BASE_URL": base, "ANTHROPIC_CUSTOM_HEADERS": "Ocp-Apim-Subscription-Key: k"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(utils.requests, "get", get):
+            return utils.gateway_serves(shadow.SHADOW_TASK), get
+
+    def test_the_gateways_model_list(self):
+        listed = mock.Mock(**{"json.return_value": {"data": [{"id": "gpt-6.2-astra"}, {"id": "gpt-6.3-astra"}]}})
+        served, get = self.serves(listed)
+        self.assertTrue(served)
+        self.assertEqual((get.call_args.args[0], get.call_args.kwargs["headers"]),
+                         ("https://gw.example/Unified/v1/models", {"Ocp-Apim-Subscription-Key": "k"}))
+        self.assertFalse(self.serves(mock.Mock(**{"json.return_value": {"data": [{"id": "gpt-6.3-astra-mini"}]}}))[0])
+        # A gateway that cannot be asked, or none configured, is taken as serving it: the run finds out.
+        self.assertTrue(self.serves(error=requests.ConnectionError("reset"))[0])
+        served, get = self.serves(base="")
+        self.assertEqual((served, get.call_count), (True, 0))
 
 
 class TaskTest(unittest.TestCase):

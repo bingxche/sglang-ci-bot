@@ -64,6 +64,7 @@ from autofix_ci import (  # noqa: E402
 from autofix_config import (  # noqa: E402
     AUTOFIX_WORKFLOWS,
     DISPATCH_TIMEOUT_HOURS,
+    DISPUTE_TRIES,
     FIX_REPOS,
     MAX_ATTEMPTS,
     MAX_UNAVAILABLE,
@@ -104,6 +105,7 @@ from autofix_select import (  # noqa: E402
 from autofix_shadow import summary as shadow_summary  # noqa: E402
 from autofix_shepherd import table_comment, update_open_prs  # noqa: E402
 from autofix_state import (  # noqa: E402
+    DISPUTE_MARKER,
     add_event,
     find_issue,
     find_log_comment,
@@ -565,10 +567,20 @@ def publish_phase(token: str, bot_repo: str, mode: str, cap: int, gh: GitHub, ha
             state["notices"] = [n for n in state["notices"] if not ids & set(n["ids"])]
     for dispute in state.pop("pending_disputes", []):
         try:
+            # A post that failed may have landed: look on its issue before posting again.
+            if dispute.get("tries") and any(
+                    DISPUTE_MARKER in (c.get("body") or "") and f"<!-- {dispute['id']} -->" in (c.get("body") or "")
+                    for c in get_issue_comments(token, bot_repo, dispute["issue"])):
+                continue
             post_comment(token, bot_repo, issue_num, render_dispute_notice(dispute, issue_url))
-        except requests.RequestException:  # the next tick posts it
+        except Exception as exc:  # the state is written either way; the next tick tries again
             log.exception("Posting the dispute notice of %s failed", dispute["id"])
-            state.setdefault("pending_disputes", []).append(dispute)
+            dispute.update(tries=dispute.get("tries", 0) + 1, issue=dispute.get("issue", issue_num))
+            if dispute["tries"] < DISPUTE_TRIES:
+                state.setdefault("pending_disputes", []).append(dispute)
+            else:
+                add_event(state, now, dispute["id"], f"the dispute notice was not posted after {DISPUTE_TRIES} tries",
+                          f"{exc.__class__.__name__}: {exc}"[:300])
 
     for pid, entry in state["problems"].items():
         try:

@@ -1861,23 +1861,27 @@ class AttemptTest(unittest.TestCase):
     GPT_PASS = {"verdict": "PASS", "claude": "PASS", "agrees": True}
     GPT_FAIL = {"verdict": "FAIL", "claude": "PASS", "agrees": False}
 
-    def attempt(self, reviews, fixes=None, diff=None, gpt=None):
-        """*gpt*: the GPT review's verdicts in turn, each a record or an exception (PASS when not given)."""
+    def attempt(self, reviews, fixes=None, diff=None, gpt=None, served=True):
+        """*gpt*: the GPT review's verdicts in turn, each a record or an exception (PASS when not given);
+        a FAIL's objection is its ``objection``."""
         review = mock.Mock(side_effect=reviews)
         verdicts = iter(gpt or [])
 
-        def gpt_review(patch, fix, title, claude, previous):
+        def gpt_review(patch, fix, title, claude):
             record = next(verdicts, self.GPT_PASS)
             if isinstance(record, Exception):
                 raise record
-            return dict(record), ([f"objection {record['verdict']}"] if record.get("verdict") == "FAIL" else [])
+            record = dict(record)
+            objection = record.pop("objection", None) or f"objection {record.get('verdict')}"
+            return record, ([objection] if record.get("verdict") == "FAIL" else [])
 
         self.shadow = mock.Mock()
         self.shadow.return_value.review.side_effect = gpt_review
         self.fix = mock.Mock(side_effect=fixes or [fix_report()] * 3)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(af_agents, "ShadowReview", self.shadow), \
                 mock.patch.multiple(
-                af_agents, git=mock.Mock(return_value="base\n"), create_agent_worktree=mock.Mock(return_value=Path(tmp)),
+                af_agents, gateway_serves=mock.Mock(return_value=served),
+                git=mock.Mock(return_value="base\n"), create_agent_worktree=mock.Mock(return_value=Path(tmp)),
                 remove_agent_worktree=mock.Mock(), collect_ci_runtime_env=mock.Mock(return_value=""),
                 run_fix_agent=self.fix,
                 staged_diff=mock.Mock(return_value=diff or self.DIFF),
@@ -1897,30 +1901,51 @@ class AttemptTest(unittest.TestCase):
         self.assertNotIn("Co-Authored-By", result.record["message"])  # commits carry no AI attribution
         # The GPT review judges only the patch the Claude reviewer passed, and passes it too.
         gpt = self.shadow.return_value.review
-        self.assertEqual((gpt.call_count, gpt.call_args.args[3]["verdict"], gpt.call_args.args[4]), (1, "PASS", None))
+        self.assertEqual((gpt.call_count, gpt.call_args.args[3]["verdict"]), (1, "PASS"))
         self.assertEqual((result.record["checks"]["gpt_review"], result.shadow["verdict"], result.shadow["turn"]),
                          ("PASS", "PASS", 2))
 
     def test_a_gpt_fail_goes_back_to_the_fixer_once(self):
         result, review = self.attempt([{"verdict": "PASS", "reasons": []}] * 2, gpt=[self.GPT_FAIL, self.GPT_PASS])
         self.assertEqual((result.status, review.call_count, self.fix.call_count), ("ready", 2, 2))
-        self.assertEqual(self.fix.call_args.args[5], "# Rejected\n\n- GPT review: objection FAIL\n")
-        # Its second look sees its first verdict, as the Claude reviewer's does.
-        gpt = self.shadow.return_value.review
-        self.assertEqual(gpt.call_args.args[4]["verdict"], "FAIL")
+        self.assertEqual(self.fix.call_args.args[5], "# Rejected\n\n- turn 1, GPT review: objection FAIL\n")
+        # One ShadowReview per attempt: its second look is a second review() on the same one.
+        self.assertEqual((self.shadow.call_count, self.shadow.return_value.review.call_count), (1, 2))
         self.assertEqual(review.call_args_list[1].args[6]["verdict"], "PASS")
         self.assertEqual(result.record["checks"]["gpt_review"], "PASS")
 
     def test_reviewers_that_still_disagree_publish_nothing(self):
         claude = {"verdict": "PASS", "checks": {"root_cause": "the mask is the cause"}, "reasons": []}
-        result, _ = self.attempt([claude] * 2, gpt=[self.GPT_FAIL, self.GPT_FAIL])
+        objection = {**self.GPT_FAIL, "objection": "cc @alice: `mask = @x` is wrong"}
+        result, _ = self.attempt([claude] * 2, gpt=[self.GPT_FAIL, objection])
         self.assertEqual((result.status, self.fix.call_count), ("disputed", 2))
-        self.assertEqual(result.reason, "GPT review: objection FAIL")
+        self.assertEqual(result.reason, "GPT review: cc `@alice`: `mask = @x` is wrong")  # the daily log pings no one
         self.assertEqual(result.record["claude"], {"verdict": "PASS", "checks": {"root_cause": "the mask is the cause"}})
-        self.assertEqual((result.record["gpt"], result.record["diff"], result.record["base_sha"]),
-                         (["objection FAIL"], self.DIFF, "base"))
+        self.assertEqual((result.record["gpt"], result.record["diff"], result.record["diff_chars"]),
+                         (["cc @alice: `mask = @x` is wrong"], self.DIFF, len(self.DIFF)))
+        self.assertEqual((result.record["repo"], result.record["base_sha"]), ("sgl-project/sglang", "base"))
         self.assertNotIn("patch", result.record)  # nothing to push
         self.assertEqual((result.shadow["verdict"], result.shadow["turn"]), ("FAIL", 2))
+        # Checks of another shape than the reviewer's object are not carried into the notice.
+        result, _ = self.attempt([{**claude, "checks": ["root cause ok"]}] * 2, gpt=[self.GPT_FAIL, self.GPT_FAIL])
+        self.assertEqual(result.record["claude"], {"verdict": "PASS", "checks": {}})
+
+    def test_a_later_turn_sees_every_rejection(self):
+        fail, ok = {"verdict": "FAIL", "reasons": ["root cause not shown"]}, {"verdict": "PASS", "reasons": []}
+        self.attempt([fail, ok, ok], gpt=[self.GPT_FAIL, self.GPT_PASS])
+        self.assertEqual(self.fix.call_args.args[5], "# Rejected\n\n- turn 1, review: root cause not shown\n"
+                                                     "- turn 2, GPT review: objection FAIL\n")
+
+    def test_a_second_workaround_is_not_fixed_even_after_a_fix(self):
+        workaround = fix_report("workaround", workaround="TileLang owns it")
+        result, _ = self.attempt([{"verdict": "PASS", "reasons": []}], fixes=[workaround, fix_report(), workaround],
+                                 gpt=[self.GPT_FAIL])
+        self.assertEqual((result.status, self.fix.call_count), ("no-fix", 3))
+
+    def test_an_unserved_gpt_model_costs_no_fix_work(self):
+        result, review = self.attempt([], served=False)
+        self.assertEqual((result.status, self.fix.call_count, review.call_count), ("model-unavailable", 0, 0))
+        self.assertIn("gpt-6.3-astra is not served", result.reason)
 
     def test_each_rejection_has_its_own_revision(self):
         fail, ok = {"verdict": "FAIL", "reasons": ["root cause not shown"]}, {"verdict": "PASS", "reasons": []}
@@ -1936,7 +1961,8 @@ class AttemptTest(unittest.TestCase):
         error = {"model": "gpt-6.3-astra", "error": "TimeoutError: stage 3: no time left of 1200 s", "claude": "PASS"}
         result, _ = self.attempt([{"verdict": "PASS", "reasons": []}], gpt=[error])
         self.assertEqual((result.status, self.fix.call_count), ("failed", 1))
-        self.assertIn("the GPT review did not finish: TimeoutError", result.reason)
+        self.assertIn("the GPT review did not finish, so the patch the Claude reviewer passed was not judged: "
+                      "TimeoutError", result.reason)
         self.assertEqual(result.shadow["error"], error["error"])
         result, _ = self.attempt([{"verdict": "PASS", "reasons": []}], gpt=[utils.ModelUnavailable("no gpt-6.3-astra")])
         self.assertEqual(result.status, "model-unavailable")

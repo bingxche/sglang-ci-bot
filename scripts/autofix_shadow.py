@@ -10,6 +10,8 @@ its FAIL goes back to the fixer like the Claude reviewer's, and only a fix both 
 import json
 import logging
 import re
+import shutil
+import tempfile
 import time
 import uuid
 from collections import Counter
@@ -17,6 +19,7 @@ from pathlib import Path
 
 from autofix_config import FOLLOW_UP_MAX_TURNS, REVIEW_MAX_TURNS, SHADOW_TIMEOUT_SECS
 from autofix_github import git
+from autofix_probe import PROBES_DIR
 from suspect_pr_comments import neutralize_mentions
 from utils import AGENT_TASKS, ModelUnavailable, NoReply, claude_code_analyze, redact_secrets
 
@@ -61,11 +64,15 @@ def listing(files: dict[str, str]) -> str:
                      + [f".ci-context/{d}/ ({c} files)" for d, c in sorted(dirs.items())])
 
 
+def objections_of(final: dict, patch: dict) -> list:
+    """Stage 3's objections, or stage 2's when stage 3 gives none."""
+    objections = final.get("objections") or patch.get("objections") or []
+    return objections if isinstance(objections, list) else [objections]
+
+
 def compact(expect: dict, patch: dict, final: dict, claude: dict, secs: int) -> dict:
     """What the state keeps of a review (the session is archived)."""
-    objections = final.get("objections", patch.get("objections")) or []
-    if not isinstance(objections, list):
-        objections = [objections]
+    objections = objections_of(final, patch)
     return {
         "model": AGENT_TASKS[SHADOW_TASK].model,
         "verdict": final.get("verdict") or patch.get("verdict"),
@@ -80,12 +87,17 @@ def compact(expect: dict, patch: dict, final: dict, claude: dict, secs: int) -> 
     }
 
 
+def objection_text(o) -> str:
+    """One objection for the fixer: its claim and evidence, and any other field it gave (a fix)."""
+    if not isinstance(o, dict):
+        return str(o)
+    rest = "; ".join(f"{k}: {v}" for k, v in o.items() if k not in ("claim", "evidence") and v)
+    return f"{o.get('claim', '')} ({o.get('evidence', '')})" + (f" — {rest}" if rest else "")
+
+
 def reasons_of(final: dict, patch: dict) -> list[str]:
-    """A FAIL's objections, for the fixer: each claim with its evidence."""
-    objections = final.get("objections", patch.get("objections")) or []
-    if not isinstance(objections, list):
-        objections = [objections]
-    reasons = [f"{o.get('claim', '')} ({o.get('evidence', '')})" if isinstance(o, dict) else str(o) for o in objections]
+    """A FAIL's objections, for the fixer, each in full."""
+    reasons = [objection_text(o) for o in objections_of(final, patch)]
     return [r for r in reasons if r.strip(" ()")] or [str(final.get("disagreement") or "FAIL, with no objection given")]
 
 
@@ -110,18 +122,20 @@ class ShadowReview:
         self.evidence = {n: t for n, t in context.items()
                          if n in EVIDENCE_FILES or n.startswith(("logs/", "artifacts/"))}
         self.follow_ups: list[str] = []
+        self.previous: dict | None = None  # its last verdict, every objection in full, for a second look
 
-    def review(self, patch: bytes, fix: dict, title: str, claude: dict,
-               previous: dict | None = None) -> tuple[dict, list[str]]:
+    def review(self, patch: bytes, fix: dict, title: str, claude: dict) -> tuple[dict, list[str]]:
         """The verdict on *patch* (``staged_patch()``), which the Claude reviewer passed, and a FAIL's
-        reasons for the fixer; a review that did not finish is the record's ``error``. *previous* is
-        its verdict on the fixer's earlier patch. The fixer's patch is back in the worktree afterwards.
-        Raises only ModelUnavailable (and a git error putting the patch back)."""
+        reasons for the fixer; a review that did not finish is the record's ``error``. A later call is a
+        second look: stage 3 also reads the last verdict. The fixer's patch and GPU probe scripts are
+        back in the worktree afterwards. Raises ModelUnavailable, and RuntimeError when they are not."""
         t0, self.follow_ups = time.monotonic(), []
+        probes = self._set_aside()
         try:
-            r = self._agent(patch, fix, title, claude, previous)
+            r = self._agent(patch, fix, title, claude)
             record = compact(r["expect"], r["patch"], r["final"], claude, round(time.monotonic() - t0))
             reasons = reasons_of(r["final"], r["patch"]) if record["verdict"] != "PASS" else []
+            self.previous = {**r["final"], "objections": reasons}
         except ModelUnavailable:
             raise
         except Exception as exc:
@@ -131,11 +145,26 @@ class ShadowReview:
                       "claude": claude.get("verdict", "")}
             reasons = []
         finally:
-            self._reset(SHADOW_TIMEOUT_SECS)
-            git(self.wt, "apply", "-", input=patch)
+            try:
+                self._reset(SHADOW_TIMEOUT_SECS)
+                git(self.wt, "apply", "-", input=patch)
+                if probes:
+                    shutil.move(str(probes), str(self.wt / PROBES_DIR))
+                    probes.parent.rmdir()
+            except Exception as exc:  # a git timeout too: the attempt cannot go on from this worktree
+                raise RuntimeError(f"putting the fixer's worktree back after the GPT review: {exc}") from exc
         if self.follow_ups:
             record["follow_ups"] = self.follow_ups
         return record, reasons
+
+    def _set_aside(self) -> Path | None:
+        """The fix agent's GPU probe scripts, out of the reset: its revision may run them again."""
+        probes = self.wt / PROBES_DIR
+        if not probes.is_dir():
+            return None
+        kept = Path(tempfile.mkdtemp(prefix="gpt-review-probes-")) / "probes"
+        shutil.move(str(probes), str(kept))
+        return kept
 
     def _reset(self, timeout: int) -> None:
         """The worktree at the base commit: every file the fix agent left goes, nested checkouts too,
@@ -148,7 +177,7 @@ class ShadowReview:
             git(d, "reset", "-q", "--hard", timeout=timeout)
             git(d, "clean", "-qffdx", timeout=timeout)
 
-    def _agent(self, patch: bytes, fix: dict, title: str, review: dict, previous: dict | None) -> dict[str, dict]:
+    def _agent(self, patch: bytes, fix: dict, title: str, review: dict) -> dict[str, dict]:
         """The three stages in one agent session in the attempt's worktree, within SHADOW_TIMEOUT_SECS
         together: at the base commit for stage 1, with the patch applied and staged from stage 2 on.
         Each stage names its files. A stage whose run ended with an empty reply, or whose reply has no
@@ -172,8 +201,8 @@ class ShadowReview:
                 files["fix.json"] = json.dumps({k: v for k, v in fix.items() if k != "pr"}, indent=2)
                 files["pr-draft.md"] = pr_draft(title, fix)
                 files["review.json"] = json.dumps(review, indent=2)
-                if previous:  # a second look: its own verdict on the patch the fixer has since revised
-                    files["previous-review.json"] = json.dumps(previous, indent=2)
+                if self.previous:  # a second look: its own verdict on the patch the fixer has since revised
+                    files["previous-review.json"] = json.dumps(self.previous, indent=2)
             prompt = "\n".join(["Task: CI Autofix Shadow Review", f"Stage: {n} of 3", f"Problem: {self.plan['name']}",
                                 f"Base commit: {self.base_sha}", f"Context: {listing(files)}"])
             try:

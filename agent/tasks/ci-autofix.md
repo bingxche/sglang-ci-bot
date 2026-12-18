@@ -13,7 +13,7 @@ What you do not have: no GitHub access (no token), and file tools only inside th
 - `window-commits.md`: the commits between the last passing and the first failing run, when both are known.
 - `ci-runtime-env.md`: the environment variables AMD CI sets for its tests.
 - `previous-attempt.md`: your earlier attempt and why it failed (the GPU run's log, or the reasons it was rejected). Read it first; do not repeat what failed.
-- `feedback.md`: why your change in this worktree was just rejected, by the checks or a reviewer. Your change is still in the worktree (`git diff`); fix what it says and report again.
+- `feedback.md`: why your change in this worktree was rejected, by the checks or a reviewer: every rejection of this attempt, turn by turn, the latest last. Your change is still in the worktree (`git diff`); fix what the latest says without undoing what an earlier one asked for, and report again.
 
 ### When the repository is sgl-amd-mono
 

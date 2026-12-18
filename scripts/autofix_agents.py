@@ -19,6 +19,7 @@ from autofix_config import (
     FOLLOW_UP_MAX_TURNS,
     FOLLOW_UP_TIMEOUT_SECS,
     MAX_ATTEMPTS,
+    MAX_DISPUTE_DIFF,
     MAX_STATE_DIFF,
     PACKAGES,
     REVIEW_MAX_TURNS,
@@ -37,9 +38,11 @@ from autofix_pr import (
     workaround_signals,
 )
 from autofix_select import run_id_of
-from autofix_shadow import ShadowReview
+from autofix_shadow import SHADOW_TASK, ShadowReview
+from suggested_tests import neutralize_outside_code
 from suspect_pr_comments import neutralize_mentions
 from utils import (
+    AGENT_TASKS,
     REPO,
     SGLANG_REPO_PATH,
     ModelUnavailable,
@@ -47,6 +50,7 @@ from utils import (
     collect_ci_runtime_env,
     create_agent_worktree,
     env_without_tokens,
+    gateway_serves,
     remove_agent_worktree,
     source_repo_path,
 )
@@ -261,6 +265,9 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
             result.shadow = last_gpt
         return result
 
+    # The GPT review comes after the fix agent and the Claude reviewer: an unserved model would lose their work.
+    if not gateway_serves(SHADOW_TASK):
+        return AttemptResult("model-unavailable", f"the GPT review's model {AGENT_TASKS[SHADOW_TASK].model} is not served")
     with REPO_LOCK:  # `git worktree add` on the shared clone is not safe to run concurrently
         base_sha = git(source, "rev-parse", base_ref).strip()
         wt = create_agent_worktree(f"autofix-{plan['id']}-{attempt}{branch_tag}", base_sha, source=source)
@@ -304,6 +311,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
         gpt = ShadowReview(plan, wt, base_sha, context)
 
         feedback = ""
+        rejected: list[str] = []  # every rejection of this attempt: a later turn must not undo an earlier fix
         last_review: dict | None = None
         was_workaround = False
         # One revision for what code and the Claude reviewer reject, one for what the GPT review does.
@@ -329,7 +337,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                     return done(AttemptResult("no-fix", neutralize_mentions(
                         "a workaround again, which the bot does not open: "
                         + str(fix["pr"].get("workaround") or fix["root_cause"]))[:500]))
-                was_workaround = workaround
+                was_workaround = was_workaround or workaround
                 if not problems:
                     problems = check_title(title, fix["fix_kind"]) + check_pr_text(fix)
                 if not problems:
@@ -345,10 +353,12 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                     if review["verdict"] != "PASS":
                         problems = [f"review: {r}" for r in review.get("reasons") or ["FAIL"]]
                     else:  # binding: only a fix both reviewers pass is published
-                        last_gpt, objections = gpt.review(patch, fix, title, review, last_gpt)
+                        last_gpt, objections = gpt.review(patch, fix, title, review)
                         last_gpt["turn"] = turn
                         if last_gpt.get("error"):
-                            return done(AttemptResult("failed", f"the GPT review did not finish: {last_gpt['error']}"[:500]))
+                            return done(AttemptResult("failed", neutralize_outside_code(
+                                "the GPT review did not finish, so the patch the Claude reviewer passed was not "
+                                f"judged: {last_gpt['error']}", neutralize_mentions)[:500]))
                         if last_gpt["verdict"] != "PASS":
                             problems, by = [f"GPT review: {o}" for o in objections], "gpt"
             if not problems:
@@ -356,14 +366,18 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
             log.info("%s attempt %d, turn %d rejected: %s", plan["id"], attempt, turn, problems)
             if by in revised and by == "gpt":
                 # The Claude reviewer passes what the GPT review still fails after its revision: a person decides.
-                return done(AttemptResult("disputed", "; ".join(problems)[:500], record={
-                    "base_sha": base_sha, "title": title, "diff": diff[-MAX_STATE_DIFF:],
-                    "claude": {"verdict": review.get("verdict", ""), "checks": review.get("checks") or {}},
+                checks_given = review.get("checks")
+                return done(AttemptResult("disputed", neutralize_outside_code("; ".join(problems), neutralize_mentions)[:500], record={
+                    "repo": repo, "base_sha": base_sha, "title": title,
+                    "diff": diff[:MAX_DISPUTE_DIFF], "diff_chars": len(diff),
+                    "claude": {"verdict": review.get("verdict", ""),
+                               "checks": checks_given if isinstance(checks_given, dict) else {}},
                     "gpt": objections}))
             if by in revised:
-                return done(AttemptResult("failed", "; ".join(problems)[:500]))
+                return done(AttemptResult("failed", neutralize_outside_code("; ".join(problems), neutralize_mentions)[:500]))
             revised.add(by)
-            feedback = "# Rejected\n\n" + "\n".join(f"- {p}" for p in problems) + "\n"
+            rejected += [f"turn {turn}, {p}" for p in problems]
+            feedback = "# Rejected\n\n" + "\n".join(f"- {p}" for p in rejected) + "\n"
 
         final = staged_diff(wt)  # what is pushed is gated too, after pre-commit and pytest ran
         late = gate_patch(final, fix)
@@ -377,7 +391,7 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
             "checks": {**checks, "review": review.get("verdict", ""), "gpt_review": last_gpt.get("verdict", "")},
         }))
     except ModelUnavailable as exc:
-        return AttemptResult("model-unavailable", str(exc)[:300])
+        return done(AttemptResult("model-unavailable", str(exc)[:300]))
     except RuntimeError as exc:  # the agent failed or timed out, or git did
         return done(AttemptResult("failed", f"agent or git failed: {exc}"[:300]))
     finally:
