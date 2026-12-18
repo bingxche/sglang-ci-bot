@@ -1505,7 +1505,8 @@ def adopt_history(state: dict, before: set[str], named: set[str]) -> int:
     did not have (*before*) takes the history of the one the analyses named for it and the ledger
     does not, a path without its ``python/sglang/`` or a test without its parameters: the earlier
     Broken since and the later last day. That one then gives way to it. A failure outside a test
-    is no one test: none is adopted. Returns how many gave way."""
+    is no one test, nor is a path that more than one of the ledger's files ends in: none is adopted.
+    Returns how many gave way."""
     def parts(path: str) -> list[str]:
         return [p for p in path.split("/") if p]
 
@@ -1513,19 +1514,18 @@ def adopt_history(state: dict, before: set[str], named: set[str]) -> int:
         a, b = parts(old.get("test_file") or ""), parts(new.get("test_file") or "")
         fn = new.get("test_function") or ""
         return bool(a) and a[-1].endswith(".py") and b[-len(a):] == a and (old.get("test_function") or "") in (fn, fn.split("[")[0])
-    old = {k: e for k, e in state["active"].items() if k in before and k not in named}
-    taken: set[str] = set()
-    for k, e in state["active"].items():
-        if k in before:
+    new = {k: e for k, e in state["active"].items() if k not in before}
+    taken = 0
+    for ok, o in [(k, e) for k, e in state["active"].items() if k in before and k not in named]:
+        mine = [e for e in new.values() if same(o, e)]
+        if len({e["test_file"] for e in mine}) != 1:
             continue
-        for ok, o in old.items():
-            if same(o, e):
-                e["first_seen"] = min(e.get("first_seen") or "9", o.get("first_seen") or "9")
-                e["last_seen"] = max(e.get("last_seen") or "", o.get("last_seen") or "")
-                taken.add(ok)
-    for ok in taken:
+        for e in mine:
+            e["first_seen"] = min(e.get("first_seen") or "9", o.get("first_seen") or "9")
+            e["last_seen"] = max(e.get("last_seen") or "", o.get("last_seen") or "")
         del state["active"][ok]
-    return len(taken)
+        taken += 1
+    return taken
 
 
 def update_ledger_trackers(token: str, bot_repo: str, ledger_token: str, now: datetime | None = None,

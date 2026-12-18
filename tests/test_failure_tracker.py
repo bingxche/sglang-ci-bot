@@ -254,6 +254,12 @@ class MergeStateTest(unittest.TestCase):
         self.assertEqual(active["python/sglang/t/test_c.py::test_z"]["first_seen"], "2026-10-05")  # the same name, merged as it is
         self.assertEqual(active[f"{SUITE}: step: Run test::RuntimeError: x"]["first_seen"], "2026-12-17")  # no one test
         self.assertIn("step: Run test::", active)
+        # A name more than one of the ledger's files ends in is no one test.
+        state = _state(_entry("d", "2026-10-01", "2026-11-12", test_file="test_d.py", test_function="test_w"))
+        rows = [_row("python/sglang/a/test_d.py", "test_w"), _row("test/registered/b/test_d.py", "test_w")]
+        before = set(state["active"])
+        ft.merge_state(state, rows, "2026-12-17", "", exact=True)
+        self.assertEqual(ft.adopt_history(state, before, {f"{r['test_file']}::{r['test_function']}" for r in rows}), 0)
 
     def test_an_archived_failure_comes_back_only_on_a_later_day(self):
         state = _state(archive=[["t/a.py::f", "2026-09-01", "2026-10-01", 2, 5, "old"]])
