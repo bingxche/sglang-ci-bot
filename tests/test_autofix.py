@@ -1710,6 +1710,9 @@ class TickTest(unittest.TestCase):
         link = "[sglang#58122](https://redirect.github.com/sgl-project/sglang/pull/58122)"
         self.assertEqual((e["reason"], state["events"][-1]["event"]),
                          (f"PR {link} closed unmerged", f"PR {link} closed unmerged; gave up"))
+        # The log's table says so too, not only the day's decisions (which a long day trims).
+        state["date"] = NOW.strftime("%Y-%m-%d")
+        self.assertIn(f"| ❌ gave up | 1 | PR {link} closed unmerged |", autofix.render_log_comment(state, "live", 3, NOW))
         # An sgl-amd-mono PR is read in its repo; a PR that cannot be read now is read next tick, quietly.
         mono = {"name": "x", "attempts": 1, "status": "opened", "repo": "sgl-project/sgl-amd-mono",
                 "pr": "https://github.com/sgl-project/sgl-amd-mono/pull/337", "updated": NOW.isoformat()}
@@ -2900,7 +2903,9 @@ class ShepherdTest(unittest.TestCase):
     def test_prs_come_from_the_state_and_a_search(self):
         # The state drops a PR when its problem is tried again (R347's #50404); search lags (#58122).
         state = {"problems": {"R708": {"status": "opened", "pr": "https://github.com/sgl-project/sglang/pull/58122"},
-                              "R1": {"status": "gave-up", "pr": None}}}
+                              "R1": {"status": "gave-up", "pr": None},
+                              "R2": {"status": "opened", "pr": "https://github.com/sgl-project/sglang/pull/2",
+                                     "merged_at": "2026-12-17T10:00:00Z"}}}  # merged: no row, not read
         gh = mock.Mock(search_prs=mock.Mock(return_value=[{"number": 50404}]))  # a fake is sglang's
         gh.at.return_value = mock.Mock(search_prs=mock.Mock(return_value=[]))
         self.assertEqual(af_shepherd.bot_prs(gh, state),

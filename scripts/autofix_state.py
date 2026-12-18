@@ -148,7 +148,9 @@ def _render_log_comment(state: dict, mode: str, cap: int, now: datetime, packed:
     if active:
         lines += ["| Problem | Status | Attempts | Detail |", "|---|---|---|---|"]
         for pid, p in sorted(active.items(), key=lambda kv: kv[1].get("updated", ""), reverse=True):
-            detail = p.get("pr") or p.get("run_url") or p.get("reason") or ""
+            # A given-up problem shows why (a PR closed unmerged names it), the others their PR or run.
+            detail = (p.get("status") == "gave-up" and p.get("reason")) or p.get("pr") or p.get("run_url") \
+                or p.get("reason") or ""
             if detail.startswith("http"):
                 detail = f"[link]({detail})"
             elif packed and len(detail) > 300:  # a long day: the reason in full is in the state
