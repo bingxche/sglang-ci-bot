@@ -481,10 +481,8 @@ def build_plan(p: Problem, gh: GitHub, workflow_yaml, now: datetime) -> tuple[di
     first_run = broke_in_newest_run(gh, p.suspect, repo, history, histories, errors_of_problem)
     if not first_run and not fails_for_sure([s for s, _ in history]):
         seen = ", ".join(f"{s} (`{r['job']}`)" for s, r in history[:3]) or "none"
-        # The families it would re-run, named: their history may be of another workflow than most failed jobs.
-        where = ", ".join(f"`{name}`" + (f" ({rocm})" if rocm else "")
-                          for name, _, rocm in (f.partition("|") for f in sorted(dispatched)))
-        return None, f"not failing for sure in {where}, the jobs it would re-run: its latest scheduled runs were {seen}"
+        # Named: the runs are of the workflow it would re-run, which may not be where most jobs failed (R733).
+        return None, f"not failing for sure: its latest scheduled runs of {workflow}, which it would re-run, were {seen}"
     # The runs failing in a row; every test must have failed in two of them, not one each.
     failing = {r["run_id"] for _, r in itertools.takewhile(lambda x: x[0] == "failed", history)}
     for t in tests:

@@ -243,7 +243,8 @@ def delete_pushed(entry: dict, gh: GitHub) -> None:
 
 
 def give_up(state: dict, pid: str, entry: dict, now: datetime, event: str, reason: str) -> None:
-    """The one way a problem ends without a PR. Its branches are deleted by the next publish job."""
+    """The one way a problem ends without a fix. The branches it lists in `pushed` are deleted by the next
+    publish job; a branch a PR used is not listed, so people can reopen that PR."""
     entry.update(status="gave-up", reason=reason, updated=now.isoformat(timespec="seconds"))
     add_event(state, now, pid, event, reason)
     _slim(entry)
@@ -264,15 +265,23 @@ def end_attempt(state: dict, pid: str, entry: dict, now: datetime, what: str, re
 
 def check_opened(pid: str, entry: dict, gh: GitHub, state: dict, now: datetime) -> None:
     """An opened fix whose PR people closed without merging gives the problem up: people decide whether
-    it is tried again (repo owner's decision, 2026-12-18). A merged one is not read again."""
-    m = re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/pull/(\d+)", entry.get("pr") or "")
+    it is tried again (repo owner's decision, 2026-12-18), and its branch stays, so they can reopen the
+    PR. A merged one is not read again; one that cannot be read now is read next tick."""
+    m = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", entry.get("pr") or "")
     if not m or entry.get("merged_at"):
         return
-    pr = for_repo(gh, repo_of(entry)).pull(int(m.group(1)))
+    try:
+        pr = for_repo(gh, m.group(1)).pull(int(m.group(2)))  # the PR's own repo, as the URL names it
+    except requests.RequestException as exc:
+        log.warning("%s: its PR cannot be read now (%s)", pid, exc.__class__.__name__)
+        return
     if pr and pr.get("merged_at"):
         entry["merged_at"] = pr["merged_at"]
     elif pr and pr.get("state") == "closed":
-        give_up(state, pid, entry, now, f"PR #{m.group(1)} closed unmerged; gave up", f"PR #{m.group(1)} closed unmerged")
+        # Named with its repo: a bare #N on the daily issue links to this repo's own #N.
+        quiet = m.group(0).replace("//github.com", "//redirect.github.com", 1)  # no "mentioned this" on the PR
+        link = f"[{m.group(1).split('/')[-1]}#{m.group(2)}]({quiet})"
+        give_up(state, pid, entry, now, f"PR {link} closed unmerged; gave up", f"PR {link} closed unmerged")
 
 
 def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: datetime, template: str) -> None:
@@ -299,7 +308,9 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
             _slim(entry)
             return
         give_up(state, pid, entry, now, event, why)
-        if not prs:
+        if prs:  # a PR used the branch: it stays, so people can reopen that PR
+            entry.pop("pushed", None)
+        else:
             delete_pushed(entry, gh)
         return
     result, v = poll_dispatched(pid, entry, gh, now)
