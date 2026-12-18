@@ -38,7 +38,6 @@ import autofix_config as af_config  # noqa: E402
 import autofix_ci as af_ci  # noqa: E402
 import autofix_pr as af_pr  # noqa: E402
 import autofix_state as af_state  # noqa: E402
-from daily_cross_workflow_summary import collect_workflow_analyses  # noqa: E402
 from monitor_ci import MONITORED_WORKFLOWS, get_issue_comments  # noqa: E402
 from utils import REPO, SGLANG_REPO_PATH, gh_get, gh_headers, workflow_repo  # noqa: E402
 
@@ -84,7 +83,7 @@ def recipe_coverage(jobs: list[tuple[str, str]], workflow_yaml) -> dict:
 def render_coverage(cov: dict, days: int, instances: Counter) -> str:
     total, n = cov["families"], len(cov["covered"])
     lines = [
-        f"# Dispatch recipe coverage, last {days} days of daily reports",
+        f"# Dispatch recipe coverage, last {days} days of the CI ledger",
         "",
         f"- All monitored AMD scheduled workflows: {n}/{total} failed jobs have a recipe "
         f"({100 * n / max(total, 1):.0f}%).",
@@ -107,6 +106,16 @@ def render_coverage(cov: dict, days: int, instances: Counter) -> str:
     return "\n".join(lines) + "\n"
 
 
+def recipe_jobs(token: str, bot_repo: str, days: int, now: datetime, store=None) -> list[tuple[str, str]]:
+    """(workflow, job name) of every failed scheduled job of a monitored workflow on ``main`` in the
+    last *days*, from the CI ledger, which has every failed job, analysed by an agent or not (with
+    ``JOB_ANALYSES=off`` none is)."""
+    import ledger
+    recs = ledger.load_jobs(store or ledger.GitHubStore(token, bot_repo), now, days=days)
+    return [(r["workflow"], r.get("name") or "") for r in recs
+            if r.get("workflow") in MONITORED_WORKFLOWS and r.get("event") == "schedule" and not r.get("pr")]
+
+
 def cmd_recipes(args, token: str) -> int:
     now = datetime.now(timezone.utc)
     sglang = Path(args.sglang)
@@ -120,11 +129,7 @@ def cmd_recipes(args, token: str) -> int:
                            capture_output=True, text=True, encoding="utf-8")
         return r.stdout if r.returncode == 0 else None
 
-    jobs: list[tuple[str, str]] = []
-    for date, num in daily_issues(token, args.bot_repo, args.days, now):
-        log.info("Reading %s (#%d)", date, num)
-        for wf, jas in collect_workflow_analyses(token, args.bot_repo, num).items():
-            jobs += [(wf, ja["job_name"]) for ja in jas if wf in MONITORED_WORKFLOWS]
+    jobs = recipe_jobs(token, args.bot_repo, args.days, now)
     instances = Counter((wf, af_ci.job_family(name)) for wf, name in jobs)
     cov = recipe_coverage(jobs, workflow_yaml)
     print(render_coverage(cov, args.days, instances))

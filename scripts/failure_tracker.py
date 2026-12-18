@@ -108,6 +108,8 @@ SHADOW_TITLE = "{title} (shadow, from the CI ledger)"
 SHADOW_LABEL = "ci-failure-tracker-shadow"
 # Before a fix PR the ledger found by its files, which no agent named: a lead.
 _LEAD = "⚠️ "
+# A job's analysis in the daily issue (``monitor_ci``'s workflow report), a Detail link's target.
+_ANALYSIS_ANCHOR_RE = re.compile(r'<a id="job-(\d+)"></a>')
 
 # A failure not seen for this many days moves to the one-line Archived list.
 # One still failing keeps its first_seen however old it is.
@@ -874,8 +876,8 @@ def render_body(
         "",
         "## Quick Links",
         "",
-        f"- **[Daily report]({bot_daily_url})** - today's per-job analyses "
-        "(stack traces, suspected commits, in-flight fixes)",
+        f"- **[Daily report]({bot_daily_url})** - today's failures, with their errors, "
+        "suspected commits and in-flight fixes",
         f"- **[CI Failure Monitor]({CI_FAILURE_MONITOR_URL})** - sglang's own "
         "failure-streak report across backends",
         f"- **[Nightly CI dashboard]({NIGHTLY_DASHBOARD_URL})** - AMD nightly CI "
@@ -1572,6 +1574,14 @@ def update_ledger_trackers(token: str, bot_repo: str, ledger_token: str, now: da
         log.info("No daily issue for %s; nothing to track", today)
         return {}
     bot_daily_url = f"https://github.com/{bot_repo}/issues/{daily}"
+    # The jobs whose analysis today's daily issue holds (none with JOB_ANALYSES=off): only those have
+    # a Detail link.
+    try:
+        analysed = {m for c in get_issue_comments(ledger_token, bot_repo, daily)
+                    for m in _ANALYSIS_ANCHOR_RE.findall(c.get("body") or "")}
+    except requests.RequestException as exc:
+        log.warning("Daily issue #%s: comments not read (%s); no Detail links this run", daily, exc)
+        analysed = set()
     results: dict[str, int | None] = {}
     for wf, cfg in TRACKED_WORKFLOWS.items():
         if upstream:
@@ -1595,8 +1605,11 @@ def update_ledger_trackers(token: str, bot_repo: str, ledger_token: str, now: da
             first, before = state.get("source") != "ledger", set(state["active"])
             for day, group in groupby(rows, key=lambda r: r["day"]):
                 archive_quiet(state, day)
-                # Today's rows link the job's analysis in today's daily issue; an older day's has none there.
-                state = merge_state(state, list(group), day, f"{bot_daily_url}#job-" if day == today else "", exact=True)
+                # A row links its job's analysis in today's daily issue, where that holds one: an older
+                # day's job has none there.
+                for r in group:
+                    linked = day == today and str(r.get("job_id")) in analysed
+                    state = merge_state(state, [r], day, f"{bot_daily_url}#job-" if linked else "", exact=True)
             if first and (adopted := adopt_history(state, before, {f"{r['test_file']}::{r['test_function']}" for r in rows})):
                 log.info("[%s] %d failures the analyses named otherwise gave their history to the ledger's names", wf, adopted)
             state.update(source="ledger", exact=True)

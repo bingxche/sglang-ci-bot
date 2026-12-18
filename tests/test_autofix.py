@@ -578,6 +578,18 @@ class HourlyCapTest(unittest.TestCase):
         self.assertEqual(state["problems"]["R1"]["status"], "gave-up")
         self.assertEqual(state["problems"]["R1"]["attempts"], 0)
 
+    def test_the_audit_counts_the_ledgers_failed_scheduled_jobs(self):
+        import autofix_audit
+        day = {"1": {"workflow": "pr-test-amd.yml", "name": "stage-a (0)", "event": "schedule", "pr": 0},
+               "2": {"workflow": "pr-test-amd.yml", "name": "stage-b (1)", "event": "schedule", "pr": 5},
+               "3": {"workflow": "other.yml", "name": "x", "event": "schedule"},
+               "4": {"workflow": "pr-test-amd.yml", "name": "stage-c (0)", "event": "workflow_dispatch"}}
+        store = mock.Mock()
+        store.get.side_effect = lambda path: (day, "v") if path == f"jobs/{NOW:%Y-%m-%d}.json" else (None, None)
+        self.assertEqual(autofix_audit.recipe_jobs("t", "b/r", 2, NOW, store), [("pr-test-amd.yml", "stage-a (0)")])
+        self.assertEqual([c.args[0] for c in store.get.call_args_list],
+                         [f"jobs/{NOW - timedelta(days=d):%Y-%m-%d}.json" for d in range(2)])
+
     def test_audit_finds_an_hour_over_the_cap(self):
         import autofix_audit
         entered = [{"id": f"R{i}", "at": (NOW + timedelta(minutes=10 * i)).isoformat()} for i in range(4)]

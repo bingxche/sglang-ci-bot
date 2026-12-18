@@ -919,9 +919,13 @@ class LedgerRowsTest(unittest.TestCase):
 
 
 class UpdateLedgerTrackersTest(unittest.TestCase):
-    def _run(self, recs, now, ticks=1, updated_at="", body=""):
+    def _run(self, recs, now, ticks=1, updated_at="", body="", analysed=(2,)):
         import ledger
         sent, asked = {"body": body} if body else {}, []
+
+        def comments(token, repo, num):
+            self.assertEqual((token, repo, num), ("w", "b/r", 287))
+            return [{"body": "".join(f'\n<a id="job-{j}"></a>\n' for j in analysed)}, {"body": None}]
 
         def load_jobs(store, until, days):
             asked.append(days)
@@ -943,6 +947,7 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
              patch.object(ft, "find_or_create_tracker_issue", return_value=5) as find, \
              patch.object(ft, "get_issue", side_effect=fake_get), patch.object(ft, "scheduled_runs", return_value=[]) as runs, \
              patch.object(ft, "collect_runs", return_value={}), patch.object(ft, "ledger_rows", side_effect=rows), \
+             patch.object(ft, "get_issue_comments", side_effect=comments), \
              patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(token=t, repo=r, body=b)):
             for _ in range(ticks):
                 self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w", now), {WF: 5})
@@ -970,6 +975,8 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
         self.assertIn("PR Test (AMD) (shadow, from the CI ledger)", body)
         self.assertEqual(e["detail_url"], "https://github.com/b/r/issues/287#job-2")
         self.assertEqual(state["active"]["test/registered/b/test_b.py::test_y"]["detail_url"], "")  # not in today's issue
+        state, _, _ = self._run(recs, now, analysed=())  # JOB_ANALYSES=off: no analysis to link
+        self.assertEqual(state["active"]["test/registered/a/test_a.py::TestA.test_x"]["detail_url"], "")
         self._run(recs, now, ticks=2, updated_at="2026-11-09T22:00:00Z")  # no tick for three days
         self.assertEqual(self.merged, ["2026-11-01", "2026-11-09"])
         # Edited since (a comment, a hand edit): the newest run the state counted says when the last tick was.
@@ -1002,6 +1009,7 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
              patch.object(ft, "find_or_create_tracker_issue", return_value=45847) as find, \
              patch.object(ft, "get_issue", side_effect=lambda t, r, n: {"body": sent["body"], "updated_at": "2026-11-12T09:00:00Z"}), \
              patch.object(ft, "scheduled_runs", return_value=[]), patch.object(ft, "collect_runs", return_value={}), \
+             patch.object(ft, "get_issue_comments", side_effect=utils.requests.ConnectionError("x")), \
              patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(token=t, repo=r, body=b)):
             for _ in range(2):
                 self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w", now, upstream=True), {WF: 45847})
