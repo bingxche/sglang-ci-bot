@@ -190,12 +190,18 @@ class MergeStateTest(unittest.TestCase):
         self.assertEqual(state["archive"], [])
         self.assertEqual(ft.classify(e, TODAY), "flaky")
 
-    def test_a_day_merged_again_does_not_end_a_failure(self):
+    def test_an_earlier_day_merged_again_adds_only_its_run(self):
         state = _state()
-        ft.merge_state(state, [_row("t/a.py", "f", run="101")], "2026-11-12", "")
-        ft.merge_state(state, [_row("t/a.py", "f", run="100")], "2026-11-11", "")  # the shadow's earlier day, again
+        ft.merge_state(state, [_row("t/a.py", "f", run="101")], "2026-11-12", "https://d/1#job-")
+        ft.merge_state(state, [{**_row("t/a.py", "f", run="100"), "error": "older"}], "2026-11-11", "")  # the shadow's
         e = state["active"]["t/a.py::f"]
         self.assertEqual((e["first_seen"], e["last_seen"], e["fail_runs"]), ("2026-11-12", "2026-11-12", ["101", "100"]))
+        self.assertEqual((e["error"], e["detail_url"]), ("boom", "https://d/1#job-9101"))  # the newer job's
+
+    def test_an_exact_name_is_one_test(self):
+        state = _state()
+        ft.merge_state(state, [_row("t/a.py", "test_op[a / b]"), _row("t/a.py", "test_op[FOO::item]")], TODAY, "", exact=True)
+        self.assertEqual(sorted(state["active"]), ["t/a.py::test_op[FOO::item]", "t/a.py::test_op[a / b]"])
 
     def test_a_date_in_the_agents_row_is_not_kept(self):
         state = _state()
@@ -342,6 +348,9 @@ class RenderTest(unittest.TestCase):
         self.assertIn("| 2026-11-05 | `quiet.py::test_x` — AssertionError "
                       "(failed 2 of 6 runs since 2026-11-01) | - |", body)
         self.assertIn("`z.py::f` — old error (failed 2 of 5 runs since 2026-09-01)", body)
+
+    def test_a_pipe_in_a_name_stays_in_its_cell(self):
+        self.assertEqual(ft._test_cell("t/a.py", "test_op[a|b]"), "`a.py::test_op[a\\|b]`")
 
     def test_step_names_keep_their_slashes(self):
         self.assertEqual(ft._test_cell("step: Build sgl-kernel / install", ""),
@@ -645,14 +654,23 @@ class FindTrackerIssueTest(unittest.TestCase):
 
 
 class MainExitCodeTest(unittest.TestCase):
-    def _main(self, results, *extra):
+    def _main(self, results, *extra, env=None):
         argv = ["failure_tracker.py", "--bot-repo", "b/r", "--github-token", "t", *extra]
-        with patch.object(sys, "argv", argv), \
+        with patch.object(sys, "argv", argv), patch.dict("os.environ", env or {"LEDGER_TOKEN": "w"}), \
              patch.object(ft, "update_trackers", return_value=results) as agent, \
              patch.object(ft, "update_ledger_trackers", return_value=results) as shadow:
             code = ft.main()
         self.assertEqual((agent.called, shadow.called), (not extra, bool(extra)))
         return code
+
+    def test_the_shadow_needs_the_bot_repos_own_token(self):
+        import os
+        with patch.dict("os.environ", {}, clear=False):
+            os.environ.pop("LEDGER_TOKEN", None)
+            argv = ["failure_tracker.py", "--bot-repo", "b/r", "--github-token", "t", "--from-ledger"]
+            with patch.object(sys, "argv", argv), patch.object(ft, "update_ledger_trackers") as shadow:
+                self.assertEqual(ft.main(), 1)
+            shadow.assert_not_called()
 
     def test_failed_tracker_fails_the_step(self):
         self.assertEqual(self._main({WF: None}), 1)
@@ -740,9 +758,9 @@ class LedgerRowsTest(unittest.TestCase):
 
 
 class UpdateLedgerTrackersTest(unittest.TestCase):
-    def _run(self, recs, now, ticks=1, updated_at=""):
+    def _run(self, recs, now, ticks=1, updated_at="", body=""):
         import ledger
-        sent, asked = {}, []
+        sent, asked = {"body": body} if body else {}, []
 
         def load_jobs(store, until, days):
             asked.append(days)
@@ -759,7 +777,7 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
              patch.object(ft, "collect_runs", return_value={}), \
              patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(token=t, repo=r, body=b)):
             for _ in range(ticks):
-                self.assertEqual(ft.update_ledger_trackers("t", "b/r", now, write_token="w"), {WF: 5})
+                self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w", now), {WF: 5})
         self.assertEqual(store.call_args.args, ("w", "b/r"))  # the bot repo's own token for the ledger and the issue
         self.assertEqual(runs.call_args.args[0], "t")  # sglang's runs with the reading one
         self.assertEqual((sent["token"], sent["repo"]), ("w", "b/r"))  # never the upstream repo
@@ -783,11 +801,16 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
         self.assertEqual(state["active"]["test/registered/b/test_b.py::test_y"]["detail_url"], "")  # not in today's issue
         _, asked, _ = self._run(recs, now, ticks=2, updated_at="2026-11-09T22:00:00Z")  # no tick for three days
         self.assertEqual(asked, [ft.RUN_WINDOW_DAYS, 5])
+        # Edited since (a comment, a hand edit): the newest run the state counted says when the last tick was.
+        old = _state(_entry("a", "2026-11-01", "2026-11-08"))
+        old["runs"] = {"1": ["2026-11-08T13:10:00Z", "rocm10"]}
+        _, asked, _ = self._run(recs, now, updated_at="2026-11-12T09:00:00Z", body=ft.render_body(WF, "x", old, SNAPSHOT, DAILY))
+        self.assertEqual(asked, [6])
 
     def test_no_daily_issue_yet_is_no_update(self):
         with patch.object(ft, "find_daily_issue", return_value=None), patch("ledger.GitHubStore"), \
              patch.object(ft, "update_issue_body") as write:
-            self.assertEqual(ft.update_ledger_trackers("t", "b/r"), {})
+            self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w"), {})
         write.assert_not_called()
 
     def test_a_failure_quiet_for_the_retention_is_back_as_ticks_would_have_had_it(self):
@@ -800,8 +823,9 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
         self.assertEqual((e["first_seen"], e["back_from"], e["fail_runs"]), ("2026-12-18", "2026-11-12", ["1002"]))
 
     def test_never_the_upstream_repo(self):
-        with self.assertRaises(ValueError):
-            ft.update_ledger_trackers("t", ft.REPO)
+        for repo, write in ((ft.REPO, "w"), ("SGL-Project/SGLang", "w"), ("b/r", "")):  # repo names ignore case
+            with self.subTest(repo=repo), self.assertRaises(ValueError):
+                ft.update_ledger_trackers("t", repo, write)
 
 
 class UpdateIssueBodySizeTest(unittest.TestCase):

@@ -493,7 +493,7 @@ def needs_backfill(state: dict) -> bool:
     return any("fail_runs" not in e for e in state["active"].values())
 
 
-def merge_state(state: dict, rows: list[dict], today: str, detail_base: str) -> dict:
+def merge_state(state: dict, rows: list[dict], today: str, detail_base: str, exact: bool = False) -> dict:
     """Merge today's failures into the tracker; first_seen is kept while it fails.
 
     - Active key → keep ``first_seen``; record the row's run in ``fail_runs``.
@@ -502,7 +502,9 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str) -> 
     - New key → ``first_seen = last_seen = today``.
     - Absent key → untouched → renders under "No longer failing".
 
-    ``last_seen`` never moves back: a day merged again (the CI ledger's shadow) does not end a failure.
+    A day earlier than a failure's ``last_seen`` (the CI ledger's shadow merges days again) adds
+    only its run: it neither ends the failure nor replaces its newer job, error or links. With
+    *exact*, a row names one test as it ran (the ledger's), not the agent's text to normalize.
     """
     active, archive = state["active"], state["archive"]
     for r in rows:
@@ -518,7 +520,9 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str) -> 
         if "fix_pr" in r:  # "" = the analysis found none
             latest["fix_pr"] = r["fix_pr"]
         run_id = _run_id(latest["job_url"])
-        for tf, fn in split_tests(r.get("test_file") or "", r.get("test_function") or ""):
+        tests = [(r.get("test_file") or "", r.get("test_function") or "")] if exact else \
+            split_tests(r.get("test_file") or "", r.get("test_function") or "")
+        for tf, fn in tests:
             if not tf and not fn:
                 continue
             key = f"{tf}::{fn}"
@@ -532,7 +536,8 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str) -> 
                 active[key] = e
             if run_id and run_id not in e.setdefault("fail_runs", []):
                 e["fail_runs"].append(run_id)
-            e.update(latest, test_file=tf, test_function=fn, last_seen=max(e.get("last_seen") or "", today))
+            if today >= (e.get("last_seen") or ""):
+                e.update(latest, test_file=tf, test_function=fn, last_seen=today)
     return state
 
 
@@ -722,7 +727,7 @@ def _test_cell(test_file: str, test_function: str) -> str:
         name = name.rsplit("/", 1)[-1]
     if test_function:
         name += f"::{test_function}"
-    return f"`{name}`"
+    return f"`{name}`".replace("|", "\\|")  # a pipe in a parametrized name would end the cell
 
 
 def _job_cell(entry: dict) -> str:
@@ -1444,7 +1449,7 @@ def ledger_rows(recs: list[dict], workflow: str, fixes: dict, now: datetime) -> 
         rid, fix = fixes.get(key, ("", None))
         rows.append({
             "workflow": workflow, "day": today if (rec.get("completed_at") or "") >= recent else (rec.get("completed_at") or "")[:10],
-            "test_file": f["file"] or (_job_descriptor(rec, what) if job_level else ""), "test_function": _plain(f["name"]),
+            "test_file": _plain(f["file"]) or (_job_descriptor(rec, what) if job_level else ""), "test_function": _plain(f["name"]),
             "error": _plain(": ".join(x for x in (reason, f["error"]) if x)),
             "cluster": rid, "fix_pr": _fix_link(fix),
             "job_url": rec.get("url") or "", "job_id": rec.get("job_id"), "job_name": _plain(rec.get("name") or ""),
@@ -1467,21 +1472,20 @@ def ledger_fixes(token: str, store, now: datetime, keys: set[str]) -> dict[str, 
     return out
 
 
-def update_ledger_trackers(token: str, bot_repo: str, now: datetime | None = None,
-                           write_token: str = "") -> dict[str, int | None]:
+def update_ledger_trackers(token: str, bot_repo: str, write_token: str,
+                           now: datetime | None = None) -> dict[str, int | None]:
     """Each tracked workflow's tracker rendered from the CI ledger into a shadow issue of *bot_repo*
     (``SHADOW_TITLE``), to compare with the upstream one, which this never touches: *token* reads
-    sglang, *write_token* (the bot repo's own, else *token*) reads the ledger and writes the issue.
+    sglang, *write_token* (the bot repo's own, required) reads the ledger and writes the issue.
     A new shadow takes every day of jobs the ledger keeps, within ``RUN_WINDOW_DAYS``; later ticks
-    the days since the day before the last one (each tick writes the issue, so its ``updated_at``
-    is the last tick's time): a gap of ticks loses nothing. Day by day, as ticks would have merged
+    the days since the day before the last one (the newest run its state counted, or the issue's
+    last update if earlier): a gap of ticks loses nothing. Day by day, as ticks would have merged
     them: a failure quiet for ``RETENTION_DAYS`` is archived before it fails again. With no daily
     issue yet, nothing is done, as upstream."""
     import ledger
     from itertools import groupby
-    if bot_repo == REPO:
-        raise ValueError(f"the shadow tracker goes to the bot repo, never {REPO}")
-    write_token = write_token or token
+    if bot_repo.casefold() == REPO.casefold() or not write_token:  # GitHub's repo names ignore case
+        raise ValueError(f"the shadow tracker is written with the bot repo's own token, never to {REPO}")
     now = now or datetime.now(timezone.utc)
     snapshot_utc = f"{now:%Y-%m-%d %H:%M} UTC"
     today = snapshot_utc.split(" ")[0]
@@ -1498,15 +1502,16 @@ def update_ledger_trackers(token: str, bot_repo: str, now: datetime | None = Non
             num = find_or_create_tracker_issue(write_token, shadow, repo=bot_repo, label=SHADOW_LABEL)
             issue = get_issue(write_token, bot_repo, num)
             state = load_state(issue.get("body", ""))
-            days = min(RUN_WINDOW_DAYS, _days_between((issue.get("updated_at") or "")[:10], today) + 2) \
-                if state["active"] or state["archive"] else RUN_WINDOW_DAYS
+            last = min(d for d in (max((r[0] for r in state["runs"].values()), default="")[:10],
+                                   (issue.get("updated_at") or "")[:10], today) if d)
+            days = min(RUN_WINDOW_DAYS, _days_between(last, today) + 2) if state["active"] or state["archive"] else RUN_WINDOW_DAYS
             recs = ledger.load_jobs(store, now, days=days)
             fixes = ledger_fixes(token, store, now, {key for _, key, _ in _tracked_failures(recs, wf)})
             rows = ledger_rows(recs, wf, fixes, now)
             for day, group in groupby(rows, key=lambda r: r["day"]):
                 archive_quiet(state, day)
                 # Today's rows link the job's analysis in today's daily issue; an older day's has none there.
-                state = merge_state(state, list(group), day, f"{bot_daily_url}#job-" if day == today else "")
+                state = merge_state(state, list(group), day, f"{bot_daily_url}#job-" if day == today else "", exact=True)
             results[wf] = _publish(token, bot_repo, num, issue, wf, shadow, state, snapshot_utc, bot_daily_url,
                                    sum(1 for r in rows if r["day"] == today), write_token)
         except Exception as exc:
@@ -1551,7 +1556,10 @@ def main() -> int:
         log.error("GitHub token required (BOT_PAT / GH_PAT / GITHUB_TOKEN).")
         return 1
 
-    results = update_ledger_trackers(args.github_token, args.bot_repo, write_token=os.environ.get("LEDGER_TOKEN", "")) \
+    if args.from_ledger and not os.environ.get("LEDGER_TOKEN"):
+        log.error("--from-ledger writes with LEDGER_TOKEN, the bot repo's own token (github.token).")
+        return 1
+    results = update_ledger_trackers(args.github_token, args.bot_repo, os.environ["LEDGER_TOKEN"]) \
         if args.from_ledger else update_trackers(
         args.github_token, args.bot_repo,
         date_str=args.date, use_agent=args.use_agent,
