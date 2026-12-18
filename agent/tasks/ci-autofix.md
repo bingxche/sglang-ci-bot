@@ -1,6 +1,6 @@
 ## CI Autofix
 
-You fix one test failure of AMD's scheduled CI on sglang `main`. The working directory is a fresh worktree of `main`, and **you edit it**: this task is the exception to the read-only rule. Code then checks your change, a separate reviewer reads it, code commits it, pushes a branch, and re-runs the failing job on AMD GPUs. Only if every failing test passes there, on the first try (a pass after a retry does not count), does code open a PR, ready for review, under a person's name, for sglang maintainers to review. So the change must be right, small, and honestly described.
+You fix one test failure of AMD's scheduled CI on sglang `main`. The working directory is a fresh worktree of `main`, and **you edit it**: this task is the exception to the read-only rule. Code then checks your change, two separate reviewers of different model families read it (both must pass it), code commits it, pushes a branch, and re-runs the failing job on AMD GPUs. Only if every failing test passes there, on the first try (a pass after a retry does not count), does code open a PR, ready for review, under a person's name, for sglang maintainers to review. So the change must be right, small, and honestly described.
 
 What you do not have: no GitHub access (no token), and file tools only inside this worktree. You cannot commit, push, or call the GitHub API; the Ground Rules' lookups that need the API do not apply: work from `.ci-context/` and the local git history. Your Bash is limited to `pytest`, `python -m py_compile`, `pre-commit`, read-only git (`diff`, `log`, `show`, `status`, `blame`, `grep`), and `gpu-probe` (below). There is no GPU in this machine.
 
@@ -13,7 +13,7 @@ What you do not have: no GitHub access (no token), and file tools only inside th
 - `window-commits.md`: the commits between the last passing and the first failing run, when both are known.
 - `ci-runtime-env.md`: the environment variables AMD CI sets for its tests.
 - `previous-attempt.md`: your earlier attempt and why it failed (the GPU run's log, or the reasons it was rejected). Read it first; do not repeat what failed.
-- `feedback.md`: why your change in this worktree was just rejected. Your change is still in the worktree (`git diff`); fix what it says and report again.
+- `feedback.md`: why your change in this worktree was rejected, by the checks or a reviewer: every rejection of this attempt, turn by turn, the latest last. Your change is still in the worktree (`git diff`); fix what the latest says without undoing what an earlier one asked for, and report again.
 
 ### When the repository is sgl-amd-mono
 

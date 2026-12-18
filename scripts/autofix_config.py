@@ -57,6 +57,10 @@ MAX_BODY_WORDS = 275
 MAX_COMMENT_CHARS = 60_000
 MAX_STATE_DIFF = 6_000
 MAX_PREVIOUS = 12_000
+# A disputed fix's patch in the notice that hands it to NOTIFY_USER, so it can be read and applied
+# (cut beyond, and the cut said), and how many ticks try to post that notice before giving up.
+MAX_DISPUTE_DIFF = 30_000
+DISPUTE_TRIES = 3
 # Failing jobs' log artifacts handed to the fix agent: an artifact name must look like logs
 # (sgl-amd-mono's are `mono-ci-<model>`: result.json and each step's log), and these caps keep
 # `.ci-context/artifacts/` small.

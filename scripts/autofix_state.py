@@ -1,16 +1,18 @@
 """ci-autofix's state, kept in one comment on the daily issue (R8), and the
-queue notice that @-mentions ``NOTIFY_USER``."""
+queue and dispute notices that @-mention ``NOTIFY_USER``."""
 
 import base64
 import json
 import logging
 import math
+import re
 import zlib
 from datetime import datetime, timedelta
 
 from autofix_config import MAX_ATTEMPTS, MAX_COMMENT_CHARS, MAX_PREVIOUS, MAX_STATE_DIFF, NOTIFY_USER
 from monitor_ci import get_issue_comments
-from utils import gh_get, gh_headers
+from suspect_pr_comments import defang_mentions
+from utils import REPO, gh_get, gh_headers
 
 log = logging.getLogger("autofix")
 
@@ -20,6 +22,9 @@ STATE_PREFIX = "<!-- ci-autofix-state:v1 "
 # A state whose JSON would not fit in the comment: zlib, then base64 (about 2/5 of the JSON).
 PACKED = "z:"
 QUEUE_NOTICE_MARKER = "<!-- ci-autofix-queue-notice -->"
+DISPUTE_MARKER = "<!-- ci-autofix-dispute -->"
+# One reviewer's point in a dispute notice, cut beyond: with the patch, the comment stays under GitHub's limit.
+NOTICE_ITEM_CHARS = 1_000
 
 
 def hidden_json(data) -> str:
@@ -60,6 +65,7 @@ def new_day_state(state: dict, today: str, now: datetime) -> dict:
         "notices": [n for n in state.get("notices") or []
                     if datetime.fromisoformat(n["at"]) > now - timedelta(days=30)],
         "queue": list(state.get("queue") or []),
+        "pending_disputes": list(state.get("pending_disputes") or []),  # a notice whose post failed
         "events": list(state.get("events") or []) if state.get("date") == today else [],
     }
     for pid, p in list(state["problems"].items()):
@@ -191,6 +197,49 @@ def render_queue_notice(waiting: list[dict], cap: int, now: datetime, issue_url:
     return "\n".join(lines)
 
 
+def render_dispute_notice(d: dict, issue_url: str) -> str:
+    """The comment that hands NOTIFY_USER a fix the reviewers disagree on (GitHub emails the mention): the
+    Claude reviewer passes it, the GPT review still fails it after the fixer's revision, so nothing was
+    published. The reviewers' words link no one (``defang_mentions()``); the patch is fenced, where a mention is plain text."""
+    raw = d.get("diff") or ""
+    diff = raw.rstrip("\n")
+    fence = "`" * max(3, 1 + max(map(len, re.findall(r"`+", diff)), default=0))
+    checks = (d.get("claude") or {}).get("checks")
+    checks = checks if isinstance(checks, dict) else {}
+    objections = d.get("gpt") if isinstance(d.get("gpt"), list) else [d["gpt"]] if d.get("gpt") else []
+    cut = f"; its first {len(raw):,} of {d['diff_chars']:,} characters" if d.get("diff_chars", 0) > len(raw) else ""
+    if d.get("lossy"):
+        cut += "; not UTF-8, so shown with replacement characters and not applicable as shown"
+    prose = defang_mentions("\n".join([
+        f"AMD CI autofix: the reviewers disagree on the fix for {_cell(d.get('name') or d['id'])} "
+        f"(attempt {d.get('attempt')}), so it was not published. You decide whether it should be opened.",
+        "",
+        f"**{_cell(d.get('title') or '(no title)')}**",
+        "",
+        "The Claude reviewer: **PASS**",
+        *([f"- {_cell(k)}: {_cell(v)[:NOTICE_ITEM_CHARS]}" for k, v in list(checks.items())[:10]]
+          or ["- (no checks given)"]),
+        "",
+        "The GPT review, after the fixer's revision: **FAIL**",
+        *[f"- {_cell(o)[:NOTICE_ITEM_CHARS]}" for o in objections[:20] or ["(no objection given)"]],
+    ]))
+    return "\n".join([
+        DISPUTE_MARKER,
+        f"<!-- {d['id']} -->",
+        f"@{NOTIFY_USER} {prose}",
+        "",
+        f"<details><summary>The patch, on {d.get('repo') or REPO} at {(d.get('base_sha') or '')[:10]}{cut}</summary>",
+        "",
+        f"{fence}diff",
+        diff,
+        fence,
+        "",
+        "</details>",
+        "",
+        f"[Daily report]({issue_url})",
+    ])
+
+
 def find_issue(token: str, bot_repo: str, date_str: str) -> int | None:
     """The daily issue of *date_str*, open or closed."""
     resp = gh_get(f"https://api.github.com/repos/{bot_repo}/issues", headers=gh_headers(token),
@@ -201,8 +250,9 @@ def find_issue(token: str, bot_repo: str, date_str: str) -> int | None:
 
 
 def find_log_comment(token: str, bot_repo: str, issue_num: int) -> dict | None:
+    """The comment that starts with the marker: a dispute notice's patch may hold the marker too."""
     return next((c for c in get_issue_comments(token, bot_repo, issue_num)
-                 if LOG_MARKER in (c.get("body") or "")), None)
+                 if (c.get("body") or "").lstrip().startswith(LOG_MARKER)), None)
 
 
 def read_state(token: str, bot_repo: str, issue_num: int, now: datetime) -> tuple[dict, dict | None]:

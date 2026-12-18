@@ -2598,6 +2598,38 @@ def _session_models(work_dir: Path, started_at: float, session_id: str | None = 
             if isinstance(m.get("model"), str) and m["model"] != "<synthetic>"}
 
 
+def gateway_serves(task: str) -> bool:
+    """Whether the LLM gateway lists *task*'s model at the task's ``gateway_path`` (``GET …/v1/models``),
+    asked before work that would be lost when it is not served. A gateway that cannot be asked counts
+    as serving it: the task's run then finds out, as before."""
+    spec = AGENT_TASKS[task]
+    host = urlsplit(os.environ.get("ANTHROPIC_BASE_URL", ""))
+    if not (spec.gateway_path and host.netloc):
+        return True
+    headers = {}
+    for line in os.environ.get("ANTHROPIC_CUSTOM_HEADERS", "").splitlines():  # as Claude Code sends them
+        name, sep, value = line.partition(":")
+        if sep:
+            headers[name.strip()] = value.strip()
+    try:  # no redirects: the gateway key goes to this host only
+        resp = requests.get(f"{host.scheme}://{host.netloc}{spec.gateway_path}/v1/models", headers=headers, timeout=30,
+                            allow_redirects=False)
+        if resp.status_code != 200:
+            raise requests.HTTPError(f"HTTP {resp.status_code}")
+        data = resp.json()
+        listed = [m for m in (m.get("id") if isinstance(m, dict) else m for m in data.get("data") or [])
+                  if isinstance(m, str) and m]
+        if any(model_matches(spec.model, m) for m in listed):
+            return True
+        if listed and not data.get("has_more"):  # the whole list, without it
+            return False
+        why = "an empty or partial list"
+    except (requests.RequestException, ValueError, AttributeError, TypeError) as exc:
+        why = exc.__class__.__name__
+    _agent_log.warning("%s: the gateway's model list is unreadable (%s); taking %s as served", task, why, spec.model)
+    return True
+
+
 def model_matches(expected: str, used: str) -> bool:
     """``Claude-Opus-5.5[1m]`` matches ``Claude-Opus-5.5`` and a dated ``claude-opus-5-5-20261001``, not
     ``claude-opus-5-1`` or another model of the family (``gpt-6.3-astra-mini``, ``-2`` for ``gpt-6.3-astra``)."""
