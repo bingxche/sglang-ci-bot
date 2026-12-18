@@ -81,11 +81,15 @@ jobs:
     secrets: inherit
 
   tracker:
-    needs: ledger
-    # After the tick when this workflow ran it, else (DAILY_SUMMARY_SOURCE=ledger) on the monitor's own.
-    if: ${{ always() && github.event_name == 'workflow_run' && vars.FAILURE_TRACKER_SOURCE == 'shadow' && contains(fromJSON('["success", "skipped"]'), needs.ledger.result) }}
+    needs: [ledger, summary]
+    # After the tick and the notes when this workflow ran them (their fix PRs), else
+    # (DAILY_SUMMARY_SOURCE=ledger) on the monitor's own.
+    if: ${{ !cancelled() && github.event_name == 'workflow_run' && vars.FAILURE_TRACKER_SOURCE == 'shadow' && contains(fromJSON('["success", "skipped"]'), needs.ledger.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read  # the ledger branch
+      issues: write  # the shadow issue
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -102,5 +106,6 @@ jobs:
       - name: Render the Failure Tracker from the ledger
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
+          LEDGER_TOKEN: ${{ github.token }}
           BOT_REPO: ${{ github.repository }}
         run: python scripts/failure_tracker.py --bot-repo "$BOT_REPO" --from-ledger
