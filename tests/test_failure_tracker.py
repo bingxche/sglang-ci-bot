@@ -190,6 +190,14 @@ class MergeStateTest(unittest.TestCase):
         self.assertEqual(state["archive"], [])
         self.assertEqual(ft.classify(e, TODAY), "flaky")
 
+    def test_a_row_with_its_own_day_is_dated_by_it(self):
+        state = _state()
+        ft.merge_state(state, [_row("t/a.py", "f", run="100", day="2026-11-01"), _row("t/a.py", "f", run="101", day="2026-11-03"),
+                               _row("t/b.py", "f", run="101", day="2026-11-03")], TODAY, "")
+        a, b = state["active"]["t/a.py::f"], state["active"]["t/b.py::f"]
+        self.assertEqual((a["first_seen"], a["last_seen"], a["fail_runs"]), ("2026-11-01", "2026-11-03", ["100", "101"]))
+        self.assertEqual(ft.classify(b, TODAY), "fixed")  # failed on a day before today
+
 
 class RecordTableRunsTest(unittest.TestCase):
     def test_adds_runs_to_tracked_tests_and_resolves_same_file(self):
@@ -602,7 +610,11 @@ class FindTrackerIssueTest(unittest.TestCase):
         with patch.object(ft, "gh_get", return_value=_resp(listing)) as get:
             self.assertEqual(ft.find_tracker_issue("t", self.TITLE), 45847)
         self.assertEqual(get.call_count, 1)
-        self.assertIn("/issues", get.call_args.args[0])
+        self.assertIn("/repos/sgl-project/sglang/issues", get.call_args.args[0])
+        with patch.object(ft, "gh_get", return_value=_resp(listing)) as get:  # a shadow in the bot repo
+            self.assertEqual(ft.find_tracker_issue("t", self.TITLE, "b/r", ft.SHADOW_LABEL), 45847)
+        self.assertIn("/repos/b/r/issues", get.call_args.args[0])
+        self.assertEqual(get.call_args.kwargs["params"]["labels"], ft.SHADOW_LABEL)
 
     def test_falls_back_to_search_when_label_is_missing(self):
         responses = [_resp([]), _resp({"items": [self._issue(45847, "2026-10-25T12:07:09Z")]})]
@@ -628,18 +640,121 @@ class FindTrackerIssueTest(unittest.TestCase):
 
 
 class MainExitCodeTest(unittest.TestCase):
-    def _main(self, results):
-        argv = ["failure_tracker.py", "--bot-repo", "b/r", "--github-token", "t"]
+    def _main(self, results, *extra):
+        argv = ["failure_tracker.py", "--bot-repo", "b/r", "--github-token", "t", *extra]
         with patch.object(sys, "argv", argv), \
-             patch.object(ft, "update_trackers", return_value=results):
-            return ft.main()
+             patch.object(ft, "update_trackers", return_value=results) as agent, \
+             patch.object(ft, "update_ledger_trackers", return_value=results) as shadow:
+            code = ft.main()
+        self.assertEqual((agent.called, shadow.called), (not extra, bool(extra)))
+        return code
 
     def test_failed_tracker_fails_the_step(self):
         self.assertEqual(self._main({WF: None}), 1)
+        self.assertEqual(self._main({WF: None}, "--from-ledger"), 1)
 
     def test_success_and_no_daily_issue_pass(self):
         self.assertEqual(self._main({WF: 45847}), 0)
         self.assertEqual(self._main({}), 0)
+        self.assertEqual(self._main({WF: 5}, "--from-ledger"), 0)
+
+
+def _rec(jid, day, failures=(), *, error=None, pr=0, event="schedule", workflow=WF):
+    return {"job_id": jid, "run_id": 1000 + jid, "repo": "sgl-project/sglang", "workflow": workflow, "event": event, "pr": pr,
+            "name": f"stage-b-test-1-gpu-amd (rocm10, linux-mi300-1gpu-sglang, {jid})", "conclusion": "failure",
+            "completed_at": f"{day}T03:00:00Z", "url": f"https://github.com/sgl-project/sglang/actions/runs/{1000 + jid}/job/{jid}",
+            "failures": [{"file": f, "name": n, "error": e, "context": ""} for f, n, e in failures], "error": error}
+
+
+class LedgerRowsTest(unittest.TestCase):
+    RECS = [
+        _rec(1, "2026-11-11", [("test/registered/a/test_a.py", "TestA.test_x", "AssertionError: 1 != 2")]),
+        _rec(2, "2026-11-12", error={"kind": "step-failed", "steps": ["Run test"], "exception": "RuntimeError: x", "excerpt": ""}),
+        _rec(3, "2026-11-12", error={"kind": "runner-lost", "steps": ["Run test"], "excerpt": "The runner has received a shutdown signal."}),
+        _rec(4, "2026-11-12", error={"kind": "timed-out", "steps": ["Run test"], "excerpt": "timed out after 60 minutes"}),
+        _rec(5, "2026-11-12", [("test/registered/a/test_a.py", "TestA.test_x", "x")], pr=123),
+        _rec(6, "2026-11-12", [("test/registered/a/test_a.py", "TestA.test_x", "x")], event="workflow_dispatch"),
+        _rec(7, "2026-11-12", [("test/registered/a/test_a.py", "TestA.test_x", "x")], workflow="nightly-test-amd.yml"),
+    ]
+
+    def test_every_failure_of_the_scheduled_runs_on_main_is_a_row(self):
+        import ledger
+        key = ledger.incident_keys(self.RECS[0])[0][0]
+        crash = ledger.incident_keys(self.RECS[1])[0][0]
+        fixes = {key: ("R700", {"repo": "sgl-project/sglang", "number": 9, "by": "agent"}),
+                 crash: ("R701", {"repo": "sgl-project/sgl-amd-mono", "number": 5, "by": "code"})}
+        from datetime import datetime, timezone
+        now = datetime(2026, 11, 13, 2, 0, tzinfo=timezone.utc)  # job 1 ended over a day ago, the others in it
+        rows = ft.ledger_rows(list(reversed(self.RECS)), WF, fixes, now)
+        got = [(r["day"], r["test_file"], r["test_function"], r["error"], r["cluster"], r["fix_pr"], r["job_id"]) for r in rows]
+        self.assertEqual(got, [
+            ("2026-11-11", "test/registered/a/test_a.py", "TestA.test_x", "AssertionError: 1 != 2", "R700",
+             "[#9](https://github.com/sgl-project/sglang/pull/9)", 1),
+            ("2026-11-13", "step: Run test", "", "RuntimeError: x", "R701",
+             "⚠️ [sgl-project/sgl-amd-mono#5](https://github.com/sgl-project/sgl-amd-mono/pull/5)", 2),
+            ("2026-11-13", "runner lost during Run test", "", "runner-lost: The runner has received a shutdown signal.", "", "", 3),
+            ("2026-11-13", "step: Run test", "", "timed-out: timed out after 60 minutes", "", "", 4),
+        ])
+        self.assertEqual(rows[0]["job_url"], "https://github.com/sgl-project/sglang/actions/runs/1001/job/1")
+        state = _state()
+        ft.merge_state(state, rows, "2026-11-12", "")
+        self.assertEqual(sorted(state["active"]), ["runner lost during Run test::", "step: Run test::",
+                                                   "test/registered/a/test_a.py::TestA.test_x"])
+
+    def test_fixes_are_the_summarys_per_display_id(self):
+        import tempfile
+        import ledger
+        import ledger_render as lr
+        from datetime import datetime, timezone
+        now = datetime(2026, 11, 12, 10, 0, tzinfo=timezone.utc)
+        recs = [_rec(1, "2026-11-12", [("test/registered/a/test_a.py", "TestA.test_x", "AssertionError: 1 != 2")])]
+        incs = ledger.build_incidents(recs)
+        state = {"incidents": incs, "problems": ledger.group_problems(incs), "next_rid": 0, "updated": "2026-11-12T09:00:00Z"}
+        ledger.assign_groups(state, 700)
+        (rid,) = {p["group"] for p in state["problems"].values()}
+        with tempfile.TemporaryDirectory() as d:
+            store = ledger.LocalStore(d)
+            store.put("problems.json", state, None, "")
+            store.put("jobs/2026-11-12.json", {"1": recs[0]}, None, "")
+            store.put("notes.json", {"problems": {rid: {"fix": {"repo": "sgl-project/sglang", "number": 9}}}}, None, "")
+            with patch.object(lr, "pr_state_reader", return_value=None):
+                fixes = ft.ledger_fixes("t", store, now)
+        self.assertEqual({k: (r, f["number"], f["by"]) for k, (r, f) in fixes.items()}, {next(iter(incs)): (rid, 9, "agent")})
+
+
+class UpdateLedgerTrackersTest(unittest.TestCase):
+    def test_a_new_shadow_takes_the_ledgers_days_and_later_ticks_two(self):
+        from datetime import datetime, timezone
+        import ledger
+        now = datetime(2026, 11, 12, 10, 0, tzinfo=timezone.utc)
+        recs = [_rec(1, "2026-11-01", [("test/registered/a/test_a.py", "TestA.test_x", "boom")]),
+                _rec(2, "2026-11-12", [("test/registered/a/test_a.py", "TestA.test_x", "boom")])]
+        sent, asked = {}, []
+
+        def load_jobs(store, until, days):
+            asked.append(days)
+            return recs
+
+        def fake_get(token, repo, num):
+            self.assertEqual(repo, "b/r")
+            return {"body": sent.get("body", "")}
+
+        with patch.object(ledger, "GitHubStore"), patch.object(ledger, "load_jobs", side_effect=load_jobs), \
+             patch.object(ft, "find_daily_issue", return_value=287), patch.object(ft, "ledger_fixes", return_value={}), \
+             patch.object(ft, "find_or_create_tracker_issue", return_value=5) as find, \
+             patch.object(ft, "get_issue", side_effect=fake_get), patch.object(ft, "scheduled_runs", return_value=[]), \
+             patch.object(ft, "collect_runs", return_value={}), \
+             patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(repo=r, body=b)):
+            self.assertEqual(ft.update_ledger_trackers("t", "b/r", now), {WF: 5})
+            self.assertEqual(ft.update_ledger_trackers("t", "b/r", now), {WF: 5})
+        self.assertEqual(asked, [ft.RUN_WINDOW_DAYS, 2])
+        self.assertEqual(sent["repo"], "b/r")  # never the upstream repo
+        self.assertEqual(find.call_args.args[1]["title"], "[Failure Tracker] PR Test (AMD) (shadow, from the CI ledger)")
+        self.assertEqual(find.call_args.kwargs, {"repo": "b/r", "label": ft.SHADOW_LABEL})
+        e = ft.load_state(sent["body"])["active"]["test/registered/a/test_a.py::TestA.test_x"]
+        self.assertEqual((e["first_seen"], e["last_seen"], e["fail_runs"]), ("2026-11-01", "2026-11-12", ["1001", "1002"]))
+        self.assertIn("PR Test (AMD) (shadow, from the CI ledger)", sent["body"])
+        self.assertEqual(e["detail_url"], "https://github.com/b/r/issues/287#job-2")
 
 
 class UpdateIssueBodySizeTest(unittest.TestCase):

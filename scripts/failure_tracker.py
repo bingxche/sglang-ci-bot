@@ -102,6 +102,11 @@ TRACKED_WORKFLOWS: dict[str, dict] = {
 
 TRACKER_LABEL = "ci-failure-tracker"
 
+# With FAILURE_TRACKER_SOURCE=shadow, each tracker is also rendered from the CI ledger into an
+# issue of the bot repo under this title and label, to compare with the upstream one.
+SHADOW_TITLE = "{title} (shadow, from the CI ledger)"
+SHADOW_LABEL = "ci-failure-tracker-shadow"
+
 # A failure not seen for this many days moves to the one-line Archived list.
 # One still failing keeps its first_seen however old it is.
 RETENTION_DAYS = 30
@@ -496,9 +501,12 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str) -> 
       the day it was last seen before; its run history starts again.
     - New key → ``first_seen = last_seen = today``.
     - Absent key → untouched → renders under "No longer failing".
+
+    A row with a ``day`` (the CI ledger's: the day its job ended) is dated by it instead of today.
     """
     active, archive = state["active"], state["archive"]
     for r in rows:
+        day = r.get("day") or today
         job_id = r.get("job_id")
         latest = {
             "cluster": (r.get("cluster") or "").strip(),
@@ -521,11 +529,11 @@ def merge_state(state: dict, rows: list[dict], today: str, detail_base: str) -> 
                 e = {"back_from": back[2]} if back is not None else {}
                 if back is not None:
                     archive.remove(back)
-                e.update(first_seen=today, fail_runs=[])
+                e.update(first_seen=day, fail_runs=[])
                 active[key] = e
             if run_id and run_id not in e.setdefault("fail_runs", []):
                 e["fail_runs"].append(run_id)
-            e.update(latest, test_file=tf, test_function=fn, last_seen=today)
+            e.update(latest, test_file=tf, test_function=fn, last_seen=day)
     return state
 
 
@@ -949,8 +957,8 @@ def render_bounded_body(
 # 5. Upstream issue find / create / update (per workflow)
 # ---------------------------------------------------------------------------
 
-def find_tracker_issue(token: str, title: str) -> int | None:
-    """Find an open issue with EXACTLY this title on the upstream repo.
+def find_tracker_issue(token: str, title: str, repo: str = REPO, label: str = TRACKER_LABEL) -> int | None:
+    """Find an open issue with EXACTLY this title on *repo* (the upstream repo).
 
     Lists the labelled issues first: the search index can lag or miss, and on
     2026-10-22 two ticks in a row found nothing and created duplicates. Search
@@ -959,16 +967,16 @@ def find_tracker_issue(token: str, title: str) -> int | None:
     """
     found: dict[int, dict] = {}
     resp = gh_get(
-        f"https://api.github.com/repos/{REPO}/issues",
+        f"https://api.github.com/repos/{repo}/issues",
         headers=gh_headers(token),
-        params={"labels": TRACKER_LABEL, "state": "open", "per_page": 100},
+        params={"labels": label, "state": "open", "per_page": 100},
     )
     resp.raise_for_status()
     for item in resp.json():
         if "pull_request" not in item:
             found[item["number"]] = item
     if not any(i.get("title") == title for i in found.values()):
-        q = f'repo:{REPO} is:issue is:open in:title "{title}"'
+        q = f'repo:{repo} is:issue is:open in:title "{title}"'
         resp = gh_get(
             "https://api.github.com/search/issues",
             headers=gh_headers(token), params={"q": q, "per_page": 20},
@@ -993,27 +1001,27 @@ def find_tracker_issue(token: str, title: str) -> int | None:
     return matches[0]["number"]
 
 
-def _rename_issue(token: str, issue_num: int, title: str) -> None:
+def _rename_issue(token: str, issue_num: int, title: str, repo: str = REPO) -> None:
     resp = requests.patch(
-        f"https://api.github.com/repos/{REPO}/issues/{issue_num}",
+        f"https://api.github.com/repos/{repo}/issues/{issue_num}",
         headers=gh_headers(token), json={"title": title}, timeout=GH_TIMEOUT,
     )
     resp.raise_for_status()
 
 
-def find_or_create_tracker_issue(token: str, cfg: dict) -> int:
-    """Find this workflow's tracker issue (migrating legacy titles) or create it."""
+def find_or_create_tracker_issue(token: str, cfg: dict, repo: str = REPO, label: str = TRACKER_LABEL) -> int:
+    """Find this workflow's tracker issue on *repo* (migrating legacy titles) or create it."""
     title, display = cfg["title"], cfg["display"]
-    existing = find_tracker_issue(token, title)
+    existing = find_tracker_issue(token, title, repo, label)
     if existing is not None:
         return existing
     # Migrate an issue that exists under an older title rather than duplicating.
     for legacy in cfg.get("legacy_titles", []):
-        found = find_tracker_issue(token, legacy)
+        found = find_tracker_issue(token, legacy, repo, label)
         if found is not None:
             log.info("Migrating tracker issue #%d title → %r", found, title)
             try:
-                _rename_issue(token, found, title)
+                _rename_issue(token, found, title, repo)
             except Exception as exc:
                 log.warning("Could not rename issue #%d (%s); using as-is", found, exc)
             return found
@@ -1022,8 +1030,8 @@ def find_or_create_tracker_issue(token: str, cfg: dict) -> int:
         f"# {display} — Failure Tracker\n\n"
         f"_Initializing… the first scan will populate this tracker._\n{BODY_END}\n"
     )
-    issue = create_github_issue(token, title, placeholder, labels=[TRACKER_LABEL], repo=REPO)
-    log.info("Created upstream tracker issue #%d (%s)", issue["number"], display)
+    issue = create_github_issue(token, title, placeholder, labels=[label], repo=repo)
+    log.info("Created tracker issue %s#%d (%s)", repo, issue["number"], display)
     return issue["number"]
 
 
@@ -1174,6 +1182,14 @@ def update_one_workflow(
         backfill_runs(token, bot_repo, state, workflow)
     state = merge_state(state, rows, today, detail_base)
     record_table_runs(state, analyses or [])
+    return _publish(token, REPO, issue_num, issue, workflow, cfg, state, snapshot_utc, bot_daily_url, len(rows))
+
+
+def _publish(token: str, repo: str, issue_num: int, issue: dict, workflow: str, cfg: dict, state: dict,
+             snapshot_utc: str, bot_daily_url: str, scanned: int) -> int:
+    """Count the runs, archive, render within the size budget and write the tracker issue
+    *issue_num* of *repo*, checking that GitHub saved it."""
+    today = snapshot_utc.split(" ")[0]
     try:
         since = _runs_since(today)
         runs = collect_runs(token, state, scheduled_runs(token, workflow, since))
@@ -1196,12 +1212,12 @@ def update_one_workflow(
     if new_body.strip() == (issue.get("body") or "").strip():
         log.info("[%s] tracker #%d unchanged; skipping PATCH", workflow, issue_num)
         return issue_num
-    update_issue_body(token, REPO, issue_num, new_body)
+    update_issue_body(token, repo, issue_num, new_body)
     # A 2xx PATCH is not proof the body was saved (see MAX_BODY_BYTES). Read
     # back twice before failing, in case the first read hits a lagging replica.
     for delay in (0, READ_BACK_DELAY_SECS):
         time.sleep(delay)
-        saved = (get_issue(token, REPO, issue_num).get("body") or "").strip()
+        saved = (get_issue(token, repo, issue_num).get("body") or "").strip()
         if saved == new_body.strip():
             break
     else:
@@ -1211,7 +1227,7 @@ def update_one_workflow(
         )
     log.info(
         "[%s] updated tracker #%d (%d active, %d archived, %d failing this scan)",
-        workflow, issue_num, len(state["active"]), len(state["archive"]), len(rows),
+        workflow, issue_num, len(state["active"]), len(state["archive"]), scanned,
     )
     return issue_num
 
@@ -1366,6 +1382,101 @@ def update_trackers(
 
 
 # ---------------------------------------------------------------------------
+# 7. The tracker from the CI ledger, in a shadow issue of the bot repo
+# ---------------------------------------------------------------------------
+
+def _job_descriptor(rec: dict, what: str) -> str:
+    """A job-level failure as a tracker names a failure outside a test: ``step: <the step that
+    failed>``, or ``runner lost during <step>``; *what* is the ledger's ``job_level``."""
+    steps = (rec.get("error") or {}).get("steps") or (rec.get("ended") or {}).get("steps") or []
+    step = what[len("step "):] if what.startswith("step ") else (steps[-1] if steps else what)
+    lost = what.replace("-", " ") == "runner lost"
+    return canonical_test(f"{_LOST_PREFIX}{step}" if lost else f"step: {step}", "")[0]
+
+
+def _fix_link(fix: dict | None) -> str:
+    """A fix PR as a tracker links one; ⚠️ before one the ledger found by its files that no agent named."""
+    if not fix:
+        return ""
+    repo, n = fix["repo"], fix["number"]
+    link = f"[{'' if repo == REPO else repo}#{n}](https://github.com/{repo}/pull/{n})"
+    return f"⚠️ {link}" if fix.get("by") == "code" else link
+
+
+def ledger_rows(recs: list[dict], workflow: str, fixes: dict, now: datetime) -> list[dict]:
+    """The tracker's rows from the CI ledger's job records: every failure it read from the logs
+    of *workflow*'s scheduled runs on main (``ledger.incident_keys()``: a test, a file that failed
+    as a whole, or the job itself), with its problem's display ID as the cluster and the fix PR the
+    daily summary shows for it (*fixes*, ``ledger_fixes()``). A row is dated today when its job
+    ended in the last ``WINDOW_HOURS``, as the per-job analyses look back that far (a failure of
+    yesterday evening still fails after midnight), else by the day it ended. Every failing job is a
+    row, so no run needs to be added from the analyses' tables."""
+    import ledger
+    from ledger_render import WINDOW_HOURS
+    today, recent = f"{now:%Y-%m-%d}", f"{now - timedelta(hours=WINDOW_HOURS):%Y-%m-%dT%H:%M:%SZ}"
+    rows = []
+    for rec in sorted(recs, key=lambda r: (r.get("completed_at") or "", r.get("job_id") or 0)):
+        if (rec.get("repo"), rec.get("workflow"), rec.get("event")) != (REPO, workflow, "schedule") or rec.get("pr"):
+            continue
+        for key, f in ledger.incident_keys(rec):
+            what = "" if f["file"] or f["name"] else f.get("job_level") or ""
+            rid, fix = fixes.get(key, ("", None))
+            rows.append({
+                "workflow": workflow, "day": today if (rec.get("completed_at") or "") >= recent else (rec.get("completed_at") or "")[:10],
+                "test_file": f["file"] or (_job_descriptor(rec, what) if what else ""), "test_function": f["name"],
+                # A job that ended for its infrastructure, its time limit or a lost runner says so.
+                "error": ": ".join(x for x in ("" if what.startswith("step ") else what, f["error"]) if x),
+                "cluster": rid, "fix_pr": _fix_link(fix),
+                "job_url": rec.get("url") or "", "job_id": rec.get("job_id"), "job_name": rec.get("name") or "",
+            })
+    return rows
+
+
+def ledger_fixes(token: str, store, now: datetime) -> dict[str, tuple[str, dict | None]]:
+    """Each ledger incident key's display ID and the fix PR the daily summary shows for its problem
+    (``ledger_render._fix()``: the one the agent named, checked by code, else a possible one the
+    ledger found)."""
+    import ledger_render as lr
+    state, jobs, runs, notes, _ = lr.load_all(store, now)
+    prs, pnotes, out = lr.pr_state_reader(token), notes.get("problems") or {}, {}
+    for v in lr.views(state, jobs, now, runs):
+        fix, _ = lr._fix(v, pnotes.get(v["id"]) or {}, prs)
+        out.update((k, (v["id"], fix)) for k in v["incident_keys"])
+    return out
+
+
+def update_ledger_trackers(token: str, bot_repo: str, now: datetime | None = None) -> dict[str, int | None]:
+    """Each tracked workflow's tracker rendered from the CI ledger into a shadow issue of *bot_repo*
+    (``SHADOW_TITLE``), to compare with the upstream one, which this never touches. A new shadow
+    takes every day of jobs the ledger keeps, within ``RUN_WINDOW_DAYS``; later ticks yesterday's
+    and today's (a job that ended after yesterday's last tick)."""
+    import ledger
+    now = now or datetime.now(timezone.utc)
+    snapshot_utc = f"{now:%Y-%m-%d %H:%M} UTC"
+    today = snapshot_utc.split(" ")[0]
+    store = ledger.GitHubStore(token, bot_repo)
+    daily = find_daily_issue(token, bot_repo, today)
+    bot_daily_url = f"https://github.com/{bot_repo}/issues/{daily}" if daily else f"https://github.com/{bot_repo}"
+    fixes = ledger_fixes(token, store, now)
+    results: dict[str, int | None] = {}
+    for wf, cfg in TRACKED_WORKFLOWS.items():
+        shadow = {"title": SHADOW_TITLE.format(title=cfg["title"]), "display": f"{cfg['display']} (shadow, from the CI ledger)"}
+        try:
+            num = find_or_create_tracker_issue(token, shadow, repo=bot_repo, label=SHADOW_LABEL)
+            issue = get_issue(token, bot_repo, num)
+            state = load_state(issue.get("body", ""))
+            days = 2 if state["active"] or state["archive"] else RUN_WINDOW_DAYS
+            rows = ledger_rows(ledger.load_jobs(store, now, days=days), wf, fixes, now)
+            state = merge_state(state, rows, today, f"{bot_daily_url}#job-" if daily else "")
+            results[wf] = _publish(token, bot_repo, num, issue, wf, shadow, state, snapshot_utc, bot_daily_url,
+                                   sum(1 for r in rows if r["day"] == today))
+        except Exception as exc:
+            log.error("[%s] shadow tracker update failed (%s)", wf, exc)
+            results[wf] = None
+    return results
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -1378,6 +1489,11 @@ def main() -> int:
     parser.add_argument(
         "--use-agent", action=argparse.BooleanOptionalAction,
         default=os.environ.get("USE_AGENT", "").lower() not in ("false", "0", "no"),
+    )
+    parser.add_argument(
+        "--from-ledger", action="store_true",
+        help="render each tracker from the CI ledger into a shadow issue of --bot-repo instead "
+             "(the repository variable FAILURE_TRACKER_SOURCE=shadow); the upstream trackers are not touched",
     )
     parser.add_argument(
         "--github-token",
@@ -1396,7 +1512,7 @@ def main() -> int:
         log.error("GitHub token required (BOT_PAT / GH_PAT / GITHUB_TOKEN).")
         return 1
 
-    results = update_trackers(
+    results = update_ledger_trackers(args.github_token, args.bot_repo) if args.from_ledger else update_trackers(
         args.github_token, args.bot_repo,
         date_str=args.date, use_agent=args.use_agent,
     )
