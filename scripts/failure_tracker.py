@@ -1393,12 +1393,13 @@ def update_trackers(
 
 def _job_descriptor(rec: dict, what: str) -> str:
     """A job-level failure as a tracker names a failure outside a test: ``step: <the step that
-    failed>``, ``runner lost`` (``during <step>`` when one is known: a lost runner fails none), or
-    how the job ended when no step did (``cancelled`` while it waited for a runner); *what* is the
-    ledger's ``job_level``."""
-    steps = (rec.get("error") or {}).get("steps") or (rec.get("ended") or {}).get("steps") or []
+    failed>``, ``runner lost`` (``during <step>`` when one is known: a runner that went away fails
+    none, one shut down cancels its step), or how the job ended when no step did (``cancelled``
+    while it waited for a runner); *what* is the ledger's ``job_level``."""
+    err = rec.get("error") or {}
+    steps = err.get("steps") or (rec.get("ended") or {}).get("steps") or []
     step = what[len("step "):] if what.startswith("step ") else (steps[-1] if steps else "")
-    if what.replace("-", " ") == "runner lost":
+    if "runner lost" in (what.replace("-", " "), err.get("infra")):
         return canonical_test(f"{_LOST_PREFIX}{step}" if step else "runner lost", "")[0]
     return canonical_test(f"step: {step}" if step else what.replace("-", " "), "")[0]
 
@@ -1461,11 +1462,13 @@ def ledger_fixes(token: str, store, now: datetime, keys: set[str]) -> dict[str, 
     """The display ID of each ledger incident key in *keys* and the fix PR the daily summary shows
     for its problem (``ledger_render._fix()``: the one the agent named, checked by code, else a
     possible one the ledger found). Only the problems that hold *keys* are looked up: each fix's
-    PR state is a request."""
+    PR state is a request. The runs are not read: only a problem's kind needs them."""
+    import ledger
     import ledger_render as lr
-    state, jobs, runs, notes, _ = lr.load_all(store, now)
+    state, notes = store.get("problems.json")[0], store.get("notes.json")[0] or {}
+    jobs = {int(r["job_id"]): r for r in ledger.load_jobs(store, now, days=lr.JOBS_DAYS)}
     prs, pnotes, out = lr.pr_state_reader(token), notes.get("problems") or {}, {}
-    for v in lr.views(state, jobs, now, runs):
+    for v in lr.views(state or {"incidents": {}, "problems": {}}, jobs, now):
         if keys & set(v["incident_keys"]):
             fix, _ = lr._fix(v, pnotes.get(v["id"]) or {}, prs)
             out.update((k, (v["id"], fix)) for k in v["incident_keys"])
@@ -1556,6 +1559,8 @@ def main() -> int:
         log.error("GitHub token required (BOT_PAT / GH_PAT / GITHUB_TOKEN).")
         return 1
 
+    if args.from_ledger and args.date:
+        parser.error("--from-ledger renders today's shadow from the ledger; --date is the daily issue's")
     if args.from_ledger and not os.environ.get("LEDGER_TOKEN"):
         log.error("--from-ledger writes with LEDGER_TOKEN, the bot repo's own token (github.token).")
         return 1

@@ -663,6 +663,13 @@ class MainExitCodeTest(unittest.TestCase):
         self.assertEqual((agent.called, shadow.called), (not extra, bool(extra)))
         return code
 
+    def test_the_shadow_has_no_date_of_its_own(self):
+        argv = ["failure_tracker.py", "--bot-repo", "b/r", "--github-token", "t", "--from-ledger", "--date", "2026-12-10"]
+        with patch.object(sys, "argv", argv), patch.object(ft, "update_ledger_trackers") as shadow, \
+                self.assertRaises(SystemExit):
+            ft.main()
+        shadow.assert_not_called()
+
     def test_the_shadow_needs_the_bot_repos_own_token(self):
         import os
         with patch.dict("os.environ", {}, clear=False):
@@ -693,7 +700,8 @@ class LedgerRowsTest(unittest.TestCase):
     RECS = [
         _rec(1, "2026-11-11", [("test/registered/a/test_a.py", "TestA.test_x", "AssertionError: 1 != 2")]),
         _rec(2, "2026-11-12", error={"kind": "step-failed", "steps": ["Run test"], "exception": "RuntimeError: x", "excerpt": ""}),
-        _rec(3, "2026-11-12", error={"kind": "runner-lost", "steps": ["Run test"], "excerpt": "The runner has received a shutdown signal."}),
+        _rec(3, "2026-11-12", error={"kind": "step-failed", "steps": ["Run test"], "infra": "runner lost",  # shut down: its step cancelled
+                                     "excerpt": "The runner has received a shutdown signal."}),
         _rec(4, "2026-11-12", error={"kind": "timed-out", "steps": ["Run test"], "excerpt": "timed out after 60 minutes"}),
         _rec(8, "2026-11-12", error={"kind": "runner-lost", "steps": [], "excerpt": ""}),
         _rec(9, "2026-11-12", error={"kind": "step-failed", "steps": ["Run test"], "infra": "disk full", "excerpt": "No space left"}),
@@ -721,7 +729,7 @@ class LedgerRowsTest(unittest.TestCase):
              "[#9](https://github.com/sgl-project/sglang/pull/9)", 1),
             ("2026-11-13", "step: Run test", "", "RuntimeError: x", "R701",
              "⚠️ [sgl-project/sgl-amd-mono#5](https://github.com/sgl-project/sgl-amd-mono/pull/5)", 2),
-            ("2026-11-13", "runner lost during Run test", "", "runner-lost: The runner has received a shutdown signal.", "", "", 3),
+            ("2026-11-13", "runner lost during Run test", "", "runner lost: The runner has received a shutdown signal.", "", "", 3),
             ("2026-11-13", "step: Run test", "", "timed out: timed out after 60 minutes", "", "", 4),
             ("2026-11-13", "runner lost", "", "runner-lost", "", "", 8),  # a lost runner fails no step
             ("2026-11-13", "step: Run test", "", "disk full: No space left", "", "", 9),
