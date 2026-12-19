@@ -172,34 +172,36 @@
  "day": {
   "ask": [
    "**Run [Release Docker Images Nightly ROCm 10 (AMD)](https://github.com/sgl-project/sglang/actions/workflows/release-docker-amd-rocm10.yml) by hand on main with `push: true` now, and make sure the 10:00 UTC [Release Docker Images Nightly ROCm7.2 (AMD)](https://github.com/sgl-project/sglang/actions/workflows/release-docker-amd-rocm720-nightly.yml) build succeeds**: images with aiter `620fdaac5` end the in-job aiter rebuilds behind most of today's failed PR Test (AMD) jobs, and the ROCm 10 MI35X image brings sgl-amd-mono [`37ea81e84e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a). Then re-run the failed jobs of both Dec 19 PR Test (AMD) runs.",
-   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to `sglang-miles` before about 11:00 UTC**, so tonight's Miles image has it. The branch head is still `486f3f5186` at 07:35 UTC and no port PR is open, so all seven Miles Qwen3.5 files keep failing weight sync.",
+   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to `sglang-miles` before about 11:00 UTC**, so tonight's Miles image has it. The branch head is still [`486f3f5186`](https://github.com/sgl-project/sglang/commit/486f3f51860944fb9db3a69c2a5c27d964793fd4) at 08:40 UTC and no port PR is open, so all seven Miles Qwen3.5 files keep failing weight sync.",
+   "**Rebase and review [#56005](https://github.com/sgl-project/sglang/pull/56005)**: it restores the Triton INT4 MoE speed that Triton 3.9 cut on gfx950, the likely cause of the MI355X disagg Kimi-K2.6 1P1D leg's timeouts (Dec 5, 13\u201315, 17\u201319). It has merge conflicts with main and no human review since Dec 7.",
    "**Decide how to keep torch's `libtinfo.so.6` off the system library path in the ROCm 7.2 images** ([`docker/rocm.Dockerfile:1114`](https://github.com/sgl-project/sglang/blob/4719299cab15377652c12d62253484f5166aa4e0/docker/rocm.Dockerfile#L1114)). ffmpeg and ffprobe exit 127 there, failing `test_video_encode_preset.py`, `test_minimax_h3_output_validation.py` and two MiniMax-H3 2-GPU cases in every ROCm 7.2 run since Dec 3. No PR is open.",
    "**Review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: it fixes the Miles MI30X image build, which has failed every day since Dec 4. It has been open since Dec 7 with no approval.",
    "**Review and merge [#54081](https://github.com/sgl-project/sglang/pull/54081), and mark the draft [#58513](https://github.com/sgl-project/sglang/pull/58513) ready for review**: they fix the QSA fused KV-prepare compile on Triton 3.7 and the HIP batch-copy shim segfault, two ROCm 7.2-only failures in every ROCm 7.2 run of PR Test (AMD).",
-   "**Fix the MiniMax-H3 vision-tower test's parallel scope**: make `_tensor_parallel_scope` in `test_minimax_h3_vision_tower.py` also set `attn_tp_group`. Until then `multimodal-gen-test-1-gpu-amd (rocm10, 1)` will most likely fail in every PR Test (AMD), whatever the PR.",
+   "**Stop two diffusion unit-test problems from failing PR Test (AMD) whatever the PR**: make `_tensor_parallel_scope` in `test_minimax_h3_vision_tower.py` also set `attn_tp_group`, and add a stack dump and a per-test timeout around `test_ffmpeg_budget_applies_to_materialized_frames`, which hung in both of today's PR Test (AMD) runs.",
    "**In sgl-amd-mono:** review and merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) so the Qwen3.5 fault tests stop waiting on GPU core dumps. Point the DeepSeek-V4/V4.1 draft-sampler `SGLANG_READS` at `kernels/plugin_kernels/megakernel/spec.py`. Merge [sgl-project/sgl-amd-mono#186](https://github.com/sgl-project/sgl-amd-mono/pull/186) or split out its GLM-5.3-Flash `_track_mamba_state_decode` rename. Rebase [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298) to end the Qwen3.8-Flash-Next 3-hour timeout."
   ],
-  "better": "Nothing has recovered since the 06:30 UTC update. `[IN-FLIGHT, partial data]` [Nightly Test (AMD), Dec 19 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/50452380491) has 36 jobs passed and none failed, with 10 still running or queued.",
+  "better": "Nothing has recovered since the 07:44 UTC update. `[IN-FLIGHT, partial data]` [Nightly Test (AMD), Dec 19 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/50452380491) has 44 jobs passed and none failed, with 2 still running, although it rebuilds aiter `620fdaac5` in its jobs.",
   "more": [
-   "These ROCm 7.2-only failures in today's weekly ROCm 7.2.4 PR Test have no fix PR: ffmpeg/ffprobe broken by torch's `libtinfo.so.6`, the Qwen3.5 encoder's padded 17-token cases, the Z-Image-Turbo breakable-CUDA-graph TP2 abort (`hipErrorCapturedEvent` in the RCCL watchdog), the retraction-backup stream test, three bit-exact kernel tests, Inkling2 `wo_ud` and expandable segments. Two others have fixes waiting: [#54081](https://github.com/sgl-project/sglang/pull/54081) and the draft [#58513](https://github.com/sgl-project/sglang/pull/58513)."
+   "These ROCm 7.2-only failures in today's weekly ROCm 7.2.4 PR Test have no fix PR: ffmpeg/ffprobe broken by torch's `libtinfo.so.6`, the Qwen3.5 encoder's padded 17-token cases, the Z-Image-Turbo breakable-CUDA-graph TP2 abort (`hipErrorCapturedEvent` in the RCCL watchdog), the retraction-backup stream test, three bit-exact tests, Inkling2 `wo_ud` and expandable segments. Two others have fixes waiting: [#54081](https://github.com/sgl-project/sglang/pull/54081) and the draft [#58513](https://github.com/sgl-project/sglang/pull/58513).",
+   "Until an image with aiter `620fdaac5` exists, a timeout or watchdog kill in PR Test (AMD) says little about the change under test: every job compiles aiter kernels inside its test limits."
   ],
-  "new": "In the sgl-amd-mono PR Test of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341), [`test (ergo)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50430189721/job/155607648301#step:4:128) failed `kernel-tests` because the PR's branch predated Ergo's addition to main. The CI takes its list of checks from main. The 06:35 UTC rebase brings in the test files, so nothing else is needed.",
+  "new": "Four problems are new today, none since the 07:44 UTC update: the sgl-amd-mono DeepSeek-V4/V4.1 draft-sampler contract case (SGLang moved `kernels/plugin_kernels/nvidia/spec.py` on Dec 17), the sgl-amd-mono Qwen3.5 fault test waiting on GPU core dumps, the Muse Spark DFlash TP4 projection test's one-ulp check on ROCm 7.2.4, and Ergo `kernel-tests` on [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)'s pre-Ergo branch.",
   "since_last": [
-   "[PR Test (AMD), Dec 19 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/50441752917) finished two more diffusion jobs, both on ROCm 7.2-only problems known since Dec 3\u20135: [`multimodal-gen-test-2-gpu-amd (rocm724, 1)`](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534723) (ffprobe breaks a MiniMax-H3 case; the Z-Image-Turbo breakable-CUDA-graph TP2 test aborts) and [`multimodal-gen-test-1-gpu-amd (rocm724, 2)`](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534921) (ffmpeg breaks the video-encode and MiniMax-H3 \u2026",
-   "The ffmpeg breakage on the ROCm 7.2 images is now confirmed from the log: [`ffmpeg: symbol lookup error: \u2026 libncursesw.so.6: undefined symbol: _nc_safe_fopen`](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534921#step:11:7138) right after torch's `libtinfo.so.6` is loaded. The MiniMax-H3 output-validation tests, tracked apart since Dec 6, fail the same way and are now grouped with it.",
-   "Still no `20261219` image: Docker Hub returned 404 for the rocm10 and rocm724, MI30X and MI35X tags at 07:37 UTC, and neither release build has been run by hand since Dec 18.",
-   "[sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) was rebased onto main at 06:35 UTC (head [`e9a13c20c0`](https://github.com/sgl-project/sgl-amd-mono/commit/e9a13c20c0212c7e1aee9b2727b32c7d608925a2)); its [new PR Test](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50455084086) is queued."
+   "[`multimodal-gen-test-1-gpu-amd (rocm724, 3)`](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534766) of [PR Test (AMD), Dec 19 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/50441752917) failed: the ROCm 7.2-only Wan VAE math-attention bit-exact test failed, then the diffusion unit tests hung in `test_ffmpeg_budget_applies_to_materialized_frames`, as in the 01:09 rocm10 run. A Dec 11 log names that test as the one that hangs. The run has 15 failed jobs; 1 is still queued.",
+   "The MI355X disagg Kimi-K2.6 1P1D leg timed out again in [Nightly Test (AMD MI355X Disagg), Dec 19 04:07](https://github.com/sgl-project/sglang/actions/runs/50441475980) (5 of 7 points). Its 3\u20134\u00d7 decode slowdown since image 20261204 now has a likely cause and an open fix: Kimi-K2.6's INT4 experts run a Triton MoE kernel that [#56005](https://github.com/sgl-project/sglang/pull/56005) shows is 3.3\u00d7 slower under the Triton 3.9 that [#48400](https://github.com/sgl-project/sglang/pull/48400) put in the MI355X image.",
+   "Still no `20261219` image: Docker Hub returned 404 for the rocm10 and rocm724, MI30X and MI35X `rocm/sgl-dev` tags at 08:40 UTC, and neither release build has been run by hand since Dec 18."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-test-amd.yml": "Dec 19 06:05 (rocm724) runs on image 20261218 and rebuilds aiter `620fdaac5` in its jobs; no job has failed so far",
-   "pr-test-amd.yml": "Dec 19 01:09 (rocm10): 10 jobs failed, 8 traced to the in-job aiter rebuild. Dec 19 04:10 (rocm724, weekly): 14 failed so far: 5 from the aiter rebuild, 7 known ROCm 7.2-only, the new Muse Spark DFlash test, 1 runner lost",
-   "release-docker-amd-rocm10.yml": "Not run by hand since 11:27 UTC Dec 18; no `20261219` image on Docker Hub at 07:37 UTC",
+   "nightly-amd-mi355x-disagg.yml": "Dec 19 04:07: only the Kimi-K2.6 1P1D leg failed (1-hour Slurm limit, 5 of 7 points); 19 legs passed, 4 still running or queued",
+   "nightly-test-amd.yml": "Dec 19 06:05 (rocm724) runs on image 20261218 and rebuilds aiter `620fdaac5` in its jobs; 44 passed, none failed so far",
+   "pr-test-amd.yml": "Dec 19 01:09 (rocm10): 10 jobs failed, 8 traced to the in-job aiter rebuild. Dec 19 04:10 (rocm724, weekly): 15 failed: 5 from the aiter rebuild, 7 known ROCm 7.2-only, the diffusion unit-test hang, the new Muse Spark DFlash test, 1 runner lost",
+   "release-docker-amd-rocm10.yml": "Not run by hand since 11:27 UTC Dec 18; no `20261219` image on Docker Hub at 08:40 UTC",
    "release-docker-amd-rocm720-nightly.yml": "A hand run at 17:16 UTC Dec 18 failed on a GitHub 504 while cloning for TileLang; next build 10:00 UTC",
-   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "sgl-project/sgl-amd-mono#341 was rebased onto main at 06:35 UTC; its new run is queued"
+   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "sgl-project/sgl-amd-mono#341 was rebased onto main at 06:35 UTC; its new run's `test (common)` is still queued at 08:40 UTC"
   }
  },
- "day_at": "2026-12-19T07:29:14Z",
+ "day_at": "2026-12-19T08:29:57Z",
  "failures": {
   "ids": []
  },
@@ -220,11 +222,11 @@
   "R11114:155639535509",
   "R11114:155639585321",
   "R11114:155639585294",
+  "R667:155578509013",
+  "R667:155639534766",
   "R10446:155578576044",
   "R11020:155578510230",
-  "R667:155578509013",
   "R10164:155578509021",
-  "R713:154922428154",
   "R713:154922428213",
   "R713:155192707191",
   "R713:155192707298",
@@ -252,6 +254,10 @@
   "R207:155639534921",
   "R10009:155192706853",
   "R10009:155192706890",
+  "R480:155639536017",
+  "R480:155639534766",
+  "R629:154892729001",
+  "R629:155638664239",
   "R706:154922428213",
   "R706:155397939932",
   "R11107:154922428118",
@@ -261,12 +267,10 @@
   "R457:155639534777",
   "R272:155639534921",
   "R686:155639534813",
-  "R480:155639536017",
   "R10132:155494966950",
   "R622:155639534645",
   "R623:155639536017",
   "R10385:155639534723",
-  "R629:154892729001",
   "R644:155639535518",
   "R679:154922428213",
   "R735:154922428213"
@@ -303,7 +307,7 @@
   "R713": "continuing",
   "R735": "continuing"
  },
- "notes_at": "2026-12-19T07:29:14Z",
+ "notes_at": "2026-12-19T08:29:57Z",
  "problems": {
   "R10009": {
    "at": "2026-12-18T21:25:06Z",
@@ -791,22 +795,6 @@
    },
    "title": "Qwen1.5-MoE torch.compile decode ran at 232 tok/s, under its 240 floor, with aiter `620fdaac5` built in the job",
    "triage": "Re-run the job once an image with `620fdaac5` prebuilt is on Docker Hub. If decode stays near 240 tok/s, time batch-1 decode of Qwen/Qwen1.5-MoE-A2.7B with `--enable-torch-compile --torch-compile-max-bs 4` on one MI300 under both aiter commits, and check whether AITER Scout #182 ran this file."
-  },
-  "R10519": {
-   "at": "2026-12-19T07:29:14Z",
-   "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534921#step:11:7417",
-    "https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534921#step:11:7138",
-    "https://github.com/sgl-project/sglang/actions/runs/50423217835/job/155578508963#step:11:3171"
-   ],
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "The fixtures capture ffmpeg's stderr, so their own error text is not in the log. The link rests on the exit code and on the same step's other ffmpeg calls.",
-    "text": "This has the same cause as the ffmpeg/ffprobe breakage on the ROCm 7.2 images. Torch's `libtinfo.so.6` is on the system library path through [`docker/rocm.Dockerfile:1114`](https://github.com/sgl-project/sglang/blob/4719299cab15377652c12d62253484f5166aa4e0/docker/rocm.Dockerfile#L1114) and lacks `_nc_safe_fopen`, so ffmpeg stops at load time. The fixtures' [ffmpeg exits 127](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534921#step:11:7417) in the job whose log shows that `symbol lookup error`."
-   },
-   "jobs": [],
-   "title": "MiniMax-H3 output-validation tests: the ffmpeg that builds their fixtures exits 127 on the ROCm 7.2.4 images",
-   "triage": "Fix this together with the ffmpeg/ffprobe problem, then re-run [`multimodal-gen-test-1-gpu-amd (rocm724, 2)`](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534921)."
   },
   "R10603": {
    "at": "2026-12-17T15:55:17Z",
@@ -1391,24 +1379,28 @@
    "triage": "Review and merge [#54081](https://github.com/sgl-project/sglang/pull/54081), then check `test_qsa_fused_kv_prepare.py` in the next ROCm 7.2 run of PR Test (AMD) (rocm720 on Sundays, rocm724 on Saturdays, 04:00 UTC)."
   },
   "R480": {
-   "at": "2026-12-19T06:12:33Z",
+   "at": "2026-12-19T08:29:57Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534766#step:11:3704",
+    "https://github.com/sgl-project/sglang/actions/runs/49065326188/job/150926208004#step:11:4093",
     "https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639536017#step:6:30931",
     "https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639536017#step:6:31648",
-    "https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639536017#step:6:38373"
+    "https://github.com/sgl-project/sglang/actions/runs/50301800108/job/155157618870#step:11:4396",
+    "https://github.com/sgl-project/sglang/blob/4719299cab15377652c12d62253484f5166aa4e0/python/sglang/multimodal_gen/runtime/platforms/rocm.py#L278-L283"
    ],
-   "fix_note": "No fix open. [#57480](https://github.com/sgl-project/sglang/pull/57480), which code found because it edits `test_k3_a8w4_moe_gfx950.py`, speeds up the k3-a8w4 MoE kernel and does not address ROCm 7.2.",
+   "fix_note": "No fix open. [#57480](https://github.com/sgl-project/sglang/pull/57480), which code found because it edits `test_k3_a8w4_moe_gfx950.py`, speeds up the k3-a8w4 MoE kernel and does not address ROCm 7.2. No open PR names the other two files (searched 08:40 UTC).",
    "hypothesis": {
     "confidence": "MEDIUM",
-    "disconfirming": "Which library changes the bits was not isolated per test. `test_rocm_conv3d_patch.py` runs on torch 2.11 on both ROCm versions, so its difference must come from below torch.",
-    "text": "These tests have never passed on ROCm 7.2. Each demands bit equality between two implementations, and on the ROCm 7.2 images one side is built by a different toolchain: Triton 3.7.0+rocm7.2 instead of the ROCm 10 MI35X image's Triton 3.9.0 for the Triton chain verify and the sort, and ROCm 7.2's BLAS for the math-SDPA comparison. They fail in every ROCm 7.2 run: PR Test (AMD) on Saturdays (rocm724) and Sundays (rocm720), and AITER Scout."
+    "disconfirming": "Which library changes the bits was not isolated for any of the three tests.",
+    "text": "These tests have never passed on ROCm 7.2. Each demands bit equality between two implementations, and on the ROCm 7.2 images one side comes from a different toolchain: Triton 3.7.0+rocm7.2 instead of the ROCm 10 MI35X image's 3.9.0 for the KDA chain verify and the sort, and torch `2.11.0+rocm7.2` instead of `2.11.0+rocm10.0.0` for the VAE test, which compares the math SDPA backend with the same ops written out in FP32. They fail in every ROCm 7.2 run: PR Test (AMD) on Saturdays (rocm724) and Sundays (rocm720), and AITER Scout."
    },
    "jobs": [
-    155639536017
+    155639536017,
+    155639534766
    ],
-   "status": "`[FACT]` In [`base-b-test-1-gpu-small-amd-mi35x (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639536017#step:6:38373) of PR Test (AMD), Dec 19 04:10, rocm724, 134 of 137 files passed. Two failures are this problem: `test_fused_kda_conv_recurrent_verify.py::test_gfx950_srt_verify_matches_triton_chain_verify` ([`replayssm_rawv` differs](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639536017#step:6:30931)) and `test_k3_a8w4_moe_gfx950.py::test_count_sort_output_bitwise_equal_to_aiter_sort` ([T=128](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639536017#step:6:31648)). `test_rocm_conv3d_patch.py` runs in `multimodal-gen-test-1-gpu-amd (rocm724, 3)`, still queued at 06:20 UTC. ROCm 10 passed both on Dec 18 13:08.",
-   "title": "Three bit-exact kernel tests fail only on the ROCm 7.2 images",
-   "triage": "Decide whether these bitwise checks must hold on ROCm 7.2. If not, skip them on Triton older than 3.9 and say why in the skip. If they must, run `test_fused_kda_conv_recurrent_verify.py` on the `rocm724-mi35x` image with Triton 3.9 swapped in to confirm the toolchain is the cause."
+   "status": "`[FACT]` In PR Test (AMD), Dec 19 04:10, rocm724, [`base-b-test-1-gpu-small-amd-mi35x (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639536017#step:6:30931) failed the KDA chain-verify (`replayssm_rawv`) and [k3-a8w4 sort](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639536017#step:6:31648) cases, and [`multimodal-gen-test-1-gpu-amd (rocm724, 3)`](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534766#step:11:3704) failed `TestWanVaeMathAttention::test_explicit_math_attention_is_bit_exact`. That job then hung in the diffusion unit-test hang, so pytest printed no traceback; on [Dec 13 (rocm720)](https://github.com/sgl-project/sglang/actions/runs/49065326188/job/150926208004#step:11:4093) the test failed `torch.equal(out, ref)` on both attempts. ROCm 10 [passed it](https://github.com/sgl-project/sglang/actions/runs/50301800108/job/155157618870#step:11:4396) and the other two on Dec 18 13:08.",
+   "title": "Three bit-exact tests fail only on the ROCm 7.2 images: KDA chain verify, k3-a8w4 sort, Wan VAE math attention",
+   "triage": "Decide whether these bitwise checks must hold on ROCm 7.2. The VAE test's explicit path is only switched on for gfx1250 ([`rocm.py`](https://github.com/sgl-project/sglang/blob/4719299cab15377652c12d62253484f5166aa4e0/python/sglang/multimodal_gen/runtime/platforms/rocm.py#L278-L283)), which the ROCm 7.2 images do not build for, so skipping it there loses nothing. For the two kernel tests, skip on Triton older than 3.9 and say why, or run `test_fused_kda_conv_recurrent_verify.py` on the `rocm724-mi35x` image with Triton 3.9 swapped in to confirm the toolchain is the cause."
   },
   "R503": {
    "at": "2026-12-19T02:01:05Z",
@@ -1536,27 +1528,46 @@
    "triage": "In a `rocm724-mi35x` container, compare each side with the ROCm 10 output for the same inputs. If the aiter routing is only meant for the ROCm 10 stack, set `inkling2_attn_hip._aiter_a16w16` only there; otherwise skip the bitwise case on ROCm 7.2."
   },
   "R629": {
-   "at": "2026-12-18T09:59:39Z",
+   "at": "2026-12-19T08:29:57Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/50222346536/job/154892729001#step:5:3059",
+    "https://github.com/sgl-project/sglang/actions/runs/50441475980/job/155638664239#step:5:3061",
+    "https://github.com/sgl-project/sglang/actions/runs/50441475980/job/155638664239#step:5:3326",
     "https://github.com/sgl-project/sglang/actions/runs/47264317328/job/144811265906#step:5:1890",
     "https://github.com/sgl-project/sglang/actions/runs/47477077083/job/145539080394#step:5:3185",
-    "https://github.com/sgl-project/sglang/pull/48400",
+    "https://github.com/sgl-project/sglang/pull/56005",
     "https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75",
-    "https://github.com/sgl-project/sglang/commit/59498438b5dbc890ae91e04d3ad8a6ac32dd4771"
+    "https://github.com/sgl-project/sglang/blob/9e29fd260f8b5ef8c5fca4d19b9599a46f1f4826/python/sglang/srt/layers/quantization/compressed_tensors/compressed_tensors.py#L1052-L1063",
+    "https://github.com/sgl-project/sglang/blob/538585b4182d0d637cc608bdadfaca09a1603708/scripts/ci/slurm/recipes/mi355x-fp8/kimik26/1k1k/1p1d.yaml#L31-L49"
    ],
-   "fix_note": "No PR changes the Triton build, the aiter pin or this leg (searched 10:05 UTC Dec 18).",
+   "fix": {
+    "number": 56005,
+    "repo": "sgl-project/sglang"
+   },
+   "fix_note": "Open since Dec 7 with no human review; GitHub reports merge conflicts with main (08:40 UTC). Its `amd_march` copy [#55953](https://github.com/sgl-project/sglang/pull/55953) merged Dec 7. [#51462](https://github.com/sgl-project/sglang/pull/51462), also open, only retunes configs for the same kernel and keeps the slow load.",
    "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "The Kimi-K2.6 MXFP4 2P1D legs also decode with Triton (FP8 KV cache, EP16) on the same images and did not slow. No kernel was timed, so the aiter bump or one of the 92 SGLang commits between [`1c8db10c3f`](https://github.com/sgl-project/sglang/commit/1c8db10c3fe29490bb3d5e80ef67727d4f895e4b) and [`fd42f76c3d`](https://github.com/sgl-project/sglang/commit/fd42f76c3dddea5387e58e8045846c8fd6304980) \u2026",
-    "text": "[#48400](https://github.com/sgl-project/sglang/pull/48400) ([`67d808988b`](https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75)), which replaced the MI355X ROCm 10 image's Triton wheel with Triton v3.9.0 built from source, or [#55085](https://github.com/sgl-project/sglang/pull/55085) ([`59498438b5`](https://github.com/sgl-project/sglang/commit/59498438b5dbc890ae91e04d3ad8a6ac32dd4771)), which moved aiter from [`581579ab`](https://github.com/ROCm/aiter/commit/581579ab51ca26ddd4a08a6aa6aa983a78aaf276) to [`09497204`](https://github.com/ROCm/aiter/commit/09497204a230a265b419f27965563ed5325c9562), may have slowed Kimi-K2.6 FP8 decode. Both first reached an image in `v1.0.0-rocm10-mi35x-20261204`, the first image the leg failed on; from then on the decode server loads Triton from `/sgl-workspace/triton-custom`, and this recipe decodes with the Triton attention backend on a BF16 KV cache. The 1-hour limit only turns the slowdown into a failure."
+    "confidence": "HIGH",
+    "disconfirming": "No A/B was run on this leg. #56005 measured Triton `3.9.0+git0a6e13e6`, while the image builds `b7ddcf86`. [#55085](https://github.com/sgl-project/sglang/pull/55085) (aiter `09497204`) and 122 other commits also first reached image 20261204.",
+    "text": "[#48400](https://github.com/sgl-project/sglang/pull/48400) ([`67d808988b`](https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75)) replaced the MI355X ROCm 10 image's ROCm Triton 3.8 with upstream Triton v3.9.0, first in image 20261204. Kimi-K2.6's routed experts are INT4 W4A16 (group 32, symmetric), which ROCm runs in the Triton `fused_moe_kernel_gptq_awq` ([selection](https://github.com/sgl-project/sglang/blob/9e29fd260f8b5ef8c5fca4d19b9599a46f1f4826/python/sglang/srt/layers/quantization/compressed_tensors/compressed_tensors.py#L1052-L1063)). [#56005](https://github.com/sgl-project/sglang/pull/56005) finds that kernel 3.3\u00d7 slower end to end on gfx950 under Triton 3.9 at Kimi-K2.6 shapes; this leg fell 3.7\u00d7 at concurrency 64 and 1.5\u00d7 at concurrency 1. The `amd/Kimi-K2.6-MXFP4` legs, whose experts run in aiter, did not slow."
    },
    "jobs": [
-    154892729001
+    154892729001,
+    155638664239
    ],
-   "status": "`[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 18 04:08](https://github.com/sgl-project/sglang/actions/runs/50222346536), [the leg](https://github.com/sgl-project/sglang/actions/runs/50222346536/job/154892729001#step:5:3059) hit `JobState=TIMEOUT` after 01:00:39 with 5 of 7 points, as on Dec 5, 13\u201315 and 17. Its results show slower decode, not a longer sweep: at concurrency 64, 1,261 tok/s and median TPOT 50 ms on [Dec 4](https://github.com/sgl-project/sglang/actions/runs/47264317328/job/144811265906#step:5:1890) (Slurm run 31 min 53 s), against 339, 337 and 330 tok/s with TPOT 184 ms on Dec 5, 17 and 18; at concurrency 1 TPOT rose from 13 to 20 ms. The MTP sibling fell from 3,000 to about 770 tok/s at concurrency 64 and still fits (54 min). Server args were identical on Dec 4 and Dec 5.",
-   "title": "MI355X disagg Kimi-K2.6 FP8 legs decode 2\u20134\u00d7 slower since image 20261204, so the 1P1D leg runs past its 1-hour Slurm limit (5 of 7 points)",
-   "triage": "Start one Kimi-K2.6 FP8 TP8 server with Triton decode attention on an MI355X from image 20261217, once as is and once with the Triton wheel image 20261203 kept from its rocm1000 base, and compare `bench_serving` TPOT at concurrency 64 (50 ms on Dec 4, 184 ms since). If Triton is not it, repeat with aiter [`581579ab`](https://github.com/ROCm/aiter/commit/581579ab51ca26ddd4a08a6aa6aa983a78aaf276). Raising the leg's `TIME_LIMIT` in `nightly-amd-mi355x-disagg.yml` would make it pass but hide the slowdown."
+   "status": "`[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 19 04:07](https://github.com/sgl-project/sglang/actions/runs/50441475980) (image `sglang-rocm-nightly:v1.0.0-rocm10-mi35x-20261218`) the leg [hit `JobState=TIMEOUT`](https://github.com/sgl-project/sglang/actions/runs/50441475980/job/155638664239#step:5:3061) after 01:00:41 with [5 of 7 points](https://github.com/sgl-project/sglang/actions/runs/50441475980/job/155638664239#step:5:3326), as on Dec 5, 13\u201315, 17 and 18; the MTP sibling passed. The last passing run (Dec 4) used image `20261203`, built from [`22b626be16`](https://github.com/sgl-project/sglang/commit/22b626be1620a2a1e19195b9573e9acac73f78b6) and pushed 12:16 UTC Dec 3; the first failing (Dec 5) used `20261204`, built from [`9e29fd260f`](https://github.com/sgl-project/sglang/commit/9e29fd260f8b5ef8c5fca4d19b9599a46f1f4826) and pushed 12:20 UTC Dec 4.",
+   "suspect": {
+    "cluster": "R629",
+    "confidence": "HIGH",
+    "evidence": "Since image 20261204, the first with this PR's Triton v3.9.0, the MI355X disagg Kimi-K2.6 1P1D leg decodes 3.7\u00d7 slower at concurrency 64 and runs past its 1-hour limit. Kimi-K2.6's INT4 experts use the Triton `fused_moe_kernel_gptq_awq`, whose packed-weight load #56005 shows Triton 3.9 lays out badly on gfx950; the fix belongs in that kernel (#56005), not in this PR.",
+    "first_fail_sha": "9e29fd260f8b5ef8c5fca4d19b9599a46f1f4826",
+    "fix_pr": null,
+    "last_pass_sha": "22b626be1620a2a1e19195b9573e9acac73f78b6",
+    "pr": 48400,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "67d808988b41726a2d17cdab546c19ae06e6fa75"
+   },
+   "title": "MI355X disagg Kimi-K2.6 1P1D leg (INT4 experts) runs past its 1-hour Slurm limit: decode is 3\u20134\u00d7 slower since Triton 3.9 entered the MI355X image on Dec 4",
+   "triage": "Rebase and review [#56005](https://github.com/sgl-project/sglang/pull/56005). To confirm first, serve `moonshotai/Kimi-K2.6` TP8 on one MI355X from image 20261218 with and without the PR and compare `bench_serving` output throughput at concurrency 64 (1,261 tok/s on Dec 4, about 335 since). Once an image has it, the leg should finish its 7 points in about 32 minutes again. Raising its `TIME_LIMIT` would only hide the slowdown."
   },
   "R630": {
    "at": "2026-12-17T13:03:23Z",
@@ -1673,25 +1684,29 @@
    "triage": "When #292's `test (glm53)` finishes, read its `TestMonokernelHiddenStates` result on the same image, or re-run #266's `test (glm53)`. If two rows miss again, compare the generated tokens between images 20261215 and 20261216. If not, make the test print each missed row's top-2 logit gap, so a near tie can be told from a wrong row."
   },
   "R667": {
-   "at": "2026-12-19T04:44:12Z",
+   "at": "2026-12-19T08:29:57Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534766#step:11:3720",
+    "https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534766#step:11:3721",
     "https://github.com/sgl-project/sglang/actions/runs/50423217835/job/155578509013#step:11:3127",
-    "https://github.com/sgl-project/sglang/actions/runs/50301800108/job/155157618870#step:11:4413",
-    "https://github.com/sgl-project/sglang/actions/runs/50198746058/job/154814486211#step:11:4413",
-    "https://github.com/sgl-project/sglang/blob/c4d8b7912bccf5eae55e3b81032edcd993980498/python/sglang/multimodal_gen/runtime/pipelines_core/stages/model_specific_stages/cosmos3_simulation/control_clip.py#L52-L103",
-    "https://github.com/sgl-project/sglang/pull/59516"
+    "https://github.com/sgl-project/sglang/actions/runs/48789710737/job/149999318895#step:11:3310",
+    "https://github.com/sgl-project/sglang/actions/runs/48789710737/job/149999318895#step:11:3311",
+    "https://github.com/sgl-project/sglang/actions/runs/48978153623/job/150644443334#step:11:3309",
+    "https://github.com/sgl-project/sglang/actions/runs/48929548999/job/150488262654#step:11:3948",
+    "https://github.com/sgl-project/sglang/actions/runs/50301800108/job/155157618870#step:11:4413"
    ],
    "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "No stack of the hung process was captured, so a hang between tests is not ruled out. Unlike Dec 18's jobs, this one rebuilt aiter `620fdaac5` during setup, but the hang also occurred on Dec 8\u201316, before that pin bump.",
-    "text": "An intermittent hang, most likely in `test_ffmpeg_budget_applies_to_materialized_frames`, the next test: it runs several imageio-ffmpeg subprocesses, closes readers early and starts a `ControlClipDecode` thread whose `wait()` and `close()` wait with no timeout ([`control_clip.py`](https://github.com/sgl-project/sglang/blob/c4d8b7912bccf5eae55e3b81032edcd993980498/python/sglang/multimodal_gen/runtime/pipelines_core/stages/model_specific_stages/cosmos3_simulation/control_clip.py#L52-L103)). Test order and package versions do not explain it: the same shard passed twice on Dec 18 with both unchanged."
+    "confidence": "MEDIUM",
+    "disconfirming": "No stack of a hung process exists. The in-job aiter rebuild is not the trigger: the Dec 11 and Dec 12 hangs ran on the image's aiter. imageio 2.36.0, imageio-ffmpeg 0.5.1 and av 19.1.0 were the same in the Dec 18 13:08 pass and in the Dec 12 13:10 and Dec 19 hangs.",
+    "text": "An intermittent hang inside `test_ffmpeg_budget_applies_to_materialized_frames`, the test the Dec 11 abort named. What blocks is not established. The test is CPU-only, but it starts several imageio-ffmpeg subprocesses and a `ControlClipDecode` thread whose `wait()` and `close()` have no timeout ([`control_clip.py`](https://github.com/sgl-project/sglang/blob/4719299cab15377652c12d62253484f5166aa4e0/python/sglang/multimodal_gen/runtime/pipelines_core/stages/model_specific_stages/cosmos3_simulation/control_clip.py#L52-L103)); the Dec 11 `GPU Hang` exception suggests GPU work left by an earlier test in the same pytest process may be involved."
    },
    "jobs": [
-    155578509013
+    155578509013,
+    155639534766
    ],
-   "status": "`[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/50423217835/job/155578509013#step:11:3127) of [PR Test (AMD), Dec 19 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50423217835), output stopped after `test_video_frame_prefix_respects_decoded_byte_limit` PASSED at 03:55:37, and the step was killed at 04:21. On Dec 18 the same shard ran the same tests in the same order, with imageio 2.36.0 and imageio-ffmpeg 0.5.1 as today, and [the next test passed in 2 s](https://github.com/sgl-project/sglang/actions/runs/50301800108/job/155157618870#step:11:4413) (13:08, same image 20261218; also at 01:09). No commit touched the file in between.",
-   "title": "Diffusion unit tests hang now and then in `test_runtime_utils_regressions.py`, right after `test_video_frame_prefix_respects_decoded_byte_limit`, until the 30-minute step limit",
-   "triage": "Add a stack dump on hang to the 'Run diffusion unit tests' step (pytest `-o faulthandler_timeout=300`), so the next hang names its test and thread, and try to reproduce by running `test_ffmpeg_budget_applies_to_materialized_frames` in a loop on a rocm10 MI300 runner. [#59516](https://github.com/sgl-project/sglang/pull/59516), which code found, moves this file to `multimodal_gen/test/cpu/`, which AMD CI does not run ([`_discover_unit_tests`](https://github.com/sgl-project/sglang/blob/c4d8b7912bccf5eae55e3b81032edcd993980498/python/sglang/multimodal_gen/test/server/gpu_cases.py#L1751-L1767)); it would end these AMD failures without fixing the hang. A re-run of this shard alone would most likely pass."
+   "status": "`[FACT]` Both of today's PR Test (AMD) runs stopped after `test_video_frame_prefix_respects_decoded_byte_limit` PASSED, [at 03:55 (rocm10)](https://github.com/sgl-project/sglang/actions/runs/50423217835/job/155578509013#step:11:3127) and [at 07:36 (rocm724)](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534766#step:11:3720), and the step was killed 26 minutes later. On [Dec 11](https://github.com/sgl-project/sglang/actions/runs/48789710737/job/149999318895#step:11:3310) the same stall ended after 15 minutes with `HW Exception by GPU node-2 \u2026 reason :GPU Hang`, and the abort flushed the running test's name: [`test_ffmpeg_budget_applies_to_materialized_frames`](https://github.com/sgl-project/sglang/actions/runs/48789710737/job/149999318895#step:11:3311). Shard 3 also hung there twice on Dec 12, and passed the test in about 2 s on Dec 13 and Dec 18.",
+   "title": "Diffusion unit tests hang now and then in `test_ffmpeg_budget_applies_to_materialized_frames` (`test_runtime_utils_regressions.py`) until the 30-minute step limit",
+   "triage": "Add `-o faulthandler_timeout=300` to the pytest options of 'Run diffusion unit tests' (or a `py-spy dump` when the step times out) so the next hang shows which thread waits where, and give this test its own timeout so a hang fails one test instead of the shard. [#59516](https://github.com/sgl-project/sglang/pull/59516), which code found, moves the file to `multimodal_gen/test/cpu/`, which AMD CI does not run; it would end these AMD failures without explaining the hang. A re-run of shard 3 alone most likely passes."
   },
   "R679": {
    "at": "2026-12-18T20:42:20Z",
