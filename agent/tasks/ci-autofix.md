@@ -12,7 +12,7 @@ What you do not have: no GitHub access (no token), and file tools only inside th
 - `suspect-pr.diff`: the suspect PR's diff, when there is one. The attribution is a hypothesis; check it.
 - `window-commits.md`: the commits between the last passing and the first failing run, when both are known.
 - `ci-runtime-env.md`: the environment variables AMD CI sets for its tests.
-- `previous-attempt.md`: your earlier attempt and why it failed (the GPU run's log, or the reasons it was rejected). Read it first; do not repeat what failed.
+- `previous-attempt.md`: your earlier attempt and why it failed (the GPU run's log, the reasons it was rejected, or, when it ran out of time, the change it had and its GPU probes' output). Read it first; do not repeat what failed.
 - `feedback.md`: why your change in this worktree was rejected, by the checks or a reviewer: every rejection of this attempt, turn by turn, the latest last. Your change is still in the worktree (`git diff`); fix what the latest says without undoing what an earlier one asked for, and report again.
 
 ### When the repository is sgl-amd-mono
@@ -37,7 +37,8 @@ gpu-probe .ci-context/probes/<name>.py [--with-changes] [--rocm rocm10|rocm720|r
 ```
 
 - Write the script under `.ci-context/probes/` (anywhere else in the worktree it would become part of your fix; `gpu-probe` refuses it). It runs as `/probe/probe.py` on one **MI355X (gfx950)** on AMD's Crusoe cluster, in the node's `rocm/sgl-dev` image of that ROCm version (the newest one unless `--image` names the failing job's image from its log), with no network and a 25-minute limit. sglang at this worktree's commit is in `/probe/src` (`python/` first on `PYTHONPATH`), so `python3 -m pytest /probe/src/test/registered/<…>/test_x.py` runs a test as CI does, from `/probe/src/test`. `--with-changes` applies your uncommitted change (new files included) first. A call can take over an hour, so run it on its own, not in parallel with other commands.
-- It prints the probe's output and exits with its exit code. It may wait up to 25 minutes for a free GPU (it does not take one while CI needs it), and it runs one probe at a time; the day's probes are limited, so make each one count: print the numbers that decide your hypothesis.
+- It prints the probe's output (also saved as `.ci-context/probes/<name>-<id>.out`) and exits with its exit code. It may wait up to 25 minutes for a free GPU (it does not take one while CI needs it), and it runs one probe at a time; the day's probes are limited, so make each one count: print the numbers that decide your hypothesis.
+- **Your time is limited.** You are stopped at the prompt's `Deadline:`, and what you have not reported by then is lost. The gate refuses every probe in the times `GPU probes closed:` lists (UTC, while PR Test (AMD) starts): run the probes that decide the most before them. `gpu-probe` does not wait into your last 15 minutes, or for a closed time that outlasts yours; it says so. Then report your best change, and say what the GPU showed and what it could not check.
 - Typical use: reproduce the failure at `main` (if it does not fail, say so: the failure may be flaky or need the CI's exact image); test the hypothesis that explains it (vary the one thing you suspect); then run the failing test `--with-changes` to see your fix pass before you report it.
 - An MI300 (gfx942) failure may not reproduce on gfx950, and models are not available (no network): it fits kernels, numerics, and unit tests best. Only sglang worktrees can be probed.
 

@@ -1642,6 +1642,10 @@ class NoReply(RuntimeError):
     """Claude Code exited 0 with no answer, and the session log had none to recover."""
 
 
+class AgentTimeout(RuntimeError):
+    """Claude Code ran out of its time and was stopped, with no answer to recover."""
+
+
 _MODEL_ALIASES = ("opus", "sonnet", "haiku")
 # The gateway's answer for a model name it has no deployment of, e.g.
 # 'API Error: 400 Deployment of "Claude-Sonnet-4.7" for "..." is not found!'
@@ -2796,6 +2800,7 @@ def claude_code_analyze(
     session_id: str | None = None,
     resume: bool = False,
     tools: tuple[str, ...] | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> str:
     """Run Claude Code CLI in non-interactive print mode.
 
@@ -2822,9 +2827,11 @@ def claude_code_analyze(
     *session_id* names the session (``--session-id``); with *resume*, the
     prompt continues that session instead (``--resume``), and only what this
     run wrote counts (the session log holds the earlier answers too). *tools*
-    replaces the task's tool allowlist for this run.
+    replaces the task's tool allowlist for this run. *extra_env* is added to
+    the agent's environment.
 
-    Raises ``RuntimeError`` on failure, including an unknown task.
+    Raises ``RuntimeError`` on failure, including an unknown task, and
+    ``AgentTimeout`` when the agent ran out of time.
     """
     task = task_name(prompt)
     instructions = agent_instructions(task)
@@ -2855,6 +2862,7 @@ def claude_code_analyze(
     # Outside the working directory, so the agent's searches there do not hit other runs' logs.
     scratch = Path(tempfile.mkdtemp(prefix="agent-tmp-"))
     env["TMPDIR"] = str(scratch)
+    env.update(extra_env or {})
 
     started_at = time.time()
     written: list[Path] = []
@@ -2984,7 +2992,7 @@ def claude_code_analyze(
                 f"showing the last assistant response captured before the kill. "
                 f"Re-run the bot command to retry.*\n"
             )
-        raise RuntimeError(f"Claude Code timed out after {timeout_secs}s")
+        raise AgentTimeout(f"Claude Code timed out after {timeout_secs}s")
     except FileNotFoundError:
         raise RuntimeError(
             "Claude Code CLI not found (install: npm install -g @anthropic-ai/claude-code)"

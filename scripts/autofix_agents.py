@@ -7,6 +7,7 @@ import logging
 import re
 import subprocess
 import sys
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,6 +21,7 @@ from autofix_config import (
     FOLLOW_UP_TIMEOUT_SECS,
     MAX_ATTEMPTS,
     MAX_DISPUTE_DIFF,
+    MAX_PREVIOUS,
     MAX_STATE_DIFF,
     PACKAGES,
     REVIEW_MAX_TURNS,
@@ -37,6 +39,7 @@ from autofix_pr import (
     parse_review,
     workaround_signals,
 )
+from autofix_probe import PROBES_DIR, closed_windows, utc
 from autofix_select import run_id_of
 from autofix_shadow import SHADOW_TASK, ShadowReview
 from suspect_pr_comments import defang_mentions, neutralize_mentions
@@ -44,6 +47,7 @@ from utils import (
     AGENT_TASKS,
     REPO,
     SGLANG_REPO_PATH,
+    AgentTimeout,
     ModelUnavailable,
     claude_code_analyze,
     collect_ci_runtime_env,
@@ -111,17 +115,22 @@ def run_fix_agent(wt: Path, plan: dict, attempt: int, base_sha: str, context: di
     files = dict(context)
     if feedback:
         files["feedback.md"] = feedback
-    prompt = "\n".join([
+    deadline = int(time.time()) + AGENT_TIMEOUT_SECS  # gpu-probe gets it too, to stop waiting in time
+    lines = [
         "Task: CI Autofix",
         f"Problem: {plan['name']}",
         f"Attempt: {attempt} of {MAX_ATTEMPTS}",
         f"Base: main at {base_sha}",
-        "Context: " + context_list(files),
-    ])
+        f"Deadline: {utc(deadline)}, {AGENT_TIMEOUT_SECS // 60} minutes after this prompt",
+    ]
+    if (plan.get("repo") or REPO) == REPO:  # only sglang worktrees can be probed
+        closed = closed_windows(time.time(), deadline)
+        lines.append("GPU probes closed: " + (", ".join(f"{utc(a)[:5]}-{utc(b)}" for a, b in closed) or "none"))
+    prompt = "\n".join([*lines, "Context: " + context_list(files)])
     session = str(uuid.uuid4())
     text = claude_code_analyze(prompt, work_dir=wt, context_files=files, max_turns=AGENT_MAX_TURNS,
                                timeout_secs=AGENT_TIMEOUT_SECS, output_must_contain="```json autofix",
-                               session_id=session)
+                               session_id=session, extra_env={"AUTOFIX_DEADLINE": str(deadline)})
     try:
         fix = parse_fix_report(text)
         # PR text is worth a follow-up only for a patch the gate would take.
@@ -330,6 +339,9 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                 fix = run_fix_agent(wt, plan, attempt, base_sha, context, feedback)
             except ValueError as exc:  # no report block, bad JSON, missing fields
                 problems = [f"report: {exc}"]
+            except AgentTimeout as exc:  # R10164 (Dec 19) lost a GPU-checked fix to the timeout
+                return done(AttemptResult("failed", f"agent or git failed: {exc}"[:300],
+                                          record={"previous": timed_out_text(wt, rejected)}))
             else:
                 if fix.get("status") == "no-fix":  # the reason goes to the daily issue: it may name an owner
                     return done(AttemptResult("no-fix", neutralize_mentions(
@@ -406,6 +418,28 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
             if sglang_dir:
                 git(SGLANG_REPO_PATH, "worktree", "remove", "--force", str(wt / SGLANG_REF_DIR), check=False)
             remove_agent_worktree(wt, source)
+
+
+def timed_out_text(wt: Path, rejected: list[str]) -> str:
+    """``.ci-context/previous-attempt.md`` after the fix agent ran out of time: the change it had and
+    its GPU probes' outputs (``autofix_probe.py`` saves them), the newest kept first, all within
+    ``MAX_PREVIOUS``, which the state keeps."""
+    diff = staged_diff(wt)
+    cut = f" (its last {MAX_STATE_DIFF} of {len(diff)} characters)" if len(diff) > MAX_STATE_DIFF else ""
+    head = ["# Previous attempt: the fix agent ran out of time before it reported", ""]
+    head += ["## Rejected earlier in that attempt", "", *(f"- {r[:300]}" for r in rejected), ""] if rejected else []
+    head += [f"## Its change when it was stopped, not checked or reviewed{cut}", "",
+             "```diff", diff[-MAX_STATE_DIFF:] or "(none)", "```", "", "## Its GPU probes, oldest first", ""]
+    left = MAX_PREVIOUS - len("\n".join(head)) - 100
+    probes = []
+    for out in sorted((wt / PROBES_DIR).glob("*.out"), key=lambda f: f.stat().st_mtime, reverse=True):
+        command, _, output = out.read_text(errors="replace").partition("\n")
+        room = min(3_000, left - len(command) - 20)
+        if room < 500:
+            break
+        probes.insert(0, f"`{command}`\n```\n{output.strip()[-room:]}\n```\n")
+        left -= len(probes[0]) + 1
+    return "\n".join(head + (probes or ["(none)"])) + "\n"
 
 
 def attach_sglang(wt: Path, ref: dict | None) -> bool:

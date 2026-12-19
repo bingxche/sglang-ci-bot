@@ -2089,6 +2089,57 @@ class AttemptTest(unittest.TestCase):
         self.assertIn("root cause not shown", result.reason)
         self.shadow.return_value.review.assert_not_called()
 
+    def probes_then_timeout(self, outputs, reports=0):
+        """A fix agent that reports *reports* times, then runs probes with these outputs (oldest first) and is
+        stopped."""
+        turns = iter(range(10))
+
+        def fix(wt, *args):
+            if next(turns) < reports:
+                return fix_report()
+            probes = wt / ".ci-context" / "probes"
+            probes.mkdir(parents=True, exist_ok=True)
+            for i, output in enumerate(outputs):
+                out = probes / f"p{i}-p17976{i}.out"
+                out.write_text(f"gpu-probe p{i}.py --with-changes --rocm rocm10 at sglang 17682c446e5f: DONE 0\n"
+                               f"{output}\n")
+                os.utime(out, (1_000_000 + i, 1_000_000 + i))
+            raise utils.AgentTimeout("Claude Code timed out after 7200s")
+        return fix
+
+    def test_a_fix_agent_out_of_time_hands_its_change_and_probes_to_the_next_attempt(self):
+        # R10164 (Dec 19): stopped with a fix its first probe had backed; attempt 2 got only "timed out".
+        fail = {"verdict": "FAIL", "reasons": ["root cause not shown"]}
+        result, review = self.attempt([fail], fixes=self.probes_then_timeout(["1 failed, 11 passed", "12 passed"], 1))
+        self.assertEqual((result.status, review.call_count), ("failed", 1))
+        self.assertEqual(result.reason, "agent or git failed: Claude Code timed out after 7200s")
+        previous = result.record["previous"]
+        self.assertTrue(previous.startswith("# Previous attempt: the fix agent ran out of time"))
+        self.assertIn("- turn 1, review: root cause not shown", previous)
+        self.assertIn("+  mask = warp::kFullMask;", previous)
+        self.assertLess(previous.index("1 failed, 11 passed"), previous.index("12 passed"))
+        self.assertIn("`gpu-probe p1.py --with-changes --rocm rocm10 at sglang 17682c446e5f: DONE 0`", previous)
+
+    def test_what_a_timed_out_agent_hands_on_fits_the_state(self):
+        result, _ = self.attempt([], fixes=self.probes_then_timeout(["x" * 9_000 + f" ended {i}" for i in range(9)]),
+                                 diff=self.DIFF + "+" * 20_000 + "\n")
+        previous = result.record["previous"]
+        self.assertLessEqual(len(previous), af_config.MAX_PREVIOUS)
+        self.assertIn(f"its last {af_config.MAX_STATE_DIFF} of", previous)
+        self.assertTrue("ended 8" in previous and "ended 7" in previous)  # the newest first, each its tail
+        self.assertNotIn("ended 0", previous)  # the oldest left out
+        result, _ = self.attempt([], fixes=self.probes_then_timeout([]))
+        self.assertTrue(result.record["previous"].endswith("## Its GPU probes, oldest first\n\n(none)\n"))
+
+    def test_the_next_attempt_gets_what_the_timed_out_one_had(self):
+        state, plan = {"problems": {}, "events": []}, {"name": "topk mask"}
+        timed_out = af_agents.AttemptResult("failed", "agent or git failed: timed out", record={"previous": "# had"})
+        autofix.record_attempt(state, "R1", plan, 1, timed_out, NOW)
+        self.assertEqual((state["problems"]["R1"]["status"], state["problems"]["R1"]["previous"]), ("retry", "# had"))
+        autofix.record_attempt(state, "R2", plan, 1, af_agents.AttemptResult("failed", "pre-commit fails"), NOW)
+        self.assertEqual(state["problems"]["R2"]["previous"],
+                         "# Previous attempt: rejected before the GPU re-run\n\npre-commit fails\n")
+
 
 class ReviewFixesTest(unittest.TestCase):
     """The second code review's findings, one test each."""
@@ -2677,6 +2728,22 @@ class FixReportFollowUpTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertTrue(calls[0].kwargs["session_id"])
         self.assertFalse(calls[0].kwargs.get("resume"))
+
+    def test_the_agent_knows_its_deadline_and_when_probes_are_closed(self):
+        start = datetime(2026, 12, 19, 3, 8, 53, tzinfo=timezone.utc).timestamp()  # R10164's attempt 1
+        with mock.patch.object(af_agents.time, "time", return_value=start):
+            _, calls = self.run_agent(self.GOOD)
+        prompt = calls[0].args[0]
+        self.assertIn("\nDeadline: 05:08 UTC, 120 minutes after this prompt\n", prompt)
+        self.assertIn("\nGPU probes closed: 03:25-05:00 UTC\n", prompt)
+        self.assertEqual(calls[0].kwargs["extra_env"], {"AUTOFIX_DEADLINE": str(int(start) + 7200)})
+        with mock.patch.object(af_agents.time, "time", return_value=start - 86400):  # a Friday
+            _, calls = self.run_agent(self.GOOD)
+        self.assertIn("\nGPU probes closed: none\n", calls[0].args[0])
+        self.PLAN = {**self.PLAN, "repo": "sgl-project/sgl-amd-mono"}  # only sglang worktrees can be probed
+        _, calls = self.run_agent(self.GOOD)
+        self.assertNotIn("GPU probes", calls[0].args[0])
+        self.assertIn("\nDeadline: ", calls[0].args[0])
 
     def test_the_same_session_re_emits_the_block(self):
         out, calls = self.run_agent("```json autofix\n{\"root_cause\": \"x\",\n```", self.GOOD)
