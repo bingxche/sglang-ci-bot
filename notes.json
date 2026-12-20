@@ -183,44 +183,42 @@
  ],
  "day": {
   "ask": [
-   "**Re-run `publish (gfx950-rocm724, all)` of [Release Docker Images Nightly ROCm7.2 (AMD), Dec 19 10:07](https://github.com/sgl-project/sglang/actions/runs/50474384333), then get [#55471](https://github.com/sgl-project/sglang/pull/55471) reviewed**: without a `rocm724-mi35x-20261219` image, ROCm 7.2.4 MI35X jobs keep rebuilding aiter inside the job, where tests and servers time out while it compiles.",
-   "**Fix the four tests that break only on the ROCm 7.2.0 image, which Sunday's PR Test (AMD) uses**: replace `enterContext` at `test_kv_checksum.py:1495` and `test_muse_spark_sp_aux_pack.py:181` with an `ExitStack` (as [#49963](https://github.com/sgl-project/sglang/pull/49963) did); gather before the FP8 cast at `test_prefill_filter_topk_hip.py:33`; give the LoRA routing-graph test's captures one autograd mode. No PR is open for any of them.",
-   "**Port [#56410](https://github.com/sgl-project/sglang/pull/56410) to `sglang-miles`, then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand**: until then the Miles Qwen3.5 weight-sync failure repeats every night.",
-   "**Review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), then rebuild the MI30X Miles image by hand**: the Miles MI30X image build has failed 16 days in a row, and the MI30X Miles nightly has stopped at image lookup five nights running.",
-   "**Diffusion unit-test hang in `test_ffmpeg_budget_applies_to_materialized_frames`**: get [#59430](https://github.com/sgl-project/sglang/pull/59430) reviewed so the next hang prints every thread's stack, and bisect the 28 files that run before the test only in the 516-file split.",
-   "**JIT kernel unit-test shard 1**: raise the `base-a-jit-kernel-unit` `est_time` of `test_triton_sparse_mla_hip.py` from 35 to about 620 s, so the partitioner stops loading shard 1 to its 30-minute limit.",
-   "**ROCm 7.2-only failures**: keep torch's `libtinfo.so.6` off the system library path (ffmpeg and ffprobe exit 127); review and merge [#54081](https://github.com/sgl-project/sglang/pull/54081) (QSA fused KV-prepare on Triton 3.7); mark the draft [#58513](https://github.com/sgl-project/sglang/pull/58513) (HIP batch-copy shim segfault) ready for review. With no PR yet: skip the expandable-segments all-reduce test where torch cannot turn them on, and build sgl-router inside the CI container when `from_source` is set.",
-   "**Rebase and review [#56005](https://github.com/sgl-project/sglang/pull/56005)**: it restores the Triton INT4 MoE speed that Triton 3.9 cut on gfx950, the likely cause of the MI355X disagg Kimi-K2.6 1P1D leg's timeouts.",
-   "**sgl-amd-mono, then SGLang's pin**: key `deepseek_v41/draft_sampler.py`'s read as `kernels/plugin_kernels/megakernel/spec.py` and merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) for the Qwen3.5 fault test; then merge SGLang's next pin bump, which brings the GLM-5.3-Flash rename fix into the images."
+   "**Re-run `publish (gfx950-rocm724, all)`** of [Release Docker Images Nightly ROCm7.2 (AMD), Dec 19 10:07](https://github.com/sgl-project/sglang/actions/runs/50474384333): pip missed the pinned `triton-kernels` wheel, so there is no ROCm 7.2.4 MI35X image for Dec 19 and those jobs build aiter inside the job. Then review [#55471](https://github.com/sgl-project/sglang/pull/55471), which retries that install.",
+   "**Review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**, then rebuild the Miles ROCm 10 MI30X image: its aiter prebuild calls a function aiter removed, so the MI30X Miles nightly has not run a test for five nights.",
+   "**Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) to `sglang-miles`**: without it every Miles Qwen3.5 RL test fails at the first weight sync; the branch head is still [`486f3f5186`](https://github.com/sgl-project/sglang/commit/486f3f51860944fb9db3a69c2a5c27d964793fd4) (checked 00:35 UTC Dec 20).",
+   "**Fix the Muse Spark tests from [#55140](https://github.com/sgl-project/sglang/pull/55140) on ROCm 7.2**: replace `enterContext` in the aux-pack test (and in `test_kv_checksum.py`) with an `ExitStack`, and give the DFlash TP4 projection check a tolerance for outputs near zero.",
+   "**Rebase and review [#56005](https://github.com/sgl-project/sglang/pull/56005)**: it restores the INT4 MoE speed whose loss makes the MI355X disagg Kimi-K2.6 1P1D leg run out of time on most nights since Dec 5."
   ],
-  "better": "The MiniMax-H3 vision-tower test, which failed `multimodal-gen-test-1-gpu-amd (rocm10, 1)` in every PR Test (AMD) run whatever the change under test, now has its fix on main. In the scout, the only ROCm 10 failures so far are JIT shard 1's time limit, one scripted-server handshake while aiter compiled, and Grok-2's accuracy one question short.",
+  "better": "Nightly Test (AMD) passed all 46 jobs in both Dec 19 runs (ROCm 7.2.4 and ROCm 10). Nightly Benchmark (AMD) passed all 6 jobs of Dec 19 14:04, after 13 failed jobs on Dec 18. PR Test (AMD) at 13:07 UTC, the first run on images with the Dec 18 aiter pin prebuilt, failed 2 of 42 jobs, against 10 at 01:09 when the jobs built aiter themselves.",
   "more": [
-   "`[FACT]` The Dec 20 04:10 UTC PR Test (AMD) runs on ROCm 7.2.0 (Python 3.10, torch 2.9.1). Beyond the known ROCm 7.2 gaps, the scout shows what it will most likely hit: the LoRA routing-graph, Muse Spark aux-pack, KV-checksum and prefill top-k tests, and the PD tests' sgl-router (glibc 2.39). None of them says anything about the change under test.",
-   "The Muse Spark DFlash TP4 one-ulp check, until now failing only on ROCm 7.2.4, also [failed on ROCm 7.2.0 MI35X](https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926604779#step:5:13754) in the scout."
+   "Many failures of the AITER Scout and of the 04:10 UTC PR Test (AMD) are tests that have never passed on the ROCm 7.2 images (Triton 3.7; torch 2.9.1 and Python 3.10 on 7.2.0; ROCm 7.2's torch builds). The Dec 20 04:10 UTC PR Test (AMD) runs on ROCm 7.2.0 and is likely to meet them again.",
+   "sgl-amd-mono: image `v1.0.1-rocm10-mi35x-20261219` is the first to bake SGLang's Dec 18 sgl-amd-mono pin; the Dec 20 05:17 UTC sgl-amd-mono Nightly shows whether the DeepSeek-V4.1 startup crash and the stale-copy unit-test failures clear.",
+   "The MI355X disagg Kimi-K2.6 1P1D leg ran out of its 1-hour limit again; its likely fix, [#56005](https://github.com/sgl-project/sglang/pull/56005), has merge conflicts and no review."
   ],
-  "new": "Three new problems, all in the AITER Scout: the LoRA routing-graph test that [#58356](https://github.com/sgl-project/sglang/pull/58356) added on Dec 17 fails its CUDA-graph capture on torch 2.9.1 (ROCm 7.2.0) after the file's inference-mode captures; the Muse Spark aux-pack test that [#55140](https://github.com/sgl-project/sglang/pull/55140) added on Dec 17 calls `enterContext`, which Python 3.10 (ROCm 7.2.0) lacks; and JIT kernel shard 1 timed out on ROCm 10, a shard that uses 29.5 of its 30 minutes even with prebuilt aiter because `test_triton_sparse_mla_hip.py` runs about 600 s against an estimate of 35 s.",
+  "new": "Seven new problems. Three are tests added Dec 17 that fail only on the ROCm 7.2 images: the Muse Spark DFlash TP4 projection's one-ulp check, the Muse Spark aux-pack test's `enterContext` (Python 3.10) and the LoRA routing-graph CUDA-graph capture (torch 2.9.1). In sgl-amd-mono, a DeepSeek-V4.1 contract case still names the `kernels/plugin_kernels/nvidia/spec.py` that [#53199](https://github.com/sgl-project/sglang/pull/53199) renamed, one Qwen3.5 FP8 MTP numerics check missed by one launch, and a PR branch predated Ergo's tests. JIT kernel unit-test shard 1 also runs at its 30-minute limit.",
   "since_last": [
-   "[AMD AITER Scout, Dec 19 20:08](https://github.com/sgl-project/sglang/actions/runs/50533942212) (aiter main [`a889e0668`](https://github.com/ROCm/aiter/commit/a889e06685e7ecb13cb1d57d416f6f2dd1d34652)) had 161 jobs passed and 18 failed at 23:35 UTC, with 87 still running or queued. Since 21:45 it added three ROCm 7.2.0-only test problems, JIT kernel shard 1 running past its 30 minutes on ROCm 10, the dumper HTTP tests' 30 s wait on ROCm 7.2.4, and a DeepSeek-V4 TP4 Engram abort on ROCm 7.2.0 MI35X that matches the ROCm 7.2.0 watchdog bug fixed in 7.2.1.",
-   "The MiniMax-H3 vision-tower fix is on main: [#53493](https://github.com/sgl-project/sglang/pull/53493) ([`e9fdeed256`](https://github.com/sgl-project/sglang/commit/e9fdeed256ed4e1e73c4783c3b7abb16becd6b83)) merged at 20:50 UTC with the `attn_tp_group=None` change, and [#59584](https://github.com/sgl-project/sglang/pull/59584) was closed. The Dec 20 01:09 UTC PR Test (AMD) is the first to run it.",
-   "[Nightly Test Miles (AMD ROCm 10 MI30X), Dec 19 22:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/50545907291) stopped at image lookup in all 5 jobs, the fifth night; the MI35X Miles nightly of 22:08 was still in progress.",
-   "No change on the open asks (checked 23:40 UTC): `publish (gfx950-rocm724, all)` not re-run, so still no `rocm724-mi35x-20261219` image; `sglang-miles` still at [`486f3f5186`](https://github.com/sgl-project/sglang/commit/486f3f51860944fb9db3a69c2a5c27d964793fd4) without [#56410](https://github.com/sgl-project/sglang/pull/56410); [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) untouched since Dec 8."
+   "First summary of this issue. Since the notes of about 23:45 UTC Dec 19, the ROCm 7.2.4 leg of `base-c-test-large-8-gpu-amd-mi35x` in the AITER Scout failed the Muse Spark DFlash TP4 projection test, like its ROCm 7.2.0 leg. The scout and the Dec 19 22:09 Miles ROCm 10 nightly are still running (checked 00:35 UTC).",
+   "The MiniMax-H3 vision-tower test fix landed in [#53493](https://github.com/sgl-project/sglang/pull/53493) at 20:50 UTC; [#59584](https://github.com/sgl-project/sglang/pull/59584) was closed as covered.",
+   "Docker Hub still has no ROCm 7.2.4 MI35X image for Dec 19 (checked 00:30 UTC Dec 20), so those jobs keep using image 20261218 and building aiter inside the job."
   ],
   "status": "RED",
   "workflows": {
-   "amd-aiter-scout.yml": "Dec 19 20:08 on aiter main [`a889e0668`](https://github.com/ROCm/aiter/commit/a889e06685e7ecb13cb1d57d416f6f2dd1d34652): at 23:35 UTC 161 passed, 18 failed, 87 running or queued. ROCm 10 failures: JIT shard 1's time limit, a scripted-server handshake while aiter compiled, Grok-2 one question short; \u2026",
-   "nightly-test-amd-miles-rocm10-mi30x.yml": "Dec 19 22:08: all 5 jobs stopped at image lookup; the newest MI30X Miles image is from Dec 8",
-   "pr-test-amd.yml": "Dec 19 13:07 rocm10, no aiter rebuild: 2 failed, the MiniMax-H3 vision test (fix merged 20:50 UTC in [#53493](https://github.com/sgl-project/sglang/pull/53493)) and the diffusion unit-test hang",
-   "release-docker-amd-rocm720-nightly.yml": "Dec 19 10:07: `publish (gfx950-rocm724, all)` failed on a pypi.amd.com miss and was not re-run by 23:40 UTC, so there is no `rocm724-mi35x-20261219` image"
+   "amd-aiter-scout.yml": "still running; it builds aiter main in every job, so some timeouts are the build's",
+   "nightly-test-amd-miles-rocm10-mi30x.yml": "all 5 jobs stop at image lookup: no Miles MI30X image newer than Dec 8",
+   "pr-test-amd.yml": "01:09 and 04:10 built aiter inside the jobs; 13:07, on the Dec 19 images, failed 2 jobs",
+   "release-docker-amd-miles-rocm10-nightly.yml": "`publish (rocm10-mi30x)` fails its aiter prebuild every night",
+   "release-docker-amd-rocm720-nightly.yml": "`publish (gfx950-rocm724, all)` failed: no ROCm 7.2.4 MI35X image since Dec 18"
   }
  },
- "day_at": "2026-12-19T23:33:10Z",
+ "day_at": "2026-12-20T00:28:02Z",
  "failures": {
   "ids": []
  },
  "inputs": [
-  "2026-12-19",
+  "2026-12-20",
   "R11118:155639535985",
   "R11118:155926604779",
+  "R11118:155926604806",
   "R11119:155607648301",
   "R11120:155659897277",
   "R11124:155659897320",
@@ -250,24 +248,17 @@
   "R10400:155926520997",
   "R10446:155578576044",
   "R11020:155578510230",
-  "R713:155192707549",
-  "R713:155192707547",
-  "R713:155192707867",
-  "R713:155192707350",
-  "R713:155192707413",
-  "R713:155192707536",
-  "R713:155659897309",
-  "R713:155659897320",
   "R603:155758471253",
   "R603:155963901986",
   "R603:155963902007",
   "R603:155963902066",
   "R603:155963901776",
   "R603:155963902109",
-  "R10126:155494966539",
-  "R10126:155494967120",
-  "R10126:155494966950",
-  "R10126:155494967042",
+  "R713:155192707350",
+  "R713:155192707413",
+  "R713:155192707536",
+  "R713:155659897309",
+  "R713:155659897320",
   "R480:155639536017",
   "R480:155639534766",
   "R480:155926604727",
@@ -287,6 +278,8 @@
   "R623:155639536017",
   "R623:155926604727",
   "R623:155926604790",
+  "R10126:155494966950",
+  "R10126:155494967042",
   "R12:155926603747",
   "R12:155926603829",
   "R697:155926665773",
@@ -350,7 +343,7 @@
   "R706": "continuing",
   "R713": "continuing"
  },
- "notes_at": "2026-12-19T23:33:10Z",
+ "notes_at": "2026-12-20T00:28:02Z",
  "problems": {
   "R10009": {
    "at": "2026-12-18T21:25:06Z",
@@ -582,23 +575,21 @@
    "triage": "Review [#56431](https://github.com/sgl-project/sglang/pull/56431), which skips the Rust suite outside the supported torch range. The alternative is to move the rocm720 image to torch 2.11 or later."
   },
   "R10164": {
-   "at": "2026-12-19T14:56:22Z",
+   "at": "2026-12-20T00:28:02Z",
    "evidence": [
     "https://github.com/sgl-project/sglang/actions/runs/50491133280/job/155793910658#step:11:3479",
     "https://github.com/sgl-project/sglang/actions/runs/50491133280/job/155793910658#step:11:3557",
-    "https://github.com/sgl-project/sglang/actions/runs/50491133280/job/155793910658#step:7:2092",
     "https://github.com/sgl-project/sglang/actions/runs/48688758109/job/149658523739#step:11:3220",
-    "https://github.com/sgl-project/sglang/actions/runs/48789710737/job/149999318917#step:11:7741",
     "https://github.com/sgl-project/sglang/commit/880073fee81a52b6349af47a525e297aa417f564",
-    "https://github.com/sgl-project/sglang/blob/baffaeffdfe57a89eac307708a09294333dfc16d/python/sglang/multimodal_gen/test/unit/test_minimax_h3_vision_tower.py#L98-L115",
-    "https://github.com/sgl-project/sglang/pull/59584"
+    "https://github.com/sgl-project/sglang/commit/e9fdeed256ed4e1e73c4783c3b7abb16becd6b83",
+    "https://github.com/sgl-project/sglang/pull/53493"
    ],
    "fix": {
     "linked": "changes `test_minimax_h3_vision_tower.py`",
-    "number": 59584,
+    "number": 53493,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Opened 06:16 UTC Dec 19. It is a one-line test change that adds `attn_tp_group=None` to `_tensor_parallel_scope`. There is no human review yet (nine reviewers requested), and GitHub reports it mergeable but blocked on review. Its PR Test (AMD) is waiting for a maintainer to approve the fork's workflow run (checked 14:56 UTC).",
+   "fix_note": "Merged 20:50 UTC Dec 19 as [`e9fdeed256`](https://github.com/sgl-project/sglang/commit/e9fdeed256ed4e1e73c4783c3b7abb16becd6b83), after the 13:07 run. Besides its Qwen3-VL text-encoder changes it adds `attn_tp_group=None` to `_tensor_parallel_scope`, the change [#59584](https://github.com/sgl-project/sglang/pull/59584) proposed, which its author closed unmerged at 22:47 UTC as covered. The Dec 20 \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "The earlier test that leaves the world-size-1 groups behind has not been identified. That #58855 removed the retry by moving `test_ipc_peer_timeout.py` out of shard 1 rests on the earlier analysis of the shard plans, not on a printed plan.",
@@ -612,7 +603,7 @@
    "suspect": {
     "cluster": "R10164",
     "confidence": "HIGH",
-    "evidence": "`test_replicated_video_tower_matches_native_tp1` raises `attn_tp_group.world_size == attn_tp_size built 1, configured 2` when an earlier test in the same pytest process has built world-size-1 groups. The cause is that the `_tensor_parallel_scope` this PR added overrides `attn_tp_size` but not `attn_tp_group`. On AMD CI the test passed on its first try in the run before this PR (Dec 11 01:16) and h",
+    "evidence": "`test_replicated_video_tower_matches_native_tp1` raises `attn_tp_group.world_size == attn_tp_size built 1, configured 2` when an earlier test in the same pytest process has built world-size-1 groups, because the `_tensor_parallel_scope` this PR added overrides `attn_tp_size` but not `attn_tp_group`. On AMD CI the test passed on its first try in the run before this PR (Dec 11 01:16) and has failed ",
     "first_fail_sha": "a9e45487680f02bc9be8043d9495c2e967b463fe",
     "fix_pr": null,
     "last_pass_sha": "6c0dea45db4d9c5f21bdbab587533c6778ac770b",
@@ -624,7 +615,7 @@
     "sha": "880073fee81a52b6349af47a525e297aa417f564"
    },
    "title": "MiniMax-H3 vision-tower test fails on parallel groups an earlier test left behind; since Dec 18's shard reshuffle it is no longer retried",
-   "triage": "Have a maintainer start CI on [#59584](https://github.com/sgl-project/sglang/pull/59584) and check that `multimodal-gen-test-1-gpu-amd (rocm10, 1)` passes, then merge it. Separately, `_is_retryable_failure` in `pytest_runner.py` retries whenever `TimeoutError` appears anywhere in the output, so a passing test's log decides whether an unrelated failure gets a retry."
+   "triage": "Check that `multimodal-gen-test-1-gpu-amd (rocm10, 1)` passes `test_replicated_video_tower_matches_native_tp1` in the Dec 20 01:09 UTC PR Test (AMD). Separately, `_is_retryable_failure` in `pytest_runner.py` retries whenever `TimeoutError` appears anywhere in the output, so a passing test's log decides whether an unrelated failure gets a retry."
   },
   "R10165": {
    "at": "2026-12-18T14:34:07Z",
@@ -1305,27 +1296,41 @@
    "triage": "Re-run `publish (gfx950-rocm724, all)` of [Release Docker Images Nightly ROCm7.2 (AMD), Dec 19 10:07](https://github.com/sgl-project/sglang/actions/runs/50474384333) so ROCm 7.2.4 MI35X jobs stop rebuilding. In the scout, read a timeout or watchdog kill in a job that compiled aiter as a sign of the build, not of the test; prebuilding the `mha_batch_prefill_*` and `pa_ragged_*` modules in its setup may remove most of them."
   },
   "R11118": {
-   "at": "2026-12-19T23:33:10Z",
+   "at": "2026-12-20T00:28:02Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926604806#step:5:16796",
     "https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926604779#step:5:13754",
-    "https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926604822#step:5:13728",
     "https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639535985#step:6:44699",
-    "https://github.com/sgl-project/sglang/actions/runs/50423217835/job/155578510215#step:6:39230",
+    "https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926604822#step:5:13728",
     "https://github.com/sgl-project/sglang/blob/562a6d4f44a852a83045406f0807cd6f63c9b9e9/test/registered/amd/test_muse_spark_dflash_context_projection_tp4.py#L149-L173",
+    "https://github.com/sgl-project/sglang/blob/562a6d4f44a852a83045406f0807cd6f63c9b9e9/python/sglang/srt/models/dflash.py#L2249-L2253",
     "https://github.com/sgl-project/sglang/commit/ec790cfa7dc631be884f5539fea615b9a06fe31a"
    ],
    "hypothesis": {
     "confidence": "MEDIUM",
-    "disconfirming": "The size of the miss and the GEMM kernels chosen were not printed, so an error larger than rounding is not ruled out; not reproduced. The `[4097]` and `[16384]` cases have never run on ROCm 7.2.",
-    "text": "A ROCm 7.2 rounding difference against a one-ulp bound, not a regression. At 2,048 tokens both sides of the failing check are `F.linear` on hipBLASLt: each rank's quarter of the rows against the whole [8192, 40960] fc ([`project_context_shard`](https://github.com/sgl-project/sglang/blob/562a6d4f44a852a83045406f0807cd6f63c9b9e9/python/sglang/srt/models/dflash.py#L2269-L2280)) and all rows against a [2048, 40960] slice ([`_project_target_hidden_tp`](https://github.com/sgl-project/sglang/blob/562a6d4f44a852a83045406f0807cd6f63c9b9e9/python/sglang/srt/models/dflash.py#L1627-L1639)). The bound holds only if both GEMMs round one FP32 sum once. The check fails on ROCm 7.2.0 and 7.2.4, with aiter `a889e0668` and `620fdaac5`, and passes on ROCm 10 with both, so the ROCm stack decides it, not aiter or SGLang."
+    "disconfirming": "How many elements miss, by how much and at what magnitude was not printed, so a wrong ROCm 7.2 GEMM result is not ruled out; not reproduced. That ROCm 10 sums both shapes in one order is inferred from its pass. The `[4097]` and `[16384]` cases have never run on ROCm 7.2.",
+    "text": "[#55140](https://github.com/sgl-project/sglang/pull/55140) ([`ec790cfa7d`](https://github.com/sgl-project/sglang/commit/ec790cfa7dc631be884f5539fea615b9a06fe31a)) added this test with a [bound of one BF16 ulp of each element's own magnitude](https://github.com/sgl-project/sglang/blob/562a6d4f44a852a83045406f0807cd6f63c9b9e9/test/registered/amd/test_muse_spark_dflash_context_projection_tp4.py#L149-L173). At 2,048 tokens both sides are `F.linear` on different shapes (each rank's 512 rows against all 8,192 fc rows; all 2,048 rows against a 2,048-row slice), and an output that cancels to near zero can miss such a bound whenever the two GEMMs add its 40,960 products in another order. ROCm 10's BLAS evidently orders both alike, ROCm 7.2's does not. The model [accepts this rounding](https://github.com/sgl-project/sglang/blob/562a6d4f44a852a83045406f0807cd6f63c9b9e9/python/sglang/srt/models/dflash.py#L2249-L2253), so the check, not the projection, is the likely fault."
    },
    "jobs": [
     155639535985,
-    155926604779
+    155926604779,
+    155926604806
    ],
-   "status": "`[FACT]` Now on ROCm 7.2.0 too: in [`base-c-test-large-8-gpu-amd-mi35x (rocm720, 0)`](https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926604779#step:5:13754) of [AMD AITER Scout, Dec 19 20:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/50533942212) the `[2048]` case failed the first `_within_one_ulp` check (line 170) and pytest stopped, as on ROCm 7.2.4 in [PR Test (AMD), Dec 19 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639535985#step:6:44699). In the same scout run, on the same SGLang commit and aiter main [`a889e0668`](https://github.com/ROCm/aiter/commit/a889e06685e7ecb13cb1d57d416f6f2dd1d34652), the [rocm10 leg passed all three cases](https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926604822#step:5:13728). The scout's rocm724 leg was still running at 23:38 UTC.",
+   "status": "`[FACT]` The ROCm 7.2.4 leg of [AMD AITER Scout, Dec 19 20:08, rocm724](https://github.com/sgl-project/sglang/actions/runs/50533942212) failed too: [`base-c-test-large-8-gpu-amd-mi35x (rocm724, 0)`](https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926604806#step:5:16796), on image `v1.0.0-rocm724-mi35x-20261218`, failed `[2048]` at the first `_within_one_ulp` check (line 170), as did the [rocm720 leg](https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926604779#step:5:13754) and [PR Test (AMD), Dec 19 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639535985#step:6:44699). The [rocm10 leg](https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926604822#step:5:13728), on the same aiter, passed all three cases. Both tensors print identical corner values. It fails on torch `2.11.0+rocm7.2` and `2.9.1+rocm7.2.0` and passes on `2.11.0+rocm10.0.0`.",
+   "suspect": {
+    "cluster": "R11118",
+    "confidence": "MEDIUM",
+    "evidence": "`test_token_sharded_projection_matches_the_unsharded_projection[2048]`, which this PR added, fails its first `_within_one_ulp` check on the ROCm 7.2.0 and 7.2.4 MI35X images and passes on ROCm 10. The check allows one BF16 ulp of each element's own magnitude, which two GEMMs summing in different orders need not meet for outputs near zero, while the PR's own comment accepts that a rank's GEMM round",
+    "first_fail_sha": "4719299cab15377652c12d62253484f5166aa4e0",
+    "fix_pr": null,
+    "last_pass_sha": null,
+    "pr": 55140,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "ec790cfa7dc631be884f5539fea615b9a06fe31a"
+   },
    "title": "Muse Spark DFlash TP4 context-projection test (added Dec 17) fails its one-BF16-ulp check on the ROCm 7.2.0 and 7.2.4 MI35X images; it passes on ROCm 10",
-   "triage": "In a `rocm720` or `rocm724` MI35X container, print the largest difference in BF16 ulps for each case, then rerun once with `torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False` and once with `TORCH_BLAS_PREFER_HIPBLASLT=0`. If either passes, allow two ulps or skip the case on ROCm 7.2. No open PR touches this test (searched 23:35 UTC)."
+   "triage": "In a `rocm720` or `rocm724` MI35X container, count the `[2048]` elements over the bound and print their magnitudes. If all are near zero, give the bound an absolute floor (for instance one ulp of the row's RMS) or use `torch.testing.assert_close` at BF16 tolerances; if not, compare `F.linear` on the two shapes with `TORCH_BLAS_PREFER_HIPBLASLT=0`. No open PR touches this test (searched 00:35 UTC Dec 20)."
   },
   "R11119": {
    "at": "2026-12-19T07:29:14Z",
