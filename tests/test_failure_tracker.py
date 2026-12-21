@@ -529,6 +529,36 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(fixed.count("big.py"), 1)
         self.assertIn("`other.py::test_x` — AssertionError", fixed)
 
+    def test_the_parameters_of_a_test_count_once(self):
+        # The ledger keeps each parameter as a failure of its own (147 of one file on Dec 21); the
+        # counts show each test once, in its worst parameter's state, as the analyses' names did.
+        state = _state(
+            _entry("qsa", "2026-11-01", TODAY, test_function="test_f[a]", fail_runs=["1", "2"], streak=2),
+            _entry("qsa", "2026-11-01", TODAY, test_function="test_f[b]"),
+            _entry("qsa", TODAY, TODAY, test_function="test_g[x]"),
+            _entry("qsa", "2026-11-01", "2026-11-05", test_function="test_f[c]"),  # its test still fails
+            _entry("one", TODAY, TODAY, test_function="test_h[1]"),
+            _entry("one", TODAY, TODAY, test_function="test_h[2]"),
+            _entry("quiet", "2026-11-01", "2026-11-05", test_function="test_q[1]"),
+            _entry("quiet", "2026-11-01", "2026-11-05", test_function="test_q[2]"),
+        )
+        body = ft.render_body(WF, "PR Test (AMD)", state, SNAPSHOT, DAILY)
+        self.assertIn("— 1 broken, 0 flaky, 2 new, 1 no longer failing", body)
+        failing = body.split("## Currently failing")[1].split("**Notes:**")[0]
+        self.assertIn("| `qsa.py` (2 failures: 1 broken, 1 new) |", failing)
+        self.assertIn("| `one.py::test_h` (1 failure: 1 new) |", failing)  # one test: the row names it
+        self.assertIn("<summary><h2>No longer failing (1, click to expand)</h2></summary>", body)
+        self.assertIn("| `quiet.py::test_q` (1 failure) — AssertionError (since 2026-11-01) | - |", body)
+        self.assertNotIn("test_f[c]", body)  # its test still fails: it is no test that no longer fails
+
+    def test_a_failure_outside_a_test_keeps_its_whole_cause(self):
+        # A job-level failure is named by its exception, whose brackets are no parameters.
+        state = _state(
+            _entry("s", TODAY, TODAY, test_file="S (rocm10): step: Run test", test_function="OSError: [Errno 28] No space"),
+            _entry("s", TODAY, TODAY, test_file="S (rocm10): step: Run test", test_function="OSError: [Errno 2] No such file"),
+        )
+        self.assertIn("— 0 broken, 0 flaky, 2 new,", ft.render_body(WF, "PR Test (AMD)", state, SNAPSHOT, DAILY))
+
 
 class RenderBoundedBodyTest(unittest.TestCase):
     def _state(self, n_quiet, n_archive=0):

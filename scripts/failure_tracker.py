@@ -777,28 +777,57 @@ def _by_file(items: list, file_of) -> list[list]:
     return list(groups.values())
 
 
+_PARAMS_RE = re.compile(r"([\w.]+)\[.*\]")
+
+
+def _test_of(test_file: str, test_function: str) -> tuple[str, str]:
+    """A failure's test without its parameters (``test_x[a]`` is ``test_x``). The CI ledger keeps
+    each parameter of a test as a failure of its own (each has its own history), as it ran; the
+    counts show the test once. A failure outside a test is named by its cause, such as
+    ``DistBackendError: [Rank _] …``, which stays whole."""
+    m = _PARAMS_RE.fullmatch(test_function or "")
+    return test_file, m.group(1) if m else (test_function or "")
+
+
+def _count_tests(entries: list[dict], today: str) -> dict[str, int]:
+    """How many tests (``_test_of()``) are in each state, a test in its worst parameter's."""
+    worst: dict[tuple[str, str], str] = {}
+    for e in entries:
+        kind, test = classify(e, today), _test_of(e.get("test_file", ""), e.get("test_function", ""))
+        if test not in worst or _KIND_ORDER.get(kind, 9) < _KIND_ORDER.get(worst[test], 9):
+            worst[test] = kind
+    return {k: sum(1 for v in worst.values() if v == k) for k in {*_KIND_ORDER, *worst.values()}}
+
+
+def _failures(n: int) -> str:
+    return f"{n} failure{'s' * (n != 1)}"
+
+
 def _render_file_row(entries: list[dict], today: str) -> str:
     """One row for the failing tests of one file, as in sgl-project/sglang#17050.
 
     One cause often fails every test of a file, and a row per test filled the body
     (sgl-project/sglang#45847, 2026-12-06). The row is the worst test's (broken before flaky
     before new, then the most failed runs), with the oldest Broken since, how many tests are
-    in each state, and every fix PR. A failure is a test, or a file that failed as a whole.
-    Files are grouped by the name the row shows.
+    in each state (the parameters of one test count once, ``_count_tests()``), and every fix PR.
+    A failure is a test, or a file that failed as a whole. Files are grouped by the name the row
+    shows; a file whose failures are the parameters of one test names that test.
     """
     if len(entries) == 1:
         return _render_row(entries[0], today)
     worst = min(entries, key=lambda e: (_KIND_ORDER[classify(e, today)],
                                         -(e.get("failed") or len(e.get("fail_runs", [])))))
-    kinds = [classify(e, today) for e in entries]
-    states = ", ".join(f"{kinds.count(k)} {k}" for k in _KIND_ORDER if k in kinds)
+    kinds = _count_tests(entries, today)
+    states = ", ".join(f"{kinds[k]} {k}" for k in _KIND_ORDER if kinds.get(k))
+    tests = {_test_of(e.get("test_file", ""), e.get("test_function", "")) for e in entries}
     error = (worst.get("error") or "—") + (
         " (the others' errors differ)" if len({e.get("error") for e in entries}) > 1 else "")
     fixes = list(dict.fromkeys(e["fix_pr"] for e in entries if e.get("fix_pr")))
     detail = f"[Detail]({worst['detail_url']})" if worst.get("detail_url") else "—"
+    one = next(iter(tests))[1] if len(tests) == 1 else ""
     return (
         f"| {min(e.get('first_seen') or '?' for e in entries)} "
-        f"| {_test_cell(worst.get('test_file', ''), '')} ({len(entries)} failures: {states}) "
+        f"| {_test_cell(worst.get('test_file', ''), one)} ({_failures(len(tests))}: {states}) "
         f"| {_job_cell(worst)} | {error} "
         f"| worst: {_notes_cell(worst, today)} | {', '.join(fixes) or '-'} | {detail} |"
     )
@@ -846,7 +875,7 @@ def render_body(
     # Newest failures first.
     failing.sort(key=lambda e: (e.get("first_seen", ""), e.get("test_file", ""),
                                 e.get("test_function", "")), reverse=True)
-    counts = {k: sum(1 for e in failing if classify(e, today) == k) for k in _KIND_ORDER}
+    counts = _count_tests(failing, today)
 
     # Quiet active entries and the archive share one compact list, newest first.
     fixed = [
@@ -859,6 +888,10 @@ def render_body(
         tf, _, fn = key.partition("::")
         fixed.append((last, tf, fn, first, failed, observed, err, "-"))
     fixed.sort(key=lambda f: (f[0], f[1], f[2]), reverse=True)
+    # A test some parameter of which still fails is not one that no longer fails.
+    still = {_test_of(e.get("test_file", ""), e.get("test_function", "")) for e in failing}
+    fixed = [f for f in fixed if _test_of(f[1], f[2]) not in still]
+    quiet = len({_test_of(f[1], f[2]) for f in fixed})
 
     lines = [
         BODY_START,
@@ -870,7 +903,7 @@ def render_body(
         "long as it keeps failing.",
         "",
         f"**Last auto-update:** {snapshot_utc} — {counts['broken']} broken, "
-        f"{counts['flaky']} flaky, {counts['new']} new, {len(fixed)} no longer failing",
+        f"{counts['flaky']} flaky, {counts['new']} new, {quiet} no longer failing",
         "",
         "## Quick Links",
         "",
@@ -903,7 +936,8 @@ def render_body(
         "(suites are re-partitioned), so runs, not jobs, are counted. A file with several "
         "failures has one row: its worst one's (job, error, run counts and **Detail**), "
         "with the oldest date and the number of failures in each state; the daily report "
-        "has the others. The counts above and below are failures, not rows.",
+        "has the others. The counts above and below are failing tests, not rows: the "
+        "parameters of one test count once.",
         "",
         "---",
         "",
@@ -911,7 +945,7 @@ def render_body(
     if fixed:
         lines += [
             "<details>",
-            f"<summary><h2>No longer failing ({len(fixed)}, click to expand)</h2></summary>",
+            f"<summary><h2>No longer failing ({quiet}, click to expand)</h2></summary>",
             "",
             f"Not seen in the latest scan: fixed, or not run again. After {RETENTION_DAYS} "
             f"quiet days a failure is kept here in short form for {ARCHIVE_KEEP_DAYS} days.",
@@ -927,7 +961,9 @@ def render_body(
                 lines.append(f"| {last} | {_test_cell(tf, fn)} — {err} ({runs}) | {fix} |")
                 continue
             fixes = list(dict.fromkeys(f[7] for f in group if f[7] != "-"))
-            lines.append(f"| {last} | {_test_cell(tf, '')} ({len(group)} failures) — {err} "
+            tests = {_test_of(f[1], f[2]) for f in group}
+            one = next(iter(tests))[1] if len(tests) == 1 else ""
+            lines.append(f"| {last} | {_test_cell(tf, one)} ({_failures(len(tests))}) — {err} "
                          f"(since {min(f[3] for f in group)}) | {', '.join(fixes) or '-'} |")
         lines += ["", "</details>", ""]
 
