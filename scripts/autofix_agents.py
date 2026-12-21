@@ -42,7 +42,7 @@ from autofix_pr import (
     parse_review,
     workaround_signals,
 )
-from autofix_probe import PROBES_DIR, closed_windows, utc, worktree_patch
+from autofix_probe import PROBES_DIR, applied_part, closed_windows, utc, worktree_patch
 from autofix_select import run_id_of
 from autofix_shadow import SHADOW_TASK, ShadowReview
 from suspect_pr_comments import defang_mentions, neutralize_mentions
@@ -433,21 +433,25 @@ def timed_out_text(wt: Path, rejected: list[str]) -> str:
     """``.ci-context/previous-attempt.md`` after the fix agent ran out of time: the change it had and
     its GPU probes' outputs (``autofix_probe.py`` saves them), each its head and tail, the newest kept
     first, all within ``MAX_PREVIOUS``, which the state keeps."""
-    try:  # as gpu-probe sends it, in an index of its own: a lock the stopped agent left does not matter
-        patch, unread = worktree_patch(wt), ""
+    # Everything below is redacted before it is cut, so no cut can split a secret from its marker.
+    try:  # as gpu-probe sends it, in an index of its own, without tokens
+        patch, unread = worktree_patch(wt, env_without_tokens()), ""
     except Exception as exc:
         patch, unread = b"", f" (unreadable: {exc})"[:200]
-    diff, final = patch.decode(errors="replace"), hashlib.sha256(patch).hexdigest()[:12]
+    diff = redact_secrets(patch.decode(errors="replace"))
+    final = hashlib.sha256(applied_part(patch)[0]).hexdigest()[:12]  # as gpu-probe hashes what the gate applies
     cut = f" (its first {MAX_STATE_DIFF} of {len(diff)} characters)" if len(diff) > MAX_STATE_DIFF else unread
     head = ["# Previous attempt: the fix agent ran out of time before it reported", ""]
     if rejected:  # the latest, which a revision answered
         shown = f" (the last 6 of {len(rejected)})" if len(rejected) > 6 else ""
-        head += [f"## Rejected earlier in that attempt{shown}", "", *(f"- {r[:300]}" for r in rejected[-6:]), ""]
+        head += [f"## Rejected earlier in that attempt{shown}", "",
+                 *(f"- {redact_secrets(r)[:300]}" for r in rejected[-6:]), ""]
     head += [f"## Its change when it was stopped, not checked or reviewed{cut}", "",
              "```diff", diff[:MAX_STATE_DIFF] or "(none)", "```", "", "## Its GPU probes, oldest first", ""]
     left = MAX_PREVIOUS - len("\n".join(head)) - 100
     outs = []
-    for f in (wt / PROBES_DIR).glob("*.out"):
+    probes_dir = wt / PROBES_DIR
+    for f in [] if probes_dir.parent.is_symlink() or probes_dir.is_symlink() else probes_dir.glob("*.out"):
         try:
             st = f.lstat()
         except OSError:
@@ -461,10 +465,10 @@ def timed_out_text(wt: Path, rejected: list[str]) -> str:
             break
         try:  # code the agent ran may still be changing the folder
             with os.fdopen(os.open(out, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), "rb") as f:
-                data = f.read(200_000) if os.fstat(f.fileno()).st_nlink == 1 else b""
+                data = f.read(300_000) if os.fstat(f.fileno()).st_nlink == 1 else b""  # the gate sends ~220 KB
         except OSError:
             continue
-        command, _, output = data.decode(errors="replace").replace("\r\n", "\n").partition("\n")
+        command, _, output = redact_secrets(data.decode(errors="replace").replace("\r\n", "\n")).partition("\n")
         output = output.strip()
         if len(output) > room:  # where a probe prints its findings, and how it ended
             output = f"{output[:room // 2]}\n…\n{output[-(room // 2):]}"
@@ -474,8 +478,7 @@ def timed_out_text(wt: Path, rejected: list[str]) -> str:
         left -= len(probes[0]) + 1
     if len(outs) > len(probes):
         probes.insert(0, f"({len(outs) - len(probes)} older probe outputs left out)\n")
-    # The state is a GitHub comment, and what the agent's code left was not reviewed.
-    return redact_secrets("\n".join(head + (probes or ["(none)"])) + "\n")
+    return "\n".join(head + (probes or ["(none)"])) + "\n"
 
 
 def attach_sglang(wt: Path, ref: dict | None) -> bool:

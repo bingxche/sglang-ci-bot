@@ -189,14 +189,20 @@ class ProbeClientTest(unittest.TestCase):
         self.assertIn("12 passed", output)
 
     def test_a_saved_output_names_the_version_of_the_change_it_ran_with(self):
-        # The hash the next attempt's previous-attempt.md compares with the change the agent left.
+        # The hash the next attempt's previous-attempt.md compares with the change the agent left: of
+        # what the gate applies (python/, test/), as the agent is told of what it leaves out.
         (self.wt / "python" / "k.py").write_text("STAGES = 2\n")
+        (self.wt / "sgl-kernel").mkdir()
+        (self.wt / "sgl-kernel" / "topk.cuh").write_text("mask\n")
         gate = Gate(["SUBMITTED 1"], ["DONE 0"])
-        with mock.patch.object(autofix_probe, "gate", gate), mock.patch("builtins.print"), self.deadline():
+        with mock.patch.object(autofix_probe, "gate", gate), mock.patch("builtins.print") as out, self.deadline():
             self.assertEqual(autofix_probe.run(self.script, self.wt, True, "rocm10", "auto"), 0)
         saved = next((self.wt / autofix_probe.PROBES_DIR).glob("probe-p*.out")).read_text().partition("\n")[0]
-        left = hashlib.sha256(autofix_probe.worktree_patch(self.wt)).hexdigest()[:12]
-        self.assertIn(f"--with-changes (patch {left}) --rocm rocm10", saved)
+        applied, left_out = autofix_probe.applied_part(autofix_probe.worktree_patch(self.wt))
+        self.assertIn(b"STAGES = 2", applied)
+        self.assertEqual(left_out, ["sgl-kernel/topk.cuh"])
+        self.assertIn(f"--with-changes (patch {hashlib.sha256(applied).hexdigest()[:12]}) --rocm rocm10", saved)
+        self.assertIn("not in this probe: sgl-kernel/topk.cuh", str(out.call_args_list))
 
     def test_a_refusal_for_a_window_this_client_does_not_know_is_asked_again(self):
         gate = Gate(["REFUSED PR Test (AMD) starts within 35 minutes or is running", "SUBMITTED 1"], ["DONE 0"])

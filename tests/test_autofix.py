@@ -2147,7 +2147,7 @@ class AttemptTest(unittest.TestCase):
         self.assertTrue(result.record["previous"].endswith("## Its GPU probes, oldest first\n\n(none)\n"))
 
     def test_a_probe_of_an_earlier_version_of_the_change_is_marked(self):
-        final = hashlib.sha256(self.DIFF.encode()).hexdigest()[:12]
+        final = hashlib.sha256(af_agents.applied_part(self.DIFF.encode())[0]).hexdigest()[:12]
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(af_agents, "worktree_patch",
                                                                       return_value=self.DIFF.encode()):
             probes = Path(tmp) / ".ci-context" / "probes"
@@ -2176,6 +2176,31 @@ class AttemptTest(unittest.TestCase):
         self.assertNotIn("b3BlbnNzaC1rZXktdjEAAAAA", previous)
         self.assertNotIn("ghp_aaaa", previous)
         self.assertIn("`gpu-probe own.py --rocm rocm10: DONE 0`", previous)
+
+    def test_a_secret_is_redacted_before_any_cut(self):
+        # A cut that drops a key's BEGIN line must not leave its body and END line unredacted.
+        key = "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "SECRETBODY" * 20 + "\n-----END OPENSSH PRIVATE KEY-----\n"
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(af_agents, "worktree_patch", return_value=("+" * 5_990 + key).encode()):
+            probes = Path(tmp) / ".ci-context" / "probes"
+            probes.mkdir(parents=True)
+            (probes / "p.out").write_text(f"gpu-probe p.py: DONE 0\n{'x' * 1_700}{key}{'y' * 1_300}")
+            previous = af_agents.timed_out_text(Path(tmp), [])
+        self.assertNotIn("SECRETBODY", previous)
+        self.assertIn("y" * 100, previous)
+
+    def test_a_linked_probes_folder_is_not_read(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(af_agents, "worktree_patch", return_value=b""):
+            elsewhere = Path(tmp) / "elsewhere"
+            elsewhere.mkdir()
+            (elsewhere / "secret.out").write_text("gpu-probe x.py: DONE 0\nOUTSIDE-THE-WORKTREE\n")
+            (Path(tmp) / ".ci-context").mkdir()
+            try:
+                os.symlink(elsewhere, Path(tmp) / af_agents.PROBES_DIR, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks need privileges here")
+            previous = af_agents.timed_out_text(Path(tmp), [])
+        self.assertNotIn("OUTSIDE-THE-WORKTREE", previous)
 
     def test_an_unreadable_timed_out_worktree_still_records_the_timeout(self):
         with mock.patch.object(af_agents, "timed_out_text", side_effect=OSError("dangling link")):
@@ -3706,8 +3731,9 @@ class PinnedModelTest(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in dest.iterdir()), ["prompt.txt", "shadow.jsonl"])
 
     def test_extra_env_reaches_the_agent_and_a_timeout_is_its_own_error(self):
-        _, seen = self.run_task("CI Autofix", extra_env={"AUTOFIX_DEADLINE": "1797656933"})
+        _, seen = self.run_task("CI Autofix", extra_env={"AUTOFIX_DEADLINE": "1797656933", "GH_PAT": "ghp_again"})
         self.assertEqual(seen[0][1]["AUTOFIX_DEADLINE"], "1797656933")
+        self.assertNotIn("GH_PAT", seen[0][1])  # extra_env never brings a token back
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, self.ENV, clear=True), \
                 mock.patch.object(utils.subprocess, "run", side_effect=subprocess.TimeoutExpired("claude", 7200)), \
                 mock.patch.object(utils.Path, "home", return_value=Path(tmp) / "home"):

@@ -24,6 +24,7 @@ import base64
 import hashlib
 import io
 import os
+import re
 import secrets
 import signal
 import subprocess
@@ -114,16 +115,28 @@ def ask(command: str, tries: int = 3) -> str:
     return ""
 
 
-def worktree_patch(worktree: Path) -> bytes:
+def worktree_patch(worktree: Path, base_env: dict | None = None) -> bytes:
     """The worktree's uncommitted change as a binary patch, new files included, .ci-context left out.
     Staged in a separate index, so the worktree's own index is not touched."""
     with tempfile.TemporaryDirectory() as tmp:
-        env = {**os.environ, "GIT_INDEX_FILE": str(Path(tmp) / "index")}
-        subprocess.run(["git", "read-tree", "HEAD"], cwd=worktree, env=env, check=True, capture_output=True)
-        subprocess.run(["git", "add", "-A", "--", ".", ":(exclude).ci-context"], cwd=worktree, env=env,
-                       check=True, capture_output=True)
+        env = {**(os.environ if base_env is None else base_env), "GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        for args in (["read-tree", "HEAD"], ["add", "-A", "--", ".", ":(exclude).ci-context"]):
+            subprocess.run(["git", *args], cwd=worktree, env=env, check=True, capture_output=True, timeout=300)
         return subprocess.run(["git", "diff", "--cached", "--binary", "HEAD"], cwd=worktree, env=env,
-                              check=True, capture_output=True).stdout
+                              check=True, capture_output=True, timeout=300).stdout
+
+
+def applied_part(patch: bytes) -> tuple[bytes, list[str]]:
+    """The part of *patch* the gate applies (gate.sh's ``git apply --include``: python/ and test/), and
+    the files it leaves out."""
+    kept, left_out = b"", []
+    for section in re.split(rb"(?m)^(?=diff --git )", patch):
+        path = re.match(rb"diff --git a/(\S+)", section)
+        if path and path.group(1).startswith((b"python/", b"test/")):
+            kept += section
+        elif path:
+            left_out.append(path.group(1).decode(errors="replace"))
+    return kept, left_out
 
 
 def bundle(script: Path, worktree: Path, with_changes: bool) -> bytes:
@@ -149,10 +162,13 @@ def submit(probe_id: str, sha: str, rocm: str, image: str, payload: bytes,
     last = stop - MIN_RUN_SECS
     deadline = min(time.time() + WAIT_FOR_GPU_SECS, last)
     while True:
+        if time.time() > last:  # bundling the change took that long
+            print(f"gpu-probe: not run: it sends no probe after {utc(last)}; {clock(stop)}")
+            return False
         try:
             answer = gate(f"submit {probe_id} {sha} {rocm} {image}", payload).strip()
         except Exception as exc:
-            print(f"gpu-probe: not run: submit failed ({exc})")
+            print(f"gpu-probe: not run: submit failed ({exc}); {clock(stop)}")
             return None
         if answer.startswith("SUBMITTED"):
             return True
@@ -177,9 +193,14 @@ def run(script: Path, worktree: Path, with_changes: bool, rocm: str, image: str)
     sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=worktree, capture_output=True, text=True,
                          check=True).stdout.strip()
     payload = bundle(script, worktree, with_changes)
-    with tarfile.open(fileobj=io.BytesIO(payload)) as tar:  # which version of the change it ran with
-        patch = f" (patch {hashlib.sha256(tar.extractfile('patch.diff').read()).hexdigest()[:12]})" \
-            if with_changes else ""
+    patch = ""
+    if with_changes:
+        with tarfile.open(fileobj=io.BytesIO(payload)) as tar:
+            applied, left_out = applied_part(tar.extractfile("patch.diff").read())
+        patch = f" (patch {hashlib.sha256(applied).hexdigest()[:12]})"  # which version of the change it ran
+        if left_out:
+            print(f"gpu-probe: the gate applies only python/ and test/; not in this probe: {', '.join(left_out[:5])}"
+                  + (f" and {len(left_out) - 5} more" if len(left_out) > 5 else ""), flush=True)
     probe_id = f"p{int(time.time())}-{secrets.token_hex(3)}"
     submitted = submit(probe_id, sha, rocm, image, payload, stop)
     finished = submitted is False  # refused: nothing to cancel
@@ -192,25 +213,27 @@ def run(script: Path, worktree: Path, with_changes: bool, rocm: str, image: str)
         end = min(time.time() + RUN_TIMEOUT_SECS, stop)
         status = ""
         while time.time() < end:
-            time.sleep(POLL_SECS)
+            time.sleep(min(POLL_SECS, max(0, end - time.time())))
             status = ask(f"status {probe_id}").strip()
             if status.startswith(("DONE", "GONE")):
                 break
         else:
             print(f"gpu-probe: cancelled: no result by {utc(stop)}; {clock(stop)}" if end == stop
-                  else f"gpu-probe: no result after {RUN_TIMEOUT_SECS // 60} minutes")
+                  else f"gpu-probe: no result after {RUN_TIMEOUT_SECS // 60} minutes; {clock(stop)}")
             return 2
         output = ask(f"fetch {probe_id}")
         print(f"{output}\ngpu-probe: {status}; {clock(stop)}")
         finished = True
         if (worktree / ".ci-context").is_dir():  # not once the attempt has removed its worktree
-            used = next((line.split(", image ", 1)[1] for line in output.splitlines()
-                         if line.startswith("PROBE: ") and ", image " in line), image)  # job.sh's first line
-            try:
+            used = next((line.split(", image ", 1)[1] for line in output.splitlines()  # job.sh's first line
+                         if line.startswith("PROBE: ") and ", image " in line), f"{image} (requested)")
+            try:  # a new file, never through a link: the folder is the agent's
                 (worktree / PROBES_DIR).mkdir(exist_ok=True)
-                (worktree / PROBES_DIR / f"{script.stem[:80]}-{probe_id}.out").write_text(
-                    f"gpu-probe {script.name}{' --with-changes' + patch if with_changes else ''} --rocm {rocm} "
-                    f"--image {used} at sglang {sha[:12]}: {status}\n{output}\n")
+                fd = os.open(worktree / PROBES_DIR / f"{script.stem[:80]}-{probe_id}.out",
+                             os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(f"gpu-probe {script.name}{' --with-changes' + patch if with_changes else ''} --rocm {rocm} "
+                            f"--image {used} at sglang {sha[:12]}: {status}\n{output}\n".encode())
             except OSError as exc:
                 print(f"gpu-probe: output not saved ({exc})")
         code = status.removeprefix("DONE").strip()
@@ -232,7 +255,7 @@ def main() -> int:
     ap.add_argument("--image", default="auto", help="rocm/sgl-dev:<tag> on the node; default the newest of --rocm")
     args = ap.parse_args()
     if not os.environ.get("AUTOFIX_PROBE_KEY_FILE"):
-        print("gpu-probe: no GPU access here (AUTOFIX_PROBE_KEY_FILE is not set)")
+        print(f"gpu-probe: no GPU access here (AUTOFIX_PROBE_KEY_FILE is not set); {clock(stop_time())}")
         return 2
     # The top of the worktree, wherever the agent runs it from: what --with-changes sends, where outputs go.
     worktree = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=Path.cwd(), capture_output=True,

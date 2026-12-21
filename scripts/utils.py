@@ -2845,7 +2845,8 @@ def claude_code_analyze(
     # The agent reads PR content written by anyone; when a read-only token is
     # configured, it replaces the bot's posting token in the agent's env.
     env = dict(os.environ) if spec.github_token else env_without_tokens()
-    env.update(extra_env or {})  # before the removals and the pinning below, which it cannot undo
+    # Before the removals and the pinning below, which it cannot undo; never a secret's name.
+    env.update({k: v for k, v in (extra_env or {}).items() if k not in (*_TOKEN_ENV, *_SECRET_ENV)})
     if spec.github_token and env.get("AGENT_GH_TOKEN"):
         env["GH_PAT"] = env["GH_TOKEN"] = env["AGENT_GH_TOKEN"]
         env.pop("GITHUB_TOKEN", None)
