@@ -174,6 +174,9 @@ class TestAgentHarness(unittest.TestCase):
         with mock.patch.dict(os.environ, env):
             out = utils.redact_secrets("a SECRETVALUE123 b KEYVALUE456 c ghp_" + "x" * 30)
         self.assertEqual(out, "a [redacted] b [redacted] c [redacted]")
+        key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNz\n-----END OPENSSH PRIVATE KEY-----"
+        self.assertEqual(utils.redact_secrets(f"key {key} end; cut -----BEGIN RSA PRIVATE KEY-----\nMIIE"),
+                         "key [redacted] end; cut [redacted]")
 
     def test_agent_env_flags_and_session_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
