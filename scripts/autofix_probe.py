@@ -15,12 +15,13 @@ command the key in ``$AUTOFIX_PROBE_KEY_FILE`` may run there. The gate refuses a
 would get in anyone's way (CI waiting, no free GPU, PR Test about to start); this client waits
 and asks again, for up to ``WAIT_FOR_GPU_SECS``. A probe this client leaves unfinished, for any
 reason, is cancelled. With ``$AUTOFIX_DEADLINE`` (when the fix agent is stopped, in epoch seconds), it
-neither waits nor polls into the agent's last ``REPORT_SECS``, and says at once when probes are closed
-past them.
+sends no probe that could not run before the agent's last ``REPORT_SECS``, polls none into them, and says
+at once when the gate's closed window outlasts that.
 """
 
 import argparse
 import base64
+import hashlib
 import io
 import os
 import secrets
@@ -48,6 +49,7 @@ PROBES_DIR = ".ci-context/probes"  # outside the fix: staged_patch() leaves .ci-
 CI_STARTS = ((60, None), (780, None), (240, (6, 7)))
 CLOSED_BEFORE, CLOSED_AFTER = 35, 60
 REPORT_SECS = 15 * 60  # left to the fix agent after gpu-probe gives up, to write its report
+MIN_RUN_SECS = 5 * 60  # a probe sent later than this before then is cancelled before it has run
 
 
 def closed_windows(start: float, end: float) -> list[tuple[float, float]]:
@@ -74,8 +76,9 @@ def stop_time() -> float:
     return int(deadline) - REPORT_SECS if deadline.isdigit() else float("inf")
 
 
-def too_late(stop: float) -> str:
-    return f"it is {utc(time.time())}, and you are stopped at {utc(stop + REPORT_SECS)}: report with what you have"
+def clock(stop: float) -> str:
+    stopped = f"; you are stopped at {utc(stop + REPORT_SECS)}" if stop < float("inf") else ""
+    return f"it is {utc(time.time())}{stopped}"
 
 
 def gate(command: str, stdin: bytes = b"") -> str:
@@ -88,7 +91,8 @@ def gate(command: str, stdin: bytes = b"") -> str:
     client.connect(HOST, username=USER, key_filename=os.environ["AUTOFIX_PROBE_KEY_FILE"],
                    look_for_keys=False, allow_agent=False, timeout=30)
     try:
-        chan_in, out, err = client.exec_command(command, timeout=GATE_TIMEOUT_SECS)
+        left = stop_time() - time.time()  # a hung call must not eat the fix agent's time to report
+        chan_in, out, err = client.exec_command(command, timeout=min(GATE_TIMEOUT_SECS, max(60, left)))
         if stdin:
             chan_in.write(stdin)
         chan_in.channel.shutdown_write()
@@ -103,7 +107,7 @@ def ask(command: str, tries: int = 3) -> str:
         try:
             return gate(command)
         except Exception as exc:  # network, SSH, timeout
-            if i == tries - 1:
+            if i == tries - 1 or time.time() >= stop_time():
                 raise
             print(f"gpu-probe: {command.split()[0]} failed ({exc}); trying again", flush=True)
             time.sleep(POLL_SECS)
@@ -142,7 +146,8 @@ def bundle(script: Path, worktree: Path, with_changes: bool) -> bytes:
 def submit(probe_id: str, sha: str, rocm: str, image: str, payload: bytes,
            stop: float = float("inf")) -> bool | None:
     """True: submitted; False: refused; None: unknown (the gate may have submitted it)."""
-    deadline = min(time.time() + WAIT_FOR_GPU_SECS, stop)
+    last = stop - MIN_RUN_SECS
+    deadline = min(time.time() + WAIT_FOR_GPU_SECS, last)
     while True:
         try:
             answer = gate(f"submit {probe_id} {sha} {rocm} {image}", payload).strip()
@@ -152,27 +157,29 @@ def submit(probe_id: str, sha: str, rocm: str, image: str, payload: bytes,
         if answer.startswith("SUBMITTED"):
             return True
         now = time.time()
-        reopens = max((b for _, b in closed_windows(now, now + 1)), default=now) if "PR Test (AMD)" in answer else now
-        if reopens >= deadline and reopens > now:
-            print(f"gpu-probe: not run: {answer}; probes open again at {utc(reopens)}"
-                  + (f"; {too_late(stop)}" if reopens >= stop else "; ask again then"))
-            return False
-        if answer.startswith("REFUSED") and "probes are used" not in answer and now < deadline:
+        # In a closed window the gate refuses every probe, whichever reason it gives first.
+        reopens = max((b for _, b in closed_windows(now, now + 1)), default=now)
+        retry = answer.startswith("REFUSED") and "probes are used" not in answer
+        if retry and reopens <= last and now + 120 <= deadline:
             print(f"gpu-probe: {answer}; asking again in 2 minutes", flush=True)
-            time.sleep(max(1, min(120, deadline - now)))
+            time.sleep(120)
             continue
-        print(f"gpu-probe: not run: {answer}" + (f"; {too_late(stop)}" if now >= stop else ""))
+        closed = f"; probes are closed until {utc(reopens)}" if retry and reopens > now else ""
+        print(f"gpu-probe: not run: {answer}{closed}; {clock(stop)}")
         return False
 
 
 def run(script: Path, worktree: Path, with_changes: bool, rocm: str, image: str) -> int:
     stop = stop_time()
-    if time.time() >= stop:
-        print(f"gpu-probe: not run: {too_late(stop)}")
+    if time.time() > stop - MIN_RUN_SECS:
+        print(f"gpu-probe: not run: it sends no probe after {utc(stop - MIN_RUN_SECS)}; {clock(stop)}")
         return 2
     sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=worktree, capture_output=True, text=True,
                          check=True).stdout.strip()
     payload = bundle(script, worktree, with_changes)
+    with tarfile.open(fileobj=io.BytesIO(payload)) as tar:  # which version of the change it ran with
+        patch = f" (patch {hashlib.sha256(tar.extractfile('patch.diff').read()).hexdigest()[:12]})" \
+            if with_changes else ""
     probe_id = f"p{int(time.time())}-{secrets.token_hex(3)}"
     submitted = submit(probe_id, sha, rocm, image, payload, stop)
     finished = submitted is False  # refused: nothing to cancel
@@ -190,17 +197,22 @@ def run(script: Path, worktree: Path, with_changes: bool, rocm: str, image: str)
             if status.startswith(("DONE", "GONE")):
                 break
         else:
-            print(f"gpu-probe: cancelled: {too_late(stop)}" if end == stop
+            print(f"gpu-probe: cancelled: no result by {utc(stop)}; {clock(stop)}" if end == stop
                   else f"gpu-probe: no result after {RUN_TIMEOUT_SECS // 60} minutes")
             return 2
         output = ask(f"fetch {probe_id}")
-        print(output)
+        print(f"{output}\ngpu-probe: {status}; {clock(stop)}")
         finished = True
         if (worktree / ".ci-context").is_dir():  # not once the attempt has removed its worktree
-            (worktree / PROBES_DIR).mkdir(exist_ok=True)
-            (worktree / PROBES_DIR / f"{script.stem}-{probe_id}.out").write_text(
-                f"gpu-probe {script.name}{' --with-changes' if with_changes else ''} --rocm {rocm} at sglang "
-                f"{sha[:12]}: {status}\n{output}\n")
+            used = next((line.split(", image ", 1)[1] for line in output.splitlines()
+                         if line.startswith("PROBE: ") and ", image " in line), image)  # job.sh's first line
+            try:
+                (worktree / PROBES_DIR).mkdir(exist_ok=True)
+                (worktree / PROBES_DIR / f"{script.stem[:80]}-{probe_id}.out").write_text(
+                    f"gpu-probe {script.name}{' --with-changes' + patch if with_changes else ''} --rocm {rocm} "
+                    f"--image {used} at sglang {sha[:12]}: {status}\n{output}\n")
+            except OSError as exc:
+                print(f"gpu-probe: output not saved ({exc})")
         code = status.removeprefix("DONE").strip()
         return int(code) if code.isdigit() else 2
     finally:
@@ -225,7 +237,7 @@ def main() -> int:
     # The top of the worktree, wherever the agent runs it from: what --with-changes sends, where outputs go.
     worktree = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=Path.cwd(), capture_output=True,
                                    text=True, check=True).stdout.strip())
-    script = args.script.resolve()
+    script = (args.script if args.script.exists() else worktree / args.script).resolve()
     if script.is_relative_to(worktree.resolve()) and not script.is_relative_to((worktree / ".ci-context").resolve()):
         print(f"gpu-probe: write the probe under {PROBES_DIR}/, not in the worktree: it would become part of your fix")
         return 2
