@@ -1,5 +1,5 @@
 {
- "at": "2026-12-21T21:27:31Z",
+ "at": "2026-12-21T22:32:20Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -296,19 +296,19 @@
    "triage": "On an MI355X, call `torch.topk` twice on a tied score block like the test's (2\u00d78 rows, 549 keys, `-inf` past each length) and compare the picks. If they differ, change the test in radixark/miles to use untied scores, or to run only the `canonical` backend on ROCm. No fix PR found in radixark/miles (searched 02:10 UTC Dec 21)."
   },
   "R603": {
-   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open since Dec 7 and last updated Dec 8. It has only the review bot's comment and no approval, and its merge is blocked (checked 11:35 UTC Dec 21). It replaces the call with a local `_max_jobs()`; a manual build from its branch pushed the Dec 8 image. The script is unchanged on Miles main, and no other Miles PR touches the call.",
+   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open since Dec 7 and last updated Dec 8. It has only the review bot's comment, no approval, and its merge is blocked (checked 22:30 UTC Dec 21). It replaces the call with a local `_max_jobs()` in a one-file change from a fork branch, now 159 commits behind Miles main. Miles main ([`181067c208`](https://github.com/radixark/miles/commit/181067c2087786bf3c8724f69b5ca1cd8ace35ba), 21:08 UTC Dec 21) \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "none found. The last green scheduled build (Dec 3, Miles [`5b0ffc8c56`](https://github.com/radixark/miles/commit/5b0ffc8c56f21a7a319359236dde1513fd09508a)) predates the bump. Of the 17 Miles commits up to the first failing one, only this one touches `Dockerfile.rocm` or `build.py`.",
-    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker` in `aiter/jit/core.py`. Only the rocm10-mi30x variant runs the aiter JIT prebuild (`AITER_PREBUILD_JIT=1`). Its script has not changed since [radixark/miles#3858](https://github.com/radixark/miles/pull/3858) added it on Oct 5, and it still calls that function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/1ecf889dd35ac8ca25b088eeacb3efc5b2f0cc7f/docker/amd/prebuild_aiter_jit.py#L150), so the build stops with `AttributeError`. The MI35X variant skips the prebuild and builds fine."
+    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker` in `aiter/jit/core.py`. Only the rocm10-mi30x variant runs the aiter JIT prebuild (`AITER_PREBUILD_JIT=1`). Its script has not changed since [radixark/miles#3858](https://github.com/radixark/miles/pull/3858) added it on Oct 5, and it still calls the function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/181067c2087786bf3c8724f69b5ca1cd8ace35ba/docker/amd/prebuild_aiter_jit.py#L150), so the build stops with `AttributeError`. The MI35X variant skips the prebuild and builds."
    },
    "jobs": [
-    156404792593,
-    156404792830,
-    156404792868,
-    156404792993,
-    156404793006,
-    156726358864
+    156726358864,
+    157155537496,
+    157155538068,
+    157155542715,
+    157155547604,
+    157155555251
    ],
    "keys": [
     "sgl-project/sglang::job:publish (rocm10-mi30x)::step Build image via miles docker/build.py and tag with date",
@@ -319,8 +319,8 @@
     "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-8-gpu-mi350, part 2/2)::step Resolve newest miles ROCm 10 MI30X image"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-21T11:33:00Z",
-   "status": "failing since Dec 4 11:17 (17 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/50786668192/job/156726358864#step:6:1528) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 21 11:05, rocm10](https://github.com/sgl-project/sglang/actions/runs/50786668192) stopped at `prebuild_aiter_jit.py:150` again (`AttributeError: module 'jit.core' has no attribute 'check_and_set_ninja_worker'`). It built Miles main [`1ecf889dd3`](https://github.com/radixark/miles/commit/1ecf889dd35ac8ca25b088eeacb3efc5b2f0cc7f), and it is the 18th scheduled build in a row to fail (Dec 4\u201321). The MI35X variant built and pushed. On Docker Hub the newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 11:35 UTC Dec 21), too old for the MI30X Miles nightly's 7-day lookup. Its Dec 20 22:11 run stopped at [image lookup](https://github.com/sgl-project/sglang/actions/runs/50686851841/job/156404792993#step:5:26) in all 5 jobs, and tonight's will too.",
+   "noted_at": "2026-12-21T22:26:18Z",
+   "status": "failing since Dec 4 11:17 (17 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` In [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 21 11:05, rocm10](https://github.com/sgl-project/sglang/actions/runs/50786668192), [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/50786668192/job/156726358864#step:6:1528) hit the same `AttributeError` at `prebuild_aiter_jit.py:150`. It is the 18th scheduled build in a row to fail (Dec 4\u201321); the MI35X variant pushed. Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 22:30 UTC Dec 21). So in [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 21 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50911048559), all 5 jobs [stopped at image lookup](https://github.com/sgl-project/sglang/actions/runs/50911048559/job/157155542715#step:5:26) within 2 minutes, the 7th night in a row (Dec 15\u201321).",
    "suspect": {
     "cluster": "R603",
     "confidence": "HIGH",
@@ -334,7 +334,7 @@
     "sha": "777715600f9251e52bcfeec2afe1f0f923786a7c"
    },
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
-   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand and re-run the MI30X Miles nightly. If the merge will take days, build the MI30X variant with `AITER_PREBUILD_JIT=0`, as the MI35X image does. Do not merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
+   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged before the 11:05 UTC Dec 22 build, then re-run the MI30X Miles nightly. As a stopgap, dispatch Release Docker Images Nightly Miles ROCm10 (AMD) with `variant=rocm10-mi30x`, `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs`, as for the Dec 8 image; it would test Miles as of early December. Do not merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
   },
   "R629": {
    "fix": "\u2705 [#56005](https://github.com/sgl-project/sglang/pull/56005) (open) \u2014 Head [`3c9711b844`](https://github.com/sgl-project/sglang/commit/3c9711b8446b91bab17c9a9871c95f8fffce57ee), pushed 07:27 UTC Dec 21, now uses `is_gfx95_supported()`, which answers the one P2 from the 05:25 UTC review (GPU 0's architecture). It needs a maintainer to approve its [PR Test (AMD) run](https://github.com/sgl-project/sglang/actions/runs/50751368096) (`action_required`, checked 09:50 \u2026",
