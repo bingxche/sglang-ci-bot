@@ -1,0 +1,463 @@
+{
+ "at": "2026-12-21T16:44:25Z",
+ "notice": "",
+ "problems": {
+  "R10126": {
+   "fix": "\u2705 [#56410](https://github.com/sgl-project/sglang/pull/56410) (merged; names `test_qwen3_5_0.8B_ckpt.py`) \u2014 Merged to main Dec 16 as [`d470851ee7`](https://github.com/sgl-project/sglang/commit/d470851ee754346973536b9ce58a489baf59714a), but not on `sglang-miles`, still at [`486f3f5186`](https://github.com/sgl-project/sglang/commit/486f3f51860944fb9db3a69c2a5c27d964793fd4) from Dec 18 (checked 02:05 UTC Dec 21). None of the open PRs into that branch carries it, so it needs a ` \u2026",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "#43839 merged Oct 27, so the failures began when the Miles image moved to sglang v1.0.0, not when it merged. No image with #56410 has run yet to confirm the fix. The 0.8B test logs no `Online MXFP4 GDN` line, so for it the replaced parameter is inferred from the matching error and loader path.",
+    "text": "[#43839](https://github.com/sgl-project/sglang/pull/43839) ([`3145c7ae66`](https://github.com/sgl-project/sglang/commit/3145c7ae6650686f02485ff5d5ccde35afba9803)) made ROCm on gfx95x quantize the BF16 GDN `in_proj_qkvz` and `out_proj` of every Qwen3.5 checkpoint to MXFP4 online by default; the replaced parameters have no `weight_loader` and a packed shape, so Miles' BF16 weight update cannot load into them. [#56410](https://github.com/sgl-project/sglang/pull/56410) ([`d470851ee7`](https://github.com/sgl-project/sglang/commit/d470851ee754346973536b9ce58a489baf59714a)) limits this to quantized checkpoints on main, but `sglang-miles` lacks that gate ([`qwen3_5.py:523`](https://github.com/sgl-project/sglang/blob/486f3f51860944fb9db3a69c2a5c27d964793fd4/python/sglang/srt/models/qwen3_5.py#L523))."
+   },
+   "jobs": [
+    156404844093,
+    156404844266,
+    156404844299,
+    156404844465
+   ],
+   "keys": [
+    "sgl-project/sglang::tests/e2e/ckpt/test_qwen3_5_0.8B_ckpt.py",
+    "sgl-project/sglang::tests/e2e/fsdp/r3/test_qwen3_5_35b_a3b_r3.py",
+    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_qwen3_5_35b_a3b_lora_native_ci.py",
+    "sgl-project/sglang::tests/e2e/megatron/test_qwen3_5_35B_A3B/test_amd_spec_mtptrain_r3_bf16_sgl_tp4ep4_meg_tp2pp2.py",
+    "sgl-project/sglang::tests/e2e/megatron/test_qwen3_5_35B_A3B/test_nospec_nor3_bf16_sgl_dpattn2x2_meg_tp2pp2.py",
+    "sgl-project/sglang::tests/e2e/megatron/test_qwen3_5_35B_A3B/test_nospec_r3_bf16_sgl_dpattn1x4_meg_tp1cp1_fullyasync.py",
+    "sgl-project/sglang::tests/e2e/megatron/test_qwen3_5_35b_a3b_lora_ci.py"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-21T02:00:39Z",
+   "status": "failing since Dec 2 01:25 (19 days); today 4 jobs in 1 run. `[FACT]` All seven Qwen3.5 files failed in four jobs of [Nightly Test Miles (AMD ROCm 10), Dec 20 22:11, rocm10](https://github.com/sgl-project/sglang/actions/runs/50686868856) on image `miles-rocm10-mi35x-20261220`. The 2-GPU job, still running at the last update, failed [`test_qwen3_5_0.8B_ckpt.py`](https://github.com/sgl-project/sglang/actions/runs/50686868856/job/156404844299#step:8:16365) at the first `update_weights` with the same `'Parameter' object has no attribute 'weight_loader'`, here in the dense model's loader (`qwen3_5.py:2551`); the Megatron files failed at `qwen3_5.py:2877` and the FSDP `test_qwen3_5_35b_a3b_r3.py` with the packed-shape `[2048, 4096]` vs `[2048, 1024]` assert. GLM-4.7-Flash, Qwen3-30B-A3B, Qwen3.8-Next, MiniMax-M3 and DeepSeek-V4-Flash passed in the same jobs. `sglang-miles` is still at [`486f3f5186`](https://github.com/sgl-project/sglang/commit/486f3f51860944fb9db3a69c2a5c27d964793fd4) (checked 02:05 UTC Dec 21).",
+   "suspect": {
+    "cluster": "R10126",
+    "confidence": "HIGH",
+    "evidence": "On MI355X the online MXFP4 path replaces the GDN `in_proj_qkvz`/`out_proj` weights of BF16 Qwen3.5 checkpoints with packed MXFP4 parameters that have no `weight_loader`, so Miles' first weight update fails (`qwen3_5.py:2551` and `:2877`, or a [2048, 4096] vs [2048, 1024] shape assert under FSDP) while other models pass. #56410 gates the path on main; the `sglang-miles` branch the Miles image build",
+    "first_fail_sha": null,
+    "fix_pr": null,
+    "last_pass_sha": null,
+    "pr": 43839,
+    "related_prs": [
+     56410
+    ],
+    "repo": "sgl-project/sglang",
+    "sha": "3145c7ae6650686f02485ff5d5ccde35afba9803"
+   },
+   "title": "Miles Qwen3.5 RL tests fail at the first weight sync: ROCm's online MXFP4 GDN projections can't take BF16 weights; fixed on main, not on the `sglang-miles` branch the Miles image uses",
+   "triage": "Open a `[sglang-miles]` cherry-pick of [#56410](https://github.com/sgl-project/sglang/pull/56410) (the `quant_config is not None` gate at `qwen3_5.py:523`), then rebuild the Miles ROCm 10 image and re-run this nightly by hand. Until then, `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles image or test environment turns the path off ([`qwen3_5.py:188`](https://github.com/sgl-project/sglang/blob/486f3f51860944fb9db3a69c2a5c27d964793fd4/python/sglang/srt/models/qwen3_5.py#L188-L192))."
+  },
+  "R10132": {
+   "fix": "\u274c none found (No fix PR found in sglang or radixark/miles (searched `k3_ll_comm`, `create_ll_comm`, `hipIpcGetMemHandle` and Kimi-K3 with the memory saver, 00:55 UTC Dec 21). [#43676](https://github.com/sgl-project/sglang/pull/43676) (open) only skips IPC setup of SGLang's own custom all-reduce.)",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "That the memory saver's allocation is the one refused is inferred from the error and #43676's measurements; no one has started a TP8 Kimi-K3 server with `--enable-memory-saver` outside Miles. The failures began Dec 5, more than two weeks after the PR merged on Nov 18.",
+    "text": "[#50998](https://github.com/sgl-project/sglang/pull/50998) ([`9e5c4a78e8`](https://github.com/sgl-project/sglang/commit/9e5c4a78e82823375115926e651337f335641771)) added the Kimi-K3 LL communicator, a dedicated aiter `CustomAllreduce` whose buffer is shared by IPC, and the model creates it while being built, inside the memory saver's weights region (`load_model_utils.py:415`). Memory allocated there is virtual-memory backed, which `hipIpcGetMemHandle` refuses with `invalid argument`, as [#43676](https://github.com/sgl-project/sglang/pull/43676) measured for expandable segments. The regular custom all-reduce is built at distributed init, outside the region."
+   },
+   "jobs": [
+    156404844266
+   ],
+   "keys": [
+    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_kimi_k3_4layer_ci.py",
+    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_kimi_k3_4layer_lora_ci.py"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-21T00:49:40Z",
+   "status": "failing since Dec 5 03:59 (16 days); today 1 job in 1 run. `[FACT]` Both files hit the 1800 s limit again in [`test-miles-mi35x (nightly-stage-c-8-gpu-mi350, part 2/2)`](https://github.com/sgl-project/sglang/actions/runs/50686868856/job/156404844266) on image `miles-rocm10-mi35x-20261220`. Each TP8 engine (`enable_memory_saver=True`) aborted at load with aiter's `hipIpcGetMemHandle ... invalid argument`, and the router then had no worker until the timeout. The traceback runs `load_model_with_memory_saver` (`load_model_utils.py:438`) \u2192 the Kimi-K3 constructor \u2192 `_ll_comm` (`kimi_k3_amd/moe.py:783`) \u2192 `create_ll_comm` (`k3_ll_comm_hip.py:39`), lines that match `sglang-miles` [`486f3f5186`](https://github.com/sgl-project/sglang/commit/486f3f51860944fb9db3a69c2a5c27d964793fd4). The two timeouts take an hour of the job each night.",
+   "suspect": {
+    "cluster": "R10132",
+    "confidence": "MEDIUM",
+    "evidence": "Miles' colocated Kimi-K3 TP8 rollout engines (`--enable-memory-saver`) abort at load in `create_ll_comm` (`k3_ll_comm_hip.py:39`) with `hipIpcGetMemHandle ... invalid argument` from aiter's `CustomAllreduce`. This PR added that communicator, and the traceback shows it is created during model construction, inside `load_model_with_memory_saver`'s weights region.",
+    "first_fail_sha": null,
+    "fix_pr": null,
+    "last_pass_sha": null,
+    "pr": 50998,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "9e5c4a78e82823375115926e651337f335641771"
+   },
+   "title": "Miles Kimi-K3 4-layer tests time out: their TP8 rollout engines abort at load when the Kimi-K3 LL communicator's `hipIpcGetMemHandle` fails under the memory saver",
+   "triage": "Start a TP8 Kimi-K3 4-layer server with `--enable-memory-saver` on an MI355X from image `miles-rocm10-mi35x-20261220`. If it aborts the same way, create the LL communicator outside the memory saver's region (for example under the adapter's `disable()`), or skip it when the memory saver is on. Meanwhile `--disable-custom-all-reduce` in the two Miles tests makes `_ll_comm` return None ([`kimi_k3_amd/moe.py:773`](https://github.com/sgl-project/sglang/blob/486f3f51860944fb9db3a69c2a5c27d964793fd4/python/sglang/srt/models/kimi_k3_amd/moe.py#L773))."
+  },
+  "R10258": {
+   "fix": "\u274c none found (No fix PR. [#57849](https://github.com/sgl-project/sglang/pull/57849), which code found, merged Dec 15 and fixes group grafting under Torch 2.15, not this. Draft [#47974](https://github.com/sgl-project/sglang/pull/47974) (open since Nov 2, no review) fixes the same unheld-port race and endless join, but only for this file's grafter tests, not `run_distributed_test` (searched 19:47 UTC).)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "That another instance drew the same port is inferred: the log does not print each instance's master port, though the store on 29663 [closed at 17:02:41](https://github.com/sgl-project/sglang/actions/runs/50648185715/job/156283468217#step:7:17284), just as the test stopped the other two instances. No stack of the leftover rank was captured. The race does not explain the Dec 19 slow start (13\u201317 s \u2026",
+    "text": "A race in the test harness, not a dumper defect. `run_distributed_test` ([`test_utils.py:2046`](https://github.com/sgl-project/sglang/blob/4dff7b90bf21f3c5923264537322fa82aaefcc68/python/sglang/test/test_utils.py#L2046-L2117)) gives each instance a master port from `find_available_port(29500)`. That is a random port in 29600\u201330500, checked but not held, and this test starts three instances at once. On Dec 20 one instance's rank 0 [lost port 29663 with `EADDRINUSE`](https://github.com/sgl-project/sglang/actions/runs/50648185715/job/156283468217#step:7:17282). Its rank 1 joined another instance's store on that port and never got the ZMQ address list. `init_process_group` sits outside `_distributed_worker`'s `try` and `p.join()` has no timeout, so that rank kept pytest alive. The Dec 19 ROCm 7.2.4 failures had no port error: every server started, but after the 30 s wait (`[MEDIUM]`)."
+   },
+   "jobs": [
+    156283468217
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperE2E.test_step_and_non_intrusive_hooks",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_all_ranks_consistent[sglang]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_all_ranks_consistent[standalone]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_clear_optional[sglang]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_clear_optional[standalone]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_enable_toggle[sglang]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_enable_toggle[standalone]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_multi_field[sglang]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_multi_field[standalone]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_field[sglang]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_field[standalone]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_method[sglang]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_method[standalone]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_wrong_type[sglang]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_wrong_type[standalone]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_get_state[sglang]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_get_state[standalone]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_reset[sglang]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_reset[standalone]",
+    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestZmqPortIsolation.test_concurrent_instances_no_port_conflict"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-20T19:43:07Z",
+   "status": "failing since Dec 3 03:06 (18 days); today 1 job in 1 run. `[FACT]` In [`nightly-accuracy-2-gpu (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/50648185715/job/156283468217#step:7:17229) of [Nightly Test (AMD), Dec 20 16:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/50648185715), on main [`4dff7b90bf`](https://github.com/sgl-project/sglang/commit/4dff7b90bf21f3c5923264537322fa82aaefcc68), only `TestZmqPortIsolation::test_concurrent_instances_no_port_conflict` failed (248 passed). pytest finished at 17:09:56, but its process did not exit, and the file was [killed at its 7,200 s limit](https://github.com/sgl-project/sglang/actions/runs/50648185715/job/156283468217#step:7:17445) at 19:00, holding the MI300 runner 1 h 50 min longer. The [ROCm 7.2.0 nightly](https://github.com/sgl-project/sglang/actions/runs/50589842640/job/156101152648) passed all 249 cases at 06:19.",
+   "suspect": null,
+   "title": "Dumper HTTP tests (`test_dumper.py`): a standalone dumper instance is not up within the test's 30 s wait \u2014 a master-port collision on ROCm 10 (Dec 20), a slow start on ROCm 7.2.4 (Dec 19)",
+   "triage": "In `test_utils.py`, give concurrent `run_distributed_test` calls distinct master ports (let the caller pass one, or hand them out as [#47974](https://github.com/sgl-project/sglang/pull/47974)'s `_distinct_free_ports` does). Move `init_process_group` inside the worker's `try`, and join with a timeout that terminates leftover ranks. Then raise `_wait_for_dumper_http`'s 30 s limit for slow starts and re-run `nightly-accuracy-2-gpu`."
+  },
+  "R10467": {
+   "fix": "\u274c none found (No fix PR found (searched `_assert_nonneg_and_invalidate`, inductor compile hangs and the test file, 14:30 UTC Dec 21).)",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "One occurrence. The compile subprocess's own stack was not dumped, so why it never answered is unknown. The image changed between the pass and the failure (20261220 to 20261221), and here the file ran first in the job, while in the passing run it ran after `test_eagle_dp_attention.py`.",
+    "text": "A stall in torch inductor's compile worker, not an accuracy or pipeline-parallel regression. In CI (`SGLANG_IS_IN_CI`), the overlap scheduler checks each decode's input ids with `_assert_nonneg_and_invalidate`, a `torch.compile(dynamic=True)` function ([`overlap_utils.py:98`](https://github.com/sgl-project/sglang/blob/21a0050bd8227b5a9421c052069563f2742c7bf1/python/sglang/srt/managers/overlap_utils.py#L98-L105)) that is compiled at the first decode ([line 179](https://github.com/sgl-project/sglang/blob/21a0050bd8227b5a9421c052069563f2742c7bf1/python/sglang/srt/managers/overlap_utils.py#L176-L181)). Here inductor waited on its compile subprocess (`AsyncCompile.wait`, the pool's reader thread blocked in `read`) for 5 minutes. No commit between the passing and the failing run touches `overlap_utils.py`, and apart from sglang itself, the two images' `pip freeze` differ only in a rebuilt `sglang-kernel` wheel and `meson`."
+   },
+   "jobs": [
+    156798405079
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/pp/test_pp_single_node_extra.py::TestQwenMoePPAccuracy.test_pp_consistency"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-21T14:26:32Z",
+   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` Failed once, in [`extra-b-test-4-gpu-amd (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/50807872222/job/156798405079#step:5:7326) of [PR Test (AMD), Dec 21 13:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/50807872222) on main [`21a0050bd8`](https://github.com/sgl-project/sglang/commit/21a0050bd8227b5a9421c052069563f2742c7bf1), image `v1.0.1-rocm10-mi30x-20261221`. The PP=1 server's first decode batch (128 requests, 13:21:10 UTC) [never left `resolve_forward_inputs`](https://github.com/sgl-project/sglang/actions/runs/50807872222/job/156798405079#step:5:718) until the 300 s watchdog killed the server, so all 512 GSM8K requests failed. The PP=2 server of the same case then scored 0.934. The case passed (0.939 and 0.930) in the two runs before, on Dec 20 13:07 and Dec 21 01:13 (image 20261220); its earlier failures were on Dec 5\u20136.",
+   "suspect": null,
+   "title": "Qwen3-30B-A3B PP consistency test scored 0.0: its PP=1 baseline server stalled at the first decode, in a torch.compile of a CI-only check, until the watchdog killed it",
+   "triage": "When the run finishes, re-run `extra-b-test-4-gpu-amd (rocm10)`; a pass points to a one-off. If it stalls at `overlap_utils.py:179` again, dump the `torch._inductor.compile_worker` subprocess with py-spy, and try `TORCHINDUCTOR_COMPILE_THREADS=1` in the AMD CI environment, which compiles in the scheduler process without the worker pool."
+  },
+  "R10552": {
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Test-only: sets `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`, `SGLANG_PYSPY_DUMP_BEFORE_CRASH=0` and `SGLANG_CUDA_COREDUMP_BEFORE_CRASH=0` in both Qwen3.5 fault tests. Open since Dec 4, not updated since and never reviewed; GitHub reports it mergeable with failing or pending checks (checked 14:30 UTC Dec 21).",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The pass with the dumps off is one run, on image 20261203 and an older sgl-amd-mono base. No stack of the stuck ranks was captured, so it is not known which of the three dumps holds them.",
+    "text": "The Qwen3.5 fault tests start their server with GPU core dumps on (no `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`) and with SGLang's py-spy and core-dump waits on, unlike the qwen38_flash_next, GLM-5.3 and GLM-5.3-Flash fault tests. After the injected fault the HIP runtime writes a file-based core dump of each rank (the nodes have no apport handler), and the ranks outlive the test's 20-minute wait. With those three dumps off, the same case [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/47251772327/job/144917037952#step:4:1649) in the Dec 4 PR Test of [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), with no core-dump line in its log."
+   },
+   "jobs": [
+    156192832588,
+    156560858529
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens #pr341"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-21T14:26:32Z",
+   "status": "failing since Dec 6 11:33 (15 days); today 2 jobs in 2 runs. `[FACT]` Failed again in [`test (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:139) of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)'s Dec 21 05:13 PR Test, on image `v1.0.1-rocm10-mi35x-20261220`. As before, all four ranks [faulted at address 0x0](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:629) in the injected `qwen35_fp8_phase_*` kernels at 13:38:02 UTC, each [fell back to a file-based GPU core dump](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:644), and the server was still up at the test's [SIGTERM at 13:58:01](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:653). The other three cases passed. That PR changes only DeepSeek-V4 files and their CI registration, so the case fails whatever the PR changes.",
+   "suspect": null,
+   "title": "Qwen3.5-397B-A17B FP8 fault test in sgl-amd-mono: after the injected GPU fault each rank starts a GPU core dump and the server never exits",
+   "triage": "Review and merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), or copy its three environment variables into both Qwen3.5 fault tests. Until then the case fails in every PR Test that runs `qwen35_a17b_fp8` and in the weekly Nightly (next on Saturday, Dec 26), after holding the node for about 20 minutes."
+  },
+  "R10615": {
+   "fix": "\u2705 [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) (open) \u2014 Open since Dec 12 with only the review bot's comments; merge blocked (checked 02:10 UTC Dec 21). On the probe's reply and the two rollbacks after the sentinel tool message, a length cut on every resample stops the sample as unfinished, still bounded by the runner's `UNFINISHED_RATIO_THRESHOLD`; today's `Rollback` failure is one of those turns. The older \u2026",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The second failed trajectory's message is not printed, and the per-sample payloads (`session_verify_metrics_*.jsonl.failed`) were not read.",
+    "text": "Not a regression. After the sentinel tool message that answers no call (`{'result': 'unavailable'}`), Qwen3.6 sometimes reasons to the token limit on all five resamples of the next turn, and the test harness (`session_verify_agent.py`) then fails the whole run. [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) reports this `Rollback exhausted` message and the `tool after no tool call` variant on Dec 2, 9 and 11 (each passed on re-run) and traces both to that turn."
+   },
+   "jobs": [
+    156404844299
+   ],
+   "keys": [
+    "sgl-project/sglang::tests/e2e/sglang/test_session_server_multi_role/test_qwen36.py"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-21T02:00:39Z",
+   "status": "back after 4 days (last seen Dec 17 09:22); today 1 job in 1 run. `[FACT]` Back after its Dec 16 failure: in [`test-miles-mi35x (nightly-stage-c-2-gpu-mi350)`](https://github.com/sgl-project/sglang/actions/runs/50686868856/job/156404844299#step:8:79132) of [Nightly Test Miles (AMD ROCm 10), Dec 20 22:11, rocm10](https://github.com/sgl-project/sglang/actions/runs/50686868856), on image `miles-rocm10-mi35x-20261220`, `test_qwen36.py` failed in 2 attempted trajectories (96 samples completed). The first is the `Rollback` turn right after `{'result': 'unavailable'}`: all 5 resamples were [cut by length](https://github.com/sgl-project/sglang/actions/runs/50686868856/job/156404844299#step:8:77444) while reasoning about that tool result (`Rollback exhausted 4 resamples`). It passed on Dec 19 in the [same job](https://github.com/sgl-project/sglang/actions/runs/50545997060/job/155964183430) on image `miles-rocm10-mi35x-20261219`.",
+   "suspect": null,
+   "title": "Miles Qwen3.6 session multi-role test fails when Qwen3.6 reasons to the token limit on every resample of the turn after the sentinel tool result",
+   "triage": "Get [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) reviewed and merged. Until then, a failure of this file with `exhausted 4 resamples` after the `unavailable` tool result only needs a re-run."
+  },
+  "R11107": {
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298) (open) \u2014 Head [`67f05bee26`](https://github.com/sgl-project/sgl-amd-mono/commit/67f05bee262cae8bedfe95e5e145b63473b1af4c), rebased onto main at 05:01 UTC Dec 21. Its PR Test passed `test (common)` and `test (qwen38_flash_next)`: server startup, 6/6 server tests, 36/36 kernel tests ([author's note, 12:54 UTC](https://github.com/sgl-project/sgl-amd-mono/pull/298#issuecomment-7912662519)). The only approval \u2026",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The check server's log is not kept ([sgl-project/sgl-amd-mono#303](https://github.com/sgl-project/sgl-amd-mono/pull/303) would keep it), so these runs were not seen re-tracing; the step rates come from images 20261203\u201320261206, and that FlyDSL 0.5.5 still re-traces is inferred from the same timeout and the fix's pass.",
+    "text": "FlyDSL 0.5, in SGLang's ROCm images from 20261204 on (0.5.5 in image 20261219), re-traces a `flyc.jit` launcher in Python on every call, and sgl-amd-mono's Qwen3.8-Flash-Next runner on main still returns the raw launcher from `build_qwen38_flash_next_kernel(key)` ([`runner.py:153-162`](https://github.com/sgl-project/sgl-amd-mono/blob/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c/sgl_amd_mono/qwen38_flash_next/gfx950/runner.py#L153-L162)). An eager verify step then takes 8.4 s instead of 1.1 ms, and the check case runs every step eagerly. Dispatching through AITER's compiled call, [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298) passed this leg's six server tests on image 20261220 today."
+   },
+   "jobs": [
+    156556649357
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr273",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr299",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr341"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-21T14:26:32Z",
+   "status": "failing since Dec 18 05:34 (3 days); today 1 job in 1 run. `[FACT]` In [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973/job/156556649357#step:4:142) of [sgl-amd-mono Nightly (AMD), Dec 21 05:23](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973), on main [`b7d3f9d5ce`](https://github.com/sgl-project/sgl-amd-mono/commit/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c) and image `v1.0.1-rocm10-mi35x-20261220`, `server-tests` timed out at 12:28 UTC in the check case after the four verify cases passed. Kernel tests and [server accuracy](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973/job/156556649357#step:4:4435) passed (GSM8K 0.9765 off, 0.9780 on). The leg held its MI355X node from 08:06 to 13:20 UTC. With the fix, the same leg [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50732879563/job/156558358591) at 08:05 UTC.",
+   "suspect": null,
+   "title": "Qwen3.8-Flash-Next eager check test (`TestMonokernelCheck`) in sgl-amd-mono runs past its 3-hour limit: since image 20261204, FlyDSL 0.5 re-traces every eager launch",
+   "triage": "Re-approve and merge [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298). Until then every `qwen38_flash_next` leg holds an MI355X node for 4\u20135 hours and fails here, the still-queued one of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)'s Dec 21 05:13 PR Test included. [sgl-project/sgl-amd-mono#314](https://github.com/sgl-project/sgl-amd-mono/pull/314) makes the same change for `qwen4_35b_a3b`, `qwen38_a95b_mxfp4` and `qwen35_a17b`."
+  },
+  "R11124": {
+   "fix": "\u274c none found",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "none found",
+    "text": "[#53199](https://github.com/sgl-project/sglang/pull/53199) ([`0353a669f6`](https://github.com/sgl-project/sglang/commit/0353a669f65f62d5d4373d0130c4037f936da4f8)) renamed `kernels/plugin_kernels/nvidia/spec.py` to `megakernel/spec.py` on Dec 17. [`deepseek_v41/draft_sampler.py`](https://github.com/sgl-project/sgl-amd-mono/blob/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c/sgl_amd_mono/deepseek_v41/draft_sampler.py#L18-L19) still keys its `SGLANG_READS` by the old path, both on sgl-amd-mono main and in SGLang's pin. The file does not import that module: it only lists `draft_sampler` and `graph_variants` for the contract test. Both names are still in the moved file, so serving works and only the contract check breaks. The fix belongs in sgl-amd-mono; [#59858](https://github.com/sgl-project/sglang/pull/59858)'s pin bump does not change this file."
+   },
+   "jobs": [
+    156556649504
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/draft_sampler.py]",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/draft_sampler.py] @image-baked-mono-unit-tests"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-21T08:33:21Z",
+   "status": "failing since Dec 19 19:09 (1 day); today 1 job in 1 run. `[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973/job/156556649504#step:4:10006) of [sgl-amd-mono Nightly (AMD), Dec 21 05:23, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973), on image `v1.0.1-rocm10-mi35x-20261220`, the case failed again on both the image's built-in `37ea81e84e` and sgl-amd-mono main `b7d3f9d5ce`. On main it was [the only unit-test failure](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973/job/156556649504#step:4:13401) (3,237 passed). DeepSeek-V4.1 itself works: [`nightly (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973/job/156556649315#step:4:6967) passed every check in the same run, with GSM8K at 0.9674 both on and off. sgl-amd-mono main has not moved since Dec 19.",
+   "suspect": {
+    "cluster": "R11124",
+    "confidence": "HIGH",
+    "evidence": "sgl-amd-mono's `deepseek_v41/draft_sampler.py` lists the SGLang names it reads under `kernels/plugin_kernels/nvidia/spec.py`, which this PR renamed to `megakernel/spec.py`. So sgl-amd-mono's contract test finds no such file, on its main as well as in the image. The names are still in the moved file and the DeepSeek-V4.1 server passes every check, so nothing needs to change in SGLang; only the key ",
+    "first_fail_sha": "99092dd9cb88c3b6bb8dc288ea2e31ce6e0ee6d3",
+    "fix_pr": null,
+    "last_pass_sha": "f2b45e51cf413321d498f14301a479941dbb7fa6",
+    "pr": 53199,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "0353a669f65f62d5d4373d0130c4037f936da4f8"
+   },
+   "title": "sgl-amd-mono's DeepSeek-V4.1 draft-sampler contract case still names `kernels/plugin_kernels/nvidia/spec.py`, which SGLang renamed to `megakernel/spec.py` on Dec 17; fails on sgl-amd-mono main too",
+   "triage": "In sgl-amd-mono, change the key on line 19 of `deepseek_v41/draft_sampler.py` to `kernels/plugin_kernels/megakernel/spec.py|kernels/plugin_kernels/nvidia/spec.py`. [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) uses the same key in its new `deepseek_v4/draft_sampler.py`, and its `test (common)` passed. Then move SGLang's pin past that commit. Until then, `nightly (common)` stays red even after [#59858](https://github.com/sgl-project/sglang/pull/59858) merges. No open sgl-amd-mono PR changes that key: [sgl-project/sgl-amd-mono#221](https://github.com/sgl-project/sgl-amd-mono/pull/221) edits the file but not line 19 (checked 08:40 UTC Dec 21)."
+  },
+  "R11130": {
+   "fix": "\u2705 [#59752](https://github.com/sgl-project/sglang/pull/59752) (merged; changes `test_qwen3vl_srt_text.py`) \u2014 Merged 02:10 UTC Dec 21 as [`aeadd1b371`](https://github.com/sgl-project/sglang/commit/aeadd1b3711d03667f9fab85f0e9c76de736eeba); it adds `skipif(not current_platform.is_cuda())` to this case. Verified on ROCm 10 in PR Test (AMD), Dec 21 13:10; ROCm 7.2.0 next runs PR Test (AMD) on Sunday, Dec 27.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "None found. The case did not exist before `e9fdeed256`, so there is no earlier pass to compare against.",
+    "text": "[#53493](https://github.com/sgl-project/sglang/pull/53493) ([`e9fdeed256`](https://github.com/sgl-project/sglang/commit/e9fdeed256ed4e1e73c4783c3b7abb16becd6b83)) added this case, which calls `norm.forward_cuda` directly. `layernorm.py` imports `fused_add_rmsnorm` from `sgl_kernel` only `if _is_cuda or _is_xpu or _is_musa` ([lines 63\u2013109](https://github.com/sgl-project/sglang/blob/b11f9127d200aca760c35918b29d55bd8ea56983/python/sglang/srt/layers/layernorm.py#L63-L109)), so on ROCm the FP32 residual branch at line 670 has no such name. The model itself is not affected: `norm(x, residual)` dispatches to ROCm's own path."
+   },
+   "jobs": [
+    156465842867
+   ],
+   "keys": [
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_qwen3vl_srt_text.py::test_fp32_encoder_keeps_the_fused_residual_norm_on_cuda"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-21T14:26:32Z",
+   "status": "failing since Dec 20 02:25 (1 day); today 1 job in 1 run. `[FACT]` It failed all four PR Test (AMD) runs on main from when it was added until the skip (Dec 20 01:09 and 13:07 on ROCm 10, Dec 20 04:07 on ROCm 7.2.0, Dec 21 01:13 on ROCm 10), with `NameError: name 'fused_add_rmsnorm' is not defined`. In [PR Test (AMD), Dec 21 13:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/50807872222), on main [`21a0050bd8`](https://github.com/sgl-project/sglang/commit/21a0050bd8227b5a9421c052069563f2742c7bf1), which has the skip, [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/50807872222/job/156798293061#step:11:4020) reported it SKIPPED (3,069 passed, 99 skipped). ROCm 7.2.0 has not run on a commit with the skip yet.",
+   "suspect": {
+    "cluster": "R11130",
+    "confidence": "HIGH",
+    "evidence": "This PR added `test_fp32_encoder_keeps_the_fused_residual_norm_on_cuda`, which calls `RMSNorm.forward_cuda` directly. On ROCm, `layernorm.py` imports `fused_add_rmsnorm` only for CUDA, XPU and MUSA, so the call raised `NameError` at `layernorm.py:670` on ROCm 10 and ROCm 7.2.0, while the encoder itself works. #59752 now skips the case off CUDA.",
+    "first_fail_sha": "7426a5df5d8c196ae01bf743b7cdeb84cd044709",
+    "fix_pr": null,
+    "last_pass_sha": null,
+    "pr": 53493,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "e9fdeed256ed4e1e73c4783c3b7abb16becd6b83"
+   },
+   "title": "Qwen3-VL test `test_fp32_encoder_keeps_the_fused_residual_norm_on_cuda` calls `RMSNorm.forward_cuda`, whose `sgl_kernel` import is skipped on ROCm; skipped off CUDA on main since Dec 21",
+   "triage": "Nothing more is needed on ROCm 10. Check that the Dec 27 ROCm 7.2.0 PR Test (AMD) reports the case as skipped. [#59887](https://github.com/sgl-project/sglang/pull/59887) (open) adds a ROCm Triton `fused_add_rmsnorm` only to `forward_hip`, so it would not make this CUDA-path case run on ROCm."
+  },
+  "R11134": {
+   "fix": "\u2705 [#60027](https://github.com/sgl-project/sglang/pull/60027) (merged; changes `test_minimax_h3_step_contract.py`) \u2014 Merged at 06:26 UTC Dec 21 as [`25f6c62e69`](https://github.com/sgl-project/sglang/commit/25f6c62e69ba5109f08c843395c06892e690e271). It renames the case to `test_online_adaln_admission_allows_steps_exceeding_slab_capacity`, which expects the steps to be admitted, and moves the file's AMD registration to `base-b` (`1-gpu-small-amd`). It passed there in PR Test (AMD), Dec 21 13:10, rocm10.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "none found. #59951 is the only commit between the passing and the failing run that touches `release_metadata.py`, and the updated case passes on main since the fix.",
+    "text": "[#59951](https://github.com/sgl-project/sglang/pull/59951) ([`b7f28f53cf`](https://github.com/sgl-project/sglang/commit/b7f28f53cf13b9e4ad884a6052a1cfe2a61c52ed)) deleted the check in `MiniMaxH3PartitionAdmissionStage.forward` (`release_metadata.py`) that raised `... AdaLN plans but the online slab holds N`, because longer schedules now prepare AdaLN plans in windows. It updated the matching case in `test_minimax_h3_admission.py`, but `test_minimax_h3_step_contract.py` ([lines 151\u2013157](https://github.com/sgl-project/sglang/blob/b11f9127d200aca760c35918b29d55bd8ea56983/test/registered/unit/multimodal_gen/test_minimax_h3_step_contract.py#L151-L157)) still expected the `ValueError`. The test was out of date, not the runtime."
+   },
+   "jobs": [
+    156465842731
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/unit/multimodal_gen/test_minimax_h3_step_contract.py::test_online_adaln_admission_capacity_boundary"
+   ],
+   "kind": "new",
+   "noted_at": "2026-12-21T14:26:32Z",
+   "status": "first seen Dec 21 01:45 UTC; today 1 job in 1 run. `[FACT]` Failed once, in [`base-a-jit-kernel-unit-test-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/50706058212/job/156465842731#step:5:1429) of [PR Test (AMD), Dec 21 01:13, rocm10](https://github.com/sgl-project/sglang/actions/runs/50706058212) on main [`b11f9127d2`](https://github.com/sgl-project/sglang/commit/b11f9127d200aca760c35918b29d55bd8ea56983) (`DID NOT RAISE <class 'ValueError'>`). In [PR Test (AMD), Dec 21 13:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/50807872222), the first run on main with the fix, the renamed case [passed](https://github.com/sgl-project/sglang/actions/runs/50807872222/job/156798294684#step:5:7715) in its new job, `base-b-test-1-gpu-small-amd (rocm10, 2)`, and all four `base-a-jit-kernel-unit-test-amd (rocm10)` shards passed.",
+   "suspect": {
+    "cluster": "R11134",
+    "confidence": "HIGH",
+    "evidence": "`test_online_adaln_admission_capacity_boundary` in `test/registered/unit/multimodal_gen/test_minimax_h3_step_contract.py` expected a 9-step request with `SGLANG_DIFFUSION_MINIMAX_H3_ADALN_GPU_PLANS=8` to raise `ValueError`. This PR removed that raise from `release_metadata.py` and updated `test_minimax_h3_admission.py` to match, but not this file, so the test failed with `DID NOT RAISE`.",
+    "first_fail_sha": "b11f9127d200aca760c35918b29d55bd8ea56983",
+    "fix_pr": null,
+    "last_pass_sha": "a879a021659c207322927dc82c505f5f8d6e9274",
+    "pr": 59951,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "b7f28f53cf13b9e4ad884a6052a1cfe2a61c52ed"
+   },
+   "title": "MiniMax-H3 step-contract test `test_online_adaln_admission_capacity_boundary` still expected the online-AdaLN step limit that main removed on Dec 20; fixed on main Dec 21 and passing since",
+   "triage": "Nothing more is needed: the runtime change in [#59951](https://github.com/sgl-project/sglang/pull/59951) is intended and the fix is verified on main."
+  },
+  "R11135": {
+   "fix": "\u274c none found (No fix PR found in sgl-amd-mono or sglang (searched `LongBench`, `HF_TOKEN` and `kl_test_utils`, 15:00 UTC Dec 21).)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "What used up the IP's 500 calls is not in the log; another client behind the same address is inferred. Only this case ran, so the run says nothing about Kimi-K3.1's numerics on the PR head.",
+    "text": "Infrastructure, not the model or the PR. The test streams 48 LongBench-v2 prompts from the Hugging Face Hub without a token ([`kl_test_utils.py:84`](https://github.com/sgl-project/sglang/blob/8ab5cee51a846b66bf58ab1b380265f729d095ae/python/sglang/test/kl_test_utils.py#L82-L86)), and the Hub refused its dataset-info call because the node's IP had used its 500 calls of the 5-minute window. sgl-amd-mono's harness uses its HF token only to fill the GPQA cache before PR code runs ([`slurm_job.sh:129-141`](https://github.com/sgl-project/sgl-amd-mono/blob/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c/scripts/ci/slurm_job.sh#L129-L141)), and `kl_test_utils.py` keeps its prompt cache under `~/.cache`, which the container does not keep, so every run downloads again."
+   },
+   "jobs": [
+    156560858664
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::test/e2e/test_kimi_k31_server.py::TestMonokernelKimiK31.test_covered_steps_match_prefill #pr341"
+   ],
+   "kind": "new",
+   "noted_at": "2026-12-21T15:03:05Z",
+   "status": "first seen Dec 21 14:58 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)). `[FACT]` Failed once, at 14:57 UTC, in [`test (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858664#step:4:358) of [sgl-amd-mono PR Test (AMD), Dec 21 05:13, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188) for [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341), image `v1.0.1-rocm10-mi35x-20261220`. Server startup passed (29 min). The first case then failed inside `load_dataset`, before any request reached the server: `429 Too Many Requests: you have reached your 'api' rate limit. Retry after 215 seconds (0/500 requests remaining in current 300s window)`. pytest's `-x` stopped the file there, and kernel-tests, kernel-speed and server-speed were not run. The case [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50600531840/job/156192832589#step:4:138) in the PR's Dec 20 08:13 PR Test on the same node.",
+   "suspect": null,
+   "title": "Kimi-K3.1 KL test `test_covered_steps_match_prefill` in sgl-amd-mono could not fetch LongBench-v2: Hugging Face rate-limited the CI node's IP (HTTP 429)",
+   "triage": "Re-run `test (kimi_k31)` of the PR Test (the Hub asked for 215 s). To keep it from recurring, set `XDG_CACHE_HOME` in sgl-amd-mono's `scripts/ci/slurm_job.sh` to a directory on the persistent `/cache` mount, so `kl_test_utils.py`'s `sglang/longbench/input_ids_*.json` survives between jobs on a node, and fill it in the token step that already fills the GPQA cache."
+  },
+  "R503": {
+   "fix": "\u274c none found",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "Not reproduced outside the test: score-row padding left unwritten between the two calls would look the same. Not checked: whether the case passes in Miles' H200 suite, where it is also registered.",
+    "text": "Not a replay bug and not a regression: the case has failed on ROCm since it was added. Both passes run `indexer_select` on the same all-zero `q`, `index_k` and `weights`. `get_replay_indices` returns None in both the `record` and `fallthrough` stages, and `record` stores the indices only after top-k. So on ROCm, `torch.topk` (`torch_dsa_topk`) picks different keys from call to call on fully tied rows. On Dec 19, even within the record pass, the two batch entries' 127-key rows had identical inputs but kept `0\u202663` and `0, 64\u2026126`. The `canonical` backend, which fixes the tie order, passes."
+   },
+   "jobs": [
+    156404844299
+   ],
+   "keys": [
+    "sgl-project/sglang::tests/fast-gpu/test_dsv41_indexer_select.py::test_candidate_selection_bypasses_token_replay[torch-None]"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-21T02:00:39Z",
+   "status": "failing since Dec 2 01:20 (19 days); today 1 job in 1 run. `[FACT]` `test_candidate_selection_bypasses_token_replay[torch-None]` failed again at [`test_dsv41_indexer_select.py:431`](https://github.com/sgl-project/sglang/actions/runs/50686868856/job/156404844299#step:8:107635) in [`test-miles-mi35x (nightly-stage-c-2-gpu-mi350)`](https://github.com/sgl-project/sglang/actions/runs/50686868856/job/156404844299) of [Nightly Test Miles (AMD ROCm 10), Dec 20 22:11, rocm10](https://github.com/sgl-project/sglang/actions/runs/50686868856), on image `miles-rocm10-mi35x-20261220`: the record pass's indices differ from the fall-through pass's. The `canonical` case passed and the two `flashinfer` cases were skipped, as on Dec 19. The test file is unchanged in radixark/miles since Dec 1.",
+   "suspect": null,
+   "title": "Miles DSv4.1 indexer test: the `torch` top-k case has never passed on ROCm; its record and fall-through passes pick different tied keys",
+   "triage": "On an MI355X, call `torch.topk` twice on a tied score block like the test's (2\u00d78 rows, 549 keys, `-inf` past each length) and compare the picks. If they differ, change the test in radixark/miles to use untied scores, or to run only the `canonical` backend on ROCm. No fix PR found in radixark/miles (searched 02:10 UTC Dec 21)."
+  },
+  "R603": {
+   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open since Dec 7 and last updated Dec 8. It has only the review bot's comment and no approval, and its merge is blocked (checked 11:35 UTC Dec 21). It replaces the call with a local `_max_jobs()`; a manual build from its branch pushed the Dec 8 image. The script is unchanged on Miles main, and no other Miles PR touches the call.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "none found. The last green scheduled build (Dec 3, Miles [`5b0ffc8c56`](https://github.com/radixark/miles/commit/5b0ffc8c56f21a7a319359236dde1513fd09508a)) predates the bump. Of the 17 Miles commits up to the first failing one, only this one touches `Dockerfile.rocm` or `build.py`.",
+    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker` in `aiter/jit/core.py`. Only the rocm10-mi30x variant runs the aiter JIT prebuild (`AITER_PREBUILD_JIT=1`). Its script has not changed since [radixark/miles#3858](https://github.com/radixark/miles/pull/3858) added it on Oct 5, and it still calls that function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/1ecf889dd35ac8ca25b088eeacb3efc5b2f0cc7f/docker/amd/prebuild_aiter_jit.py#L150), so the build stops with `AttributeError`. The MI35X variant skips the prebuild and builds fine."
+   },
+   "jobs": [
+    156404792593,
+    156404792830,
+    156404792868,
+    156404792993,
+    156404793006,
+    156726358864
+   ],
+   "keys": [
+    "sgl-project/sglang::job:publish (rocm10-mi30x)::step Build image via miles docker/build.py and tag with date",
+    "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-2-gpu-mi350)::step Resolve newest miles ROCm 10 MI30X image",
+    "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-4-gpu-mi350, part 1/2)::step Resolve newest miles ROCm 10 MI30X image",
+    "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-4-gpu-mi350, part 2/2)::step Resolve newest miles ROCm 10 MI30X image",
+    "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-8-gpu-mi350, part 1/2)::step Resolve newest miles ROCm 10 MI30X image",
+    "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-8-gpu-mi350, part 2/2)::step Resolve newest miles ROCm 10 MI30X image"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-21T11:33:00Z",
+   "status": "failing since Dec 4 11:17 (17 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/50786668192/job/156726358864#step:6:1528) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 21 11:05, rocm10](https://github.com/sgl-project/sglang/actions/runs/50786668192) stopped at `prebuild_aiter_jit.py:150` again (`AttributeError: module 'jit.core' has no attribute 'check_and_set_ninja_worker'`). It built Miles main [`1ecf889dd3`](https://github.com/radixark/miles/commit/1ecf889dd35ac8ca25b088eeacb3efc5b2f0cc7f), and it is the 18th scheduled build in a row to fail (Dec 4\u201321). The MI35X variant built and pushed. On Docker Hub the newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 11:35 UTC Dec 21), too old for the MI30X Miles nightly's 7-day lookup. Its Dec 20 22:11 run stopped at [image lookup](https://github.com/sgl-project/sglang/actions/runs/50686851841/job/156404792993#step:5:26) in all 5 jobs, and tonight's will too.",
+   "suspect": {
+    "cluster": "R603",
+    "confidence": "HIGH",
+    "evidence": "Every night since Dec 4, the Miles MI30X image build has failed in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`prebuild_aiter_jit.py:150`). This PR moved the base image to sglang v1.0.0, whose aiter removed that function. It is the only change to the ROCm Docker files between the last green build (Dec 3) and the first failing one (Dec 4).",
+    "first_fail_sha": "22de66fe8db743394708bd49879035460de06ff8",
+    "fix_pr": null,
+    "last_pass_sha": "5b0ffc8c56f21a7a319359236dde1513fd09508a",
+    "pr": 5130,
+    "related_prs": [],
+    "repo": "radixark/miles",
+    "sha": "777715600f9251e52bcfeec2afe1f0f923786a7c"
+   },
+   "title": "Miles ROCm 10 MI30X image fails to build: its aiter prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
+   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand and re-run the MI30X Miles nightly. If the merge will take days, build the MI30X variant with `AITER_PREBUILD_JIT=0`, as the MI35X image does. Do not merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
+  },
+  "R629": {
+   "fix": "\u2705 [#56005](https://github.com/sgl-project/sglang/pull/56005) (open) \u2014 Head [`3c9711b844`](https://github.com/sgl-project/sglang/commit/3c9711b8446b91bab17c9a9871c95f8fffce57ee), pushed 07:27 UTC Dec 21, now uses `is_gfx95_supported()`, which answers the one P2 from the 05:25 UTC review (GPU 0's architecture). It needs a maintainer to approve its [PR Test (AMD) run](https://github.com/sgl-project/sglang/actions/runs/50751368096) (`action_required`, checked 09:50 \u2026",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "That A/B patched the kernel rather than reverting Triton. 123 other commits also first reached image 20261204, among them the aiter bump [#55085](https://github.com/sgl-project/sglang/pull/55085) ([`59498438b5`](https://github.com/sgl-project/sglang/commit/59498438b5dbc890ae91e04d3ad8a6ac32dd4771)).",
+    "text": "[#48400](https://github.com/sgl-project/sglang/pull/48400) ([`67d808988b`](https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75)) replaced ROCm Triton 3.8 with Triton 3.9 in the MI355X ROCm 10 image, first in image 20261204. Kimi-K2.6's INT4 W4A16 experts run in the Triton `fused_moe_kernel_gptq_awq`. [#56005](https://github.com/sgl-project/sglang/pull/56005) finds that kernel 3.3\u00d7 slower end to end on gfx950 under Triton 3.9, because Triton 3.9 lays out its packed-weight load badly; [#51462](https://github.com/sgl-project/sglang/pull/51462) measured 3.6\u20134.2\u00d7 slower at decode. In a targeted MI355X run of this leg on the Dec 13 image, #56005 [raised concurrency-64 throughput from 334 to 1,378 tok/s](https://github.com/sgl-project/sglang/pull/56005#issuecomment-7857251344) and finished all seven points within the hour."
+   },
+   "jobs": [
+    156529004653
+   ],
+   "keys": [
+    "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::step Launch MI355X benchmark"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-21T09:46:15Z",
+   "status": "failing since Dec 5 08:22 (16 days); today 1 job in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 21 04:09](https://github.com/sgl-project/sglang/actions/runs/50726005660), on image `v1.0.1-rocm10-mi35x-20261220`, the leg [hit `JobState=TIMEOUT`](https://github.com/sgl-project/sglang/actions/runs/50726005660/job/156529004653#step:5:3060) after 01:00:44 with 5 of 7 points done (6 on Dec 20). It stopped during the concurrency-128 point, decoding [about 510 tok/s with 128 requests](https://github.com/sgl-project/sglang/actions/runs/50726005660/job/156529004653#step:5:3616), with no error logged. Its last passing scheduled run was on [Dec 4](https://github.com/sgl-project/sglang/actions/runs/47264317328/job/144811265906#step:5:1888) (image 20261203, 45 minutes); on Dec 5 (image 20261204) it timed out the same way. The MTP sibling passed in 50 minutes.",
+   "suspect": {
+    "cluster": "R629",
+    "confidence": "HIGH",
+    "evidence": "Since image 20261204, the first with this PR's Triton 3.9, the MI355X disagg Kimi-K2.6 FP8 1P1D leg decodes 3\u20134\u00d7 slower and runs past its 1-hour limit every night (5 of 7 points on Dec 21). Kimi-K2.6's INT4 experts use the Triton `fused_moe_kernel_gptq_awq`, and Triton 3.9 lays out that kernel's packed-weight load badly on gfx950. #56005 fixes the kernel; with it applied, the leg finished in time.",
+    "first_fail_sha": "9e29fd260f8b5ef8c5fca4d19b9599a46f1f4826",
+    "fix_pr": null,
+    "last_pass_sha": "22b626be1620a2a1e19195b9573e9acac73f78b6",
+    "pr": 48400,
+    "related_prs": [
+     56005
+    ],
+    "repo": "sgl-project/sglang",
+    "sha": "67d808988b41726a2d17cdab546c19ae06e6fa75"
+   },
+   "title": "MI355X disagg Kimi-K2.6 FP8 1P1D leg (INT4 experts) runs past its 1-hour Slurm limit: decode has been 3\u20134\u00d7 slower since Triton 3.9 entered the MI355X image on Dec 4",
+   "triage": "Approve the PR Test (AMD) run on [#56005](https://github.com/sgl-project/sglang/pull/56005); if it passes, finish the review and merge. Once a nightly image includes it, the leg should again finish its 7 points within the hour. Raising its `TIME_LIMIT` would only hide the slowdown."
+  },
+  "R706": {
+   "fix": "\u2705 [#59858](https://github.com/sgl-project/sglang/pull/59858) (open) \u2014 The pin bot opened it at 08:13 UTC Dec 20. It moves `monokernels_hip` in `python/pyproject_other.toml` to sgl-amd-mono [`b7d3f9d5ce`](https://github.com/sgl-project/sgl-amd-mono/commit/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c). It has no review yet, and its PR Test (AMD) ran only the gate (GitHub: blocked, checked 08:40 UTC Dec 21). It fixes this case, but not the DeepSeek-V4.1 draft-sampler \u2026",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The case had been failing since Dec 14 on another name, `accept_lens_pool` in `kda_backend.py`, which [#57182](https://github.com/sgl-project/sglang/pull/57182) ([`2b868ee863`](https://github.com/sgl-project/sglang/commit/2b868ee86357662f51d3aeec9efa1f28e52fbca4)) removed. `_track_mamba_state_decode` first went missing in the \u2026",
+    "text": "[#50991](https://github.com/sgl-project/sglang/pull/50991) ([`f36848b6e7`](https://github.com/sgl-project/sglang/commit/f36848b6e75436b7360b580b3cbab7027c94e837)) renamed `_track_mamba_state_decode` to `track_mamba_state_decode` in `hybrid_linear_attn_backend.py` on Dec 16 and left no alias; main still has none. sgl-amd-mono's `glm53_flash/spec.py` reads and calls the old name up to SGLang's pin [`37ea81e84e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) ([line 653](https://github.com/sgl-project/sgl-amd-mono/blob/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a/sgl_amd_mono/glm53_flash/spec.py#L653)). So its contract case fails, and a GLM-5.3-Flash server with the monokernels raises `AttributeError` at startup. sgl-amd-mono main calls the new name since [`b7d3f9d5ce`](https://github.com/sgl-project/sgl-amd-mono/commit/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c)."
+   },
+   "jobs": [
+    156556649504
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::job:nightly (glm53_flash)::check image-baked-mono-server-startup::the server did not start: AttributeError: 'KDAAttnBackend' object has no attribute '_track_mamba_state_decode'. Did you mean: 'track_mamba_state_decode'? @image-baked-mono-server-startup",
+    "sgl-project/sgl-amd-mono::job:nightly (glm53_flash)::check server-accuracy",
+    "sgl-project/sgl-amd-mono::job:nightly (glm53_flash)::check server-speed",
+    "sgl-project/sgl-amd-mono::job:nightly (glm53_flash)::check server-startup::TP4: the server did not start: AttributeError: 'KDAAttnBackend' object has no attribute '_track_mamba_state_decode'. Did you mean: 'track_mamba_state_decode'?",
+    "sgl-project/sgl-amd-mono::job:test (glm53_flash)::check server-startup::TP4: the server did not start: AttributeError: 'KDAAttnBackend' object has no attribute '_track_mamba_state_decode'. Did you mean: 'track_mamba_state_decode'? #pr266",
+    "sgl-project/sgl-amd-mono::job:test (glm53_flash)::check server-startup::TP4: the server did not start: AttributeError: 'KDAAttnBackend' object has no attribute '_track_mamba_state_decode'. Did you mean: 'track_mamba_state_decode'? #pr292",
+    "sgl-project/sgl-amd-mono::job:test (glm53_flash)::check server-startup::TP4: the server did not start: AttributeError: 'KDAAttnBackend' object has no attribute '_track_mamba_state_decode'. Did you mean: 'track_mamba_state_decode'? #pr341",
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelBf16State.test_each_covered_layer_within_its_numerics",
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelCheck.test_each_covered_layer_within_its_numerics",
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelDecode.test_covered_steps_match_prefill",
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelDecode.test_gsm8k_past_the_largest_width",
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens",
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelHiddenStates.test_returned_hidden_states_give_the_sampled_tokens",
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_on_the_kernels #pr292",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/glue/accept.py] @image-baked-mono-unit-tests",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py]",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] #pr341",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] @image-baked-mono-unit-tests",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] @unit-tests-base #pr341"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-21T08:33:21Z",
+   "status": "failing since Dec 14 10:36 (7 days); today 1 job in 1 run. `[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973/job/156556649504#step:4:3332) of [sgl-amd-mono Nightly (AMD), Dec 21 05:23, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973), on image `v1.0.1-rocm10-mi35x-20261220`, the `glm53_flash/spec.py` contract case failed again on the sgl-amd-mono copy built into the image, `37ea81e84e`; the only name missing was `_track_mamba_state_decode`. The case [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973/job/156556649504#step:4:6841) on sgl-amd-mono main `b7d3f9d5ce`. The fixed code also serves: [`test (glm53_flash)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50600531840/job/156192832569#step:4:20752) of [sgl-amd-mono PR Test (AMD), Dec 20 08:13, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50600531840) ran main plus changes to DeepSeek-V4 files only. It passed server startup, 11 of 11 server tests and server speed.",
+   "suspect": {
+    "cluster": "R706",
+    "confidence": "HIGH",
+    "evidence": "sgl-amd-mono's GLM-5.3-Flash spec calls `linear_attn_backend._track_mamba_state_decode(...)` and lists that name in `SGLANG_READS`. This PR renamed the method to `track_mamba_state_decode` with no alias. The plugin's contract case has failed on every SGLang image since 20261216, and its GLM-5.3-Flash server cannot start. sgl-amd-mono main already uses the new name, so SGLang only needs to move its",
+    "first_fail_sha": "cb4f3ce0d99c1fca3fde51c94d8bb0168df92566",
+    "fix_pr": null,
+    "last_pass_sha": null,
+    "pr": 50991,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "f36848b6e75436b7360b580b3cbab7027c94e837"
+   },
+   "title": "GLM-5.3-Flash with sgl-amd-mono monokernels can't start on SGLang's sgl-amd-mono pin: it calls `_track_mamba_state_decode`, renamed in SGLang Dec 16; fixed on sgl-amd-mono main, SGLang's pin bump open",
+   "triage": "Run AMD CI on [#59858](https://github.com/sgl-project/sglang/pull/59858) (a maintainer comments `/tag-and-rerun-ci`) and merge it. Then check that the image-baked check of `nightly (common)` no longer lists `glm53_flash/spec.py`. GLM-5.3-Flash's own legs next run in the Saturday, Dec 26 weekly. To see its server-accuracy check sooner, dispatch the sgl-amd-mono Nightly (AMD) by hand with `models=glm53_flash`."
+  }
+ },
+ "version": 1
+}
