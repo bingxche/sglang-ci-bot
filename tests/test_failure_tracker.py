@@ -833,14 +833,9 @@ class MainExitCodeTest(unittest.TestCase):
              patch.object(ft, "update_ledger_trackers", return_value={WF: 45847}) as ledger_path:
             self.assertEqual(ft.main(), 0)
         self.assertEqual((ledger_path.call_args.args, ledger_path.call_args.kwargs),
-                         (("t", "b/r", "w"), {"upstream": True, "analyses": True}))
-        with patch.object(sys, "argv", argv + ["--no-analysis"]), patch.dict("os.environ", {"LEDGER_TOKEN": "w"}), \
-             patch.object(ft, "update_ledger_trackers", return_value={WF: 45847}) as ledger_path:
-            self.assertEqual(ft.main(), 0)
-        self.assertFalse(ledger_path.call_args.kwargs["analyses"])  # JOB_ANALYSES=off
-        for alone in (["--upstream"], ["--no-analysis"]):  # the analyses' trackers are upstream, and made of them
-            with patch.object(sys, "argv", argv[:-2] + alone), self.assertRaises(SystemExit):
-                ft.main()
+                         (("t", "b/r", "w"), {"upstream": True}))
+        with patch.object(sys, "argv", argv[:-2] + ["--upstream"]), self.assertRaises(SystemExit):
+            ft.main()  # the analyses' trackers are upstream already
 
     def test_the_shadow_has_no_date_of_its_own(self):
         argv = ["failure_tracker.py", "--bot-repo", "b/r", "--github-token", "t", "--from-ledger", "--date", "2026-12-10"]
@@ -955,9 +950,12 @@ class LedgerRowsTest(unittest.TestCase):
 
 
 class UpdateLedgerTrackersTest(unittest.TestCase):
-    def _run(self, recs, now, ticks=1, updated_at="", body="", analyses=True):
+    def _run(self, recs, now, ticks=1, updated_at="", body="", anchored=None):
         import ledger
         sent, asked = {"body": body} if body else {}, []
+        # The job blocks the daily issue holds: every job's, unless the test says otherwise.
+        ids = [r["job_id"] for r in recs] if anchored is None else anchored
+        blocks = [{"body": "".join(f'<a id="job-{j}"></a>' for j in ids)}]
 
         def load_jobs(store, until, days):
             asked.append(days)
@@ -979,9 +977,11 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
              patch.object(ft, "find_or_create_tracker_issue", return_value=5) as find, \
              patch.object(ft, "get_issue", side_effect=fake_get), patch.object(ft, "scheduled_runs", return_value=[]) as runs, \
              patch.object(ft, "collect_runs", return_value={}), patch.object(ft, "ledger_rows", side_effect=rows), \
-             patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(token=t, repo=r, body=b)):
+             patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(token=t, repo=r, body=b)), \
+             patch.object(ft, "get_issue_comments", return_value=blocks) as comments:
             for _ in range(ticks):
-                self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w", now, analyses=analyses), {WF: 5})
+                self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w", now), {WF: 5})
+        self.assertEqual(comments.call_args.args, ("w", "b/r", 287))  # today's issue, with the bot repo's token
         self.merged = merged
         self.assertEqual(store.call_args.args, ("w", "b/r"))  # the bot repo's own token for the ledger and the issue
         self.assertEqual(runs.call_args.args[0], "t")  # sglang's runs with the reading one
@@ -1005,9 +1005,13 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
         self.assertEqual((e["first_seen"], e["last_seen"], e["fail_runs"]), ("2026-11-01", "2026-11-12", ["1001", "1002"]))
         self.assertIn("PR Test (AMD) (shadow, from the CI ledger)", body)
         self.assertEqual(e["detail_url"], "https://github.com/b/r/issues/287#job-2")
-        self.assertEqual(state["active"]["test/registered/b/test_b.py::test_y"]["detail_url"], "")  # not in today's issue
-        state, _, _ = self._run(recs, now, analyses=False)  # JOB_ANALYSES=off: no analysis to link
-        self.assertEqual(state["active"]["test/registered/a/test_a.py::TestA.test_x"]["detail_url"], "")
+        # Not in today's issue; a job of today's is linked with the analyses off too, to its block from the ledger.
+        self.assertEqual(state["active"]["test/registered/b/test_b.py::test_y"]["detail_url"], "")
+        # A job whose block the monitor renders only in its next run: the failure keeps the link it had.
+        newer = [*recs, _rec(5, "2026-11-12", [("test/registered/a/test_a.py", "TestA.test_x", "boom")])]
+        state, _, _ = self._run(newer, now, updated_at="2026-11-12T09:00:00Z", body=body, anchored=[1, 2, 3, 4])
+        self.assertEqual(state["active"]["test/registered/a/test_a.py::TestA.test_x"]["detail_url"],
+                         "https://github.com/b/r/issues/287#job-2")
         self._run(recs, now, ticks=2, updated_at="2026-11-09T22:00:00Z")  # no tick for three days
         self.assertEqual(self.merged, ["2026-11-01", "2026-11-09"])
         # Edited since (a comment, a hand edit): the newest run the state counted says when the last tick was.
@@ -1040,7 +1044,8 @@ class UpdateLedgerTrackersTest(unittest.TestCase):
              patch.object(ft, "find_or_create_tracker_issue", return_value=45847) as find, \
              patch.object(ft, "get_issue", side_effect=lambda t, r, n: {"body": sent["body"], "updated_at": "2026-11-12T09:00:00Z"}), \
              patch.object(ft, "scheduled_runs", return_value=[]), patch.object(ft, "collect_runs", return_value={}), \
-             patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(token=t, repo=r, body=b)):
+             patch.object(ft, "update_issue_body", side_effect=lambda t, r, n, b: sent.update(token=t, repo=r, body=b)), \
+             patch.object(ft, "get_issue_comments", return_value=[]):
             for _ in range(2):
                 self.assertEqual(ft.update_ledger_trackers("t", "b/r", "w", now, upstream=True), {WF: 45847})
         self.assertEqual(asked, [ft.RUN_WINDOW_DAYS, 15])  # the first run from the ledger takes all its days

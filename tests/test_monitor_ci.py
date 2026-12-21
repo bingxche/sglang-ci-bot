@@ -224,10 +224,13 @@ class MonitorWorkflowReuseTests(unittest.TestCase):
     @patch.object(monitor_ci, "analyze_job_with_agent")
     @patch.object(monitor_ci, "get_failed_jobs")
     @patch.object(monitor_ci, "get_workflow_runs")
-    def test_without_analyses_only_the_reruns_are_considered(self, get_runs, get_jobs, analyze, consider, pending):
+    def test_without_analyses_only_the_reruns_and_the_jobs_still_running_are_read(
+        self, get_runs, get_jobs, analyze, consider, pending,
+    ):
         running = {**self.run, "id": 2, "status": "in_progress", "html_url": "https://example.test/run/2"}
         get_runs.return_value = [self.run, running]
         get_jobs.return_value = [self.reused_job]
+        pending.return_value = {"count": 2, "run_id": 2}
         records: dict = {}
 
         out = monitor_ci.monitor_workflow(
@@ -235,15 +238,16 @@ class MonitorWorkflowReuseTests(unittest.TestCase):
             auto_rerun_records=records, auto_rerun_mode="on", rerun_token="t", analyze=False,
         )
 
-        self.assertEqual(out, ([], [], []))
+        self.assertEqual(out, ([], [], [{"count": 2, "run_id": 2}]))  # the report from the ledger says what still runs
         self.assertEqual(consider.call_count, 2)  # every run's failed jobs
         analyze.assert_not_called()
-        pending.assert_not_called()
-        # Nothing it could re-run (another repo's, or AUTO_RERUN=off): its runs are not even read.
-        get_runs.reset_mock()
+        pending.assert_called_once_with("token", 2, monitor_ci.REPO)
+        # Nothing it could re-run (another repo's, or AUTO_RERUN=off): only what still runs is read.
+        get_jobs.reset_mock()
         for workflow, kept in (("sgl-project/sgl-amd-mono/nightly-amd.yml", records), ("target.yml", None)):
-            self.assertEqual(monitor_ci.monitor_workflow("token", workflow, auto_rerun_records=kept, analyze=False), ([], [], []))
-        get_runs.assert_not_called()
+            self.assertEqual(monitor_ci.monitor_workflow("token", workflow, auto_rerun_records=kept, analyze=False),
+                             ([], [], [{"count": 2, "run_id": 2}]))
+        get_jobs.assert_not_called()
 
     @patch.object(monitor_ci.auto_rerun, "consider_run")
     @patch.object(monitor_ci, "get_failed_jobs")
@@ -741,13 +745,14 @@ class RunOneshotFailureTests(unittest.TestCase):
         publish.assert_called_once()
 
     @patch.dict(os.environ, {"BUILD_DAILY_SUMMARY": "true", "AUTO_RERUN": "on", "AUTO_RERUN_TOKEN": "t"}, clear=False)
+    @patch("ledger_reports.load", return_value=Mock(for_workflow=Mock(return_value=([], ""))))
     @patch.object(monitor_ci, "claude_code_available")
     @patch.object(monitor_ci, "save_state")
     @patch.object(monitor_ci, "publish_workflow_report")
     @patch.object(monitor_ci, "get_issue_comments")
     @patch.object(monitor_ci, "find_daily_issue", return_value=77)
     @patch.object(monitor_ci, "load_state", return_value={})
-    def test_without_analyses_nothing_is_published(self, _load, _find, comments, publish, save, agent):
+    def test_without_analyses_no_agent_runs(self, _load, _find, comments, publish, save, agent, reports):
         result = "rerun"
 
         def monitor(*_args, auto_rerun_records=None, **kwargs):
@@ -779,9 +784,90 @@ class RunOneshotFailureTests(unittest.TestCase):
         self.assertIn("🔁 re-run", shown)
         agent.assert_not_called()  # no agent needed
         comments.assert_not_called()
-        publish.assert_not_called()  # a new re-run too: no report
+        publish.assert_not_called()  # the ledger has not read its jobs yet: no report from it
+        reports.return_value.for_workflow.assert_called_with("a.yml")
         summary.assert_not_called()
         self.assertTrue(save.called)  # the re-run decisions are kept
+
+    @patch.dict(os.environ, {"BUILD_DAILY_SUMMARY": "false", "AUTO_RERUN": "off"}, clear=False)
+    @patch.object(monitor_ci, "claude_code_available")
+    @patch.object(monitor_ci, "save_state")
+    @patch.object(monitor_ci, "publish_workflow_report")
+    @patch.object(monitor_ci, "monitor_workflow", return_value=([], [], []))
+    @patch.object(monitor_ci, "find_daily_issue", return_value=77)
+    @patch.object(monitor_ci, "load_state", return_value={})
+    def test_without_analyses_each_report_comes_from_the_ledger(self, _load, _find, monitor, publish, _save, agent):
+        blocks = [_analysis(5, "from the ledger")]
+        with patch("ledger_reports.load", return_value=Mock(for_workflow=Mock(return_value=(blocks, "**Counts**: 1")))):
+            failed = monitor_ci.run_oneshot("token", "owner/bot", "daily-issue", ["a.yml"], 24, "main", analyze=False)
+        self.assertEqual(failed, [])
+        self.assertFalse(monitor.call_args.kwargs["analyze"])
+        publish.assert_called_once()
+        self.assertEqual(publish.call_args.args[:5], ("token", "owner/bot", "a.yml", blocks, []))
+        self.assertEqual(publish.call_args.kwargs["ledger_summary"], "**Counts**: 1")
+        self.assertFalse(publish.call_args.kwargs["use_agent"])
+        agent.assert_not_called()
+
+    @patch.dict(os.environ, {"BUILD_DAILY_SUMMARY": "false", "AUTO_RERUN": "off"}, clear=False)
+    @patch.object(monitor_ci, "save_state")
+    @patch.object(monitor_ci, "publish_workflow_report")
+    @patch.object(monitor_ci, "monitor_workflow", return_value=([], [], []))
+    @patch.object(monitor_ci, "find_daily_issue", return_value=None)
+    @patch.object(monitor_ci, "load_state", return_value={})
+    def test_without_analyses_a_report_goes_only_into_an_issue_that_exists(self, _load, _find, _monitor, publish, _save):
+        # A job that started past midnight finds no issue for its day: it opens none, as its parallel jobs would too.
+        blocks = [_analysis(5, "from the ledger")]
+        with patch("ledger_reports.load", return_value=Mock(for_workflow=Mock(return_value=(blocks, "**Counts**: 1")))):
+            failed = monitor_ci.run_oneshot("token", "owner/bot", "daily-issue", ["a.yml"], 24, "main", analyze=False)
+        self.assertEqual(failed, [])
+        publish.assert_not_called()
+
+    @patch.dict(os.environ, {"BUILD_DAILY_SUMMARY": "true", "AUTO_RERUN": "off"}, clear=False)
+    @patch.object(monitor_ci, "claude_code_available", return_value=False)
+    @patch.object(monitor_ci, "save_state")
+    @patch.object(monitor_ci, "publish_workflow_report")
+    @patch.object(monitor_ci, "monitor_workflow", return_value=([], [], [{"count": 2, "run_id": 9}]))
+    @patch.object(monitor_ci, "find_daily_issue", return_value=77)
+    @patch.object(monitor_ci, "load_state", return_value={})
+    def test_without_analyses_an_agent_down_fails_only_the_scout(self, _load, _find, monitor, publish, _save, _agent):
+        blocks = [_analysis(5, "from the ledger")]
+        with patch("ledger_reports.load", return_value=Mock(for_workflow=Mock(return_value=(blocks, "**Counts**: 1")))), \
+                patch("daily_cross_workflow_summary.mark_summary_stale") as stale, \
+                patch("daily_cross_workflow_summary.build_and_publish_summary") as summary:
+            failed = monitor_ci.run_oneshot("token", "owner/bot", "daily-issue", ["a.yml", "amd-aiter-scout.yml"], 24,
+                                            "main", use_agent=True, analyze=False)
+        self.assertEqual(failed, ["amd-aiter-scout.yml"])
+        self.assertEqual([c.args[1] for c in monitor.call_args_list], ["a.yml"])
+        stale.assert_not_called()  # the summary is the ledger's
+        summary.assert_not_called()  # none without the analyses, whatever BUILD_DAILY_SUMMARY says
+        self.assertEqual(publish.call_args.args[4], [{"count": 2, "run_id": 9}])  # the jobs still running
+
+    @patch.dict(os.environ, {"BUILD_DAILY_SUMMARY": "false", "AUTO_RERUN": "off"}, clear=False)
+    @patch.object(monitor_ci, "save_state")
+    @patch.object(monitor_ci, "publish_workflow_report")
+    @patch.object(monitor_ci, "monitor_workflow", return_value=([], [], []))
+    @patch.object(monitor_ci, "get_issue_comments", return_value=[])
+    @patch.object(monitor_ci, "find_daily_issue", return_value=77)
+    @patch.object(monitor_ci, "load_state", return_value={})
+    def test_the_aiter_scout_keeps_its_per_job_analyses(self, _load, _find, _comments, monitor, _publish, _save):
+        with patch("ledger_reports.load") as reports:
+            monitor_ci.run_oneshot("token", "owner/bot", "daily-issue", ["amd-aiter-scout.yml"], 24, "main",
+                                   use_agent=False, analyze=False)
+        self.assertTrue(monitor.call_args.kwargs["analyze"])  # its origins need the agents
+        reports.assert_not_called()
+
+    @patch.dict(os.environ, {"BUILD_DAILY_SUMMARY": "false", "AUTO_RERUN": "off"}, clear=False)
+    @patch.object(monitor_ci, "save_state")
+    @patch.object(monitor_ci, "publish_workflow_report")
+    @patch.object(monitor_ci, "monitor_workflow", return_value=([], [], []))
+    @patch.object(monitor_ci, "find_daily_issue", return_value=77)
+    @patch.object(monitor_ci, "load_state", return_value={})
+    def test_a_ledger_it_cannot_read_fails_the_job_and_reruns_go_on(self, _load, _find, monitor, publish, _save):
+        with patch("ledger_reports.load", side_effect=RuntimeError("502")):
+            failed = monitor_ci.run_oneshot("token", "owner/bot", "daily-issue", ["a.yml"], 24, "main", analyze=False)
+        self.assertEqual(failed, ["reports from the CI ledger"])
+        monitor.assert_called_once()  # the re-runs still go
+        publish.assert_not_called()
 
     @patch.dict(os.environ, {"AUTO_RERUN": "on", "AUTO_RERUN_TOKEN": "t"}, clear=False)
     @patch.object(monitor_ci, "save_state")
@@ -792,6 +878,88 @@ class RunOneshotFailureTests(unittest.TestCase):
             "token", None, "stdout", ["a.yml"], 24, "main", use_agent=False,
         )
         self.assertIsNone(monitor.call_args.kwargs["auto_rerun_records"])
+
+
+def _ledger_block(job_id: int, text: str) -> dict:
+    """A block ledger_reports rendered from the ledger."""
+    ja = _analysis(job_id, text)
+    ja["analysis"] += "\n" + monitor_ci.LEDGER_MARKER
+    return ja
+
+
+class LedgerReportPublishTests(unittest.TestCase):
+    WF = "pr-test-amd.yml"
+    TODAY = "2026-12-21"
+
+    def _publish(self, comments, blocks, summary="**Counts**: 3 failures"):
+        state = {"daily_comments": {self.TODAY: {"issue_number": 7, "workflows": {}}}}
+        with patch.object(monitor_ci, "update_comment") as update, \
+                patch.object(monitor_ci, "post_comment", return_value={"id": 99}) as post, \
+                patch.object(monitor_ci, "cross_job_analysis") as cross, \
+                patch.object(monitor_ci, "maybe_publish_cross_run_summary") as cross_run:
+            monitor_ci.publish_workflow_report(
+                "token", "owner/bot", self.WF, blocks, [], state,
+                gh_comments=comments, use_agent=False, date_str=self.TODAY, ledger_summary=summary,
+            )
+        cross.assert_not_called()  # no agent
+        return update, post, cross_run
+
+    def test_an_agents_block_stays_and_the_ledgers_are_rendered_again(self):
+        agent, old = _analysis(1, "the agent's analysis"), _ledger_block(2, "old ledger text")
+        body = monitor_ci.render_workflow_comment_parts(self.WF, [agent, old], [], "**Counts**: 2 failures")[0]
+        update, post, cross_run = self._publish(
+            [{"id": 1, "body": body}],
+            [_ledger_block(1, "ledger text of 1"), _ledger_block(2, "new ledger text"), _ledger_block(3, "a new job")])
+        post.assert_not_called()
+        sent = update.call_args.args[3]
+        self.assertIn("the agent's analysis", sent)  # written today before the switch: kept as written
+        self.assertNotIn("ledger text of 1", sent)
+        self.assertIn("new ledger text", sent)
+        self.assertNotIn("old ledger text", sent)
+        self.assertIn("a new job", sent)
+        self.assertIn("**Counts**: 3 failures", sent)
+        self.assertIn(monitor_ci.LEDGER_METHOD, sent)
+        self.assertEqual((cross_run.call_args.kwargs["use_agent"], cross_run.call_args.kwargs["method"]),
+                         (False, monitor_ci.LEDGER_METHOD))
+
+    def test_a_report_that_would_not_change_is_not_written(self):
+        blocks = [_ledger_block(1, "ledger text")]
+        update, post, _ = self._publish([], blocks)
+        body = post.call_args.args[3]
+        with patch.object(monitor_ci, "datetime") as clock:  # a later run, the same ledger
+            clock.now.return_value = datetime(2030, 1, 1, tzinfo=timezone.utc)
+            update, post, cross_run = self._publish([{"id": 99, "body": body}], blocks)
+        update.assert_not_called()
+        post.assert_not_called()
+        cross_run.assert_not_called()
+
+    def test_with_the_analyses_on_an_agents_analysis_takes_a_ledger_blocks_place(self):
+        old = _ledger_block(2, "ledger text")
+        body = monitor_ci.render_workflow_comment_parts(self.WF, [old], [], "**Counts**: 1 failure")[0]
+        self.assertNotIn("processed_job_ids: 2", body)  # no agent analysed it: the agents do when they run
+        state = {"daily_comments": {self.TODAY: {"issue_number": 7, "workflows": {self.WF: {"job_analyses": [old]}}}}}
+        with patch.object(monitor_ci, "update_comment") as update, patch.object(monitor_ci, "post_comment"), \
+                patch.object(monitor_ci, "maybe_publish_cross_run_summary"):
+            monitor_ci.publish_workflow_report(
+                "token", "owner/bot", self.WF, [_analysis(2, "the agent's analysis")], [], state,
+                gh_comments=[{"id": 1, "body": body}], use_agent=False, date_str=self.TODAY,
+            )
+        sent = update.call_args.args[3]
+        self.assertIn("the agent's analysis", sent)
+        self.assertNotIn("ledger text", sent)
+        self.assertIn("processed_job_ids: 2 -->", sent)
+
+    def test_a_ledger_block_of_an_earlier_day_is_no_analysis_to_reuse(self):
+        state = {"daily_comments": {"2026-12-20": {"workflows": {self.WF: {
+            "job_analyses": [_ledger_block(5, "from the ledger"), _analysis(6, "the agent's")]}}}}}
+        self.assertEqual(sorted(monitor_ci.get_prior_analyses_by_job_id(state, self.WF, self.TODAY)), [6])
+
+    def test_the_job_table_stays_in_its_size(self):
+        many = [_ledger_block(i, "x") for i in range(1, 400)]
+        part = monitor_ci.render_workflow_comment_parts(self.WF, many, [], "**Counts**: 399 failures")[0]
+        table = part.split("| Job | Failed Steps | Started |")[1].split("### Per-Job Analysis")[0]
+        self.assertLessEqual(len(table), monitor_ci.JOB_TABLE_MAX_CHARS + 200)
+        self.assertIn("more jobs: each has its block below", table)
 
 
 class MainTests(unittest.TestCase):

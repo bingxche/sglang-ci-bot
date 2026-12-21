@@ -46,6 +46,7 @@ TREND_RUNS = 7
 SUMMARY_MAX_BYTES = 230_000
 TABLE_ROWS_MAX = 12
 NOTE_TEXT_MAX = 1500
+REPORTS_FILE = "reports.json"  # report_views(), for the workflow reports from the ledger
 CONFIDENCE_ORDER = list(CONFIDENCE_LABELS)  # FACT … SPECULATION, strongest first
 
 
@@ -572,6 +573,19 @@ def _fix_text(fix: dict, state: str) -> str:
     return f"✅ {link}" + (" (" + "; ".join(x for x in (state, how) if x) + ")" if state or how else "")
 
 
+def fix_line(view: dict, note: dict, pr_state) -> str:
+    """A problem's In-flight fix line, as its section shows it, and so do the workflow reports
+    rendered from the ledger (``ledger_reports.report_views()``)."""
+    fix, fstate = _fix(view, note, pr_state)
+    # The agent's fix note is about its fix: left out when that one is not shown, which says why.
+    dropped, fix_note = _dropped(view, note, pr_state), note.get("fix_note")
+    if fix:
+        line = _fix_text(fix, fstate) + (f" — {fix_note}" if fix_note and not dropped else "")
+    else:
+        line = "❌ none found" + (f" ({fix_note})" if fix_note and not dropped else "")
+    return line + (f" · {dropped}" if dropped else "")
+
+
 def _title(view: dict, note: dict) -> str:
     if note.get("title"):
         return note["title"]
@@ -636,13 +650,7 @@ def render_section(view: dict, note: dict, runs: dict, pr_state, now: datetime, 
         lines.append(f"- **Top hypothesis**: `[{hyp['confidence']}]` {hyp['text']} **Disconfirming**: {hyp['disconfirming']}")
     if note.get("evidence"):
         lines.append("- **Evidence**: " + " · ".join(f"[{i}]({e})" for i, e in enumerate(note["evidence"], 1)))
-    # The agent's fix note is about its fix: left out when that one is not shown, which says why.
-    dropped, fix_note = _dropped(view, note, pr_state), note.get("fix_note")
-    if fix:
-        line = _fix_text(fix, fstate) + (f" — {fix_note}" if fix_note and not dropped else "")
-    else:
-        line = "❌ none found" + (f" ({fix_note})" if fix_note and not dropped else "")
-    lines.append(f"- **In-flight fix**: {line}" + (f" · {dropped}" if dropped else ""))
+    lines.append(f"- **In-flight fix**: {fix_line(view, note, pr_state)}")
     if note.get("triage"):
         lines.append(f"- **Suggested triage**: {note['triage']}")
     lines += ["", "| Workflow | Job | Test File | Test Function | Error (one line) |", "|---|---|---|---|---|"]
@@ -1707,7 +1715,38 @@ def publish_step(token: str, bot_repo: str, store, now: datetime, notes_file: Pa
             raise RuntimeError(f"no daily issue for {date} to write the summary into")
         from daily_cross_workflow_summary import publish_summary
         publish_summary(write_token, bot_repo, issue, body, date)
+        # What it showed, for the workflow reports the monitor renders from the ledger with the
+        # per-job analyses off (ledger_reports.py). A failed write leaves the last run's there.
+        try:
+            _, version = store.get(REPORTS_FILE)
+            store.put(REPORTS_FILE, report_views(vs, notes, prs, now, error), version, "ledger: workflow reports")
+        except Exception as e:
+            print(f"could not keep {REPORTS_FILE}: {type(e).__name__}: {e}")
     return body, dropped, error
+
+
+def report_views(vs: list[dict], notes: dict, pr_state, now: datetime, error: str = "") -> dict:
+    """``REPORTS_FILE``: for each of today's problems (*vs*) what the summary shows for it, from the
+    same notes and PR states (a suspect only where ``judged()`` lets the summary show it), when its
+    note was written, with its jobs and incident keys, which tell each failure of a job its problem
+    (``ledger_reports.py``); and the notes agent's *error* when it did not work, as the summary says."""
+    pnotes, where, problems = notes.get("problems") or {}, job_ids(vs), {}
+    for v in vs:
+        if v["kind"] == "quiet":
+            continue
+        note = pnotes.get(v["id"]) or {}
+        hyp = note.get("hypothesis") or {}
+        problems[v["id"]] = {
+            "title": _title(v, note), "kind": v["kind"],
+            "status": _status(v, now) + (f". {note['status']}" if note.get("status") else ""),
+            "hypothesis": {k: hyp.get(k) or "" for k in ("confidence", "text", "disconfirming")} if hyp else None,
+            "suspect": note["suspect"] if isinstance(note.get("suspect"), dict) and judged(v, note, where) else None,
+            "fix": fix_line(v, note, pr_state),
+            "triage": note.get("triage") or "", "noted_at": note.get("at") or "",
+            "jobs": sorted({r["job_id"] for r in v["today"]}),
+            "keys": sorted(v["incident_keys"]),
+        }
+    return {"version": 1, "at": f"{now:%Y-%m-%dT%H:%M:%SZ}", "problems": problems, "notice": error}
 
 
 def publish_shadow(token: str, bot_repo: str, date: str, body: str) -> int:
