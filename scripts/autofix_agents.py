@@ -2,11 +2,15 @@
 checks, and the CI Autofix Review agent (``start_attempt()``). It ends with a
 patch for the publish job; nothing here writes to GitHub."""
 
+import hashlib
 import json
 import logging
+import os
 import re
+import stat
 import subprocess
 import sys
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,6 +24,7 @@ from autofix_config import (
     FOLLOW_UP_TIMEOUT_SECS,
     MAX_ATTEMPTS,
     MAX_DISPUTE_DIFF,
+    MAX_PREVIOUS,
     MAX_STATE_DIFF,
     PACKAGES,
     REVIEW_MAX_TURNS,
@@ -37,6 +42,7 @@ from autofix_pr import (
     parse_review,
     workaround_signals,
 )
+from autofix_probe import PROBES_DIR, applied_part, closed_windows, utc, worktree_patch
 from autofix_select import run_id_of
 from autofix_shadow import SHADOW_TASK, ShadowReview
 from suspect_pr_comments import defang_mentions, neutralize_mentions
@@ -44,12 +50,14 @@ from utils import (
     AGENT_TASKS,
     REPO,
     SGLANG_REPO_PATH,
+    AgentTimeout,
     ModelUnavailable,
     claude_code_analyze,
     collect_ci_runtime_env,
     create_agent_worktree,
     env_without_tokens,
     gateway_serves,
+    redact_secrets,
     remove_agent_worktree,
     source_repo_path,
 )
@@ -111,17 +119,22 @@ def run_fix_agent(wt: Path, plan: dict, attempt: int, base_sha: str, context: di
     files = dict(context)
     if feedback:
         files["feedback.md"] = feedback
-    prompt = "\n".join([
+    deadline = int(time.time()) + AGENT_TIMEOUT_SECS  # gpu-probe gets it too, to stop waiting in time
+    lines = [
         "Task: CI Autofix",
         f"Problem: {plan['name']}",
         f"Attempt: {attempt} of {MAX_ATTEMPTS}",
         f"Base: main at {base_sha}",
-        "Context: " + context_list(files),
-    ])
+        f"Deadline: {utc(deadline)}, {AGENT_TIMEOUT_SECS // 60} minutes after this prompt",
+    ]
+    if (plan.get("repo") or REPO) == REPO:  # only sglang worktrees can be probed
+        closed = closed_windows(time.time(), deadline)
+        lines.append("GPU probes closed: " + (", ".join(f"{utc(a)[:5]}-{utc(b)}" for a, b in closed) or "none"))
+    prompt = "\n".join([*lines, "Context: " + context_list(files)])
     session = str(uuid.uuid4())
     text = claude_code_analyze(prompt, work_dir=wt, context_files=files, max_turns=AGENT_MAX_TURNS,
                                timeout_secs=AGENT_TIMEOUT_SECS, output_must_contain="```json autofix",
-                               session_id=session)
+                               session_id=session, extra_env={"AUTOFIX_DEADLINE": str(deadline)})
     try:
         fix = parse_fix_report(text)
         # PR text is worth a follow-up only for a patch the gate would take.
@@ -330,6 +343,14 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
                 fix = run_fix_agent(wt, plan, attempt, base_sha, context, feedback)
             except ValueError as exc:  # no report block, bad JSON, missing fields
                 problems = [f"report: {exc}"]
+            except AgentTimeout as exc:  # R10164 (Dec 19) lost a GPU-checked fix to the timeout
+                try:
+                    previous = timed_out_text(wt, rejected)
+                except Exception as err:  # what it left cannot be read: the timeout stays the reason
+                    log.warning("%s attempt %d: what the timed-out agent left is unreadable: %s",
+                                plan["id"], attempt, err)
+                    previous = ""
+                return done(AttemptResult("failed", f"agent or git failed: {exc}"[:300], record={"previous": previous}))
             else:
                 if fix.get("status") == "no-fix":  # the reason goes to the daily issue: it may name an owner
                     return done(AttemptResult("no-fix", neutralize_mentions(
@@ -406,6 +427,58 @@ def start_attempt(plan: dict, attempt: int, gh: GitHub, base_ref: str = "origin/
             if sglang_dir:
                 git(SGLANG_REPO_PATH, "worktree", "remove", "--force", str(wt / SGLANG_REF_DIR), check=False)
             remove_agent_worktree(wt, source)
+
+
+def timed_out_text(wt: Path, rejected: list[str]) -> str:
+    """``.ci-context/previous-attempt.md`` after the fix agent ran out of time: the change it had and
+    its GPU probes' outputs (``autofix_probe.py`` saves them), each its head and tail, the newest kept
+    first, all within ``MAX_PREVIOUS``, which the state keeps."""
+    # Everything below is redacted before it is cut, so no cut can split a secret from its marker.
+    try:  # as gpu-probe sends it, in an index of its own, without tokens
+        patch, unread = worktree_patch(wt, env_without_tokens()), ""
+    except Exception as exc:
+        patch, unread = b"", f" (unreadable: {exc})"[:200]
+    diff = redact_secrets(patch.decode(errors="replace"))
+    final = hashlib.sha256(applied_part(patch)[0]).hexdigest()[:12]  # as gpu-probe hashes what the gate applies
+    cut = f" (its first {MAX_STATE_DIFF} of {len(diff)} characters)" if len(diff) > MAX_STATE_DIFF else unread
+    head = ["# Previous attempt: the fix agent ran out of time before it reported", ""]
+    if rejected:  # the latest, which a revision answered
+        shown = f" (the last 6 of {len(rejected)})" if len(rejected) > 6 else ""
+        head += [f"## Rejected earlier in that attempt{shown}", "",
+                 *(f"- {redact_secrets(r)[:300]}" for r in rejected[-6:]), ""]
+    head += [f"## Its change when it was stopped, not checked or reviewed{cut}", "",
+             "```diff", diff[:MAX_STATE_DIFF] or "(none)", "```", "", "## Its GPU probes, oldest first", ""]
+    left = MAX_PREVIOUS - len("\n".join(head)) - 100
+    outs = []
+    probes_dir = wt / PROBES_DIR
+    for f in [] if probes_dir.parent.is_symlink() or probes_dir.is_symlink() else probes_dir.glob("*.out"):
+        try:
+            st = f.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode) and st.st_nlink == 1:  # gpu-probe's own: never a link to another file
+            outs.append((st.st_mtime, f))
+    probes = []
+    for _, out in sorted(outs, reverse=True):
+        room = min(3_000, left - 320)
+        if room < 500:
+            break
+        try:  # code the agent ran may still be changing the folder
+            with os.fdopen(os.open(out, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), "rb") as f:
+                data = f.read(300_000) if os.fstat(f.fileno()).st_nlink == 1 else b""  # the gate sends ~220 KB
+        except OSError:
+            continue
+        command, _, output = redact_secrets(data.decode(errors="replace").replace("\r\n", "\n")).partition("\n")
+        output = output.strip()
+        if len(output) > room:  # where a probe prints its findings, and how it ended
+            output = f"{output[:room // 2]}\n…\n{output[-(room // 2):]}"
+        ran = re.search(r"\(patch (\w+)\)", command)  # gpu-probe's hash of the change it sent
+        earlier = " (an earlier version of the change)" if ran and ran.group(1) != final else ""
+        probes.insert(0, f"`{command[:300]}`{earlier}\n```\n{output}\n```\n")
+        left -= len(probes[0]) + 1
+    if len(outs) > len(probes):
+        probes.insert(0, f"({len(outs) - len(probes)} older probe outputs left out)\n")
+    return "\n".join(head + (probes or ["(none)"])) + "\n"
 
 
 def attach_sglang(wt: Path, ref: dict | None) -> bool:

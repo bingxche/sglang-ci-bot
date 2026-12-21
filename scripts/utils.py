@@ -1642,6 +1642,10 @@ class NoReply(RuntimeError):
     """Claude Code exited 0 with no answer, and the session log had none to recover."""
 
 
+class AgentTimeout(RuntimeError):
+    """Claude Code ran out of its time and was stopped, with no answer to recover."""
+
+
 _MODEL_ALIASES = ("opus", "sonnet", "haiku")
 # The gateway's answer for a model name it has no deployment of, e.g.
 # 'API Error: 400 Deployment of "Claude-Sonnet-4.7" for "..." is not found!'
@@ -2482,10 +2486,11 @@ def env_without_tokens() -> dict:
     """This process's environment minus every GitHub token and the LLM gateway key."""
     return {k: v for k, v in os.environ.items() if k not in (*_TOKEN_ENV, "LLM_GATEWAY_KEY")}
 _TOKEN_RE = re.compile(r"\b(ghp_|gho_|ghs_|github_pat_|sk-)[A-Za-z0-9_\-]{16,}")
+_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S)
 
 
 def redact_secrets(text: str) -> str:
-    """Replace this process's tokens and keys (and token-shaped strings) with ``[redacted]``."""
+    """Replace this process's tokens and keys (and token-shaped strings, private keys) with ``[redacted]``."""
     secrets = []
     for name in _SECRET_ENV:
         value = os.environ.get(name, "")
@@ -2493,7 +2498,7 @@ def redact_secrets(text: str) -> str:
         secrets += [value, value.split(":", 1)[-1].strip()]
     for secret in sorted({s for s in secrets if len(s) >= 8}, key=len, reverse=True):
         text = text.replace(secret, "[redacted]")
-    return _TOKEN_RE.sub("[redacted]", text)
+    return _PRIVATE_KEY_RE.sub("[redacted]", _TOKEN_RE.sub("[redacted]", text))
 
 
 def _archive_agent_session(work_dir: Path, started_at: float, prompt: str, session_id: str | None = None) -> None:
@@ -2796,6 +2801,7 @@ def claude_code_analyze(
     session_id: str | None = None,
     resume: bool = False,
     tools: tuple[str, ...] | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> str:
     """Run Claude Code CLI in non-interactive print mode.
 
@@ -2822,9 +2828,11 @@ def claude_code_analyze(
     *session_id* names the session (``--session-id``); with *resume*, the
     prompt continues that session instead (``--resume``), and only what this
     run wrote counts (the session log holds the earlier answers too). *tools*
-    replaces the task's tool allowlist for this run.
+    replaces the task's tool allowlist for this run. *extra_env* is added to
+    the agent's environment (data, such as a deadline; never a token).
 
-    Raises ``RuntimeError`` on failure, including an unknown task.
+    Raises ``RuntimeError`` on failure, including an unknown task, and
+    ``AgentTimeout`` when the agent ran out of time.
     """
     task = task_name(prompt)
     instructions = agent_instructions(task)
@@ -2837,6 +2845,8 @@ def claude_code_analyze(
     # The agent reads PR content written by anyone; when a read-only token is
     # configured, it replaces the bot's posting token in the agent's env.
     env = dict(os.environ) if spec.github_token else env_without_tokens()
+    # Before the removals and the pinning below, which it cannot undo; never a secret's name.
+    env.update({k: v for k, v in (extra_env or {}).items() if k not in (*_TOKEN_ENV, *_SECRET_ENV)})
     if spec.github_token and env.get("AGENT_GH_TOKEN"):
         env["GH_PAT"] = env["GH_TOKEN"] = env["AGENT_GH_TOKEN"]
         env.pop("GITHUB_TOKEN", None)
@@ -2984,7 +2994,7 @@ def claude_code_analyze(
                 f"showing the last assistant response captured before the kill. "
                 f"Re-run the bot command to retry.*\n"
             )
-        raise RuntimeError(f"Claude Code timed out after {timeout_secs}s")
+        raise AgentTimeout(f"Claude Code timed out after {timeout_secs}s")
     except FileNotFoundError:
         raise RuntimeError(
             "Claude Code CLI not found (install: npm install -g @anthropic-ai/claude-code)"

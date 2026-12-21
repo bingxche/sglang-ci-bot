@@ -1,5 +1,6 @@
 """ci-autofix: what it picks, how it re-runs and checks a fix, and what it writes."""
 
+import hashlib
 import io
 import json
 import os
@@ -1981,6 +1982,7 @@ class AttemptTest(unittest.TestCase):
                 run_fix_agent=self.fix,
                 staged_diff=mock.Mock(return_value=diff or self.DIFF),
                 staged_patch=mock.Mock(return_value=self.DIFF.encode()),
+                worktree_patch=mock.Mock(return_value=(diff or self.DIFF).encode()),
                 run_checks=mock.Mock(return_value=([], {"pre_commit": True})), run_review_agent=review):
             result = af_agents.start_attempt(self.PLAN, 1, mock.Mock(), "base")
         return result, review
@@ -2088,6 +2090,132 @@ class AttemptTest(unittest.TestCase):
         self.assertEqual((result.status, review.call_count), ("failed", 2))
         self.assertIn("root cause not shown", result.reason)
         self.shadow.return_value.review.assert_not_called()
+
+    def probes_then_timeout(self, outputs, reports=0):
+        """A fix agent that reports *reports* times, then runs probes with these outputs (oldest first) and is
+        stopped."""
+        turns = iter(range(10))
+
+        def fix(wt, *args):
+            if next(turns) < reports:
+                return fix_report()
+            probes = wt / ".ci-context" / "probes"
+            probes.mkdir(parents=True, exist_ok=True)
+            for i, output in enumerate(outputs):
+                out = probes / f"p{i}-p17976{i}.out"
+                out.write_text(f"gpu-probe p{i}.py --with-changes --rocm rocm10 at sglang 17682c446e5f: DONE 0\n"
+                               f"{output}\n")
+                os.utime(out, (1_000_000 + i, 1_000_000 + i))
+            raise utils.AgentTimeout("Claude Code timed out after 7200s")
+        return fix
+
+    def test_a_fix_agent_out_of_time_hands_its_change_and_probes_to_the_next_attempt(self):
+        # R10164 (Dec 19): stopped with a fix its first probe had backed; attempt 2 got only "timed out".
+        fail = {"verdict": "FAIL", "reasons": ["root cause not shown"]}
+        result, review = self.attempt([fail], fixes=self.probes_then_timeout(["1 failed, 11 passed", "12 passed"], 1))
+        self.assertEqual((result.status, review.call_count), ("failed", 1))
+        self.assertEqual(result.reason, "agent or git failed: Claude Code timed out after 7200s")
+        previous = result.record["previous"]
+        self.assertTrue(previous.startswith("# Previous attempt: the fix agent ran out of time"))
+        self.assertIn("- turn 1, review: root cause not shown", previous)
+        self.assertIn("+  mask = warp::kFullMask;", previous)
+        self.assertLess(previous.index("1 failed, 11 passed"), previous.index("12 passed"))
+        self.assertIn("`gpu-probe p1.py --with-changes --rocm rocm10 at sglang 17682c446e5f: DONE 0`", previous)
+
+    def test_what_a_timed_out_agent_hands_on_fits_the_state(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(af_agents, "worktree_patch", return_value=(self.DIFF + "+" * 20_000 + "\n").encode()):
+            wt = Path(tmp)
+            probes = wt / ".ci-context" / "probes"
+            probes.mkdir(parents=True)
+            for i in range(9):
+                (probes / f"p{i}.out").write_text(f"gpu-probe p{i}.py {'c' * 900}\n{'x' * 9_000} ended {i}\n")
+                os.utime(probes / f"p{i}.out", (1_000_000 + i, 1_000_000 + i))
+            (probes / "not-a-file.out").mkdir()
+            previous = af_agents.timed_out_text(wt, [f"turn {i % 2 + 1}, review: {i} " + "y" * 400 for i in range(20)])
+        self.assertLessEqual(len(previous), af_config.MAX_PREVIOUS)
+        self.assertTrue(previous.startswith("# Previous attempt: the fix agent ran out of time"))
+        self.assertIn("(the last 6 of 20)", previous)
+        self.assertIn("- turn 2, review: 19 ", previous)
+        self.assertIn(f"its first {af_config.MAX_STATE_DIFF} of", previous)
+        self.assertIn("+  mask = warp::kFullMask;", previous)  # the head of the diff, where the fix is
+        self.assertIn("ended 8", previous)  # the newest first, each its head and tail
+        self.assertIn("gpu-probe p8.py", previous)
+        self.assertNotIn("ended 0", previous)
+        self.assertIn("older probe outputs left out", previous)
+        result, _ = self.attempt([], fixes=self.probes_then_timeout([]))
+        self.assertTrue(result.record["previous"].endswith("## Its GPU probes, oldest first\n\n(none)\n"))
+
+    def test_a_probe_of_an_earlier_version_of_the_change_is_marked(self):
+        final = hashlib.sha256(af_agents.applied_part(self.DIFF.encode())[0]).hexdigest()[:12]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(af_agents, "worktree_patch",
+                                                                      return_value=self.DIFF.encode()):
+            probes = Path(tmp) / ".ci-context" / "probes"
+            probes.mkdir(parents=True)
+            for i, patch in enumerate(["0123456789ab", final]):
+                (probes / f"p{i}.out").write_text(f"gpu-probe p{i}.py --with-changes (patch {patch}) --rocm rocm10 "
+                                                  f"--image auto at sglang base: DONE 0\n{i} passed\n")
+                os.utime(probes / f"p{i}.out", (1_000_000 + i, 1_000_000 + i))
+            previous = af_agents.timed_out_text(Path(tmp), [])
+        self.assertIn("(patch 0123456789ab) --rocm rocm10 --image auto at sglang base: DONE 0` (an earlier version "
+                      "of the change)", previous)
+        self.assertIn(f"(patch {final}) --rocm rocm10 --image auto at sglang base: DONE 0`\n", previous)
+
+    def test_what_a_timed_out_agent_left_reaches_github_without_secrets_or_links(self):
+        # The state is a GitHub comment; code the agent ran could link a probe output to the probe key.
+        key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----"
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(af_agents, "worktree_patch", return_value=f"+{key}\n".encode()):
+            probes = Path(tmp) / ".ci-context" / "probes"
+            probes.mkdir(parents=True)
+            (Path(tmp) / "key").write_text(f"{key}\nKEY-FILE-BODY\n")
+            os.link(Path(tmp) / "key", probes / "linked.out")
+            (probes / "own.out").write_text(f"gpu-probe own.py --rocm rocm10: DONE 0\nghp_{'a' * 36} {key}\n")
+            previous = af_agents.timed_out_text(Path(tmp), [])
+        self.assertNotIn("KEY-FILE-BODY", previous)
+        self.assertNotIn("b3BlbnNzaC1rZXktdjEAAAAA", previous)
+        self.assertNotIn("ghp_aaaa", previous)
+        self.assertIn("`gpu-probe own.py --rocm rocm10: DONE 0`", previous)
+
+    def test_a_secret_is_redacted_before_any_cut(self):
+        # A cut that drops a key's BEGIN line must not leave its body and END line unredacted.
+        key = "-----BEGIN OPENSSH PRIVATE KEY-----\n" + "SECRETBODY" * 20 + "\n-----END OPENSSH PRIVATE KEY-----\n"
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(af_agents, "worktree_patch", return_value=("+" * 5_990 + key).encode()):
+            probes = Path(tmp) / ".ci-context" / "probes"
+            probes.mkdir(parents=True)
+            (probes / "p.out").write_text(f"gpu-probe p.py: DONE 0\n{'x' * 1_700}{key}{'y' * 1_300}")
+            previous = af_agents.timed_out_text(Path(tmp), [])
+        self.assertNotIn("SECRETBODY", previous)
+        self.assertIn("y" * 100, previous)
+
+    def test_a_linked_probes_folder_is_not_read(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(af_agents, "worktree_patch", return_value=b""):
+            elsewhere = Path(tmp) / "elsewhere"
+            elsewhere.mkdir()
+            (elsewhere / "secret.out").write_text("gpu-probe x.py: DONE 0\nOUTSIDE-THE-WORKTREE\n")
+            (Path(tmp) / ".ci-context").mkdir()
+            try:
+                os.symlink(elsewhere, Path(tmp) / af_agents.PROBES_DIR, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks need privileges here")
+            previous = af_agents.timed_out_text(Path(tmp), [])
+        self.assertNotIn("OUTSIDE-THE-WORKTREE", previous)
+
+    def test_an_unreadable_timed_out_worktree_still_records_the_timeout(self):
+        with mock.patch.object(af_agents, "timed_out_text", side_effect=OSError("dangling link")):
+            result, _ = self.attempt([], fixes=self.probes_then_timeout([]))
+        self.assertEqual((result.status, result.reason, result.record["previous"]),
+                         ("failed", "agent or git failed: Claude Code timed out after 7200s", ""))
+
+    def test_the_next_attempt_gets_what_the_timed_out_one_had(self):
+        state, plan = {"problems": {}, "events": []}, {"name": "topk mask"}
+        timed_out = af_agents.AttemptResult("failed", "agent or git failed: timed out", record={"previous": "# had"})
+        autofix.record_attempt(state, "R1", plan, 1, timed_out, NOW)
+        self.assertEqual((state["problems"]["R1"]["status"], state["problems"]["R1"]["previous"]), ("retry", "# had"))
+        autofix.record_attempt(state, "R2", plan, 1, af_agents.AttemptResult("failed", "pre-commit fails"), NOW)
+        self.assertEqual(state["problems"]["R2"]["previous"],
+                         "# Previous attempt: rejected before the GPU re-run\n\npre-commit fails\n")
 
 
 class ReviewFixesTest(unittest.TestCase):
@@ -2677,6 +2805,22 @@ class FixReportFollowUpTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertTrue(calls[0].kwargs["session_id"])
         self.assertFalse(calls[0].kwargs.get("resume"))
+
+    def test_the_agent_knows_its_deadline_and_when_probes_are_closed(self):
+        start = datetime(2026, 12, 19, 3, 8, 53, tzinfo=timezone.utc).timestamp()  # R10164's attempt 1
+        with mock.patch.object(af_agents.time, "time", return_value=start):
+            _, calls = self.run_agent(self.GOOD)
+        prompt = calls[0].args[0]
+        self.assertIn("\nDeadline: 05:08 UTC, 120 minutes after this prompt\n", prompt)
+        self.assertIn("\nGPU probes closed: 03:25-05:00 UTC\n", prompt)
+        self.assertEqual(calls[0].kwargs["extra_env"], {"AUTOFIX_DEADLINE": str(int(start) + 7200)})
+        with mock.patch.object(af_agents.time, "time", return_value=start - 86400):  # a Friday
+            _, calls = self.run_agent(self.GOOD)
+        self.assertIn("\nGPU probes closed: none\n", calls[0].args[0])
+        self.PLAN = {**self.PLAN, "repo": "sgl-project/sgl-amd-mono"}  # only sglang worktrees can be probed
+        _, calls = self.run_agent(self.GOOD)
+        self.assertNotIn("GPU probes", calls[0].args[0])
+        self.assertIn("\nDeadline: ", calls[0].args[0])
 
     def test_the_same_session_re_emits_the_block(self):
         out, calls = self.run_agent("```json autofix\n{\"root_cause\": \"x\",\n```", self.GOOD)
@@ -3585,6 +3729,16 @@ class PinnedModelTest(unittest.TestCase):
             utils._archive_agent_session(work, 0.0, "Task: CI Autofix Shadow Review\nx", "shadow")
             [dest] = (Path(tmp) / "archive").iterdir()
             self.assertEqual(sorted(p.name for p in dest.iterdir()), ["prompt.txt", "shadow.jsonl"])
+
+    def test_extra_env_reaches_the_agent_and_a_timeout_is_its_own_error(self):
+        _, seen = self.run_task("CI Autofix", extra_env={"AUTOFIX_DEADLINE": "1797656933", "GH_PAT": "ghp_again"})
+        self.assertEqual(seen[0][1]["AUTOFIX_DEADLINE"], "1797656933")
+        self.assertNotIn("GH_PAT", seen[0][1])  # extra_env never brings a token back
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, self.ENV, clear=True), \
+                mock.patch.object(utils.subprocess, "run", side_effect=subprocess.TimeoutExpired("claude", 7200)), \
+                mock.patch.object(utils.Path, "home", return_value=Path(tmp) / "home"):
+            with self.assertRaisesRegex(utils.AgentTimeout, "timed out after 7200s"):
+                utils.claude_code_analyze("Task: CI Autofix\nProblem: x", work_dir=Path(tmp), timeout_secs=7200)
 
     def test_unserved_model_fails_without_fallback(self):
         out, seen = self.run_task("CI Autofix", rc=1, stdout='API Error: 400 Deployment of "Claude-Opus-5.5" is not found!')

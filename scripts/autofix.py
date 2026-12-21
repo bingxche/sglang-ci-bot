@@ -406,8 +406,8 @@ def record_attempt(state: dict, pid: str, plan: dict, n: int, result: AttemptRes
     elif n >= MAX_ATTEMPTS or result.status == "no-fix":
         give_up(state, pid, entry, now, f"attempt {n}: gave up", result.reason)
     else:
-        entry.update(status="retry", reason=result.reason,
-                     previous=f"# Previous attempt: rejected before the GPU re-run\n\n{result.reason}\n")
+        entry.update(status="retry", reason=result.reason, previous=result.record.get("previous")
+                     or f"# Previous attempt: rejected before the GPU re-run\n\n{result.reason}\n")
         add_event(state, now, pid, f"attempt {n}: rejected before the GPU run", result.reason)
     if result.shadow:  # the GPT review's last verdict (it acted already, in start_attempt())
         entry.setdefault("shadow", {})[str(n)] = result.shadow
