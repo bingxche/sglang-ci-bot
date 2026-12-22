@@ -95,11 +95,14 @@ CHART_METRIC = "y_tpPerGpu"
 CHART_XMODE = "interactivity"
 VIEWPORT = {"width": 1400, "height": 1000}
 SHOT_TIMEOUT_MS = 90_000
-# Overlays that are not part of the chart: the news dialog, the filter hint and the
-# reproducibility nudge.
+# What a screenshot leaves out: the overlays (the news dialog, the filter hint, the
+# reproducibility nudge) and what InferenceX's own chart download leaves out (its `no-export`
+# parts: the legend's curves that are off, the chart's controls and hints). The legend then
+# shows the compared curves only; InferenceX marks the one its latest run updated in bold red.
 HIDE_CSS = (
     '[data-testid="launch-modal"], [data-testid="filter-hint-nudge"], '
-    '[data-testid="reproducibility-nudge"], [data-chart-floating-notice] { display: none !important; }'
+    '[data-testid="reproducibility-nudge"], [data-chart-floating-notice], '
+    '[data-testid="chart-figure"] .no-export { display: none !important; }'
 )
 _CJK_RE = re.compile(r"[\u3000-\u9fff\uff00-\uffef]")
 
@@ -439,9 +442,10 @@ def plan_charts(models: list[dict], curves: dict[str, dict]) -> list[dict]:
             active = [f"{g}_{framework}" for g in gpus]
             url = chart_url(m, scenario, precision, framework, active)
             # What the chart draws: each point's row, place and curve, so a row InferenceX
-            # revises in place gets a new image too.
+            # revises in place gets a new image too; and how (HIDE_CSS), so a new look
+            # takes every chart again once.
             shown = sorted([p[3], p[0], p[1], c["gpu"], c["spec"]] for c in cs for p in c["points"])
-            fingerprint = hashlib.sha256((url + "\n" + json.dumps(shown)).encode()).hexdigest()[:16]
+            fingerprint = hashlib.sha256("\n".join((url, HIDE_CSS, json.dumps(shown))).encode()).hexdigest()[:16]
             charts.append({
                 "model": m["name"], "scenario": scenario, "precision": precision, "framework": framework,
                 "active": active, "url": url, "path": f"images/{fingerprint}.png",
