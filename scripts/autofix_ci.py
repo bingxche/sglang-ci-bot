@@ -25,6 +25,7 @@ from utils import (
     REPO,
     SGLANG_REPO_PATH,
     ensure_source_repo,
+    is_runner_lost,
     source_repo_path,
     workflow_repo,
 )
@@ -360,6 +361,18 @@ _CASE_MARKER_RE = re.compile(r"\[CI Test Method\] (\w+)\.(\w+)")
 # A file result that is not a clean pass of every test: a skip, an expected failure, a deselected test.
 _NOT_CLEAN_RE = re.compile(r"^(?:OK|FAILED) \(.*\b(?:skipped|expected failures|unexpected successes)="
                            r"|^=+ .*\b[1-9]\d* (?:skipped|xfailed|xpassed|deselected)\b.*=+$")
+# How GitHub ends a job that did not end on its own: a step or job timeout, a cancel, a lost runner, or a
+# step killed by a signal (exit code 128 + SIGILL, SIGABRT, SIGBUS, SIGKILL, SIGSEGV or SIGTERM, or 256 - it
+# when a Python runner exits with its child's return code: the multimodal runner's 245 for a segfault).
+_STOPPED_RE = re.compile(
+    r"##\[error\](The action '.+' has timed out after \d+ minutes|The job running on runner .* has exceeded the"
+    r" maximum execution time of \d+ minutes|The operation was canceled|The runner has received a shutdown signal"
+    r"|.*lost communication with the server|Process completed with exit code (?:13[24579]|143|24[1579]|25[02]))\b")
+# A process that crashed: faulthandler's header, the shell's report of a fatal signal, a GPU memory fault.
+_CRASH_RE = re.compile(r"Fatal Python error: \S|(?:.*\bline \d+: +\d+ +)?(?:Segmentation fault|Bus error|Illegal instruction"
+                       r"|Aborted +\(core dumped\))|Memory access fault by GPU\b")
+# A suite or pytest run that reached its end: a crash before it did not stop it.
+_SUITE_END_RE = re.compile(r"Test Summary: |=+ .*\bin [\d.]+s\b.*=+$")
 
 
 def clean_log(raw: str) -> list[str]:
@@ -711,6 +724,40 @@ def segment_text(raw_log: str, test_file: str, max_lines: int = 300) -> str:
     return "\n".join(mine[-1][-max_lines:])
 
 
+def cut_short(job: dict, raw_log: str) -> str:
+    """How *job* stopped before its tests ended (it timed out, was cancelled, lost its runner, or a
+    process it ran crashed and its suite never reached its end), or "" for a job that ended on its own."""
+    if job.get("conclusion") == "success":
+        return ""
+    crash = ""
+    for line in clean_log(raw_log):
+        s = line.strip()
+        if m := _STOPPED_RE.match(s):
+            return crash or m.group(1)[:200]
+        if _CRASH_RE.match(s):
+            crash = crash or s[:200]
+        elif _SUITE_END_RE.match(s):
+            crash = ""
+    if crash:
+        return crash
+    if is_runner_lost(job):
+        return "the runner was lost"
+    return {"cancelled": "the job was cancelled", "timed_out": "the job timed out"}.get(job.get("conclusion") or "", "")
+
+
+def ran_no_test(raw_log: str) -> bool:
+    """Whether the log shows no test run at all: no run_suite file, no pytest or unittest line."""
+    lines = [line.strip() for line in tested_lines(clean_log(raw_log))]
+    return not file_segments(lines) and not any(
+        _PYTEST_RE.match(s) or _UNIT_VERBOSE_RE.match(s) or _CASE_MARKER_RE.search(s) or re.match(r"Ran \d+ tests? in ", s)
+        for s in lines)
+
+
+def no_log_kept(job: dict) -> bool:
+    """A job GitHub keeps no log of: its runner was lost, or it was cancelled before it got one."""
+    return is_runner_lost(job) or (job.get("conclusion") == "cancelled" and not job.get("runner_name"))
+
+
 def fails_for_sure(history: list[str]) -> bool:
     """*history*: the test's status in the latest completed scheduled runs, newest first."""
     return len(history) >= 2 and history[0] == "failed" and history[1] == "failed"
@@ -790,7 +837,7 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
     ``done`` is False while a job the check needs is still running.
     """
     out = {"done": False, "ok": False, "reasons": [], "results": [], "unrelated": [], "inconclusive": False,
-           "run_id": run.get("id"), "run_url": run.get("html_url", "")}
+           "not_run": False, "cut_short": [], "run_id": run.get("id"), "run_url": run.get("html_url", "")}
     if not plan.get("tests"):  # nothing to show passing: a run with no test results proves nothing
         out.update(done=True, inconclusive=True, reasons=["the plan names no test"])
         return out
@@ -821,7 +868,7 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
     for f, fn, job_id in plan.get("failed_in") or []:  # the audit's plan has no jobs
         failed_in.setdefault((f, fn), []).append(job_id)
     # A log GitHub could not serve yet (it often 404s just after a job ends): ask again next tick.
-    if any(job_log(j["id"]).startswith("[Failed to fetch logs") for j in mine):
+    if any(job_log(j["id"]).startswith("[Failed to fetch logs") and not no_log_kept(j) for j in mine):
         return out
     out["done"] = True
     # Reasons that say the fix failed; the rest only say this run cannot tell.
@@ -856,7 +903,9 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
                 out["reasons"].append(f"`{fam.split('|')[0]}` ran on {got[0].get('labels')}, not a {gpu} runner")
         elif want_labels.get(fam) and any(not same_runner(j.get("labels") or [], want_labels[fam]) for j in got):
             out["reasons"].append(f"`{fam.split('|')[0]}` ran on {got[0].get('labels')}, not {want_labels[fam]}")
-    accuracy, speed = [], []
+    accuracy, speed, missing = [], [], 0
+    # A job cut short before it ran any test (in its setup, or with no log) ran none of them.
+    idle = {j["id"] for j in mine if ran_no_test(job_log(j["id"])) and cut_short(j, job_log(j["id"]))}
     for f, fn in plan["tests"]:
         # The job that ran the file and says how the test ended; a job that died before running
         # any file, or does not name the test, says nothing.
@@ -866,7 +915,8 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
                                    if st == "failed"))
         # Without a failing log (expired), the cases that failed are not known: a parametrized pass cannot tell.
         lost = any(text.startswith("[Failed to fetch logs") for text in logs)
-        raw = [(o, k) for k in mine if (o := test_outcome(job_log(k["id"]), f, fn)).status != "not-run"]
+        raw = [(o, k) for k in mine if (o := test_outcome(job_log(k["id"]), f, fn)).status != "not-run"
+               and not (k["id"] in idle and o.status == "unknown")]
         # Any skip of the test, or of a case of it that failed before, in any job that ran it (read before a
         # missing case turns the job's result into "unknown"). A case that never failed may skip.
         skips = [(o, k) for o, k in raw if o.status == "skipped" or any(o.cases.get(p) == "skipped" for p in known if p)]
@@ -876,6 +926,7 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
                  for o, k in raw]
         if not found:
             out["reasons"].append(f"`{f}` did not run")
+            missing += 1
             continue
         # A log read whole (no run_suite files) may name another file's test: a job that ran the file decides.
         found = [x for x in found if x[0].ran_file] or found
@@ -909,6 +960,10 @@ def verify_run(plan: dict, rec: dict, run: dict, jobs: list[dict], job_log, allo
     if recipe["workflow"] == RERUN_WORKFLOW and not out["reasons"] and any(j.get("conclusion") != "success" for j in mine):
         # run_rerun_tests.sh fails the job when a command does: a log that shows `OK` proves nothing then.
         out["reasons"].append(f"the rerun-test job ended {', '.join(sorted({str(j.get('conclusion')) for j in mine}))}")
+    if out["reasons"] and len(out["reasons"]) == missing:
+        # Only tests that did not run: nothing says the fix failed. In a run cut short, the same run again may reach them.
+        out["not_run"] = True
+        out["cut_short"] = [f"`{j['name']}`: {how}" for j in mine if (how := cut_short(j, job_log(j["id"])))]
     out["ok"] = not out["reasons"]
     out["inconclusive"] = bool(out["reasons"]) and not definite
     return out

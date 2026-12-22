@@ -234,6 +234,17 @@ def try_fallback(plan: dict, rec: dict, entry: dict, v: dict, gh: GitHub) -> boo
     return True
 
 
+def try_rerun(plan: dict, rec: dict, entry: dict, v: dict, gh: GitHub) -> bool:
+    """When a job crashed, timed out or was cancelled before the tests ran, run the same commit again,
+    once per attempt: no agent runs and no attempt is used."""
+    if not v.get("cut_short") or rec.get("reran"):
+        return False
+    dispatch(plan["recipe"], rec, gh)
+    rec["reran"] = True
+    entry.update(run_id=None, run_url="")
+    return True
+
+
 def delete_pushed(entry: dict, gh: GitHub) -> None:
     """Delete every branch this problem pushed (the publish job holds the token for it)."""
     gh = for_repo(gh, repo_of(entry))
@@ -348,8 +359,18 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
         add_event(state, now, pid, f"the {what} run could not tell; re-running the job on ARC",
                   "; ".join(v.get("reasons") or [])[:300])
         return
-    end_attempt(state, pid, entry, now, "GPU check failed", "; ".join(v.get("reasons") or [])[:400], gh,
-                previous=previous_attempt_text(rec, v, gh, plan))
+    why = "; ".join([*(v.get("cut_short") or []), *dict.fromkeys(v.get("reasons") or [])])
+    try:
+        if try_rerun(plan, rec, entry, v, rgh):
+            add_event(state, now, pid, "the GPU run stopped before the tests ran; running the same fix again",
+                      f"{v.get('run_url')}: {why}")
+            return
+    except requests.HTTPError as exc:  # GitHub refused it (e.g. the branch is gone): asking every tick would never end
+        if not 400 <= getattr(exc.response, "status_code", 0) < 500 or _refusal_wait(exc.response) is not None:
+            raise  # a 5xx or a rate limit: the next tick asks again
+        why += f"; GitHub refused to run it again ({exc.response.status_code})"
+    end_attempt(state, pid, entry, now, "GPU run did not reach the tests" if v.get("not_run") else "GPU check failed",
+                why[:400], gh, previous=previous_attempt_text(rec, v, gh, plan))
 
 
 def mark_running(state: dict, plan: dict, n: int, now: datetime) -> None:
@@ -807,12 +828,16 @@ def smoke_publish(gh: GitHub, handoff: Path, out_dir: Path) -> int:
         (out_dir / "attempt-1.diff").write_text(rec["diff"])
         t0 = time.time()
         entry = {"plan": plan, "attempt": rec, "run_id": None}
+        rgh = for_repo(gh, plan.get("repo") or REPO)
         try:
             push_and_dispatch(plan, rec, patch_path(handoff, plan["id"]).read_bytes(), gh)
             while True:
                 status, v = poll_dispatched(plan["id"], entry, gh, datetime.now(timezone.utc))
-                if status == "failed" and try_fallback(plan, rec, entry, v, gh):
+                if status == "failed" and try_fallback(plan, rec, entry, v, rgh):
                     summary.setdefault("fell_back", []).append(v.get("reasons"))
+                    continue
+                if status == "failed" and try_rerun(plan, rec, entry, v, rgh):
+                    summary["reran"] = v["cut_short"]
                     continue
                 if status != "waiting":
                     break
