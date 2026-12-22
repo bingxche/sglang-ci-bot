@@ -212,6 +212,14 @@ class TestCharts(unittest.TestCase):
         revised["x"] = {**revised["x"], "points": [[p[0], p[1] * 1.1, p[2], p[3], p[4]]]}
         self.assertNotEqual(pr.plan_charts([MUSE], revised)[0]["path"], a)
 
+    def test_a_new_look_takes_every_chart_again(self):
+        a = pr.plan_charts([MUSE], self.curves())[0]["path"]
+        with mock.patch("perf_report.HIDE_CSS", pr.HIDE_CSS + " .x { display: none }"):
+            self.assertNotEqual(pr.plan_charts([MUSE], self.curves())[0]["path"], a)
+
+    def test_the_screenshot_leaves_out_what_inferencexs_download_does(self):
+        self.assertIn('[data-testid="chart-figure"] .no-export', pr.HIDE_CSS)
+
     def test_the_image_path_changes_with_the_url(self):
         curves = self.curves(fw="vllm", model="Kimi-K3.1-Pro")
         with_engine = pr.plan_charts([KIMI], curves)[0]
