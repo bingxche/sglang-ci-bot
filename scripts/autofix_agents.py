@@ -507,9 +507,10 @@ def _first_sentence(text: str) -> str:
 def previous_attempt_text(rec: dict, verification: dict, gh: GitHub, plan: dict) -> str:
     """``.ci-context/previous-attempt.md`` for a second attempt after the GPU run failed."""
     gh = for_repo(gh, plan.get("repo") or REPO)
-    lines = ["# Previous attempt: the GPU re-run failed", "",
+    what = "did not reach the tests" if verification.get("not_run") else "failed"
+    lines = [f"# Previous attempt: the GPU re-run {what}", "",
              f"Run: {verification.get('run_url')}", "", "## Failed checks", ""]
-    lines += [f"- {r}" for r in verification.get("reasons") or []]
+    lines += [f"- {r}" for r in [*(verification.get("reasons") or []), *(verification.get("cut_short") or [])]]
     lines += ["", "## The previous change", "", "```diff", rec.get("diff", "")[-15_000:], "```", ""]
     lines += ["## The previous root cause", "", str(rec.get("fix", {}).get("root_cause", "")), ""]
     for r in verification.get("results") or []:

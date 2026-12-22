@@ -1467,6 +1467,85 @@ class VerifyRunTest(unittest.TestCase):
         self.assertTrue(v["ok"], v["reasons"])
         self.assertEqual(v["results"][0]["job_url"], "https://j/10")
 
+    # R10164's re-run (Dec 19): pytest segfaulted in another file before it reached the test.
+    R10164_CRASH = "\n".join(f"2026-12-19T06:59:18.6475646Z {line}" for line in (
+        "sglang/multimodal_gen/test/unit/test_minimax_h3_vae_fast_path.py::test_batched_decode_matches_eager_on_cpu"
+        "[caps1-expected_batches1] OpenBLAS warning: precompiled NUM_THREADS exceeded, adding auxiliary array",
+        "Fatal Python error: Segmentation fault", "##[error]Process completed with exit code 245."))
+
+    @staticmethod
+    def stopped(*end: str) -> str:
+        """A run_suite log that ran another file, then *end*."""
+        return "\n".join(f"2026-11-07T01:33:53.4850848Z {line}" for line in
+                         ("Begin (0/90):", "python3 /sglang-checkout/test/registered/a/test_other.py", *end))
+
+    def test_a_test_a_crash_timeout_or_cancel_kept_from_running_can_run_again(self):
+        for log, conclusion, how in (
+            (self.R10164_CRASH, "failure", "Fatal Python error: Segmentation fault"),
+            (self.stopped("##[error]The action 'Run diffusion unit tests' has timed out after 30 minutes."), "failure",
+             "The action 'Run diffusion unit tests' has timed out after 30 minutes"),
+            (self.stopped("##[error]The operation was canceled."), "cancelled", "The operation was canceled"),
+            (self.stopped(), "cancelled", "the job was cancelled"),
+            (self.stopped("Killed", "##[error]Process completed with exit code 137."), "failure",
+             "Process completed with exit code 137"),
+            # The multimodal runner exits with pytest's return code: 256 - SIGKILL, with nothing else printed.
+            (self.stopped("##[error]Process completed with exit code 247."), "failure", "Process completed with exit code 247"),
+            (self.stopped("bash: line 1: 4242 Bus error (core dumped) python3 x.py",
+                          "##[error]Process completed with exit code 135."), "failure",
+             "bash: line 1: 4242 Bus error (core dumped) python3 x.py"),
+            (self.stopped("##[error]The runner has received a shutdown signal. This can happen when the runner service is "
+                          "stopped.", "##[error]The operation was canceled."), "failure",
+             "The runner has received a shutdown signal"),
+            # Before the first test: in the job's setup.
+            ("2026-11-07T01:33:53Z Run bash scripts/ci/amd/amd_ci_install_dependency.sh\n"
+             "2026-11-07T01:33:54Z ##[error]The operation was canceled.", "cancelled", "The operation was canceled"),
+            ("2026-11-07T01:33:54Z ##[error]The action 'Start CI container' has timed out after 30 minutes.", "failure",
+             "The action 'Start CI container' has timed out after 30 minutes"),
+        ):
+            jobs = [{**self.jobs()[0], "conclusion": conclusion}]
+            v = autofix.verify_run(self.PLAN, self.REC, self.RUN, jobs, {7: FAILED_LOG, 10: log}.get)
+            self.assertEqual((v["ok"], v["inconclusive"], v["not_run"]), (False, True, True), how)
+            self.assertEqual(v["cut_short"], [f"`{SMALL.replace(', 3)', ', 5)')}`: {how}"])
+        # GitHub keeps no log of a job whose runner was lost, or that was cancelled before it got one.
+        for job, how in (({"conclusion": "failure", "runner_name": "arc-1", "steps": []}, "the runner was lost"),
+                         ({"conclusion": "cancelled", "runner_name": ""}, "the job was cancelled")):
+            jobs = [{**self.jobs()[0], **job}]
+            v = autofix.verify_run(self.PLAN, self.REC, self.RUN, jobs, {7: FAILED_LOG, 10: "[Failed to fetch logs: HTTP 404]"}.get)
+            self.assertEqual((v["done"], v["not_run"], v["cut_short"]), (True, True, [f"`{jobs[0]['name']}`: {how}"]))
+
+    def test_a_run_again_would_not_change_the_rest(self):
+        crash = "\n2026-11-07T01:33:53.4850848Z Fatal Python error: Segmentation fault"
+        skipped = ("test_first_chunk_reads_fp8_pool (__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool)"
+                   " ... skipped 'x'")
+        job = {**self.jobs()[0], "conclusion": "failure"}
+        for jobs, log, not_run, why in (
+            # The test did not run, but no job was cut short: it is not in them.
+            ([job], self.stopped("##[error]Process completed with exit code 1."), True, "ended on its own"),
+            ([{**job, "conclusion": "success"}], self.stopped("Fatal Python error: Segmentation fault"), True, "succeeded"),
+            # A crash its suite went on past; the fix's title, which names the crash it fixes.
+            ([job], self.stopped("Fatal Python error: Segmentation fault", "Test Summary: 0/1 passed",
+                                 "##[error]Process completed with exit code 1."), True, "suite went on"),
+            ([job], "2026-11-07T01:33:53Z HEAD is now at abcdef1 [Fix] [AMD] moe: Avoid the Memory access fault by GPU "
+                    "and the Segmentation fault in fused_moe\n" + self.stopped("##[error]Process completed with exit code 1."),
+             True, "commit subject"),
+            # Another runner, a skip, a log that names no result: the same run again changes none of them.
+            ([{**job, "labels": ["linux-mi325-1gpu-sglang"]}], self.stopped("Fatal Python error: x"), False, "runner"),
+            ([job], ci_log("OK (skipped=1)", skipped) + crash, False, "skip"),
+            ([job], ci_log("OK", "") + crash, False, "not named"),
+            # The test failed: the fix did, whatever else crashed.
+            ([job], FAILED_LOG + crash, False, "failed"),
+        ):
+            v = autofix.verify_run(self.PLAN, self.REC, self.RUN, jobs, {7: FAILED_LOG, 10: log}.get)
+            self.assertEqual((v["ok"], v["not_run"], v["cut_short"]), (False, not_run, []), why)
+        self.assertFalse(v["inconclusive"])
+        # A job cancelled right after it failed the test, with no other test line: its failure still counts.
+        cancelled = {**job, "id": 11, "name": SMALL.replace(", 3)", ", 0)"), "conclusion": "cancelled"}
+        failed = ("2026-11-07T01:33:53Z ERROR: test_first_chunk_reads_fp8_pool "
+                  "(__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool)\n"
+                  "2026-11-07T01:33:54Z ##[error]The operation was canceled.")
+        v = autofix.verify_run(self.PLAN, self.REC, self.RUN, [cancelled], {7: FAILED_LOG, 11: failed}.get)
+        self.assertEqual((v["ok"], v["inconclusive"], v["not_run"], v["cut_short"]), (False, False, False, []), v["reasons"])
+
     def test_a_passing_file_that_names_no_test_is_unknown(self):
         failed = ci_log("FAILED (errors=1, skipped=2)", "ERROR: test_first_chunk_reads_fp8_pool "
                         "(__main__.TestMiniMaxHD128AsmPrefill.test_first_chunk_reads_fp8_pool)")
@@ -1915,8 +1994,125 @@ class TickTest(unittest.TestCase):
             entry.update(status="dispatched", attempts=2)
             autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
         self.assertEqual(entry["status"], "gave-up")
+        self.assertTrue(entry["reason"].startswith("GPU check failed: "), entry["reason"])
         gh.delete_branch.assert_called_once_with("bingxche/autofix-r1-x")
+        gh.dispatch.assert_not_called()
         self.assertNotIn("plan", entry)
+
+    ARC = {"workflow": "pr-test-amd.yml", "inputs": {"target_stage": "x"}}
+    # R10164 (Dec 19): both reviewers passed the fix; partition 1 segfaulted in another file before the test.
+    STOPPED = {"done": True, "ok": False, "inconclusive": True, "not_run": True, "results": [], "run_url": "r",
+               "reasons": [f"`{TEST_FILE}` did not run"], "cut_short": ["`x (1)`: Fatal Python error: Segmentation fault"]}
+
+    def dispatched(self, attempts: int, plan: dict | None = None) -> dict:
+        return {"name": "x", "attempts": attempts, "status": "dispatched", "updated": NOW.isoformat(), "run_id": 9,
+                "run_url": "r", "pushed": ["bingxche/autofix-r1-x"],
+                "plan": plan or {"tests": [[TEST_FILE, TEST_FUNC]], "recipe": dict(self.ARC)},
+                "attempt": {"branch": "bingxche/autofix-r1-x", "head_sha": SHA, "checks": {"gpt_review": "PASS"},
+                            "diff": "", "dispatched_at": NOW.isoformat()}}
+
+    def test_a_run_cut_short_before_the_tests_runs_the_same_fix_once_more(self):
+        gh = mock.Mock()
+        state = autofix.new_day_state({}, "2026-12-19", NOW)
+        state["problems"]["R1"] = entry = self.dispatched(2)
+        with mock.patch.object(autofix, "poll_dispatched", return_value=("failed", self.STOPPED)):
+            autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
+            # The same commit on the same recipe: no agent ran and no attempt was used.
+            gh.dispatch.assert_called_once_with("bingxche/autofix-r1-x", SHA, self.ARC)
+            self.assertEqual((entry["status"], entry["attempts"], entry["run_id"], entry["attempt"]["reran"]),
+                             ("dispatched", 2, None, True))
+            self.assertEqual(state["events"][-1]["event"],
+                             "the GPU run stopped before the tests ran; running the same fix again")
+            self.assertEqual(state["events"][-1]["detail"], "r: `x (1)`: Fatal Python error: Segmentation fault; "
+                                                            f"`{TEST_FILE}` did not run")
+            # Cut short again: the attempt ends as not reached, not as a failed fix.
+            autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
+        gh.dispatch.assert_called_once()
+        self.assertEqual(entry["status"], "gave-up")
+        self.assertEqual(entry["reason"], "GPU run did not reach the tests: `x (1)`: Fatal Python error: Segmentation fault; "
+                                          f"`{TEST_FILE}` did not run")
+        # With an attempt left, the next agent reads that its fix was not reached.
+        state["problems"]["R1"] = entry = self.dispatched(1)
+        entry["attempt"]["reran"] = True
+        with mock.patch.object(autofix, "poll_dispatched", return_value=("failed", self.STOPPED)):
+            autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
+        self.assertEqual(entry["status"], "retry")
+        self.assertIn("# Previous attempt: the GPU re-run did not reach the tests", entry["previous"])
+        self.assertIn("- `x (1)`: Fatal Python error: Segmentation fault", entry["previous"])
+
+    def test_only_a_run_cut_short_runs_again(self):
+        # Did not run with no job cut short (the test is not in them), or another runner, a skip, a log that
+        # names no result: a run again would not change it. A failure is the fix's.
+        for v, what in (({**self.STOPPED, "cut_short": []}, "GPU run did not reach the tests"),
+                        ({**self.STOPPED, "not_run": False, "cut_short": [], "reasons": ["`x` ran on y"]}, "GPU check failed"),
+                        ({**self.STOPPED, "inconclusive": False, "not_run": False, "cut_short": [],
+                          "reasons": [f"`{TEST_FILE}::{TEST_FUNC}` failed"]}, "GPU check failed")):
+            gh = mock.Mock()
+            state = autofix.new_day_state({}, "2026-12-19", NOW)
+            state["problems"]["R1"] = entry = self.dispatched(2)
+            with mock.patch.object(autofix, "poll_dispatched", return_value=("failed", v)):
+                autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
+            gh.dispatch.assert_not_called()
+            self.assertEqual(entry["status"], "gave-up")
+            self.assertTrue(entry["reason"].startswith(what + ": "), entry["reason"])
+
+    def test_crusoe_falls_back_to_arc_first_then_arc_runs_again_once(self):
+        gh = mock.Mock()
+        crusoe = {"workflow": "test-amd-mi35x-spur.yml", "inputs": {}, "dispatch_ref": "main", "ref_input": "ref"}
+        state = autofix.new_day_state({}, "2026-12-19", NOW)
+        state["problems"]["R1"] = entry = self.dispatched(
+            2, {"tests": [[TEST_FILE, TEST_FUNC]], "recipe": crusoe, "fallback_recipe": dict(self.ARC)})
+        with mock.patch.object(autofix, "poll_dispatched", return_value=("failed", self.STOPPED)):
+            for _ in range(3):
+                autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
+        self.assertEqual([c.args[2] for c in gh.dispatch.call_args_list], [self.ARC, self.ARC])
+        self.assertEqual([e["event"] for e in state["events"]][:2],
+                         ["the Crusoe run could not tell; re-running the job on ARC",
+                          "the GPU run stopped before the tests ran; running the same fix again"])
+        self.assertEqual(entry["status"], "gave-up")
+
+    def test_a_run_again_github_refuses_ends_the_attempt(self):
+        # A branch a person deleted refuses every dispatch: asked again each tick, the attempt would never end.
+        # A server error or a lost response may have started the run: the next tick reads the run again.
+        for code, status in ((422, "gave-up"), (502, "dispatched")):
+            gh = mock.Mock()
+            gh.dispatch.side_effect = requests.HTTPError(f"{code}", response=mock.Mock(status_code=code))
+            state = autofix.new_day_state({}, "2026-12-19", NOW)
+            state["problems"]["R1"] = entry = self.dispatched(2)
+            with mock.patch.object(autofix, "poll_dispatched", return_value=("failed", self.STOPPED)):
+                if code >= 500:
+                    with self.assertRaises(requests.HTTPError):
+                        autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
+                else:
+                    autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
+            self.assertEqual((entry["status"], entry.get("attempt", {}).get("reran")), (status, None))
+        self.assertEqual(entry["run_id"], 9)
+        state["problems"]["R1"] = entry = self.dispatched(2)
+        gh.dispatch.side_effect = requests.HTTPError("422", response=mock.Mock(status_code=422))
+        with mock.patch.object(autofix, "poll_dispatched", return_value=("failed", self.STOPPED)):
+            autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
+        self.assertTrue(entry["reason"].startswith("GPU run did not reach the tests: "), entry["reason"])
+        self.assertTrue(entry["reason"].endswith("; GitHub refused to run it again (422)"), entry["reason"])
+
+    def test_the_smoke_test_runs_a_run_cut_short_again_too(self):
+        failed = {**self.STOPPED, "inconclusive": False, "not_run": False, "cut_short": [], "reasons": ["`x` failed"]}
+        for repo in (None, "sgl-project/sgl-amd-mono"):  # each in its own repo
+            gh = mock.Mock()
+            plan = {"id": "R1", "tests": [[TEST_FILE, TEST_FUNC]], "recipe": dict(self.ARC), **({"repo": repo} if repo else {})}
+            with tempfile.TemporaryDirectory() as tmp:
+                handoff, out = Path(tmp) / "handoff", Path(tmp) / "out"
+                autofix.patch_path(handoff, "R1").parent.mkdir(parents=True)
+                autofix.patch_path(handoff, "R1").write_bytes(b"patch")
+                (handoff / autofix.SMOKE_FILE).write_text(json.dumps({
+                    "plan": plan, "status": "ready", "reason": "", "agent_secs": 1,
+                    "record": {"branch": "bingxche/autofix-r1-x", "head_sha": SHA, "diff": "d"}}))
+                with mock.patch.multiple(autofix, ensure_sglang_repo=mock.Mock(), push_and_dispatch=mock.Mock(),
+                                         poll_dispatched=mock.Mock(side_effect=[("failed", self.STOPPED), ("failed", failed)])):
+                    autofix.smoke_publish(gh, handoff, out)
+                summary = json.loads((out / "summary.json").read_text())
+            (gh.at.return_value if repo else gh).dispatch.assert_called_once_with("bingxche/autofix-r1-x", SHA, self.ARC)
+            self.assertEqual((summary["reran"], summary["reasons"]), (self.STOPPED["cut_short"], ["`x` failed"]))
+        gh.dispatch.assert_not_called()
 
 
 class AskForCiTest(unittest.TestCase):
