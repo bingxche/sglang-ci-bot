@@ -773,6 +773,44 @@ def names_file(text: str, name: str) -> bool:
     return re.search(rf"(?<![\w-]){re.escape(Path(name).stem)}(?![\w-])", text) is not None
 
 
+_DOC_FILE_RE = re.compile(r"\.(?:md|mdx|markdown|rst|adoc|txt|ipynb)$", re.I)
+_C_FILE_RE = re.compile(r"\.(?:c|cc|cpp|cu|cuh|h|hpp|hip|js|ts|go|rs)$")
+# A comment: from `#` on (Python, YAML, shell); in C-like files also `//`, `/* …` and ` * …` lines.
+_COMMENT_RE = re.compile(r"(?:^|\s)#.*")
+_C_COMMENT_RE = re.compile(r"^\s*\*.*|(?:^|\s)(?:#|//|/\*).*")
+_TRIPLE_QUOTE_RE = re.compile(r"\"\"\"|'''")
+_DOCSTRING_START_RE = re.compile(r"\s*[rRuU]?(?:\"\"\"|''')")
+
+
+def changes_name(f: dict, names) -> bool:
+    """Whether a changed line of PR file *f* (a ``pr_files()`` entry) names one of the test files
+    *names* in code or CI config (`+  - test_x.py` in ci.yml). A doc file, a comment, a docstring
+    or an unchanged line only mentions it: sgl-amd-mono's modules say `# … (test/unit/test_contract.py
+    pins them)`, and mono#346, #350, #351, #352 and #355 held R11124 back for two days with it."""
+    path, patch = f.get("filename") or "", f.get("patch") or ""
+    if _DOC_FILE_RE.search(path) or not any(n in patch for n in names):
+        return False
+    comment = _C_COMMENT_RE if _C_FILE_RE.search(path) else _COMMENT_RE
+    named = [re.compile(rf"(?<![\w-]){re.escape(n)}(?!\w)") for n in names]
+    # Each side's open triple-quoted string in a .py file: "doc" if it starts its line, else "str" (code).
+    open_ = {"+": "", "-": ""}
+    for line in patch.splitlines():
+        sign, text = line[:1], line[1:]
+        if sign == "@":
+            open_ = {"+": "", "-": ""}
+        if sign not in (" ", "+", "-"):
+            continue
+        quotes = len(_TRIPLE_QUOTE_RE.findall(text)) if path.endswith(".py") else 0
+        starts_doc = quotes > 0 and _DOCSTRING_START_RE.match(text) is not None
+        prose = sign == " " or open_[sign] == "doc" or (not open_[sign] and starts_doc)
+        if not prose and any(p.search(comment.sub("", text)) for p in named):
+            return True
+        if quotes % 2:
+            for side in ("+-" if sign == " " else sign):
+                open_[side] = "" if open_[side] else "doc" if starts_doc else "str"
+    return False
+
+
 def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=frozenset(),
                 failed_at: str | None = None, scan_open: bool = True) -> int | None:
     """An open or merged sglang PR since the first failure (*since*, the failing run's ISO start time)
@@ -780,7 +818,8 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
     a PR merged before *failed_at* (the newest failing run's start): that run had it and still
     failed (#52944 for R604), nor one that changes the test file for something else
     (``edits_for_something_else()``), nor one whose title and body name another file that only
-    starts with this one's name (``names_file()``).
+    starts with this one's name (``names_file()``), nor one whose diff names it only in a comment,
+    a docstring, a doc file or an unchanged line (``changes_name()``).
 
     Cheapest first: the commits on main that touched the test file after the
     failing run started (the commit that broke it came before), then the
@@ -813,7 +852,8 @@ def find_fix_pr(gh: GitHub, tests: list[tuple[str, str]], since: str, exclude=fr
         if pr["number"] in exclude:
             continue
         files = gh.pr_files(pr["number"])
-        if any(n in (f.get("patch") or "") for f in files for n in names) or (
+        # A test file naming itself is for counts() to judge.
+        if any(changes_name(f, [n for n in names if n != Path(f.get("filename", "")).name]) for f in files) or (
                 any(Path(f.get("filename", "")).name in names for f in files)
                 and counts(pr["number"], pr.get("title") or "")):
             return pr["number"]
