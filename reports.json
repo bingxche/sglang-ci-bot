@@ -1,5 +1,5 @@
 {
- "at": "2026-12-22T02:34:58Z",
+ "at": "2026-12-22T03:34:42Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -172,37 +172,6 @@
    },
    "title": "sgl-amd-mono's DeepSeek-V4.1 draft-sampler contract case still names `kernels/plugin_kernels/nvidia/spec.py`, which SGLang renamed to `megakernel/spec.py` on Dec 17; fix PR open in sgl-amd-mono",
    "triage": "When `test (deepseek_v41)` of [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356) passes, review and merge it, then move SGLang's sgl-amd-mono pin to its merge commit (after [#59858](https://github.com/sgl-project/sglang/pull/59858), or in its place). Until it merges, expect the 05:23 UTC sgl-amd-mono Nightly, the first on image 20261221, to fail the `glue/inject.py` contract case too; per the PR, main's DSpark KV inject would also raise `AttributeError` on that image."
-  },
-  "R11130": {
-   "fix": "\u2705 [#59752](https://github.com/sgl-project/sglang/pull/59752) (merged; changes `test_qwen3vl_srt_text.py`) \u2014 Merged 02:10 UTC Dec 21 as [`aeadd1b371`](https://github.com/sgl-project/sglang/commit/aeadd1b3711d03667f9fab85f0e9c76de736eeba); it adds `skipif(not current_platform.is_cuda())` to this case. Verified on ROCm 10 in PR Test (AMD), Dec 21 13:10; ROCm 7.2.0 next runs PR Test (AMD) on Sunday, Dec 27.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found. The case did not exist before `e9fdeed256`, so there is no earlier pass to compare against.",
-    "text": "[#53493](https://github.com/sgl-project/sglang/pull/53493) ([`e9fdeed256`](https://github.com/sgl-project/sglang/commit/e9fdeed256ed4e1e73c4783c3b7abb16becd6b83)) added this case, which calls `norm.forward_cuda` directly. `layernorm.py` imports `fused_add_rmsnorm` from `sgl_kernel` only `if _is_cuda or _is_xpu or _is_musa` ([lines 63\u2013109](https://github.com/sgl-project/sglang/blob/b11f9127d200aca760c35918b29d55bd8ea56983/python/sglang/srt/layers/layernorm.py#L63-L109)), so on ROCm the FP32 residual branch at line 670 has no such name. The model itself is not affected: `norm(x, residual)` dispatches to ROCm's own path."
-   },
-   "jobs": [
-    156465842867
-   ],
-   "keys": [
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_qwen3vl_srt_text.py::test_fp32_encoder_keeps_the_fused_residual_norm_on_cuda"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-21T14:26:32Z",
-   "status": "failing since Dec 20 02:25 (2 days); today 1 job in 1 run. `[FACT]` It failed all four PR Test (AMD) runs on main from when it was added until the skip (Dec 20 01:09 and 13:07 on ROCm 10, Dec 20 04:07 on ROCm 7.2.0, Dec 21 01:13 on ROCm 10), with `NameError: name 'fused_add_rmsnorm' is not defined`. In [PR Test (AMD), Dec 21 13:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/50807872222), on main [`21a0050bd8`](https://github.com/sgl-project/sglang/commit/21a0050bd8227b5a9421c052069563f2742c7bf1), which has the skip, [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/50807872222/job/156798293061#step:11:4020) reported it SKIPPED (3,069 passed, 99 skipped). ROCm 7.2.0 has not run on a commit with the skip yet.",
-   "suspect": {
-    "cluster": "R11130",
-    "confidence": "HIGH",
-    "evidence": "This PR added `test_fp32_encoder_keeps_the_fused_residual_norm_on_cuda`, which calls `RMSNorm.forward_cuda` directly. On ROCm, `layernorm.py` imports `fused_add_rmsnorm` only for CUDA, XPU and MUSA, so the call raised `NameError` at `layernorm.py:670` on ROCm 10 and ROCm 7.2.0, while the encoder itself works. #59752 now skips the case off CUDA.",
-    "first_fail_sha": "7426a5df5d8c196ae01bf743b7cdeb84cd044709",
-    "fix_pr": null,
-    "last_pass_sha": null,
-    "pr": 53493,
-    "related_prs": [],
-    "repo": "sgl-project/sglang",
-    "sha": "e9fdeed256ed4e1e73c4783c3b7abb16becd6b83"
-   },
-   "title": "Qwen3-VL test `test_fp32_encoder_keeps_the_fused_residual_norm_on_cuda` calls `RMSNorm.forward_cuda`, whose `sgl_kernel` import is skipped on ROCm; skipped off CUDA on main since Dec 21",
-   "triage": "Nothing more is needed on ROCm 10. Check that the Dec 27 ROCm 7.2.0 PR Test (AMD) reports the case as skipped. [#59887](https://github.com/sgl-project/sglang/pull/59887) (open) adds a ROCm Triton `fused_add_rmsnorm` only to `forward_hip`, so it would not make this CUDA-path case run on ROCm."
   },
   "R11135": {
    "fix": "\u274c none found (No fix PR found in sgl-amd-mono or sglang (searched `LongBench`, `HF_TOKEN` and `kl_test_utils`, 15:00 UTC Dec 21).)",
