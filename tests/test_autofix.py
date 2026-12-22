@@ -2297,6 +2297,84 @@ class ReviewFixesTest(unittest.TestCase):
         gh.pr_files = mock.Mock(return_value=[{"filename": "ci.yml", "patch": f"+  - {name}"}])
         self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-05T13:10:00Z"), 55678)
 
+    def test_a_pr_that_names_the_test_file_in_a_comment_is_not_a_fix(self):
+        # sgl-amd-mono's modules say which SGLang names test_contract.py pins. Open PRs for other
+        # things that add or keep that comment held R11124 back from Dec 20 to Dec 22; mono#356 was its fix.
+        tests = [("test/unit/test_contract.py", "test_sglang_reads"), ("test/e2e/test_glm53_server.py", "test_x")]
+        mono355 = [{"filename": "sgl_amd_mono/deepseek_v41/gfx950/indexer/runner.py", "patch":
+                    "@@ -14,6 +14,7 @@\n+from .k2i import MAX_ROWS\n from .walk_plan import fill_walk_plan_device, new_plan\n \n"
+                    " # the SGLang names this module reads, pinned by test/unit/test_contract.py"}]
+        mentions = [  # real patch excerpts, then made-up lines
+            (346, "[Fix] mistral_large4: Fix FlyDSL 0.5.5 decode launch", "sgl_amd_mono/mistral_large4/spec.py",
+             "@@ -0,0 +1,331 @@\n+    index_head_dim=128,\n+)\n+\n"
+             "+# The SGLang names this module reads (test/unit/test_contract.py pins them). The\n"
+             "+# Mistral Large 4 model's own names (the decoder layers' attention and indexer"),
+            (350, "[Feat] [MI300X] glm53_flash: Add GLM-5.3-Flash MTP verify monokernels", "sgl_amd_mono/glm53_flash/__init__.py",
+             "@@ -10,6 +10,13 @@\n+from sgl_amd_mono.common.arch import GFX942\n+\n"
+             " # The SGLang names this module reads (test/unit/test_contract.py pins them)\n"
+             ' SGLANG_READS = {"srt/configs/mamba_utils.py": ("mamba2_state_dtype",)}'),
+            (352, "[Feat] [MI300X] minimax_m31: Add MiniMax-M3.1-Flash DSpark verify and draft monokernels",
+             "sgl_amd_mono/minimax_m31/gfx942/draft.py",
+             '@@ -0,0 +1,1050 @@\n+KV_STOCK = "SGLang\'s ops (%s)"\n+\n'
+             '+# by file under sglang/ (``f(p)``: a parameter, ``"x"``: a literal); test_contract.py\n'
+             "+# pins them\n+SGLANG_READS = {"),
+            (355, "[Perf] [MI355X] deepseek_v41: Compile the monokernel builds in worker processes", mono355[0]["filename"],
+             mono355[0]["patch"]),
+            (351, "[Feat] [MI300X] glm53: Add GLM-5.3 decode and MTP verify monokernels", "test/e2e/test_glm53_mi300x_server.py",
+             '@@ -0,0 +1,483 @@\n+# SPDX-License-Identifier: Apache-2.0\n'
+             '+"""GLM-5.3 with --enable-amd-monokernel on MI300X (gfx942), TP8 on the FP8 checkpoint\n+\n'
+             "+As ``test_glm53_server.py`` is for gfx950, with gfx942's rows. Needs 8 gfx942 GPUs and"),
+            (9001, "[Docs] agents: Say which test pins the names", "AGENTS.md",
+             "@@ -90,3 +90,3 @@\n-  `test/unit/test_contract.py` checks them.\n+  `test/unit/test_contract.py` checks each one."),
+            (9002, "[Docs] x: y", "docs/developer_guide/contribution_guide.mdx", "@@ -1 +1 @@\n+python3 test/unit/test_contract.py"),
+            (9003, "[Feat] x: y", "sgl_amd_mono/x.py", "@@ -1 +1 @@\n+SGLANG_READS = {}  # pinned by test/unit/test_contract.py"),
+            (9004, "[Feat] x: y", "sgl_amd_mono/x.py", '@@ -1 +1 @@\n+    """Read by test_contract.py."""'),
+            (9005, "[Feat] x: y", "sgl_amd_mono/x.py", '@@ -1,2 +1,2 @@\n-    "a",\n+    "b",\n     "test/unit/test_contract.py",'),
+            (9006, "[Feat] x: y", "sgl_amd_mono/x.py", '@@ -1,2 +1,2 @@\n+    "test/unit/old_test_contract.py",\n+    "test/unit/test_contract.pyi",'),
+            (9007, "[Feat] x: y", "csrc/x.hip", "@@ -1,2 +1,2 @@\n+// checked by test_contract.py\n+ * and by test_contract.py"),
+            # The test file's own diff, made for something else: counts() judges it.
+            (9008, "[Feat] x: y", "test/unit/test_contract.py",
+             "@@ -1,3 +1,3 @@\n-    python -m pytest test/unit/test_contract.py -v\n+    python -m pytest test/unit/test_contract.py -v -s\n"
+             "@@ -300,3 +300,6 @@ def test_other():\n+def test_new_case():\n+    pass"),
+        ]
+        changes = [  # a changed line of code or CI config: still a fix, whatever the title
+            ("scripts/ci/models.py", '@@ -1,3 +1,3 @@\n+    "test/unit/test_contract.py",'),
+            ("ci.yml", "@@ -1,3 +1,3 @@\n-  - test/unit/test_contract.py  # broken by #53199"),
+            # mono#233 stopped running it in CI.
+            ("scripts/ci/run_model.py", '@@ -40,3 +40,3 @@\n-            f"python3 -m pytest -v -rA --junitxml={xml} test/unit/test_contract.py",'),
+            ("scripts/ci/x.py", '@@ -1 +1 @@\n+    run(cases[: len(cases) // 2], "test/unit/test_contract.py")'),
+            ("scripts/ci/x.py", '@@ -1,3 +1,3 @@\n+CMD = """\n+python -m pytest test/unit/test_contract.py\n+"""'),
+            # Another failing file's diff that names this one.
+            ("test/e2e/test_glm53_server.py", '@@ -10,3 +10,4 @@ def test_other():\n+    run("test/unit/test_contract.py")'),
+        ]
+        # #355 names it in its body too, but is not titled as a fix nor changes it.
+        searched = [{"number": 355, "state": "open", "pull_request": {}, "title": mentions[3][1],
+                     "body": "`test_contract.py` fails for `deepseek_v41/draft_sampler.py`"}]
+        files = {355: mono355}
+        gh = FakeGitHub(["failed", "failed"])
+        gh.search_prs = mock.Mock(return_value=searched)
+        gh.pr_files = mock.Mock(side_effect=lambda n: files[n])
+        for number, title, path, patch in mentions:
+            gh.open_prs = mock.Mock(return_value=[{"number": number, "title": title}])
+            files[number] = [{"filename": path, "patch": patch}]
+            self.assertIsNone(af_select.find_fix_pr(gh, tests, "2026-12-19T13:10:00Z"), number)
+            files[355] = mono355
+        gh.open_prs = mock.Mock(return_value=[{"number": 9100, "title": "[Feat] x: y"}])
+        for path, patch in changes:
+            files[9100] = [{"filename": path, "patch": patch}]
+            self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-19T13:10:00Z"), 9100, patch)
+        # #356 keeps the comment as context and leaves the test file alone: its body names the file.
+        files[356] = [{"filename": "sgl_amd_mono/deepseek_v41/draft_sampler.py", "patch":
+                       "@@ -16,7 +16,10 @@\n \n # by file under sglang/ (test_contract.py pins them)\n"
+                       ' SGLANG_READS = {\n-    "kernels/plugin_kernels/nvidia/spec.py": ("draft_sampler", "graph_variants"),\n'
+                       '+    "kernels/plugin_kernels/megakernel/spec.py|kernels/plugin_kernels/nvidia/spec.py": ('}]
+        title = "[Fix] deepseek_v41: Follow SGLang #53199 and #54707 in the DSpark draft sampler and KV inject"
+        gh.open_prs = mock.Mock(return_value=[{"number": 356, "title": title}])
+        self.assertIsNone(af_select.find_fix_pr(gh, tests, "2026-12-19T13:10:00Z"))
+        gh.search_prs = mock.Mock(return_value=[{"number": 356, "state": "open", "pull_request": {}, "title": title,
+            "body": "The Nightly (AMD) `common` job fails in `test/unit/test_contract.py`"}] + searched)
+        self.assertEqual(af_select.find_fix_pr(gh, tests, "2026-12-19T13:10:00Z"), 356)
+
     def test_the_bots_pr_for_other_tests_of_the_file_is_not_a_fix(self):
         # #53923 (R557's workaround) changed another test of R563's file: R563's fix passed on GPUs and was dropped.
         def bot_pr(func):
