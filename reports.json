@@ -1,5 +1,5 @@
 {
- "at": "2026-12-22T17:41:30Z",
+ "at": "2026-12-22T18:38:30Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -77,7 +77,7 @@
    "triage": "Start a TP8 Kimi-K3 4-layer server with `--enable-memory-saver` on an MI355X from image `miles-rocm10-mi35x-20261221`. If it aborts the same way, create the LL communicator outside the memory saver's region (for example under the adapter's `disable()`), or skip it when the memory saver is on. Meanwhile `--disable-custom-all-reduce` in the two Miles tests makes `_ll_comm` return None ([`kimi_k3_amd/moe.py:773`](https://github.com/sgl-project/sglang/blob/486f3f51860944fb9db3a69c2a5c27d964793fd4/python/sglang/srt/models/kimi_k3_amd/moe.py#L773-L774))."
   },
   "R10557": {
-   "fix": "\u2705 [#60546](https://github.com/sgl-project/sglang/pull/60546) (open; names `test_deepseek_v41_flash_eval_mi35x.py`) \u2014 Open since 11:04 UTC Dec 22 and approved at 12:33 UTC, with `run-ci`; but its PR Test (AMD) run waits for a maintainer's approval to run and PR Test (Base) was skipped, so the merge is blocked (checked 17:30 UTC). It adds the one attribute and a unit test.",
+   "fix": "\u2705 [#60546](https://github.com/sgl-project/sglang/pull/60546) (merged; names `test_deepseek_v41_flash_eval_mi35x.py`) \u2014 Merged at 18:01 UTC Dec 22 as [`f5795f0719`](https://github.com/sgl-project/sglang/commit/f5795f071928a35a1142cdf35cdc9c0aa1c503d0); it adds the attribute to the HIP backend and a unit test. ROCm 10 image 20261222 was built from [`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3), which has \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None found. [#60546](https://github.com/sgl-project/sglang/pull/60546)'s A/B (server fails on main, GSM8K 0.920 with the fix) ran on the ROCm 7.2.4 image, not this ROCm 10 one.",
@@ -90,12 +90,12 @@
     "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_deepseek_v41_flash_eval_mi35x.py::TestDeepseekV41FlashEvalMI35x.test_deepseek_v41_flash_gsm8k_accuracy"
    ],
    "kind": "back",
-   "noted_at": "2026-12-22T17:27:09Z",
-   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [Nightly Test (AMD), Dec 22 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51104789906) on [`c23de43b17`](https://github.com/sgl-project/sglang/commit/c23de43b17864701e9e4c458de408bfcf845e9b4), [`nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51104789906/job/157809176091#step:7:669) could not start its TP4 DSpark server: all four launches died in decode-graph capture with `'DeepseekV4HipRadixBackend' object has no attribute 'enable_decode_dp_for_prefill_cp'`, and the GSM8K test gave up after its retries. It [passed](https://github.com/sgl-project/sglang/actions/runs/50841908113/job/156916012302) on Dec 21. The same crash failed two AgentX points of [Nightly Benchmark (AMD), Dec 22 14:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/51078329805), filed with the `project_target_hidden` problem (same test file).",
+   "noted_at": "2026-12-22T18:27:04Z",
+   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [Nightly Test (AMD), Dec 22 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51104789906), [`nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51104789906/job/157809176091#step:7:669) could not start its TP4 DSpark server: all four launches died in decode-graph capture with `'DeepseekV4HipRadixBackend' object has no attribute 'enable_decode_dp_for_prefill_cp'`; it passed on Dec 21. The same crash failed `dsv41-flash-agentx-mi35x` [tp4-c16](https://github.com/sgl-project/sglang/actions/runs/51078329805/job/157716548414#step:4:2353) and tp2-dpa-c64 of [Nightly Benchmark (AMD), Dec 22 14:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/51078329805), filed with the `project_target_hidden` problem (same test file). [#60546](https://github.com/sgl-project/sglang/pull/60546) merged at 18:01 UTC, after both runs had checked out main.",
    "suspect": {
     "cluster": "R10557",
     "confidence": "HIGH",
-    "evidence": "On ROCm, DeepSeek-V4.1 servers die in decode-graph capture with `'DeepseekV4HipRadixBackend' object has no attribute 'enable_decode_dp_for_prefill_cp'`. This PR added that read to `forward_low_ratio_sources`, which the HIP backend borrows without the CUDA class's attributes; [#60546](https://github.com/sgl-project/sglang/pull/60546) sets it to `False` on HIP.",
+    "evidence": "On ROCm, DeepSeek-V4.1 servers die in decode-graph capture with `'DeepseekV4HipRadixBackend' object has no attribute 'enable_decode_dp_for_prefill_cp'`. This PR added that read to `forward_low_ratio_sources`, which the HIP backend borrows without the CUDA class's attributes; [#60546](https://github.com/sgl-project/sglang/pull/60546), merged Dec 22, sets it to `False` on HIP.",
     "first_fail_sha": "c23de43b17864701e9e4c458de408bfcf845e9b4",
     "fix_pr": null,
     "last_pass_sha": "e9e031a2d4ea675cc45de5c9fb390ae14da20853",
@@ -104,8 +104,8 @@
     "repo": "sgl-project/sglang",
     "sha": "9481bceea828b00a848a8ab9c3ef0e59f1af9463"
    },
-   "title": "DeepSeek-V4.1 servers on ROCm crash at decode-graph capture: the HIP attention backend lacks `enable_decode_dp_for_prefill_cp`, which a borrowed function reads since Dec 22",
-   "triage": "A maintainer approves the CI of [#60546](https://github.com/sgl-project/sglang/pull/60546) (`/approve-ci`) and merges it; then dispatch Nightly Test (AMD) for `nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)`. Until it merges, every DeepSeek-V4.1 run on ROCm from main after 06:32 UTC Dec 22 can crash this way, including tomorrow's nightly."
+   "title": "DeepSeek-V4.1 servers on ROCm crash at decode-graph capture: the HIP attention backend lacks `enable_decode_dp_for_prefill_cp`, read by a borrowed function since Dec 22; fixed on main Dec 22",
+   "triage": "Dispatch Nightly Test (AMD) for `nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)` on main, or read tomorrow's 16:06 UTC run, to confirm the fix on ROCm 10. If a DeepSeek-V4.1 run on image 20261222 crashes on this attribute, re-run it on image 20261223."
   },
   "R11107": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298) (open) \u2014 Open, unchanged since Dec 21 12:54 UTC. Its head [`67f05bee26`](https://github.com/sgl-project/sgl-amd-mono/commit/67f05bee262cae8bedfe95e5e145b63473b1af4c), on base `b7d3f9d5ce`, passed this leg on image 20261220. Its one approval (Dec 14) is on an earlier head, so the merge is blocked (checked 17:30 UTC Dec 22); it waits for a new approval.",
@@ -328,14 +328,15 @@
    "triage": "Once [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356) merges, point [#59858](https://github.com/sgl-project/sglang/pull/59858) at its merge commit (or open a new pin PR), run AMD CI on it (a maintainer comments `/tag-and-rerun-ci`) and merge it. The image-baked case clears with the next ROCm 10 image after that. To see GLM-5.3-Flash serve before the Saturday, Dec 26 weekly, dispatch the sgl-amd-mono Nightly (AMD) by hand with `models=glm53_flash`."
   },
   "R713": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356) (open; names `test_contract.py`) \u2014 Approved at 16:19 UTC Dec 22 and mergeable; its PR Test passed `test (common)` and `test (deepseek_v41)` on image 20261221. Not merged (checked 17:30 UTC). After it merges, SGLang's pin must move to its merge commit: [#59858](https://github.com/sgl-project/sglang/pull/59858) pins `b7d3f9d5ce`, which still calls the method.",
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356) (open; names `test_contract.py`) \u2014 Approved at 16:19 UTC Dec 22 and mergeable; its PR Test passed `test (common)` and `test (deepseek_v41)` on image 20261221. Not merged (checked 18:30 UTC). After it merges, SGLang's pin must move to its merge commit ([#59858](https://github.com/sgl-project/sglang/pull/59858) pins `b7d3f9d5ce`, which still calls the method), and a ROCm 10 image must bake that pin before the image-baked check and \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None for this crash. Two of today's five failed points died first on another cause, the ROCm `enable_decode_dp_for_prefill_cp` crash that [#60546](https://github.com/sgl-project/sglang/pull/60546) fixes, so the monokernel points need both fixes to start.",
-    "text": "[#54707](https://github.com/sgl-project/sglang/pull/54707) ([`e755585db6`](https://github.com/sgl-project/sglang/commit/e755585db6e20c852d3263e6f372395413180ef1)) replaced `DeepseekV4ForCausalLMDSpark.project_target_hidden` with `_project_main_hidden` and `_commit_kv_input` on Dec 21. sgl-amd-mono's DeepSeek-V4.1 KV inject still calls the old method, in SGLang's pin ([`inject.py:195`](https://github.com/sgl-project/sgl-amd-mono/blob/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a/sgl_amd_mono/deepseek_v41/glue/inject.py#L195)) and on sgl-amd-mono main. The error names the removed method, and the contract case flipped from pass to fail between images 20261220 and 20261221, the first built after the commit, with sgl-amd-mono unchanged. The crashes up to Dec 19 came from older copies (`fused_accept_tail`)."
+    "disconfirming": "None for this crash. Two of the five failed AgentX points died first on the ROCm `enable_decode_dp_for_prefill_cp` crash, which [#60546](https://github.com/sgl-project/sglang/pull/60546) fixed on main at 18:01 UTC; image 20261222 lacks that fix, so the AgentX points need both fixes and a newer image.",
+    "text": "[#54707](https://github.com/sgl-project/sglang/pull/54707) ([`e755585db6`](https://github.com/sgl-project/sglang/commit/e755585db6e20c852d3263e6f372395413180ef1)) replaced `DeepseekV4ForCausalLMDSpark.project_target_hidden` with `_project_main_hidden` and `_commit_kv_input` on Dec 21, with no alias. sgl-amd-mono's DeepSeek-V4.1 KV inject still calls it ([`inject.py:195`](https://github.com/sgl-project/sgl-amd-mono/blob/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c/sgl_amd_mono/deepseek_v41/glue/inject.py#L195)), on main and in the copy SGLang pins. With sgl-amd-mono unchanged, its DeepSeek-V4.1 job passed on image 20261220 (SGLang [`8ab5cee51a`](https://github.com/sgl-project/sglang/commit/8ab5cee51a846b66bf58ab1b380265f729d095ae)) and crashed on 20261221 ([`ce02f5d0b6`](https://github.com/sgl-project/sglang/commit/ce02f5d0b64dac5766847a537df5bef2680aeedf)); it is one of the 90 commits between them, and the error names its removed method."
    },
    "jobs": [
     157386337319,
+    157386337467,
     157716548022,
     157716548246,
     157716548324,
@@ -343,7 +344,10 @@
     157716548486
    ],
    "keys": [
+    "sgl-project/sgl-amd-mono::job:nightly (deepseek_v41)::check image-baked-mono-server-startup::the server did not start: AttributeError: 'DeepseekV4ForCausalLMDSpark' object has no attribute 'project_target_hidden'. Did you mean: '_project_main_hidden'? @image-baked-mono-server-startup",
     "sgl-project/sgl-amd-mono::job:nightly (deepseek_v41)::check image-baked-mono-server-startup::the server did not start: TypeError: DsparkVerifyEpilogue.__init__() got an unexpected keyword argument 'fused_accept_tail' @image-baked-mono-server-startup",
+    "sgl-project/sgl-amd-mono::job:nightly (deepseek_v41)::check server-accuracy",
+    "sgl-project/sgl-amd-mono::job:nightly (deepseek_v41)::check server-startup::TP4: the server did not start: AttributeError: 'DeepseekV4ForCausalLMDSpark' object has no attribute 'project_target_hidden'. Did you mean: '_project_main_hidden'?",
     "sgl-project/sgl-amd-mono::job:test (deepseek_v41)::check server-startup::TP4: the server did not start: TypeError: DsparkVerifyEpilogue.__init__() got an unexpected keyword argument 'fused_accept_tail' #pr266",
     "sgl-project/sgl-amd-mono::job:test (deepseek_v41)::check server-tests::the job ended before the check did (its time limit, or the cluster) #pr292",
     "sgl-project/sgl-amd-mono::test/e2e/test_deepseek_v41_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens",
@@ -359,12 +363,12 @@
     "sgl-project/sglang::test/registered/amd/perf/mi35x/test_dsv41_flash_agentx_mi35x.py::TestDeepSeekV41FlashAgentXMI35x.test_agentx_point"
    ],
    "kind": "back",
-   "noted_at": "2026-12-22T17:27:09Z",
-   "status": "back after 2 days (last seen Dec 19 19:09); today 6 jobs in 2 runs of 2 workflows. `[FACT]` In [Nightly Benchmark (AMD), Dec 22 14:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/51078329805), 5 DeepSeek-V4.1 points failed at startup: `dsv41-flash-agentx-mi35x` [tp2-c1](https://github.com/sgl-project/sglang/actions/runs/51078329805/job/157716548486) \u00b7 [tp2-c4](https://github.com/sgl-project/sglang/actions/runs/51078329805/job/157716548022) \u00b7 [tp4-c4](https://github.com/sgl-project/sglang/actions/runs/51078329805/job/157716548324#step:4:3072) on `project_target_hidden`, [tp4-c16](https://github.com/sgl-project/sglang/actions/runs/51078329805/job/157716548414#step:4:2353) \u00b7 [tp2-dpa-c64](https://github.com/sgl-project/sglang/actions/runs/51078329805/job/157716548246) on the ROCm `enable_decode_dp_for_prefill_cp` crash; 8 are queued. sgl-amd-mono's Nightly failed the `glue/inject.py` contract case on image 20261221, on the image's copy and on main, after passing it on 20261220.",
+   "noted_at": "2026-12-22T18:27:04Z",
+   "status": "back after 2 days (last seen Dec 19 19:09); today 7 jobs in 2 runs of 2 workflows. `[FACT]` [`nightly (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50980210733/job/157386337467) of [sgl-amd-mono Nightly (AMD), Dec 22 05:21, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50980210733) (image 20261221): every DSpark monokernel server [crashed at startup](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50980210733/job/157386337467#step:4:962) on `project_target_hidden`, with the image's baked sgl-amd-mono and with main: both startup checks, 6 of 9 server tests and GSM8K; `TestMonokernelDecode` and the kernel tests passed. It [passed every check](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50734785973/job/156556649315#step:4:127) on Dec 21 on image 20261220. In [Nightly Benchmark (AMD), Dec 22 14:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/51078329805), 5 `dsv41-flash-agentx-mi35x` points failed (3 on this, 2 on the ROCm `enable_decode_dp_for_prefill_cp` crash); 8 are queued.",
    "suspect": {
     "cluster": "R713",
     "confidence": "HIGH",
-    "evidence": "DeepSeek-V4.1 DSpark servers with `--enable-amd-monokernel` crash in graph capture with `'DeepseekV4ForCausalLMDSpark' object has no attribute 'project_target_hidden'` from sgl-amd-mono's `glue/inject.py`, and its contract test flags the same name. This PR removed the method; the fix is [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356).",
+    "evidence": "DeepSeek-V4.1 DSpark servers with `--enable-amd-monokernel` crash at startup with `'DeepseekV4ForCausalLMDSpark' object has no attribute 'project_target_hidden'` from sgl-amd-mono's `glue/inject.py:195`; the same sgl-amd-mono passed on the last image before this PR and failed on the first after it. This PR removed the method; the fix is in sgl-amd-mono ([sgl-project/sgl-amd-mono#356](https://githu",
     "first_fail_sha": "186e8e9be16de4c6fd688aca8757379681169e46",
     "fix_pr": null,
     "last_pass_sha": "a879a021659c207322927dc82c505f5f8d6e9274",
@@ -373,8 +377,8 @@
     "repo": "sgl-project/sglang",
     "sha": "e755585db6e20c852d3263e6f372395413180ef1"
    },
-   "title": "sgl-amd-mono's DeepSeek-V4.1 KV inject calls `project_target_hidden`, removed from SGLang Dec 21: monokernel servers crash at startup and its contract case fails",
-   "triage": "Merge [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356) and move SGLang's pin to its merge commit (update [#59858](https://github.com/sgl-project/sglang/pull/59858) or open a new pin PR); the image-baked case clears once a ROCm 10 image bakes that pin. Merge [#60546](https://github.com/sgl-project/sglang/pull/60546) too, or the points still crash on `enable_decode_dp_for_prefill_cp`. Then dispatch Nightly Benchmark (AMD) for the DeepSeek-V4.1 AgentX points. Until then `SGLANG_AMD_MONO_DSV41_INJECT=0` keeps SGLang's own KV inject ([`inject.py:4`](https://github.com/sgl-project/sgl-amd-mono/blob/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a/sgl_amd_mono/deepseek_v41/glue/inject.py#L4)); expect the 8 queued points to fail."
+   "title": "sgl-amd-mono's DeepSeek-V4.1 KV inject calls `project_target_hidden`, removed from SGLang Dec 21: DSpark monokernel servers crash at startup and its contract case fails",
+   "triage": "Merge [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356); the sgl-amd-mono Nightly's main-checkout checks should then pass. Move SGLang's pin to its merge commit (update [#59858](https://github.com/sgl-project/sglang/pull/59858) or open a new pin PR); once a ROCm 10 image built after that pin and [#60546](https://github.com/sgl-project/sglang/pull/60546) exists, dispatch Nightly Benchmark (AMD) for the DeepSeek-V4.1 AgentX points. Expect today's 8 queued points to fail. Until then `SGLANG_AMD_MONO_DSV41_INJECT=0` keeps SGLang's own KV inject ([`inject.py:4`](https://github.com/sgl-project/sgl-amd-mono/blob/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c/sgl_amd_mono/deepseek_v41/glue/inject.py#L4))."
   },
   "R718": {
    "fix": "\u274c none found (No fix PR found in radixark/miles (searched `page cache`, `nvme` and the test name, 01:50 UTC Dec 22).)",
