@@ -199,9 +199,9 @@ class GitHubStore:
         resp.raise_for_status()
         return resp.json()["content"]["sha"]
 
-    def ensure_branch(self) -> None:
-        """Create the ledger branch the first time: one commit with a README, on no parent, so
-        the branch carries no code or workflows."""
+    def ensure_branch(self, readme: str = "State of `scripts/ledger.py`. Written by code only.\n") -> None:
+        """Create the branch the first time: one commit with *readme* as its README, on no parent,
+        so the branch carries no code or workflows."""
         resp = gh_get(f"{self.base}/git/ref/heads/{self.branch}", headers=gh_headers(self.token))
         if resp.status_code == 200:
             return
@@ -210,10 +210,10 @@ class GitHubStore:
         h = gh_headers(self.token)
         tree = requests.post(f"{self.base}/git/trees", headers=h, timeout=GH_TIMEOUT,
                              json={"tree": [{"path": "README.md", "mode": "100644", "type": "blob",
-                                             "content": "State of `scripts/ledger.py`. Written by code only.\n"}]})
+                                             "content": readme}]})
         tree.raise_for_status()
         commit = requests.post(f"{self.base}/git/commits", headers=h, timeout=GH_TIMEOUT,
-                               json={"message": "ledger: start", "tree": tree.json()["sha"], "parents": []})
+                               json={"message": f"{self.branch}: start", "tree": tree.json()["sha"], "parents": []})
         commit.raise_for_status()
         requests.post(f"{self.base}/git/refs", headers=h, timeout=GH_TIMEOUT,
                       json={"ref": f"refs/heads/{self.branch}", "sha": commit.json()["sha"]}).raise_for_status()

@@ -1,0 +1,75 @@
+name: Perf Report (InferenceX)
+
+# Once a day: how SemiAnalysis InferenceX's published curves of MI355X and of B200 and B300, with
+# SGLang and vLLM, changed since the last report, for its current models of the tracked families,
+# with a screenshot of InferenceX's comparison chart of each (scripts/perf_report.py). Code only, no agent and no code from another repo, so it runs on a
+# GitHub-hosted runner with the job's own token: the chart images and the last reports' snapshots
+# go to this repo's `perf-report` branch, the report to the day's `[Perf Report]` issue.
+
+on:
+  schedule:
+    - cron: '23 15 * * *'  # 15:23 UTC (7:23 AM US Pacific standard time)
+  workflow_dispatch:
+    inputs:
+      date:
+        description: 'Report day, YYYY-MM-DD (default: today, UTC). A past day reads InferenceX as of that day and takes no screenshot'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Write nothing: the report and new screenshots are only in the run artifact'
+        required: false
+        default: false
+        type: boolean
+
+# One writer of the perf-report branch and the day's issue at a time.
+concurrency:
+  group: perf-report
+  cancel-in-progress: false
+
+permissions:
+  contents: write  # the perf-report branch
+  issues: write  # the day's report
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt playwright pillow
+
+      # Without a browser the report still goes out, its charts marked as not taken, and the
+      # job fails after posting.
+      - name: Install Chromium
+        continue-on-error: true
+        run: python -m playwright install --with-deps chromium
+
+      - name: Report
+        env:
+          PERF_REPORT_TOKEN: ${{ github.token }}
+          BOT_REPO: ${{ github.repository }}
+          REPORT_DATE: ${{ github.event.inputs.date }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          args=(--out perf-report-out)
+          if [ -n "$REPORT_DATE" ]; then args+=(--date "$REPORT_DATE"); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          python scripts/perf_report.py "${args[@]}"
+
+      - name: Keep the report and new screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-report
+          path: perf-report-out/
+          if-no-files-found: ignore
+          retention-days: 14
