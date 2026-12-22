@@ -1,5 +1,5 @@
 {
- "at": "2026-12-22T08:40:40Z",
+ "at": "2026-12-22T09:35:00Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -97,51 +97,55 @@
    "triage": "When the run finishes, re-run `extra-b-test-4-gpu-amd (rocm10)`; a pass points to a one-off. If it stalls at `overlap_utils.py:179` again, dump the `torch._inductor.compile_worker` subprocess with py-spy, and try `TORCHINDUCTOR_COMPILE_THREADS=1` in the AMD CI environment, which compiles in the scheduler process without the worker pool."
   },
   "R10552": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Test-only: sets `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`, `SGLANG_PYSPY_DUMP_BEFORE_CRASH=0` and `SGLANG_CUDA_COREDUMP_BEFORE_CRASH=0` in both Qwen3.5 fault tests. Open since Dec 4, not updated since and never reviewed; GitHub reports it mergeable with failing or pending checks (checked 14:30 UTC Dec 21).",
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Changes only the tests: it sets `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`, `SGLANG_PYSPY_DUMP_BEFORE_CRASH=0` and `SGLANG_CUDA_COREDUMP_BEFORE_CRASH=0` in both Qwen3.5 fault tests. Open since Dec 4, not updated since, and never reviewed. GitHub reports it mergeable with failing or pending checks (checked 09:30 UTC Dec 22).",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "The pass with the dumps off is one run, on image 20261203 and an older sgl-amd-mono base. No stack of the stuck ranks was captured, so it is not known which of the three dumps holds them.",
-    "text": "The Qwen3.5 fault tests start their server with GPU core dumps on (no `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`) and with SGLang's py-spy and core-dump waits on, unlike the qwen38_flash_next, GLM-5.3 and GLM-5.3-Flash fault tests. After the injected fault the HIP runtime writes a file-based core dump of each rank (the nodes have no apport handler), and the ranks outlive the test's 20-minute wait. With those three dumps off, the same case [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/47251772327/job/144917037952#step:4:1649) in the Dec 4 PR Test of [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), with no core-dump line in its log."
+    "disconfirming": "The pass with the dumps off is a single run, on image 20261203 and an older sgl-amd-mono base. No stack of the stuck ranks was captured, so it is not known which of the three dumps keeps them alive.",
+    "text": "The Qwen3.5 fault tests start their server with GPU core dumps on (no `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`) and with SGLang's py-spy and core-dump waits on. The qwen38_flash_next, GLM-5.3 and GLM-5.3-Flash fault tests do not. After the injected fault, the HIP runtime writes a file-based core dump of each rank (the nodes have no apport handler), and the ranks outlive the test's 20-minute wait. With those three dumps off, the same case [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/47251772327/job/144917037952#step:4:1649) in the Dec 4 PR Test of [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), with no core-dump line in its log."
    },
    "jobs": [
-    156560858529
+    156560858529,
+    157502927680
    ],
    "keys": [
     "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens",
     "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens #pr341"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-21T14:26:32Z",
-   "status": "failing since Dec 6 11:33 (15 days); today 1 job in 1 run. `[FACT]` Failed again in [`test (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:139) of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)'s Dec 21 05:13 PR Test, on image `v1.0.1-rocm10-mi35x-20261220`. As before, all four ranks [faulted at address 0x0](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:629) in the injected `qwen35_fp8_phase_*` kernels at 13:38:02 UTC, each [fell back to a file-based GPU core dump](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:644), and the server was still up at the test's [SIGTERM at 13:58:01](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:653). The other three cases passed. That PR changes only DeepSeek-V4 files and their CI registration, so the case fails whatever the PR changes.",
+   "noted_at": "2026-12-22T09:27:13Z",
+   "status": "failing since Dec 6 11:33 (15 days); today 2 jobs in 1 run. `[FACT]` The case did not run again. The second job listed for [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)'s Dec 21 05:13 PR Test is attempt 2's copy of the [Dec 21 failure](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:139); only `test (kimi_k31)` was re-run, at 08:54 UTC. In that failure, all four ranks [faulted at address 0x0](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:629) in the injected `qwen35_fp8_phase_*` kernels. Each one [fell back to a file-based GPU core dump](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:644), and the server was still up at the test's [SIGTERM](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50733512188/job/156560858529#step:4:653). That PR changes only DeepSeek-V4 files and their CI registration.",
    "suspect": null,
    "title": "Qwen3.5-397B-A17B FP8 fault test in sgl-amd-mono: after the injected GPU fault each rank starts a GPU core dump and the server never exits",
-   "triage": "Review and merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), or copy its three environment variables into both Qwen3.5 fault tests. Until then the case fails in every PR Test that runs `qwen35_a17b_fp8` and in the weekly Nightly (next on Saturday, Dec 26), after holding the node for about 20 minutes."
+   "triage": "Review and merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), or copy its three environment variables into both Qwen3.5 fault tests. Until then the case fails in every PR Test that runs `qwen35_a17b_fp8` and in the weekly Nightly (next on Saturday, Dec 26), after holding the node for about 20 minutes. Such a failure says nothing about the PR under test."
   },
   "R11107": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298) (open) \u2014 Open, unchanged since Dec 21 12:54 UTC. Its head [`67f05bee26`](https://github.com/sgl-project/sgl-amd-mono/commit/67f05bee262cae8bedfe95e5e145b63473b1af4c), on base `b7d3f9d5ce`, passed this leg on image 20261220 (startup, 6/6 server tests, 36/36 kernel tests). Its one approval (Dec 14) is on an earlier head, and GitHub reports the merge as blocked (checked 08:30 UTC Dec 22).",
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298) (open) \u2014 Open and unchanged since Dec 21 12:54 UTC. Its head [`67f05bee26`](https://github.com/sgl-project/sgl-amd-mono/commit/67f05bee262cae8bedfe95e5e145b63473b1af4c), on base `b7d3f9d5ce`, passed this leg on image 20261220 (startup, 6/6 server tests, kernel tests). Its one approval (Dec 14) is on an earlier head, and GitHub reports the merge as blocked (checked 09:30 UTC Dec 22). On Dec 11 the stack's \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "The check server's log is not kept ([sgl-project/sgl-amd-mono#303](https://github.com/sgl-project/sgl-amd-mono/pull/303) would keep it), so no run on FlyDSL 0.5.5 was seen re-tracing; the 8.4 s eager steps were measured on images 20261203\u201320261206. The node is not the difference: a Dec 20 timeout ran on `v3-060`, the node the fix's head passed on.",
-    "text": "FlyDSL 0.5, in SGLang's ROCm images since 20261204 (0.5.5 in images 20261220 and 20261221), re-traces a `flyc.jit` launcher in Python on every call. sgl-amd-mono's Qwen3.8-Flash-Next runner on main still calls the raw launcher from `build_qwen38_flash_next_kernel(key)` ([`runner.py:153-162`](https://github.com/sgl-project/sgl-amd-mono/blob/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c/sgl_amd_mono/qwen38_flash_next/gfx950/runner.py#L153-L162)), and the check case runs every step eagerly, so it cannot finish. On Dec 21, on the same image, FlyDSL and base, a head that dispatches through AITER's compiled call [passed all 6 server tests in 40 minutes](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50732879563/job/156558358591#step:4:5121) while other legs timed out."
+    "disconfirming": "The check server's log is not kept ([sgl-project/sgl-amd-mono#303](https://github.com/sgl-project/sgl-amd-mono/pull/303) would keep it), so no run on FlyDSL 0.5.5 has been seen re-tracing. The 8.4 s eager steps were measured on images 20261203\u201320261206. #169 rewrites much of `kernel.py`, but [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341), which changes no \u2026",
+    "text": "FlyDSL 0.5 has been in SGLang's ROCm images since 20261204 (0.5.5 in images 20261220 and 20261221), and it re-traces a `flyc.jit` launcher in Python on every call. sgl-amd-mono's Qwen3.8-Flash-Next runner still calls the raw launcher from `build_qwen38_flash_next_kernel(key)` ([`runner.py:153-162`](https://github.com/sgl-project/sgl-amd-mono/blob/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c/sgl_amd_mono/qwen38_flash_next/gfx950/runner.py#L153-L162)), both on main and in #169. The check case runs every step eagerly, so it cannot finish. On Dec 21, on the same node `v3-060` with FlyDSL 0.5.5, the head of [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298), which dispatches through AITER's compiled call, [passed all 6 server tests in 40 minutes](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50732879563/job/156558358591#step:4:5121)."
    },
    "jobs": [
     156556649357,
     156560858569,
-    157339437604
+    157339437604,
+    157358698372,
+    157502928809
    ],
    "keys": [
     "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr169",
     "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr272",
     "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr273",
     "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr299",
     "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr341"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-22T08:27:15Z",
-   "status": "failing since Dec 18 05:34 (4 days); today 3 jobs in 3 runs of 2 workflows. `[FACT]` First failure on image `v1.0.1-rocm10-mi35x-20261221`: in [`test (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50962960943/job/157339437604#step:4:141) of [sgl-amd-mono PR Test (AMD), Dec 22 03:25, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50962960943) for [sgl-project/sgl-amd-mono#272](https://github.com/sgl-project/sgl-amd-mono/pull/272) (base [`b7d3f9d5ce`](https://github.com/sgl-project/sgl-amd-mono/commit/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c), FlyDSL 0.5.5), the four verify cases passed and the check case hit the 180-minute limit at 07:35 UTC. The leg held node `v3-123` for 3 h 50 min and its kernel, accuracy and speed checks were not run. On Dec 21 (image 20261220) the sgl-amd-mono Nightly and the PR Test of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) failed the same way.",
+   "noted_at": "2026-12-22T09:27:13Z",
+   "status": "failing since Dec 18 05:34 (4 days); today 5 jobs in 4 runs of 2 workflows. `[FACT]` Failed again at 09:22 UTC in [`test (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50969107726/job/157358698372#step:4:141) of [sgl-amd-mono PR Test (AMD), Dec 22 04:07, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50969107726) for [sgl-project/sgl-amd-mono#169](https://github.com/sgl-project/sgl-amd-mono/pull/169) (image `v1.0.1-rocm10-mi35x-20261221`, node `v3-060`). The four verify cases passed, the check case hit the 180-minute limit, and the kernel, accuracy and speed checks were not run. Since 05:31 UTC, both sgl-amd-mono runners have run only `test (qwen38_flash_next)` legs of PR Tests. The second #341 job in the list is attempt 2's copy of the Dec 21 failure; only `test (kimi_k31)` was re-run.",
    "suspect": null,
    "title": "Qwen3.8-Flash-Next eager check test (`TestMonokernelCheck`) in sgl-amd-mono runs past its 3-hour limit: since image 20261204, FlyDSL 0.5 re-traces every eager launch",
-   "triage": "Re-approve and merge [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298). Until then every `qwen38_flash_next` leg holds an MI355X node for about 4 hours and fails here, skipping its kernel and speed checks, so in a PR Test this failure says nothing about the PR; [sgl-project/sgl-amd-mono#272](https://github.com/sgl-project/sgl-amd-mono/pull/272), which changes the QSA `radix_topk`, needs a re-run after the merge. [sgl-project/sgl-amd-mono#314](https://github.com/sgl-project/sgl-amd-mono/pull/314) makes the same change for `qwen4_35b_a3b`, `qwen38_a95b_mxfp4` and `qwen35_a17b`."
+   "triage": "Re-approve and merge [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298). Until then, each `qwen38_flash_next` leg holds an MI355X node for about 3 h 50 min and can only time out here. Consider cancelling the queued legs of [sgl-project/sgl-amd-mono#167](https://github.com/sgl-project/sgl-amd-mono/pull/167) and [sgl-project/sgl-amd-mono#168](https://github.com/sgl-project/sgl-amd-mono/pull/168) so the Nightly can run. After the merge, rebase the stack (#167\u2013#171) and [sgl-project/sgl-amd-mono#272](https://github.com/sgl-project/sgl-amd-mono/pull/272) and re-run their legs; today's timeouts say nothing about their kernels. [sgl-project/sgl-amd-mono#314](https://github.com/sgl-project/sgl-amd-mono/pull/314) makes the same change for the other Qwen monokernels."
   },
   "R11135": {
    "fix": "\u274c none found (No fix PR found in sgl-amd-mono or sglang (searched `LongBench`, `HF_TOKEN` and `kl_test_utils`, 15:00 UTC Dec 21).)",
@@ -264,39 +268,6 @@
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
    "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged before the 11:05 UTC Dec 22 build, then re-run the MI30X Miles nightly. As a stopgap, dispatch Release Docker Images Nightly Miles ROCm10 (AMD) with `variant=rocm10-mi30x`, `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs`, as for the Dec 8 image; it would test Miles as of early December. Do not merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
   },
-  "R629": {
-   "fix": "\u2705 [#56005](https://github.com/sgl-project/sglang/pull/56005) (open) \u2014 Head [`3c9711b844`](https://github.com/sgl-project/sglang/commit/3c9711b8446b91bab17c9a9871c95f8fffce57ee), pushed 07:27 UTC Dec 21, now uses `is_gfx95_supported()`, which answers the one P2 from the 05:25 UTC review (GPU 0's architecture). It needs a maintainer to approve its [PR Test (AMD) run](https://github.com/sgl-project/sglang/actions/runs/50751368096) (`action_required`, checked 09:50 \u2026",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "That A/B patched the kernel rather than reverting Triton. 123 other commits also first reached image 20261204, among them the aiter bump [#55085](https://github.com/sgl-project/sglang/pull/55085) ([`59498438b5`](https://github.com/sgl-project/sglang/commit/59498438b5dbc890ae91e04d3ad8a6ac32dd4771)).",
-    "text": "[#48400](https://github.com/sgl-project/sglang/pull/48400) ([`67d808988b`](https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75)) replaced ROCm Triton 3.8 with Triton 3.9 in the MI355X ROCm 10 image, first in image 20261204. Kimi-K2.6's INT4 W4A16 experts run in the Triton `fused_moe_kernel_gptq_awq`. [#56005](https://github.com/sgl-project/sglang/pull/56005) finds that kernel 3.3\u00d7 slower end to end on gfx950 under Triton 3.9, because Triton 3.9 lays out its packed-weight load badly; [#51462](https://github.com/sgl-project/sglang/pull/51462) measured 3.6\u20134.2\u00d7 slower at decode. In a targeted MI355X run of this leg on the Dec 13 image, #56005 [raised concurrency-64 throughput from 334 to 1,378 tok/s](https://github.com/sgl-project/sglang/pull/56005#issuecomment-7857251344) and finished all seven points within the hour."
-   },
-   "jobs": [
-    156529004653
-   ],
-   "keys": [
-    "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::step Launch MI355X benchmark"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-21T09:46:15Z",
-   "status": "failing since Dec 5 08:22 (17 days); today 1 job in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 21 04:09](https://github.com/sgl-project/sglang/actions/runs/50726005660), on image `v1.0.1-rocm10-mi35x-20261220`, the leg [hit `JobState=TIMEOUT`](https://github.com/sgl-project/sglang/actions/runs/50726005660/job/156529004653#step:5:3060) after 01:00:44 with 5 of 7 points done (6 on Dec 20). It stopped during the concurrency-128 point, decoding [about 510 tok/s with 128 requests](https://github.com/sgl-project/sglang/actions/runs/50726005660/job/156529004653#step:5:3616), with no error logged. Its last passing scheduled run was on [Dec 4](https://github.com/sgl-project/sglang/actions/runs/47264317328/job/144811265906#step:5:1888) (image 20261203, 45 minutes); on Dec 5 (image 20261204) it timed out the same way. The MTP sibling passed in 50 minutes.",
-   "suspect": {
-    "cluster": "R629",
-    "confidence": "HIGH",
-    "evidence": "Since image 20261204, the first with this PR's Triton 3.9, the MI355X disagg Kimi-K2.6 FP8 1P1D leg decodes 3\u20134\u00d7 slower and runs past its 1-hour limit every night (5 of 7 points on Dec 21). Kimi-K2.6's INT4 experts use the Triton `fused_moe_kernel_gptq_awq`, and Triton 3.9 lays out that kernel's packed-weight load badly on gfx950. #56005 fixes the kernel; with it applied, the leg finished in time.",
-    "first_fail_sha": "9e29fd260f8b5ef8c5fca4d19b9599a46f1f4826",
-    "fix_pr": null,
-    "last_pass_sha": "22b626be1620a2a1e19195b9573e9acac73f78b6",
-    "pr": 48400,
-    "related_prs": [
-     56005
-    ],
-    "repo": "sgl-project/sglang",
-    "sha": "67d808988b41726a2d17cdab546c19ae06e6fa75"
-   },
-   "title": "MI355X disagg Kimi-K2.6 FP8 1P1D leg (INT4 experts) runs past its 1-hour Slurm limit: decode has been 3\u20134\u00d7 slower since Triton 3.9 entered the MI355X image on Dec 4",
-   "triage": "Approve the PR Test (AMD) run on [#56005](https://github.com/sgl-project/sglang/pull/56005); if it passes, finish the review and merge. Once a nightly image includes it, the leg should again finish its 7 points within the hour. Raising its `TIME_LIMIT` would only hide the slowdown."
-  },
   "R718": {
    "fix": "\u274c none found (No fix PR found in radixark/miles (searched `page cache`, `nvme` and the test name, 01:50 UTC Dec 22).)",
    "hypothesis": {
@@ -312,7 +283,7 @@
    ],
    "kind": "back",
    "noted_at": "2026-12-22T01:29:29Z",
-   "status": "back after 4 days (last seen Dec 17 09:22); today 1 job in 1 run. `[FACT]` Back after it [passed](https://github.com/sgl-project/sglang/actions/runs/50686868856/job/156404844299#step:8:108539) on Dec 17\u201320. In [`test-miles-mi35x (nightly-stage-c-2-gpu-mi350)`](https://github.com/sgl-project/sglang/actions/runs/50911152228/job/157155898981#step:8:109873) of [Nightly Test Miles (AMD ROCm 10), Dec 21 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50911152228), image `miles-rocm10-mi35x-20261221`, `test_capped_store_leaves_no_page_cache_after_a_step_save_load_or_refresh` passed its step and save checks, but its resume check found [`[12, 3]`](https://github.com/sgl-project/sglang/actions/runs/50911152228/job/157155898981#step:8:109859) pages resident instead of `[0, 0]`, the same count as on Dec 16; the file's other 5 tests passed. Since Dec 13 it failed on Dec 14, 16 and 21 and passed the other six nights, all on host kernel 6.8.0-149.",
+   "status": "back after 5 days (last seen Dec 17 09:22); today 1 job in 1 run. `[FACT]` Back after it [passed](https://github.com/sgl-project/sglang/actions/runs/50686868856/job/156404844299#step:8:108539) on Dec 17\u201320. In [`test-miles-mi35x (nightly-stage-c-2-gpu-mi350)`](https://github.com/sgl-project/sglang/actions/runs/50911152228/job/157155898981#step:8:109873) of [Nightly Test Miles (AMD ROCm 10), Dec 21 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50911152228), image `miles-rocm10-mi35x-20261221`, `test_capped_store_leaves_no_page_cache_after_a_step_save_load_or_refresh` passed its step and save checks, but its resume check found [`[12, 3]`](https://github.com/sgl-project/sglang/actions/runs/50911152228/job/157155898981#step:8:109859) pages resident instead of `[0, 0]`, the same count as on Dec 16; the file's other 5 tests passed. Since Dec 13 it failed on Dec 14, 16 and 21 and passed the other six nights, all on host kernel 6.8.0-149.",
    "suspect": null,
    "title": "Miles NVMe optimizer test: a few pages stay in the page cache after a resume (fails some nights)",
    "triage": "Run the file 50 times on an MI35X runner from image `miles-rocm10-mi35x-20261221`. If it reproduces, log which page offsets stay resident (`mincore`) and whether a second `fdatasync` + `DONTNEED` after `load_from` empties them, then fix the resume path or the check in radixark/miles. Until then, a failure of only this resume check needs no more than a re-run."
