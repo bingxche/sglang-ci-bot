@@ -366,8 +366,8 @@ def check_dispatched(pid: str, entry: dict, gh: GitHub, state: dict, now: dateti
                       f"{v.get('run_url')}: {why}")
             return
     except requests.HTTPError as exc:  # GitHub refused it (e.g. the branch is gone): asking every tick would never end
-        if not 400 <= getattr(exc.response, "status_code", 0) < 500:
-            raise
+        if not 400 <= getattr(exc.response, "status_code", 0) < 500 or _refusal_wait(exc.response) is not None:
+            raise  # a 5xx or a rate limit: the next tick asks again
         why += f"; GitHub refused to run it again ({exc.response.status_code})"
     end_attempt(state, pid, entry, now, "GPU run did not reach the tests" if v.get("not_run") else "GPU check failed",
                 why[:400], gh, previous=previous_attempt_text(rec, v, gh, plan))

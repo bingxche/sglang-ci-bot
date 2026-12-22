@@ -2072,23 +2072,36 @@ class TickTest(unittest.TestCase):
         self.assertEqual(entry["status"], "gave-up")
 
     def test_a_run_again_github_refuses_ends_the_attempt(self):
-        # A branch a person deleted refuses every dispatch: asked again each tick, the attempt would never end.
-        # A server error or a lost response may have started the run: the next tick reads the run again.
-        for code, status in ((422, "gave-up"), (502, "dispatched")):
+        def resp(code: int, headers: dict | None = None, text: str = "") -> requests.Response:
+            r = requests.Response()
+            r.status_code, r._content = code, text.encode()
+            r.headers.update(headers or {})
+            return r
+
+        # A branch a person deleted refuses every dispatch: asked again each tick, the attempt would never end; so
+        # does a token without the right. A rate limit, a server error or a lost response may pass or may have
+        # started the run: the next tick reads the run again.
+        for r, status in ((resp(422, text='{"message": "No ref found for: bingxche/autofix-r1-x"}'), "gave-up"),
+                          (resp(403, text='{"message": "Resource not accessible by personal access token"}'), "gave-up"),
+                          (resp(429), "dispatched"),
+                          (resp(403, {"Retry-After": "60"}, '{"message": "You have exceeded a secondary rate limit."}'),
+                           "dispatched"),
+                          (resp(403, {"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1"}), "dispatched"),
+                          (resp(502), "dispatched"), (resp(501), "dispatched")):
             gh = mock.Mock()
-            gh.dispatch.side_effect = requests.HTTPError(f"{code}", response=mock.Mock(status_code=code))
+            gh.dispatch.side_effect = requests.HTTPError(str(r.status_code), response=r)
             state = autofix.new_day_state({}, "2026-12-19", NOW)
             state["problems"]["R1"] = entry = self.dispatched(2)
             with mock.patch.object(autofix, "poll_dispatched", return_value=("failed", self.STOPPED)):
-                if code >= 500:
+                if status == "dispatched":
                     with self.assertRaises(requests.HTTPError):
                         autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
+                    self.assertEqual(entry["run_id"], 9)
                 else:
                     autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
-            self.assertEqual((entry["status"], entry.get("attempt", {}).get("reran")), (status, None))
-        self.assertEqual(entry["run_id"], 9)
+            self.assertEqual((entry["status"], entry.get("attempt", {}).get("reran")), (status, None), r.headers)
         state["problems"]["R1"] = entry = self.dispatched(2)
-        gh.dispatch.side_effect = requests.HTTPError("422", response=mock.Mock(status_code=422))
+        gh.dispatch.side_effect = requests.HTTPError("422", response=resp(422))
         with mock.patch.object(autofix, "poll_dispatched", return_value=("failed", self.STOPPED)):
             autofix.check_dispatched("R1", entry, gh, state, NOW, TEMPLATE)
         self.assertTrue(entry["reason"].startswith("GPU run did not reach the tests: "), entry["reason"])
