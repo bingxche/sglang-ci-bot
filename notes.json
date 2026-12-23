@@ -295,41 +295,40 @@
  ],
  "day": {
   "ask": [
-   "**Update sgl-amd-mono's DeepSeek-V4.1 code for [#58151](https://github.com/sgl-project/sglang/pull/58151).** Import `topk_transform_paged_aot` at [`deepseek_v41/spec.py:793`](https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/sgl_amd_mono/deepseek_v41/spec.py#L793) and rename its `SGLANG_READS` entries (lines 103\u2013110), then re-run `nightly (common)` and `nightly (deepseek_v41)` on image 20261223. No PR does this yet; until one lands, no DeepSeek-V4.1 monokernel server starts on SGLang main.",
-   "**Comment `/tag-and-rerun-ci` on [#60844](https://github.com/sgl-project/sglang/pull/60844) and merge it once AMD CI passes.** If the DeepSeek-V4.1 import fix above lands first, point the pin at that commit instead. The new pin fixes the `project_target_hidden` crash and the GLM-5.3-Flash and draft-sampler contract cases in the copy baked into the image.",
+   "**Add `run-ci` to [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) and merge it once `test (deepseek_v41)` and `test (common)` pass on image 20261223.** It fixes the DeepSeek-V4.1 monokernel servers that can't start since SGLang renamed `topk_transform_paged`. It is still a draft and has not run on a GPU.",
+   "**Re-point [#60844](https://github.com/sgl-project/sglang/pull/60844) at the merge commit of [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364), comment `/tag-and-rerun-ci`, and merge it once AMD CI passes.** If [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) can't merge today, merge the pin as it is. It still fixes the `project_target_hidden` crash and the GLM-5.3-Flash and draft-sampler contract cases in the copy built into the image.",
    "**Review and merge [#56005](https://github.com/sgl-project/sglang/pull/56005) once its queued PR Test (AMD) run passes.** It fixes the MI355X disagg Kimi-K2.6 FP8 1P1D leg, which has run past its 1-hour limit every night since Dec 5.",
    "**Rebase [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357), mark it ready, and merge it after a `test (common)` run on image 20261223.** It re-pins the Kimi-K3 `_attend` source, which fails the drift check on sgl-amd-mono main and on the pinned copy.",
    "**Review [#60755](https://github.com/sgl-project/sglang/pull/60755), run its AMD diffusion shards (`/tag-and-rerun-ci`) and merge it.** It fixes the LTX-2.3, SANA-WM streaming and JoyAI-Echo diffusion servers that can't start on main.",
-   "**Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles` before the 11:05 UTC Miles image build.** The Miles Qwen3.5 RL weight sync has failed every night since Dec 2.",
-   "**Re-run `test (glm53)` and `test (kimi_k31)` of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)** once its run finishes; both lost their Slurm node, not a test. Also **raise the AMD `est_time` of `test_triton_sparse_mla_hip.py` from 35 s to about 700 s** and **review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** (every scheduled Miles ROCm 10 MI30X image build has failed since Dec 4)."
+   "**Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles`, then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi35x` before the 22:00 UTC Miles nightly.** Today's 11:05 UTC image doesn't include the fix, so without a rebuild the Miles Qwen3.5 RL weight sync fails again tonight. Start the build only after today's MI35X leg finishes.",
+   "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: every scheduled Miles ROCm 10 MI30X image build has failed since Dec 4, today's included. Also **re-run `test (glm53)` and `test (kimi_k31)` of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)** once its run finishes (both lost their Slurm node, not a test), and **raise the AMD `est_time` of `test_triton_sparse_mla_hip.py` from 35 s to about 700 s**."
   ],
   "better": "On image 20261223, sgl-amd-mono main passes the DeepSeek-V4.1 draft-sampler, DeepSeek-V4.1 KV-inject and GLM-5.3-Flash contract cases after [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356); only SGLang's pinned copy still fails them. In the Dec 23 sgl-amd-mono Nightly, `nightly (qwen38_flash_next)` and `nightly (glm53)` passed every check.",
   "more": [
-   "The DeepSeek-V4.1-Flash AgentX points of Nightly Benchmark (AMD) at 14:10 UTC will likely fail again `[MEDIUM]`: they install SGLang's pinned sgl-amd-mono, and both the current pin [`37ea81e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) and the proposed [`030b803`](https://github.com/sgl-project/sgl-amd-mono/commit/030b80344badb76113f93c94ad00cd4ed6b5370c) import `topk_transform_paged`.",
-   "Until sgl-amd-mono follows [#58151](https://github.com/sgl-project/sglang/pull/58151), a `test (deepseek_v41)` startup failure in an sgl-amd-mono PR test says nothing about that PR; a `project_target_hidden` crash only means the branch predates [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356).",
-   "The Miles ROCm 10 image builds at 11:05 UTC, and no commit or PR on `sglang-miles` carries [#56410](https://github.com/sgl-project/sglang/pull/56410) yet (checked 10:25 UTC), so tonight's Miles Qwen3.5 RL tests will likely fail the weight sync again `[MEDIUM]`."
+   "The DeepSeek-V4.1-Flash AgentX points of Nightly Benchmark (AMD) at 14:10 UTC will likely fail again `[MEDIUM]`. They install SGLang's pinned sgl-amd-mono, and both the current pin [`37ea81e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) and the proposed [`030b803`](https://github.com/sgl-project/sgl-amd-mono/commit/030b80344badb76113f93c94ad00cd4ed6b5370c) import `topk_transform_paged`.",
+   "Until [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) merges, a `test (deepseek_v41)` startup failure in an sgl-amd-mono PR test says nothing about that PR. A `project_target_hidden` crash only means the branch predates [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356).",
+   "The MI35X Miles image now building uses `sglang-miles` [`a0f2d89236`](https://github.com/sgl-project/sglang/commit/a0f2d89236fc73f5dbc928cf22922ee5be596019) (Dec 22), which does not include [#56410](https://github.com/sgl-project/sglang/pull/56410). Tonight's Miles Qwen3.5 RL tests will likely fail the weight sync again `[MEDIUM]` unless the fix is cherry-picked and the image is rebuilt by hand."
   ],
-  "new": "[#58151](https://github.com/sgl-project/sglang/pull/58151) ([`4d0ad407b9`](https://github.com/sgl-project/sglang/commit/4d0ad407b968f3793dee60956e82f4d4d848781f)) renamed `topk_transform_paged` to `topk_transform_paged_aot` on Dec 22 and left no alias. sgl-amd-mono's DeepSeek-V4.1 monokernel still imports the old name, on its main and in the copy SGLang pins, so no DeepSeek-V4.1 monokernel server starts on image 20261223: the Nightly's 9 server tests fail, and so does every sgl-amd-mono PR's `test (deepseek_v41)` leg. No fix PR yet.",
+  "new": "[#58151](https://github.com/sgl-project/sglang/pull/58151) ([`4d0ad407b9`](https://github.com/sgl-project/sglang/commit/4d0ad407b968f3793dee60956e82f4d4d848781f)) renamed `topk_transform_paged` to `topk_transform_paged_aot` on Dec 22 and left no alias. sgl-amd-mono's DeepSeek-V4.1 monokernel still imports the old name, both on sgl-amd-mono main and in the copy SGLang pins. So no DeepSeek-V4.1 monokernel server starts on image 20261223: the sgl-amd-mono Nightly's 9 server tests fail, and so does the `test (deepseek_v41)` leg of every sgl-amd-mono PR. The fix, [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364), is a draft and has not run on a GPU yet.",
   "since_last": [
-   "Two legs of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)'s [sgl-amd-mono PR Test (AMD), Dec 23 07:14, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797) died at about 09:26 UTC when Slurm marked nodes `crsuse2-m2m-v3-060` and `crsuse2-m2m-v3-123` down at the same moment: [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773637#step:4:129) and [`test (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773612#step:4:127). Node 123 took the \u2026",
-   "[sgl-project/sgl-amd-mono#117](https://github.com/sgl-project/sgl-amd-mono/pull/117) was rebased onto sgl-amd-mono main at 10:08 UTC. Its 09:02 UTC `project_target_hidden` crash came from its Dec 18 base. Its queued re-run will likely stop at the `topk_transform_paged` import instead `[MEDIUM]`.",
-   "The MI355X disagg run's 2-node legs are done: only the Kimi-K2.6 FP8 1P1D leg failed (24 passed). Its 11 4-node legs started at 09:41 UTC; 1 is running, 10 are queued.",
-   "No change on the fixes we wait for (checked 10:25 UTC): no SGLang or sgl-amd-mono PR follows the `topk_transform_paged` rename yet, the pin bump [#60844](https://github.com/sgl-project/sglang/pull/60844) is unchanged since 08:27 UTC and still untested by AMD CI, and the PR Test (AMD) run of [#56005](https://github.com/sgl-project/sglang/pull/56005) is still queued."
+   "The 11:05 UTC Miles ROCm 10 image build ([Release Docker Images Nightly Miles ROCm10 (AMD), Dec 23 11:05, rocm10](https://github.com/sgl-project/sglang/actions/runs/51316525176)) failed its MI30X leg again at 11:16 UTC. [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/51316525176/job/158528719772#step:6:1634) built Miles main [`55a4cbd6a9`](https://github.com/radixark/miles/commit/55a4cbd6a9524f607afd48d281c904b0f391b428) and stopped in the aiter prebuild on `check_and_set_ninja_worker`, the 20th scheduled build in a row to fail. The newest MI30X image is still \u2026",
+   "[sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) opened as a draft at 10:35 UTC. It moves the DeepSeek-V4.1 monokernel to `topk_transform_paged_aot`, keeps the old name as a fallback, and renames its `SGLANG_READS` entries. Its CPU unit tests pass. Its GPU test runs only after a maintainer adds the `run-ci` label.",
+   "In the MI355X disagg run, two 4-node legs passed (DeepSeek-V4-Flash FP8 2P1D, with and without MTP); 1 is running and 9 are queued. No change on [#60844](https://github.com/sgl-project/sglang/pull/60844), on [#56005](https://github.com/sgl-project/sglang/pull/56005) (its PR Test (AMD) run is still queued) or on the `sglang-miles` cherry-pick of [#56410](https://github.com/sgl-project/sglang/pull/56410) (checked 11:30 UTC)."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 23: of the 2-node legs only Kimi-K2.6 FP8 1P1D failed, past its 1-hour limit again; the 11 4-node legs started at 09:41 UTC",
+   "nightly-amd-mi355x-disagg.yml": "Dec 23: of the 2-node legs only Kimi-K2.6 FP8 1P1D failed, past its 1-hour limit again; 2 of the 4-node legs passed, 1 is running and 9 are queued",
    "nightly-benchmark-amd.yml": "all 13 DeepSeek-V4.1-Flash AgentX points failed at startup; the other 40 jobs passed",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "no MI30X Miles image since Dec 8; every job stops at the image lookup",
-   "nightly-test-amd-miles-rocm10.yml": "7 BF16 Qwen3.5 RL files failed the weight sync, both Kimi-K3 4-layer tests timed out, the indexer and NVMe resume checks failed",
+   "nightly-test-amd-miles-rocm10.yml": "7 BF16 Qwen3.5 RL files failed the weight sync, both Kimi-K3 4-layer tests timed out, and the indexer and NVMe resume checks failed",
    "nightly-test-amd.yml": "only the DeepSeek-V4.1-Flash job failed; its fix merged after the run",
    "pr-test-amd.yml": "Dec 23 01:09: 4 diffusion shards can't import the moved overlay module, and JIT kernel shard 2 ran past its 30 minutes",
-   "release-docker-amd-miles-rocm10-nightly.yml": "MI30X build fails in the aiter prebuild; MI35X image pushed",
+   "release-docker-amd-miles-rocm10-nightly.yml": "Dec 23: the MI30X build failed in the aiter prebuild again, the 20th scheduled build in a row; the MI35X leg is still building",
    "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 23 on image 20261223: `qwen38_flash_next` and `glm53` passed; `common` failed 2 unit tests on sgl-amd-mono main and 5 on SGLang's pinned copy; DeepSeek-V4.1 servers can't import `topk_transform_paged`",
-   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "on image 20261223 every `test (deepseek_v41)` leg fails at startup on an SGLang rename; two legs of sgl-amd-mono#341 lost their Slurm nodes at 09:26 UTC"
+   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "on image 20261223 every `test (deepseek_v41)` leg fails at startup because of an SGLang rename (fix: [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364), a draft); two legs of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) lost \u2026"
   }
  },
- "day_at": "2026-12-23T10:27:05Z",
+ "day_at": "2026-12-23T11:26:58Z",
  "failures": {
   "ids": []
  },
@@ -377,21 +376,20 @@
   "R10294:158192828658",
   "R207:158192828638",
   "R10915:158192828500",
-  "R603:157590084003",
   "R603:158081068590",
   "R603:158081067942",
   "R603:158081068350",
   "R603:158081068493",
   "R603:158081068646",
-  "R11107:157366817221",
-  "R11107:157374529124",
-  "R11107:157382842621",
-  "R11107:157391164824",
-  "R11107:157386337327",
+  "R603:158528719772",
   "R10126:158081780010",
   "R10126:158081780118",
   "R10126:158081779681",
   "R10126:158081779271",
+  "R11107:157374529124",
+  "R11107:157382842621",
+  "R11107:157391164824",
+  "R11107:157386337327",
   "R706:157386337319",
   "R706:158278945984",
   "R706:158324189796",
@@ -430,7 +428,7 @@
   "R713": "back",
   "R718": "continuing"
  },
- "notes_at": "2026-12-23T10:27:05Z",
+ "notes_at": "2026-12-23T11:26:58Z",
  "problems": {
   "R10009": {
    "at": "2026-12-18T21:25:06Z",
@@ -2016,16 +2014,22 @@
    "triage": "In [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266), merge sgl-amd-mono main, which is 12 commits ahead and has the contract fixes. Read the two diffs against `_attn_pre_o_proj`, and if the routed draft step is unaffected, put `5e45fb9345c87148` in `REVIEWED_SOURCES`. Then re-run `test (common)` and `test (kimi_k31)` on image 20261223."
   },
   "R11172": {
-   "at": "2026-12-23T10:27:05Z",
+   "at": "2026-12-23T11:26:58Z",
    "evidence": [
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773581#step:4:126",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189699#step:4:1098",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189796#step:4:10142",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51241466265/job/158278945984#step:4:203",
     "https://github.com/sgl-project/sglang/commit/4d0ad407b968f3793dee60956e82f4d4d848781f",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/sgl_amd_mono/deepseek_v41/spec.py#L793"
+    "https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/sgl_amd_mono/deepseek_v41/spec.py#L793",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/364"
    ],
-   "fix_note": "No fix PR yet: no SGLang or sgl-amd-mono PR follows the rename (checked 10:25 UTC Dec 23). The pin PR [#60844](https://github.com/sgl-project/sglang/pull/60844) pins [`030b803`](https://github.com/sgl-project/sgl-amd-mono/commit/030b80344badb76113f93c94ad00cd4ed6b5370c), which still imports the old name.",
+   "fix": {
+    "linked": "names `test_contract.py`",
+    "number": 364,
+    "repo": "sgl-project/sgl-amd-mono"
+   },
+   "fix_note": "Opened as a draft at 10:35 UTC Dec 23. `_select` imports `topk_transform_paged_aot` and falls back to the old name on older SGLang, and `SGLANG_READS` names the new function. Its CPU unit tests pass. The AMD GPU test has not run, since a maintainer has to add the `run-ci` label. It waits to leave draft, for that run and for a review. SGLang's pin then has to move to its merge commit: \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. That a rename in sgl-amd-mono is enough comes from reading the diff (same signature, same HIP kernel), not from a run.",
@@ -2040,7 +2044,7 @@
    "suspect": {
     "cluster": "R11172",
     "confidence": "HIGH",
-    "evidence": "DeepSeek-V4.1 servers with sgl-amd-mono's monokernels die in decode-graph capture with `ImportError: cannot import name 'topk_transform_paged' from 'sglang.kernels.ops.attention.dsv4'`, raised at sgl-amd-mono `deepseek_v41/spec.py:793`. This PR renamed that function to `topk_transform_paged_aot` with no alias; sgl-amd-mono's contract case passes on SGLang `c3ecce1844` and fails on `e44ddda929`, an",
+    "evidence": "DeepSeek-V4.1 servers with sgl-amd-mono's monokernels die with `ImportError: cannot import name 'topk_transform_paged' from 'sglang.kernels.ops.attention.dsv4'` at sgl-amd-mono `deepseek_v41/spec.py:793`. This PR renamed that function to `topk_transform_paged_aot` with no alias, and sgl-amd-mono's contract case passes on SGLang `c3ecce1844` and fails on `e44ddda929`, the images on either side of i",
     "first_fail_sha": "e44ddda9297f2a9389aac27dfe3c84ecf1fc2133",
     "fix_pr": null,
     "last_pass_sha": "c3ecce18447b5ffe90a7b166bf7c2f420478b0b3",
@@ -2050,7 +2054,7 @@
     "sha": "4d0ad407b968f3793dee60956e82f4d4d848781f"
    },
    "title": "DeepSeek-V4.1 with the sgl-amd-mono monokernels can't start on SGLang from Dec 23: it imports `topk_transform_paged`, which SGLang renamed on Dec 22",
-   "triage": "In sgl-amd-mono, import `topk_transform_paged_aot` at `deepseek_v41/spec.py:793` (called at line 821) and rename its `SGLANG_READS` entries (lines 103\u2013110); re-run `nightly (common)` and `nightly (deepseek_v41)` on image 20261223. Then point SGLang's pin ([#60844](https://github.com/sgl-project/sglang/pull/60844) or the next one) at that commit, so the image-baked checks and the Nightly Benchmark DeepSeek-V4.1-Flash AgentX points pick it up. Until then, sgl-amd-mono PRs on main (such as [sgl-project/sgl-amd-mono#117](https://github.com/sgl-project/sgl-amd-mono/pull/117), rebased at 10:08 UTC) fail `test (deepseek_v41)` on this."
+   "triage": "Add `run-ci` to [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364). Check that `test (deepseek_v41)` starts its TP4 server and `test (common)` passes the `deepseek_v41/spec.py` contract case on image 20261223, then merge it. Then point SGLang's pin ([#60844](https://github.com/sgl-project/sglang/pull/60844) or the next one) at the merge commit, so the checks built into the image and the Nightly Benchmark DeepSeek-V4.1-Flash AgentX points pick it up. Until then, sgl-amd-mono PRs based on main fail `test (deepseek_v41)` because of this."
   },
   "R11173": {
    "at": "2026-12-23T08:27:36Z",
@@ -2094,7 +2098,7 @@
    "triage": "Rebase [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) onto main, mark it ready, run `test (common)` on image 20261223 and merge it. Then include it in SGLang's next sgl-amd-mono pin (re-point [#60844](https://github.com/sgl-project/sglang/pull/60844) if it has not merged yet). Open sgl-amd-mono PRs pass the case once they merge main."
   },
   "R11176": {
-   "at": "2026-12-23T09:27:05Z",
+   "at": "2026-12-23T11:26:58Z",
    "evidence": [
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189699#step:4:1098",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189699#step:4:2573",
@@ -2102,9 +2106,14 @@
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/50980210733/job/157386337467#step:4:962",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/50980210733/job/157386337467#step:4:4276",
     "https://github.com/sgl-project/sglang/commit/4d0ad407b968f3793dee60956e82f4d4d848781f",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/sgl_amd_mono/deepseek_v41/spec.py#L793"
+    "https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/sgl_amd_mono/deepseek_v41/spec.py#L793",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/364"
    ],
-   "fix_note": "No fix PR: no sgl-amd-mono or SGLang PR mentions `topk_transform_paged` (searched 09:30 UTC Dec 23).",
+   "fix": {
+    "number": 364,
+    "repo": "sgl-project/sgl-amd-mono"
+   },
+   "fix_note": "A draft opened at 10:35 UTC Dec 23 that imports the new name and keeps the old one as a fallback. It is the fix for 'DeepSeek-V4.1 with the sgl-amd-mono monokernels can't start on SGLang from Dec 23'. Its GPU test has not run because it needs the `run-ci` label.",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None for Dec 23: both tracebacks end in that import. But the problem's history mixes causes. The Dec 22 failures come from [#54707](https://github.com/sgl-project/sglang/pull/54707), and the Dec 2\u201316 failures were not read.",
@@ -2118,7 +2127,7 @@
    "suspect": {
     "cluster": "R11176",
     "confidence": "HIGH",
-    "evidence": "All 9 sgl-amd-mono `test_deepseek_v41_server.py` cases error at setup because the DeepSeek-V4.1 monokernel server dies with `ImportError: cannot import name 'topk_transform_paged' from 'sglang.kernels.ops.attention.dsv4'`, raised from sgl-amd-mono's `deepseek_v41/spec.py:793`. This PR renamed that function to `topk_transform_paged_aot`. Either sgl-amd-mono imports the new name or SGLang keeps an a",
+    "evidence": "All 9 sgl-amd-mono `test_deepseek_v41_server.py` cases error at setup because the DeepSeek-V4.1 monokernel server dies with `ImportError: cannot import name 'topk_transform_paged' from 'sglang.kernels.ops.attention.dsv4'` at sgl-amd-mono `deepseek_v41/spec.py:793`. This PR renamed that function to `topk_transform_paged_aot` without an alias; [sgl-project/sgl-amd-mono#364](https://github.com/sgl-pr",
     "first_fail_sha": "e44ddda9297f2a9389aac27dfe3c84ecf1fc2133",
     "fix_pr": null,
     "last_pass_sha": null,
@@ -2128,7 +2137,7 @@
     "sha": "4d0ad407b968f3793dee60956e82f4d4d848781f"
    },
    "title": "sgl-amd-mono DeepSeek-V4.1 server tests (`test_deepseek_v41_server.py`) error at setup: the monokernel server can't start (`topk_transform_paged` since Dec 23, `project_target_hidden` on Dec 22)",
-   "triage": "There is nothing to debug in the test file. Once sgl-amd-mono imports `topk_transform_paged_aot` at [`spec.py:793`](https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/sgl_amd_mono/deepseek_v41/spec.py#L793), re-run `nightly (deepseek_v41)` on image 20261223 and check these 9 cases. A setup error after that would be a new cause."
+   "triage": "There is nothing to debug in the test file. Once [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) merges, re-run `nightly (deepseek_v41)` on image 20261223 and check these 9 cases. The PR's own `test (deepseek_v41)` leg gives an earlier check once `run-ci` is added. A setup error after that would be a new cause."
   },
   "R11179": {
    "at": "2026-12-23T10:27:05Z",
@@ -2150,22 +2159,6 @@
    "status": "`[FACT]` In [sgl-amd-mono PR Test (AMD), Dec 23 07:14, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797) of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341), `test (glm53)` on node `crsuse2-m2m-v3-060` had passed startup and was in `test_glm53_server.py`, and `test (kimi_k31)` on `crsuse2-m2m-v3-123` was still loading Kimi-K3.1-Pro, when Slurm ended both jobs with `NODE_FAIL NodeDown` ([glm53](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773637#step:4:129) \u00b7 [kimi_k31](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773612#step:4:127)). At 09:26:35 UTC node 123 started the run's [`test (muse_spark)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773652#step:4:15), which passed. The launcher resubmits only jobs that never started, so neither leg was retried.",
    "title": "sgl-amd-mono PR test: `test (glm53)` and `test (kimi_k31)` lost their Slurm jobs when nodes 060 and 123 were both marked down at 09:26 UTC",
    "triage": "Re-run `test (glm53)` and `test (kimi_k31)` of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) once its run finishes (3 legs still queued). If `NODE_FAIL` comes back, ask the cluster admins for the Slurm controller log around 09:26 UTC Dec 23. `slurm_launch.sh` exits on a job that started and then died ([lines 170\u2013176](https://github.com/sgl-project/sgl-amd-mono/blob/254b3e24fffe6794311fb0e86bb5d0451f5ee239/scripts/ci/slurm_launch.sh#L170-L176)); resubmitting on `NODE_FAIL` would turn such a blip into a delay instead of a red leg."
-  },
-  "R11180": {
-   "at": "2026-12-23T10:27:05Z",
-   "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773612#step:4:127",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773652#step:4:15"
-   ],
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "Why the nodes were marked down was not read; the controller log is not reachable from CI logs.",
-    "text": "Infrastructure, not the PR: Slurm marked nodes 060 and 123 down at once, and node 123 ran its next job half a minute later and passed it, which fits a brief loss of contact between the Slurm controller and the nodes. The PR changes DeepSeek-V4 files and its CI entry only."
-   },
-   "jobs": [],
-   "status": "`[FACT]` In [sgl-amd-mono PR Test (AMD), Dec 23 07:14, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797), `test (kimi_k31)` on `crsuse2-m2m-v3-123` was still loading Kimi-K3.1-Pro when Slurm ended its job with [`NODE_FAIL NodeDown`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773612#step:4:127), at the same moment as the run's `test (glm53)` job on node 060. Node 123 started the run's [`test (muse_spark)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773652#step:4:15) at 09:26:35 UTC, which passed.",
-   "title": "sgl-amd-mono PR test: `test (kimi_k31)` lost its Slurm job when nodes 060 and 123 were both marked down at 09:26 UTC",
-   "triage": "Re-run `test (kimi_k31)` of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) once its run finishes."
   },
   "R12": {
    "at": "2026-12-20T04:53:21Z",
@@ -2389,10 +2382,10 @@
    "triage": "Mark [#58513](https://github.com/sgl-project/sglang/pull/58513) ready for review, run `test_hicache_page_first_write_back.py` from its branch on the `rocm720` or `rocm724` image, and merge it."
   },
   "R603": {
-   "at": "2026-12-22T22:26:48Z",
+   "at": "2026-12-23T11:26:58Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/51316525176/job/158528719772#step:6:1634",
     "https://github.com/sgl-project/sglang/actions/runs/51182703397/job/158081068646#step:5:26",
-    "https://github.com/sgl-project/sglang/actions/runs/51041362965/job/157590084003#step:6:1558",
     "https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c",
     "https://github.com/radixark/miles/blob/a393d19f2aa02942ac95fb5cc34fbb98b59defcc/docker/amd/prebuild_aiter_jit.py#L150",
     "https://github.com/radixark/miles/pull/5222"
@@ -2401,25 +2394,25 @@
     "number": 5222,
     "repo": "radixark/miles"
    },
-   "fix_note": "Open and unchanged since Dec 8: it has only the review bot's comment, no approval, and its merge is blocked (checked 22:30 UTC Dec 22). It changes one file, `docker/amd/prebuild_aiter_jit.py`, so that the prebuild sizes its jobs itself, and comes from a fork branch now 172 commits behind Miles main. It waits for a Miles maintainer's review; the next scheduled build starts at 11:00 UTC Dec 23.",
+   "fix_note": "Open and unchanged since Dec 8 (checked 11:30 UTC Dec 23): it has only the review bot's comment, no approval, and its merge is blocked. It changes one file, `docker/amd/prebuild_aiter_jit.py`, so that the prebuild sizes its jobs itself. It comes from a fork branch now 178 commits behind Miles main. It waits for a Miles maintainer's review. Once it merges, an MI30X image has to be built by hand, \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "none found. The last green scheduled build (Dec 3, Miles [`5b0ffc8c56`](https://github.com/radixark/miles/commit/5b0ffc8c56f21a7a319359236dde1513fd09508a)) predates the bump. Of the Miles commits up to the first failing one ([`22de66fe8d`](https://github.com/radixark/miles/commit/22de66fe8db743394708bd49879035460de06ff8)), only this one touches `Dockerfile.rocm` or `build.py`.",
     "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker` in `aiter/jit/core.py`. Only the rocm10-mi30x variant runs the aiter JIT prebuild (`AITER_PREBUILD_JIT=1`). Its script has not changed since [radixark/miles#3858](https://github.com/radixark/miles/pull/3858) added it on Oct 5, and it still calls the function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/a393d19f2aa02942ac95fb5cc34fbb98b59defcc/docker/amd/prebuild_aiter_jit.py#L150)."
    },
    "jobs": [
-    157590084003,
     158081068590,
     158081067942,
     158081068350,
     158081068493,
-    158081068646
+    158081068646,
+    158528719772
    ],
-   "status": "`[FACT]` In [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 22 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51182703397), all 5 `test-miles-mi30x` jobs [stopped at the image lookup](https://github.com/sgl-project/sglang/actions/runs/51182703397/job/158081068646#step:5:26) at 22:10\u201322:13 UTC, the 8th night in a row. Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 22:30 UTC), outside the 7 days the lookup searches. The 11:05 UTC [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/51041362965/job/157590084003#step:6:1558) job built Miles main [`a393d19f2a`](https://github.com/radixark/miles/commit/a393d19f2aa02942ac95fb5cc34fbb98b59defcc) and stopped at `core.check_and_set_ninja_worker()`, the 19th scheduled build in a row to fail. The MI35X variant pushed `miles-rocm10-mi35x-20261222`.",
+   "status": "`[FACT]` In [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 23 11:05, rocm10](https://github.com/sgl-project/sglang/actions/runs/51316525176), [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/51316525176/job/158528719772#step:6:1634) built Miles main [`55a4cbd6a9`](https://github.com/radixark/miles/commit/55a4cbd6a9524f607afd48d281c904b0f391b428) and stopped at 11:16 UTC on `AttributeError: module 'jit.core' has no attribute 'check_and_set_ninja_worker'`. It is the 20th scheduled build in a row to fail; `publish (rocm10-mi35x)` is still building. Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 11:30 UTC). Unless an MI30X image is pushed first, tonight's MI30X Miles nightly will stop at the image lookup, as [all 5 `test-miles-mi30x` jobs did on Dec 22](https://github.com/sgl-project/sglang/actions/runs/51182703397/job/158081068646#step:5:26).",
    "suspect": {
     "cluster": "R603",
     "confidence": "HIGH",
-    "evidence": "Every scheduled Miles MI30X image build since Dec 4, Dec 22 included, fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`prebuild_aiter_jit.py:150`). This PR moved the base image to sglang v1.0.0, whose aiter removed that function. It is the only change to the ROCm Docker files between the last green build (Dec 3) and the first failing one. [ra",
+    "evidence": "Every scheduled Miles MI30X image build since Dec 4, Dec 23 included, fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`prebuild_aiter_jit.py:150`). This PR moved the base image to sglang v1.0.0, whose aiter removed that function, and it is the only change to the ROCm Docker files between the last green build (Dec 3) and the first failing one.",
     "first_fail_sha": "22de66fe8db743394708bd49879035460de06ff8",
     "fix_pr": null,
     "last_pass_sha": "5b0ffc8c56f21a7a319359236dde1513fd09508a",
@@ -2429,7 +2422,7 @@
     "sha": "777715600f9251e52bcfeec2afe1f0f923786a7c"
    },
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
-   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged, then dispatch Release Docker Images Nightly Miles ROCm10 (AMD) with `variant=rocm10-mi30x` and run the MI30X Miles nightly by hand. As a stopgap, the same dispatch with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` builds an image from the fix branch, which has Miles as of early December. Do not merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
+   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x`, followed by the MI30X Miles nightly. As a stopgap, the same build with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` makes an image from the fix branch, which has Miles as of early December. Start it only after today's `publish (rocm10-mi35x)` leg finishes: the workflow cancels an in-progress run at the same SGLang commit. Do not merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
   },
   "R622": {
    "at": "2026-12-20T04:53:21Z",
@@ -2538,31 +2531,6 @@
    "status": "`[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 20 04:07](https://github.com/sgl-project/sglang/actions/runs/50579120561), [`nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16, dsv4pro-fp8-mi355x-ep16-sglang, sgl-project/DeepSe...)`](https://github.com/sgl-project/sglang/actions/runs/50579120561/job/156155933140) on `pit2-sglang-mi355x-di-02` reported `Launch MI355X benchmark` failed 3 minutes in (10:30:58 UTC), then went silent in `Pack logs`; GitHub failed the job at 10:41:55 with `The self-hosted runner lost communication with the server`. No log or result artifact was kept. The same runner then passed the [MTP sibling](https://github.com/sgl-project/sglang/actions/runs/50579120561/job/156155933190), and this leg passed on Dec 17, 18 and [19](https://github.com/sgl-project/sglang/actions/runs/50441475980/job/155730741034), so the GSM8K failures fixed by [#58733](https://github.com/sgl-project/sglang/pull/58733) have not come back.",
    "title": "DeepSeek-V4-Pro FP8 4-node disagg leg lost its MI355X runner (`pit2-sglang-mi355x-di-02`) on Dec 20; its Dec 5\u201316 GSM8K gate failures stay fixed",
    "triage": "Read `pit2-sglang-mi355x-di-02`'s `_diag/Runner_*.log`, `Worker_*.log` and `quota -s` for 10:28\u201310:42 UTC Dec 20. If they show `Disk quota exceeded`, get [#58701](https://github.com/sgl-project/sglang/pull/58701) reviewed: open since Dec 16 with only the review bot's comment (GitHub: blocked, checked 16:50 UTC), it cuts each leg's staged checkout to about 227 MB. Re-run the leg by hand only if today's DeepSeek-V4-Pro FP8 EP16 numbers are needed."
-  },
-  "R639": {
-   "at": "2026-12-16T21:08:45Z",
-   "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/49698534111/job/153089834715",
-    "https://github.com/sgl-project/sglang/actions/runs/49698534111/job/153089834889"
-   ],
-   "hypothesis": {
-    "confidence": "MEDIUM",
-    "disconfirming": "No pod or node events were checked, so a node-level cause (a host running out of memory, a network drop) cannot be told apart from a runner-controller restart.",
-    "text": "A runner-pool event on the `linux-mi35x-gpu-8` runners, not a test or aiter problem: GitHub reports `The self-hosted runner lost communication with the server` for all eight, they ended within minutes of each other on different runner pods, and almost all were in setup steps (container start, pip install)."
-   },
-   "jobs": [
-    153089834538,
-    153089834780,
-    153089834497,
-    153089834635,
-    153089834486,
-    153089834715,
-    153089834953,
-    153089834889
-   ],
-   "status": "In [AMD AITER Scout, Dec 16 02:06](https://github.com/sgl-project/sglang/actions/runs/49698534111), six `linux-mi35x-gpu-8` jobs lost their runner between 07:58 and 08:24 UTC (`nightly-8-gpu-mi35x-qwen38-mxfp4` rocm10, rocm720 and rocm724, `nightly-8-gpu-mi35x-glm53` rocm10 and rocm724, `nightly-8-gpu-mi35x-grok2 (rocm724)`), and two more at 10:47\u201310:48 ([`nightly-8-gpu-mi35x-kimi-k31-pro (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/49698534111/job/153089834889), `nightly-4-gpu-mi35x-minimax-m3 (rocm10)`). Seven of the eight were still in `Setup docker` or `Install dependencies`; no test had started.",
-   "title": "AITER Scout MI35x 8-GPU jobs lost their runners in two bursts (08:24 and 10:48 UTC)",
-   "triage": "Re-run the eight jobs in the scout. Ask the runner owners for pod evictions or node restarts in the `linux-mi35x-gpu-8` pool around 08:24 and 10:48 UTC."
   },
   "R644": {
    "at": "2026-12-20T04:53:21Z",
