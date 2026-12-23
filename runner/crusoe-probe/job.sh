@@ -26,9 +26,9 @@ remove() {  # remove DIR: the container ran as root, so its files (__pycache__, 
 }
 
 finish() {
-    echo "$code" > "$EXIT_FILE"   # first: Spur's kill at its time limit can cut the clean-up short
     docker rm -f "$NAME" "${NAME}_fetch" >/dev/null 2>&1 || true
     [[ -d "$WORK" ]] && remove "$WORK"
+    echo "$code" > "$EXIT_FILE"
 }
 trap finish EXIT
 trap 'exit 143' TERM   # Spur's time limit: still clean up and write the exit code
@@ -79,7 +79,8 @@ ci_hub_ok() {  # CI's cache only through a path with no link in it: CI's contain
 # The models the probe names, downloaded by fetch.py (gate.sh's copy, nothing of the agent's) into
 # the probes' own cache: open models only, with network but no Hub token, as this job's user, so a
 # later run can drop what probes no longer name; CI's cache it only reads. With no model named it
-# still runs, without network, to clear what the cache no longer needs.
+# still runs, without network, to clear what the cache no longer needs. Its lines, and the first of
+# the rest (the Hub's retries), short: the gate keeps only 20 KB of what comes before the output.
 mapfile -t want < <(grep -v '^$' "$PROBE_DIR/in/models.txt" 2>/dev/null)
 mkdir -p "$MODELS"
 net=(--network none)
@@ -89,7 +90,10 @@ ci_hub_ok && ci=(--mount "type=bind,src=$CI_HUB,dst=/ci-hub,readonly")
 timeout -k 10 660 docker run --rm -i --name "${NAME}_fetch" "${net[@]}" \
     --user "$(id -u):$(id -g)" --security-opt no-new-privileges --memory 32g --pids-limit 1024 --cpus 16 \
     -e HOME=/tmp -e HF_HOME=/tmp/hf --mount "type=bind,src=$MODELS,dst=/models" "${ci[@]}" \
-    "$image" timeout -k 10 600 python3 -I - "${want[@]}" < "$PROBE_FETCH" 2>&1 | sed -u 's/^/PROBE: /'
+    "$image" timeout -k 10 600 python3 -I - "${want[@]}" < "$PROBE_FETCH" 2>&1 \
+    | awk '/^model / { print "PROBE: " substr($0, 1, 500); next }
+           ++other <= 20 { print "PROBE: " substr($0, 1, 300) }
+           END { if (other > 20) print "PROBE: (" other - 20 " more lines of the download log left out)" }'
 rc=${PIPESTATUS[0]}
 (( rc == 124 || rc == 137 )) && echo "PROBE: the downloads stopped after 10 minutes; the next probe naming them resumes them"
 

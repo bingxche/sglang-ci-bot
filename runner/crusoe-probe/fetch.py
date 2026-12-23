@@ -10,7 +10,7 @@ offline. /models is the probes' own model cache (CI's is only read, at /ci-hub):
 - /models/hub is a Hub cache, each model's files in its own folder (the Hub's cache-wide blob store
   is turned off), so dropping the folder frees them. A model is shown to probes only once
   /models/used/models--ORG--NAME exists: it is written when every file the download was to bring is
-  there, and touched whenever a probe names the model.
+  there, and touched whenever a probe names the model and they still are.
 - Only open models, neither private nor gated (one closed since goes), so no token is needed and
   nothing shared with a token's owner can reach a probe. At the Hub's current revision (the one
   whose size was checked), without the copies of the weights sglang never loads (IGNORE). A model CI's cache holds whole at that revision is not downloaded,
@@ -85,8 +85,12 @@ def complete(snapshot: Path, files) -> bool:
 def in_ci_cache(name: str, sha: str, files) -> bool:
     """CI's cache holds the model whole (docs aside) at *sha*, and offline lookups find that revision."""
     ref = CI_HUB / name / "refs" / "main"
-    return (ref.is_file() and ref.read_text().strip() == sha and complete(
-        CI_HUB / name / "snapshots" / sha, [f for f in files if not any(fnmatch.fnmatch(f, p) for p in DOCS)]))
+    if not ref.is_file():
+        return False
+    with ref.open("rb") as f:  # CI's containers can write CI's cache: read no more than a revision
+        if f.read(100).strip() != sha.encode():
+            return False
+    return complete(CI_HUB / name / "snapshots" / sha, [f for f in files if not any(fnmatch.fnmatch(f, p) for p in DOCS)])
 
 
 def drop(name: str) -> bool:
@@ -128,7 +132,7 @@ def fetch(repo: str, keep: set[str]) -> str:
     from huggingface_hub import HfApi, snapshot_download
 
     try:
-        info = HfApi().model_info(repo, files_metadata=True)
+        info = HfApi().model_info(repo, files_metadata=True, timeout=30)  # huggingface_hub sets none
     except Exception as exc:  # not on the Hub, the Hub unreachable
         if type(exc).__name__ == "RepositoryNotFoundError":  # gone, or private since: no probe sees it any more
             drop(name)
@@ -147,8 +151,11 @@ def fetch(repo: str, keep: set[str]) -> str:
         return "in the node's CI cache"
     old = (USED / name).read_text().strip() if ours else ""
     if old == info.sha:
-        os.utime(USED / name)
-        return "fetched before"
+        if complete(HUB / name / "snapshots" / info.sha, files):
+            os.utime(USED / name)
+            return "fetched before"
+        (USED / name).unlink()  # a file gone since, or left out by an older IGNORE: shown again once whole
+        old = ""
     stays = f"; probes see its older revision {old[:12]}" if old else ""
     if not files or len(files) > MAX_FILES or None in files.values():
         return f"not fetched: {len(files)} files, or sizes the Hub does not give{stays}"

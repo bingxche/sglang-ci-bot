@@ -371,7 +371,8 @@ class FetchTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def model_info(self, repo, files_metadata):
+    def model_info(self, repo, files_metadata, timeout):
+        self.assertGreater(timeout, 0)  # huggingface_hub waits forever by default: one stalled call ate all 10 minutes
         if repo not in self.repos:
             raise type("RepositoryNotFoundError", (Exception,), {})(f"404 Client Error. Repository Not Found: {repo}")
         return SimpleNamespace(sha="rev1", private=repo in self.private, gated="manual" if repo in self.gated else False,
@@ -393,6 +394,9 @@ class FetchTest(unittest.TestCase):
         blob = self.f.HUB / self.f.folder(repo) / "blobs" / "b"
         blob.parent.mkdir(parents=True, exist_ok=True)
         blob.write_bytes(b"x" * nbytes)
+        link = self.f.HUB / self.f.folder(repo) / "snapshots" / "rev1" / "model.safetensors"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.touch()  # where the Hub puts a link to the blob
         self.f.USED.mkdir(parents=True, exist_ok=True)
         marker = self.f.USED / self.f.folder(repo)
         marker.write_text("rev1\n")
@@ -562,6 +566,19 @@ class FetchTest(unittest.TestCase):
         self.run_fetch("org/m")
         self.assertEqual(self.names(self.f.HUB / "models--org--m" / "snapshots"), ["rev1"])
         self.assertFalse((self.f.HUB / "models--org--m" / "blobs" / "old").exists())
+
+    def test_a_model_fetched_before_that_lacks_a_file_is_completed_and_hidden_until_then(self):
+        # A file gone since, or one an older IGNORE left out: an offline load of it would fail on every probe.
+        self.cached("org/m", 10, days_ago=1)
+        self.repos["org/m"]["config.json"] = 1
+        with mock.patch.object(self.hub, "snapshot_download", side_effect=TimeoutError()):
+            self.assertEqual(self.run_fetch("org/m"), ["model org/m: fetching 0.0 GiB",
+                                                       "model org/m: not fetched after 0 s: TimeoutError: "])
+        self.assertFalse((self.f.USED / "models--org--m").exists())
+        self.run_fetch("org/m")
+        self.assertEqual(self.downloads, ["org/m"])
+        self.assertTrue((self.f.HUB / "models--org--m" / "snapshots" / "rev1" / "config.json").exists())
+        self.assertEqual(self.run_fetch("org/m"), ["model org/m: fetched before"])
 
     def test_what_a_killed_download_left_half_written_goes(self):
         half = self.f.HUB / "models--org--m" / "blobs" / "abc.1234abcd.incomplete"
