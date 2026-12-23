@@ -30,9 +30,10 @@ throughput per GPU and interactivity. This script, run once a day by ``perf-repo
 
 Why each curve changed, which PRs did it and what to do is the analysis agent's
 (``Task: InferenceX Daily Analysis``), run before the report by ``--analyze`` on a self-hosted
-runner with no write token (``analyze()``). Code checks its notes (``validate_analysis()``,
-``check_prs()``) and hands them to the report as a file (``--analysis``), which matches each note
-to the change it was written on (``attach_analysis()``). The agent never sets a priority.
+runner with a read-only token (``analyze()``). Code checks its notes (``validate_analysis()``)
+and hands them to the report as a file (``--analysis``), which checks them again, reads every PR
+they name or link (``analysis_notes()``, ``check_prs()``) and shows each note under the change it
+was written on (``render_impact()``). The agent never sets a priority.
 """
 
 import argparse
@@ -102,10 +103,12 @@ SIGNIFICANT_PCT = 3.0
 HIGH_PCT = 10.0
 PRIORITIES = ("high", "medium", "low")
 # The analysis agent: the changes it is asked about (highest priority first; the rest are shown
-# as facts only), its time, and the PRs code checks of its notes.
+# as facts only), its time, the PRs code reads of its notes (named or linked), the size of the
+# record it hands over, and the PRs a change may name.
 ANALYSIS_EVENTS_MAX = 20
 ANALYSIS_TIMEOUT_SECS = 2400
-ANALYSIS_PRS_MAX = 40
+ANALYSIS_PRS_MAX = 60
+ANALYSIS_RECORD_MAX_BYTES = 5_000_000
 PRS_PER_EVENT = 5
 PR_ROLES = ("cause", "recipe", "fix", "related")
 # Interactivity values a ratio is taken at, evenly over the range both curves cover.
@@ -352,20 +355,26 @@ _IMAGE_SOURCES = (
     (re.compile(r"^(?:sglang-rocm(?:-nightly)?|sgl-dev):v[\w.]+-(rocm\w*)-mi3\d+x-(\d{8})$"), _SGLANG, "rocm-nightly"),
     (re.compile(r"^sglang(?:-nightly)?:nightly-dev(?:-cu\d+)?-\d{8}-([0-9a-f]{7,40})$"), _SGLANG, "commit"),
     (re.compile(r"^sglang(?:-rocm)?:(v\d+\.\d+\.\d+(?:\.post\d+|rc\d+)?)(?:-[\w.-]+)?$"), _SGLANG, "tag"),
-    (re.compile(r"^vllm-openai(?:-rocm)?:(?:cu\d+-)?nightly-([0-9a-f]{40})$"), _VLLM, "commit"),
+    (re.compile(r"^vllm-openai(?:-rocm)?:(?:cu\d+-)?nightly-(?:rocm\d+-)?([0-9a-f]{40})$"), _VLLM, "commit"),
+    (re.compile(r"^vllm-openai(?:-rocm)?:(v\d+\.\d+\.\d+(?:\.post\d+|rc\d+)?)$"), _VLLM, "tag"),
 )
+# sglang's scheduled workflow that builds each ROCm's dated nightly.
+_NIGHTLY_WORKFLOWS = {"rocm10": "release-docker-amd-rocm10.yml", "rocm101": "release-docker-amd-rocm10.yml",
+                      "rocm720": "release-docker-amd-rocm720-nightly.yml",
+                      "rocm724": "release-docker-amd-rocm720-nightly.yml"}
 
 
 def image_source(image: str) -> dict | None:
     """The code an image ran, from its tag: a ``commit`` or a release ``tag`` of SGLang or vLLM,
-    or SGLang's dated ROCm nightly (``rocm-nightly``: built from main by sglang's scheduled
-    ``release-docker-amd-<rocm>.yml`` run of that day). None for a custom tag, whose only
+    or SGLang's dated ROCm nightly (``rocm-nightly``: main as built by sglang's scheduled image
+    build of that day, with its ``workflow`` when known). None for a custom tag, whose only
     identity is its digest."""
     for pattern, repo, kind in _IMAGE_SOURCES:
         m = pattern.match(image or "")
         if m:
             if kind == "rocm-nightly":
-                return {"repo": repo, "kind": kind, "rocm": m.group(1), "ref": m.group(2)}
+                return {"repo": repo, "kind": kind, "rocm": m.group(1), "ref": m.group(2),
+                        "workflow": _NIGHTLY_WORKFLOWS.get(m.group(1))}
             return {"repo": repo, "kind": kind, "ref": m.group(1)}
     return None
 
@@ -504,26 +513,26 @@ def _gaps(change: dict, vs: dict, vs_before: dict) -> list[dict]:
 
 def event_priority(change: dict, gaps: list[dict]) -> tuple[str, list[str]]:
     """The change's priority by fixed rules on its numbers, and the rules it met. The agent never
-    sets it. Ratios count as the report shows them (two decimals).
+    sets it. Numbers count as the report shows them: ratios to two decimals, percentages to one.
 
     - high: an MI355X curve down ``HIGH_PCT`` or more at equal interactivity; MI355X falling
       behind B200 or B300 (from 1.00x or more to under it); an MI355X curve InferenceX no longer
-      publishes while the model is current.
+      publishes while the model is current and the workload not deprecated.
     - medium: an MI355X curve down ``SIGNIFICANT_PCT`` or more; MI355X behind on a comparison the
       last report did not have; MI355X's ratio to B200 or B300 down ``HIGH_PCT`` or more; a B200 or
       B300 curve MI355X is compared with up ``HIGH_PCT`` or more.
     - low: everything else (gains of MI355X, new curves, changes under ``SIGNIFICANT_PCT``, curves
-      MI355X is not compared with)."""
+      MI355X is not compared with, curves of a workload InferenceX deprecated)."""
     c = change["curve"]
     amd = c["gpu"] == AMD_GPU
     gpu = c["gpu"].upper()
-    pct = (change["delta"]["ratio"] - 1) * 100 if change.get("delta") else None
+    pct = round((change["delta"]["ratio"] - 1) * 100, 1) if change.get("delta") else None
     high, medium = [], []
     if amd and pct is not None and pct <= -HIGH_PCT:
         high.append(f"MI355X throughput {pct:+.1f}%")
     elif amd and pct is not None and pct <= -SIGNIFICANT_PCT:
         medium.append(f"MI355X throughput {pct:+.1f}%")
-    if amd and change["kind"] == "gone" and not change.get("untracked"):
+    if amd and change["kind"] == "gone" and not change.get("untracked") and not change.get("deprecated"):
         high.append("InferenceX no longer publishes this MI355X curve")
     if not amd and pct is not None and pct >= HIGH_PCT and any(g["now"] is not None for g in gaps):
         medium.append(f"{gpu} throughput {pct:+.1f}% on a curve MI355X is compared with")
@@ -889,7 +898,8 @@ def _change_text(e: dict) -> str:
             "changed; the old and new curves do not overlap"
     if e["kind"] == "new":
         return f"new curve, {len(c['points'])} points, peak {_num(_peak(c))} tok/s/GPU"
-    return "InferenceX no longer lists the model as current" if e.get("untracked") else "no longer published"
+    return ("InferenceX no longer lists the model as current" if e.get("untracked")
+            else "InferenceX deprecated the workload" if e.get("deprecated") else "no longer published")
 
 
 def _gaps_text(e: dict) -> str:
@@ -910,7 +920,7 @@ def _pr_text(p: dict) -> str:
     return text + (f": {p['note']}" if p.get("note") else "")
 
 
-def _event_lines(e: dict, note: dict | None, labels: dict, multi: set[str], skipped: bool) -> list[str]:
+def _event_lines(e: dict, note: dict | None, labels: dict, multi: set[str], unasked: str = "") -> list[str]:
     c = e["curve"]
     head = f"- **{_model(c, multi)} · {_workload(c, labels)} · {_curve(c, labels)}**: {_change_text(e)}"
     gaps = _gaps_text(e)
@@ -927,18 +937,21 @@ def _event_lines(e: dict, note: dict | None, labels: dict, multi: set[str], skip
             lines.append(f"  - **To do**: {note['todo']}")
         if note.get("evidence"):
             lines.append("  - Evidence: " + " · ".join(f"[{i}]({u})" for i, u in enumerate(note["evidence"], 1)))
-    elif skipped:
-        lines.append(f"  - Not analysed: the agent is asked about at most {ANALYSIS_EVENTS_MAX} changes a day.")
+    elif unasked:
+        lines.append(f"  - Not analysed: {unasked}.")
     return lines
 
 
 def render_impact(evs: list[dict], analysis: dict | None, labels: dict, multi: set[str]) -> list[str]:
     """The changes by priority (``events()``), each with the analysis agent's notes where it wrote
-    one on that very change: a note on a curve that changed again after the analysis is left out."""
+    one on that very change: a note on a curve that changed again after the analysis is left out,
+    and a change the agent was not asked about says why (past the day's limit, or not there yet
+    when the analysis step read InferenceX)."""
     if not evs:
         return []
-    notes =(analysis or {}).get("notes") or {}
+    notes = (analysis or {}).get("notes") or {}
     skipped = set((analysis or {}).get("skipped") or [])
+    asked = set((analysis or {}).get("asked") or [])
     lines = ["## Perf impact", ""]
     if analysis and analysis.get("error"):
         lines += [agent_failure_notice("the analysis of today's changes (why, which PRs, what to do)", analysis["error"]), ""]
@@ -951,7 +964,7 @@ def render_impact(evs: list[dict], analysis: dict | None, labels: dict, multi: s
         f"ratio to B200 or B300 down {HIGH_PCT:g}% or more or under 1.00× on a new comparison, or a B200 or B300 "
         f"curve MI355X is compared with up {HIGH_PCT:g}% or more; **low**, the rest."
         + (" *Why*, PRs and to-dos are the analysis agent's (Claude Code), with confidence labels; code read "
-           "every PR it names." if analysis is not None else ""),
+           "every PR it names or links." if analysis is not None else ""),
         "",
     ]
     stale = 0
@@ -965,7 +978,11 @@ def render_impact(evs: list[dict], analysis: dict | None, labels: dict, multi: s
             note = notes.get(e["event"])
             if note and note.get("fp") != e["fp"]:
                 note, stale = None, stale + 1
-            lines += _event_lines(e, note, labels, multi, e["event"] in skipped)
+            unasked = ""
+            if analysis is not None and not analysis.get("error") and e["event"] not in asked:
+                unasked = (f"the agent is asked about at most {ANALYSIS_EVENTS_MAX} changes a day"
+                           if e["event"] in skipped else "the change was not there yet when the analysis step read InferenceX")
+            lines += _event_lines(e, note, labels, multi, unasked)
         lines += ["", "</details>", ""] if level == "low" else [""]
     if stale:
         lines += [f"{stale} of the agent's notes were on curves that changed again after its analysis, and are "
@@ -1033,6 +1050,7 @@ def render_report(day: date, data: dict, baseline: dict, found: list[dict], vs: 
         lines += ["**No longer in the report:**", ""]
         lines += [f"- {_model(c['curve'], multi)} {_workload(c['curve'], labels)}: {_curve(c['curve'], labels)} ("
                   + ("InferenceX no longer lists the model as current" if c["untracked"]
+                     else "InferenceX deprecated the workload" if c.get("deprecated")
                      else "InferenceX no longer publishes the curve") + ")" for c in gone]
         lines.append("")
     if not (updated or new or gone):
@@ -1110,10 +1128,11 @@ def render_report(day: date, data: dict, baseline: dict, found: list[dict], vs: 
 def _source_text(image: str) -> str:
     s = image_source(image)
     if s is None:
-        return "a custom tag: its digest is its only identity (see the InferenceX config and changelog)"
+        return "a custom tag: its digest is its only identity"
     if s["kind"] == "rocm-nightly":
-        return (f"{s['repo']}'s {s['rocm']} ROCm nightly of {s['ref'][:4]}-{s['ref'][4:6]}-{s['ref'][6:]}: main as "
-                f"built by that day's scheduled `release-docker-amd-{s['rocm']}.yml` run (its `head_sha`)")
+        day = f"{s['ref'][:4]}-{s['ref'][4:6]}-{s['ref'][6:]}"
+        build = f"that day's scheduled `{s['workflow']}` run" if s.get("workflow") else "that day's scheduled image build"
+        return f"{s['repo']}'s {s['rocm']} ROCm nightly of {day}: main at the `head_sha` of {build}"
     return f"{s['repo']} {s['kind']} `{s['ref']}`"
 
 
@@ -1171,7 +1190,8 @@ def events_context(evs: list[dict], data: dict, baseline: dict, day: date) -> st
 
 def run_analysis_agent(context: dict[str, str], day: str, since: str) -> dict | None:
     """The analysis agent's raw JSON, or None when it gave no readable block. Runs in the runner's
-    sglang clone (``git log`` over an image's range costs no API call)."""
+    shallow sglang clone, which the agent deepens for an image's range (``git log`` then costs no
+    API call)."""
     from utils import claude_code_analyze, ensure_sglang_repo
     prompt = ("Task: InferenceX Daily Analysis\n"
               f"Date: {day}\nSince: {since}\n"
@@ -1202,6 +1222,7 @@ def parse_analysis(text: str) -> dict | None:
 _EVIDENCE_RE = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/(?:actions/runs/\d+(?:/attempts/\d+)?(?:/job/\d+)?"
                           r"(?:#step:\d+:\d+)?|pull/\d+(?:/files)?|commit/[0-9a-f]{7,40}"
                           r"|compare/[\w./^~-]+\.\.\.[\w./^~-]+|blob/[\w./-]+(?:#L\d+(?:-L\d+)?)?)$")
+EVIDENCE_URL_MAX = 300
 
 
 def _confidence(value) -> str | None:
@@ -1225,7 +1246,8 @@ def validate_analysis(raw, ids: set[str]) -> tuple[dict | None, list[str]]:
             continue
         n: dict = {"todo": _text(note.get("todo"), 600)}
         ev = note.get("evidence")
-        n["evidence"] = [e for e in ev if isinstance(e, str) and _EVIDENCE_RE.match(e)][:8] if isinstance(ev, list) else []
+        n["evidence"] = [e for e in ev if isinstance(e, str) and len(e) <= EVIDENCE_URL_MAX and _EVIDENCE_RE.match(e)
+                         ][:8] if isinstance(ev, list) else []
         why = note.get("why") if isinstance(note.get("why"), dict) else {}
         if why.get("text"):
             conf = _confidence(why.get("confidence"))
@@ -1278,56 +1300,112 @@ def _read_pr(token: str, repo: str, number: int) -> dict | str:
     return {"title": _text(pull.get("title"), 200), "state": state}
 
 
-def check_prs(notes: dict[str, dict], token: str) -> tuple[dict[str, dict], list[str]]:
-    """The notes with each PR as GitHub has it (its title and state). A PR that does not exist, or
-    that could not be read (no token, an error, more than ``ANALYSIS_PRS_MAX`` PRs), is left out:
-    the report names no PR code did not see (R5)."""
-    read: dict[tuple, dict | str] = {}
+class _PRReader:
+    """Each PR read once (``_read_pr()``), at most ``ANALYSIS_PRS_MAX`` a report: a dict (its
+    title and state), or a string saying why it is not shown."""
+
+    def __init__(self, token: str):
+        self.token, self.read = token, {}
+
+    def __call__(self, repo: str, number: int) -> dict | str:
+        ref = (repo, number)
+        if ref not in self.read:
+            self.read[ref] = ("not checked: no GitHub token" if not self.token
+                              else f"not checked: more than {ANALYSIS_PRS_MAX} PRs" if len(self.read) >= ANALYSIS_PRS_MAX
+                              else _read_pr(self.token, repo, number))
+        return self.read[ref]
+
+
+# A link to a PR in the agent's text: as Markdown (``[label](url)``) or bare.
+_PR_LINK_RE = re.compile(r"\[([^\[\]]*)\]\(https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)[^()\s]*\)"
+                         r"|https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)[^()\s\]]*")
+_PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+
+
+def _unlink_prs(text: str, reader: _PRReader, dropped: list[str]) -> str:
+    """*text* with each link to a PR that does not exist, or could not be read, turned into code
+    text (no link, and GitHub does not link a ``repo#N`` in it) with why."""
+    def fix(m):
+        repo, number = (m.group(2), m.group(3)) if m.group(2) else (m.group(4), m.group(5))
+        info = reader(repo, int(number))
+        if not isinstance(info, str):
+            return m.group(0)
+        dropped.append(f"the link to {repo}#{number}: {info}")
+        label = (m.group(1) if m.group(2) else f"{repo}#{number}").replace("`", "").strip() or f"{repo}#{number}"
+        return f"`{label}` ({info})"
+    return _PR_LINK_RE.sub(fix, text or "")
+
+
+def check_prs(notes: dict[str, dict], token: str, reader: _PRReader | None = None) -> tuple[dict[str, dict], list[str]]:
+    """The notes with each PR as GitHub has it (its title and state), and every other link to a
+    PR read too (in the cause, to-do and PR notes, and the evidence). A PR that does not exist, or
+    that could not be read (no token, an error, more than ``ANALYSIS_PRS_MAX`` PRs), is left out,
+    and a link to it is unlinked (``_unlink_prs()``): the report links no PR code did not see (R5)."""
+    reader = reader or _PRReader(token)
     out, dropped = {}, []
     for key, n in notes.items():
         kept = []
         for p in n.get("prs") or []:
-            ref = (p["repo"], p["number"])
-            if ref not in read:
-                read[ref] = ("not checked: no GitHub token" if not token
-                             else f"not checked: more than {ANALYSIS_PRS_MAX} PRs" if len(read) >= ANALYSIS_PRS_MAX
-                             else _read_pr(token, *ref))
-            info = read[ref]
+            info = reader(p["repo"], p["number"])
             if isinstance(info, str):
                 dropped.append(f"{p['repo']}#{p['number']}: {info}")
             else:
-                kept.append({**p, **info})
-        out[key] = {**{k: v for k, v in n.items() if k != "prs"}, **({"prs": kept} if kept else {})}
+                kept.append({**p, **info, "note": _unlink_prs(p.get("note") or "", reader, dropped)})
+        m = {k: v for k, v in n.items() if k != "prs"}
+        if isinstance(m.get("why"), dict):
+            m["why"] = {**m["why"], **{f: _unlink_prs(m["why"][f], reader, dropped)
+                                       for f in ("text", "disconfirming") if m["why"].get(f)}}
+        if m.get("todo"):
+            m["todo"] = _unlink_prs(m["todo"], reader, dropped)
+        if m.get("evidence"):
+            ok = []
+            for url in m["evidence"]:
+                pr = _PR_URL_RE.match(url)
+                info = reader(pr.group(1), int(pr.group(2))) if pr else None
+                if isinstance(info, str):
+                    dropped.append(f"the evidence link to {pr.group(1)}#{pr.group(2)}: {info}")
+                else:
+                    ok.append(url)
+            m["evidence"] = ok
+        out[key] = {**{k: v for k, v in m.items() if v}, **({"prs": kept} if kept else {})}
     return out, list(dict.fromkeys(dropped))
+
+
+def _strs(value) -> list[str]:
+    return [x for x in value if isinstance(x, str)] if isinstance(value, list) else []
 
 
 def analysis_notes(record: dict | None, day: date, token: str) -> dict:
     """What the report shows of the analysis step's record (``analyze()``): the agent's notes by
     change, checked again here (``validate_analysis()``: the record crossed from the agent's
-    runner) and with their PRs read (``check_prs()``), each with the ``fp`` of the change it was
-    written on; its summary; the changes it was not asked about; what code left out; and the error
-    that kept the analysis out of the report, published in its place (R6)."""
+    runner) and with their PRs and PR links read (``check_prs()``), each with the ``fp`` of the
+    change it was written on; its summary; the changes it was asked about and those past the
+    limit; what code left out; and the error that kept the analysis out of the report, published
+    in its place (R6). A record of any other shape is that error, never a crash."""
     if not isinstance(record, dict):
         return {"error": "the analysis step left no record"}
     if record.get("day") != day.isoformat():
-        return {"error": f"the analysis record is of {record.get('day')}, not of {day}"}
+        return {"error": f"the analysis record is of {_text(record.get('day'), 40)}, not of {day}"}
     fps = record.get("fps") if isinstance(record.get("fps"), dict) else {}
+    fps = {k: v for k, v in fps.items() if isinstance(v, str)}
     out = {"error": _text(record.get("error"), 1000), "summary": "", "notes": {}, "dropped": [],
-           "skipped": [k for k in record.get("skipped") or [] if isinstance(k, str)]}
+           "asked": list(fps), "skipped": _strs(record.get("skipped"))}
     if out["error"] or not record.get("raw"):
         return out
     checked, dropped = validate_analysis(record["raw"], set(fps))
     if checked is None:
         out["error"] = "; ".join(dropped)
         return out
-    notes, unread = check_prs(checked["events"], token)
-    out.update(summary=checked["summary"], notes={k: {**n, "fp": fps[k]} for k, n in notes.items()},
-               dropped=[_text(d, 300) for d in record.get("dropped") or [] if isinstance(d, str)][:20] + dropped + unread)
+    reader = _PRReader(token)
+    notes, unread = check_prs(checked["events"], token, reader)
+    summary = _unlink_prs(checked["summary"], reader, unread)
+    out.update(summary=summary, notes={k: {**n, "fp": fps[k]} for k, n in notes.items()},
+               dropped=[_text(d, 300) for d in _strs(record.get("dropped"))][:20] + dropped + list(dict.fromkeys(unread)))
     return out
 
 
 def analyze(store, day: date, *, as_of: bool = False) -> dict:
-    """The analysis step, on a self-hosted runner with no write token: the day's changes as the
+    """The analysis step, on a self-hosted runner with a read-only token: the day's changes as the
     report will see them (``gather()``, ``events()``), the agent's notes on the first
     ``ANALYSIS_EVENTS_MAX``, checked (``validate_analysis()``), as a record for the report step:
     the notes by change key, each change's ``fp``, the changes not asked about, what was left out,
@@ -1387,19 +1465,29 @@ def find_report_issue(token: str, repo: str, day: date) -> int | None:
 
 
 def publish_issue(token: str, repo: str, day: date, body: str) -> int:
-    """Write the report into the day's issue: a re-run edits the one it opened."""
+    """Write the report into the day's issue: a re-run edits the one it opened. A new issue is
+    opened with a short body first: GitHub refuses a new issue's long body (422), but takes it in
+    an edit (as ``ledger_render.publish_shadow()``)."""
     number = find_report_issue(token, repo, day)
     if number is None:
-        return create_github_issue(token, TITLE.format(day=day.isoformat()), body, labels=[LABEL], repo=repo)["number"]
+        number = create_github_issue(token, TITLE.format(day=day.isoformat()), "The report follows.",
+                                     labels=[LABEL], repo=repo)["number"]
     update_issue_body(token, repo, number, body)
     return number
 
 
+def _fits(body: str) -> bool:
+    return len(body.encode("utf-8")) <= GITHUB_ISSUE_BODY_MAX_BYTES
+
+
 def _fit(body: str) -> str:
     """*body* without the every-curve table when it would not fit an issue."""
-    if len(body.encode("utf-8")) <= GITHUB_ISSUE_BODY_MAX_BYTES:
+    if _fits(body):
         return body
-    start, end = body.find("<details><summary>Every tracked curve"), body.find("</details>")
+    start = body.find("<details><summary>Every tracked curve")
+    end = body.find("</details>", start) if start >= 0 else -1
+    if end < 0:
+        return body
     return body[:start] + "(The table of every curve did not fit.)\n" + body[end + len("</details>"):]
 
 
@@ -1420,8 +1508,14 @@ def gather(store, day: date, as_of: bool = False) -> dict:
         if c["model"] in data["unread"]:
             data["curves"].setdefault(k, c)
     data["changelog"] = read_changelog(baseline["date"], day.isoformat())
-    return {"data": data, "state": state, "version": version, "baseline": baseline,
-            "found": changes(baseline["curves"], data["curves"], tracked),
+    found = changes(baseline["curves"], data["curves"], tracked)
+    # A curve of a workload InferenceX deprecated for the model is gone from build_curves(), not
+    # from InferenceX: the report says so and does not rank it as a lost MI355X curve.
+    deprecated = {(m["name"], s) for m in data["models"] for s in m.get("deprecatedScenarios") or []}
+    for ch in found:
+        if ch["kind"] == "gone" and (ch["curve"]["model"], ch["curve"]["scenario"]) in deprecated:
+            ch["deprecated"] = True
+    return {"data": data, "state": state, "version": version, "baseline": baseline, "found": found,
             "vs": versus(data["curves"]), "vs_before": versus(baseline["curves"])}
 
 
@@ -1470,6 +1564,11 @@ def run(store, day: date, *, publish=None, out_dir: Path | None = None, screensh
             urls[ch["path"]] = store.url(ch["path"])
 
     body = _fit(render_report(day, data, baseline, found, vs, vs_before, charts, images, urls, analysis))
+    if not _fits(body) and analysis and (analysis.get("notes") or analysis.get("summary")):
+        # The agent's notes must not keep the facts out of the issue (R6): they go, and say so.
+        analysis = {**analysis, "notes": {}, "summary": "",
+                    "error": f"its notes made the report longer than an issue takes ({GITHUB_ISSUE_BODY_MAX_BYTES:,} bytes)"}
+        body = _fit(render_report(day, data, baseline, found, vs, vs_before, charts, images, urls, analysis))
     if out_dir:
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "report.md").write_text(body, encoding="utf-8")
@@ -1485,8 +1584,9 @@ def run(store, day: date, *, publish=None, out_dir: Path | None = None, screensh
         store.put(STATE_FILE, with_snapshot(state, snapshot), version, f"perf report {day}")
     errors = {ch["path"]: (images.get(ch["path"]) or {}).get("error", "not taken")
               for ch in tried if ch["path"] not in urls}
+    # On a day with no change the agent had nothing to do: its failure is not the report's.
     return {"body": body, "issue": issue, "errors": errors, "charts": len(charts), "tried": len(tried),
-            "analysis_error": (analysis or {}).get("error") or ""}
+            "analysis_error": ((analysis or {}).get("error") or "") if found else ""}
 
 
 def main() -> int:
@@ -1530,12 +1630,21 @@ def main() -> int:
         return 0
     analysis = None
     if args.analysis:
+        # The record crossed from the agent's runner: anything wrong with it is the agent's
+        # failure, published as such, never a report that does not go out.
         try:
-            record = json.loads(Path(args.analysis).read_text(encoding="utf-8"))
+            f = Path(args.analysis)
+            if f.stat().st_size > ANALYSIS_RECORD_MAX_BYTES:
+                raise ValueError(f"{f.stat().st_size:,} bytes, over {ANALYSIS_RECORD_MAX_BYTES:,}")
+            record = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
             log.warning("no analysis record: %s", e)
             record = None
-        analysis = analysis_notes(record, day, token)
+        try:
+            analysis = analysis_notes(record, day, token)
+        except Exception as e:
+            log.error("analysis record: %s", redact_secrets(traceback.format_exc()))
+            analysis = {"error": f"its record could not be read ({type(e).__name__})"}
         for why in analysis.get("dropped") or []:
             log.warning("left out of the analysis: %s", why)
     if args.local:

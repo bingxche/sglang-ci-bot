@@ -4,11 +4,12 @@ name: InferenceX Daily Report
 # SGLang and vLLM, changed since the last report, for its current models of the tracked families,
 # ranked high, medium or low by code, with why and which PRs from the analysis agent, and a
 # screenshot of InferenceX's comparison chart of each (scripts/perf_report.py).
-# The analysis agent runs on a self-hosted runner (only those reach the LLM gateway) with no write
-# token, and hands its notes over as an artifact; the report job runs no agent and no code from
-# another repo, on a GitHub-hosted runner with the job's own token, and does every write (R1):
-# the chart images and the last reports' snapshots to this repo's `perf-report` branch, the report
-# to the day's `[InferenceX Daily Report]` issue.
+# The analysis agent runs on a self-hosted runner (only those reach the LLM gateway) with a
+# read-only token, and hands its notes over as an artifact; the report job runs no agent and no
+# code from another repo, on a GitHub-hosted runner with the job's own token, and does every write
+# (R1): the chart images and the last reports' snapshots to this repo's `perf-report` branch, the
+# report to the day's `[InferenceX Daily Report]` issue. The `day` job fixes the report's day once,
+# so both jobs report the same day when the agent, a queue or a re-run crosses midnight UTC.
 
 on:
   schedule:
@@ -39,7 +40,25 @@ permissions:
   contents: read
 
 jobs:
+  day:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      day: ${{ steps.day.outputs.day }}
+    steps:
+      - id: day
+        env:
+          REPORT_DATE: ${{ github.event.inputs.date }}
+        run: |
+          day="${REPORT_DATE:-$(date -u +%F)}"
+          if ! [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            echo "::error::date must be YYYY-MM-DD, not '$day'"
+            exit 1
+          fi
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+
   analysis:
+    needs: day
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.agent }}
     runs-on: [self-hosted, amd-internal]
     timeout-minutes: 60
@@ -55,20 +74,21 @@ jobs:
         run: pip install -r requirements.txt
 
       # Reads InferenceX and the perf-report branch, writes only the artifact; fails when the
-      # agent did, so "Re-run failed jobs" runs it again. A read-only token when one is set.
+      # agent did, so "Re-run failed jobs" runs it again. Its token is read-only: AGENT_GH_TOKEN,
+      # else this job's own (contents: read; public repos read with it too). Never GH_PAT, which
+      # posts as amd-bot: the agent reads text anyone can write (InferenceX PRs and changelog).
       - name: Analysis agent
         env:
-          GH_PAT: ${{ secrets.AGENT_GH_TOKEN || secrets.GH_PAT }}
+          GH_PAT: ${{ secrets.AGENT_GH_TOKEN || github.token }}
           LLM_GATEWAY_KEY: ${{ secrets.LLM_GATEWAY_KEY }}
           LLM_GATEWAY_URL: ${{ secrets.LLM_GATEWAY_URL }}
           BOT_REPO: ${{ github.repository }}
-          REPORT_DATE: ${{ github.event.inputs.date }}
+          REPORT_DATE: ${{ needs.day.outputs.day }}
           AGENT_MAX_TURNS: '200'
           PERF_ANALYSIS_TIMEOUT_SECS: '2400'
         run: |
-          args=(--analyze perf-analysis.json)
-          if [ -n "$REPORT_DATE" ]; then args+=(--date "$REPORT_DATE"); fi
-          python scripts/perf_report.py "${args[@]}"
+          mkdir -p "$RUNNER_TEMP/perf-analysis"
+          python scripts/perf_report.py --analyze "$RUNNER_TEMP/perf-analysis/perf-analysis.json" --date "$REPORT_DATE"
 
       # One name per run: a re-run of the report job alone still finds the notes, and a re-run
       # of this job replaces them.
@@ -77,14 +97,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: perf-analysis
-          path: perf-analysis.json
+          path: ${{ runner.temp }}/perf-analysis/perf-analysis.json
           if-no-files-found: ignore
           overwrite: true
           retention-days: 7
 
   report:
-    needs: analysis
-    if: ${{ !cancelled() }}
+    needs: [day, analysis]
+    if: ${{ !cancelled() && needs.day.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -109,12 +129,15 @@ jobs:
         continue-on-error: true
         run: python -m playwright install --with-deps chromium
 
+      # Outside the checkout: the artifact comes from the agent's runner, and nothing in it may
+      # land on the code this job runs.
       - name: Get the agent's notes
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.agent }}
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: perf-analysis
+          path: ${{ runner.temp }}/perf-analysis
 
       # No notes file (the analysis job died) is published as an agent failure; the job fails
       # then, after posting (R6).
@@ -122,14 +145,13 @@ jobs:
         env:
           PERF_REPORT_TOKEN: ${{ github.token }}
           BOT_REPO: ${{ github.repository }}
-          REPORT_DATE: ${{ github.event.inputs.date }}
+          REPORT_DATE: ${{ needs.day.outputs.day }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
           AGENT: ${{ github.event_name != 'workflow_dispatch' || inputs.agent }}
         run: |
-          args=(--out perf-report-out)
-          if [ -n "$REPORT_DATE" ]; then args+=(--date "$REPORT_DATE"); fi
+          args=(--out perf-report-out --date "$REPORT_DATE")
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          if [ "$AGENT" = "true" ]; then args+=(--analysis perf-analysis.json); fi
+          if [ "$AGENT" = "true" ]; then args+=(--analysis "$RUNNER_TEMP/perf-analysis/perf-analysis.json"); fi
           python scripts/perf_report.py "${args[@]}"
 
       - name: Keep the report and new screenshots

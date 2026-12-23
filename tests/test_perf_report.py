@@ -608,10 +608,26 @@ class TestPublish(unittest.TestCase):
         none = mock.Mock(status_code=200, json=lambda: [{"number": 5, "title": pr.TITLE.format(day="2026-12-20")}])
         none.raise_for_status = mock.Mock()
         with mock.patch("perf_report.gh_get", return_value=none), \
+                mock.patch("perf_report.update_issue_body") as update, \
                 mock.patch("perf_report.create_github_issue", return_value={"number": 6}) as create:
             self.assertEqual(pr.publish_issue("t", "b/r", date(2026, 12, 21), "body"), 6)
         self.assertEqual(create.call_args.kwargs["labels"], [pr.LABEL])
         self.assertEqual(create.call_args.args[1], "[InferenceX Daily Report] MI355X vs B200/B300 - 2026-12-21")
+        # GitHub refuses a new issue's long body: it opens short, and the report goes in by an edit.
+        self.assertEqual(create.call_args.args[2], "The report follows.")
+        update.assert_called_once_with("t", "b/r", 6, "body")
+
+    def test_an_oversized_body_loses_the_every_curve_table_not_more(self):
+        table = "<details><summary>Every tracked curve</summary>\n\n" + "| x |\n" * 70_000 + "\n</details>\n"
+        body = ("## Perf impact\n<details><summary><b>Low priority (1)</b></summary>\n\n- a\n\n</details>\n"
+                "## Changes since\n" + table + "<sub>end</sub>\n")
+        fitted = pr._fit(body)
+        self.assertLess(len(fitted), len(body))
+        self.assertEqual(fitted.count("## Changes since"), 1)
+        self.assertNotIn("| x |", fitted)
+        self.assertIn("Low priority (1)", fitted)
+        self.assertTrue(fitted.endswith("(The table of every curve did not fit.)\n\n<sub>end</sub>\n"))
+        self.assertEqual(pr._fit("x" * 300_000), "x" * 300_000)  # no table to cut
 
     def test_an_image_written_by_an_earlier_try_is_done(self):
         st = pr.GitHubReportStore("t", "b/r")
@@ -711,12 +727,21 @@ class TestImageSource(unittest.TestCase):
                          {"repo": "sgl-project/sglang", "kind": "commit", "ref": "2e64d25d"})
         self.assertEqual(pr.image_source("sglang:nightly-dev-20261215-2e64d25d")["ref"], "2e64d25d")
         self.assertEqual(pr.image_source("sglang-rocm:v0.5.23-rocm10-mi35x-20261209"),
-                         {"repo": "sgl-project/sglang", "kind": "rocm-nightly", "rocm": "rocm10", "ref": "20261209"})
+                         {"repo": "sgl-project/sglang", "kind": "rocm-nightly", "rocm": "rocm10", "ref": "20261209",
+                          "workflow": "release-docker-amd-rocm10.yml"})
+        # ROCm 7.2.0 and 7.2.4 nightlies come from one workflow, not from release-docker-amd-<rocm>.yml.
+        for rocm in ("rocm720", "rocm724"):
+            self.assertEqual(pr.image_source(f"sglang-rocm:v0.5.23-{rocm}-mi35x-20261105")["workflow"],
+                             "release-docker-amd-rocm720-nightly.yml")
+        self.assertIsNone(pr.image_source("sglang-rocm:v0.5.23-rocm999-mi35x-20261105")["workflow"])
         self.assertEqual(pr.image_source("sglang:v1.0.1-cu130"), {"repo": "sgl-project/sglang", "kind": "tag", "ref": "v1.0.1"})
         self.assertEqual(pr.image_source("sglang:v0.5.22-rocm720-mi35x")["ref"], "v0.5.22")
         self.assertEqual(pr.image_source(f"vllm-openai:cu134-nightly-{sha40}"),
                          {"repo": "vllm-project/vllm", "kind": "commit", "ref": sha40})
         self.assertEqual(pr.image_source(f"vllm-openai-rocm:nightly-{sha40}")["repo"], "vllm-project/vllm")
+        self.assertEqual(pr.image_source(f"vllm-openai-rocm:nightly-rocm101-{sha40}")["ref"], sha40)
+        for tag in ("vllm-openai-rocm:v0.33.0", "vllm-openai:v0.35.0"):
+            self.assertEqual(pr.image_source(tag), {"repo": "vllm-project/vllm", "kind": "tag", "ref": tag.split(":")[1]})
         for custom in ("sglang:dev-minimax-m31-flash", "vllm-openai:kimi-k31-mc", "vllm-openai-rocm:amazon-fmr-ergo-92248b2d",
                        "sglang-staging:k31-agentx-rocm10-mi35x-4e37a95", ""):
             self.assertIsNone(pr.image_source(custom), custom)
@@ -730,6 +755,14 @@ class TestImageSource(unittest.TestCase):
         self.assertIsNone(pr.compare_url("sglang-rocm:v0.5.23-rocm10-mi35x-20261205", "sglang-rocm:v0.5.23-rocm10-mi35x-20261209"))
         self.assertIsNone(pr.compare_url("sglang:dev-minimax-m31-flash", "sglang:nightly-dev-cu13-20261215-2e64d25d"))
         self.assertIsNone(pr.compare_url("sglang:nightly-dev-cu13-20261215-2e64d25d", "vllm-openai:nightly-" + "a" * 40))
+        self.assertEqual(pr.compare_url("vllm-openai-rocm:v0.32.0", "vllm-openai-rocm:v0.33.0"),
+                         "https://github.com/vllm-project/vllm/compare/v0.32.0...v0.33.0")
+
+    def test_what_the_agent_is_told_of_an_image_is_data(self):
+        self.assertEqual(pr._source_text("sglang-rocm:v0.5.23-rocm720-mi35x-20261105"),
+                         "sgl-project/sglang's rocm720 ROCm nightly of 2026-11-05: main at the `head_sha` of that "
+                         "day's scheduled `release-docker-amd-rocm720-nightly.yml` run")
+        self.assertEqual(pr._source_text("sglang:dev-x"), "a custom tag: its digest is its only identity")
 
 
 def change(gpu, old_y, new_y, kind="updated", untracked=False, fw="sglang", spec="draft_model"):
@@ -757,6 +790,16 @@ def vs(**ratios):
 class TestPriority(unittest.TestCase):
     def rank(self, ch, now=None, was=None):
         return pr.event_priority(ch, pr._gaps(ch, now or {}, was or {}))
+
+    def test_a_change_counts_as_the_report_shows_it(self):
+        ch = change("mi355x", 100, 90.04)  # -9.96%, shown as -10.0%
+        self.assertEqual(pr._pct(ch["delta"]["ratio"]), "**▼ -10.0%**")
+        self.assertEqual(self.rank(ch), ("high", ["MI355X throughput -10.0%"]))
+
+    def test_a_curve_of_a_deprecated_workload_is_not_a_lost_curve(self):
+        gone = change("mi355x", 100, None, kind="gone")
+        self.assertEqual(self.rank(gone)[0], "high")
+        self.assertEqual(self.rank({**gone, "deprecated": True}), ("low", []))
 
     def test_mi355x_losses_rank_by_size(self):
         self.assertEqual(self.rank(change("mi355x", 100, 88)), ("high", ["MI355X throughput -12.0%"]))
@@ -836,6 +879,11 @@ class TestValidateAnalysis(unittest.TestCase):
         self.assertEqual({p["role"] for p in got}, {"related"})
         self.assertIn("E1: 1 PRs over 5", dropped)
 
+    def test_an_evidence_link_has_a_length_limit(self):
+        long = "https://github.com/a/b/blob/" + "x" * 300
+        notes, _ = pr.validate_analysis(raw_notes(evidence=[long, "https://github.com/a/b/pull/2"]), {"E1"})
+        self.assertEqual(notes["events"]["E1"]["evidence"], ["https://github.com/a/b/pull/2"])
+
     def test_not_notes_are_no_notes(self):
         self.assertEqual(pr.validate_analysis({"summary": "x"}, {"E1"}), (None, ["the analysis has no events object"]))
         self.assertIsNone(pr.validate_analysis([], {"E1"})[0])
@@ -877,6 +925,28 @@ class TestCheckPrs(unittest.TestCase):
         self.assertEqual(dropped, ["sgl-project/sglang#1: could not be read (HTTP 500)",
                                    "vllm-project/vllm#2: could not be read (HTTP 500)",
                                    "SemiAnalysisAI/InferenceX#3: not checked: more than 2 PRs"])
+
+
+    def test_a_link_to_a_pr_github_does_not_have_is_unlinked_everywhere(self):
+        real, fake = "https://github.com/sgl-project/sglang/pull/1", "https://github.com/sgl-project/sglang/pull/99999"
+        notes = {"k": {"why": {"confidence": "LOW", "text": f"[#99999]({fake}) ([`abc`](https://github.com/x/y/commit/abc)) "
+                                                           f"did it, not [#1]({real})", "disconfirming": f"see {fake}/files"},
+                       "todo": f"Revert sgl-project/sglang#99999 ({fake})",
+                       "prs": [{"repo": "sgl-project/sglang", "number": 1, "role": "related", "confidence": "LOW",
+                                "note": f"after [the bad one]({fake})"}],
+                       "evidence": [fake, real]}}
+        answers = {"1": pull(title="ok", state="open"), "99999": pull(404)}
+        with mock.patch("perf_report.gh_get", side_effect=lambda url, **_: answers[url.rsplit("/", 1)[1]]) as get:
+            out, dropped = pr.check_prs(notes, "t")
+        n = out["k"]
+        self.assertEqual(n["why"]["text"], "`#99999` (no such PR) ([`abc`](https://github.com/x/y/commit/abc)) did it, "
+                                           f"not [#1]({real})")
+        self.assertEqual(n["why"]["disconfirming"], "see `sgl-project/sglang#99999` (no such PR)")
+        self.assertNotIn(fake, json.dumps(out))
+        self.assertEqual(n["prs"][0]["note"], "after `the bad one` (no such PR)")
+        self.assertEqual(n["evidence"], [real])
+        self.assertEqual(get.call_count, 2)  # each PR read once
+        self.assertIn("the evidence link to sgl-project/sglang#99999: no such PR", dropped)
 
 
 class TestAnalysis(unittest.TestCase):
@@ -931,11 +1001,53 @@ class TestAnalysis(unittest.TestCase):
         self.assertEqual(a["notes"], {"k1": {"todo": "t", "fp": "f1", "prs": [
             {"repo": "a/b", "number": 1, "role": "related", "confidence": "SPECULATION", "note": "", "title": "T",
              "state": "open"}]}})
-        self.assertEqual((a["summary"], a["skipped"], a["error"]), ("s @\u200ba", ["k3"], ""))
+        self.assertEqual((a["summary"], a["skipped"], a["asked"], a["error"]), ("s @\u200ba", ["k3"], ["k1", "k2"], ""))
         self.assertEqual(a["dropped"], ["E9: x", "zz: not a change the agent was asked about"])
         self.assertEqual(pr.analysis_notes(None, self.DAY, "t"), {"error": "the analysis step left no record"})
         self.assertIn("not of 2026-12-21", pr.analysis_notes({**record, "day": "2026-12-20"}, self.DAY, "t")["error"])
         self.assertEqual(pr.analysis_notes({**record, "error": "boom"}, self.DAY, "t")["error"], "boom")
+
+    def test_a_record_of_any_shape_is_read_without_a_crash(self):
+        base = {"day": "2026-12-21", "fps": {"k1": "f1"}, "raw": {"events": {"k1": {"todo": "t"}}}}
+        for odd in ({"skipped": 5}, {"dropped": 7}, {"fps": ["k1"]}, {"fps": {"k1": 3}}, {"raw": [1]},
+                    {"raw": {"events": {"k1": "x"}, "summary": {"a": 1}}}, {"day": ["x"]}, {"error": 5}):
+            with mock.patch("perf_report.gh_get", return_value=pull(404)):
+                a = pr.analysis_notes({**base, **odd}, self.DAY, "t")
+            self.assertIsInstance(a, dict, odd)
+
+    def test_a_pr_link_in_the_summary_is_read_too(self):
+        record = {"day": "2026-12-21", "fps": {"k1": "f1"},
+                  "raw": {"summary": "[#7](https://github.com/a/b/pull/7) moved it", "events": {"k1": {"todo": "t"}}}}
+        with mock.patch("perf_report.gh_get", return_value=pull(404)):
+            a = pr.analysis_notes(record, self.DAY, "t")
+        self.assertEqual(a["summary"], "`#7` (no such PR) moved it")
+        self.assertIn("the link to a/b#7: no such PR", a["dropped"])
+
+    def test_changes_past_the_limit_are_not_asked_about(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(pr, "ANALYSIS_EVENTS_MAX", 0):
+            agent = mock.Mock()
+            record = self.analyze(pr.LocalReportStore(d), agent)
+        agent.assert_not_called()
+        self.assertEqual(record["fps"], {})
+        self.assertEqual(len(record["skipped"]), 1)
+        self.assertTrue(record["skipped"][0].startswith("updated|Muse-Spark-Open|"))
+
+    def test_the_agent_is_asked_with_its_task_and_a_timed_out_draft_is_no_answer(self):
+        block = "```json inferencex-analysis\n{\"summary\": \"s\", \"events\": {}}\n```\n"
+        with mock.patch("utils.claude_code_analyze", return_value=block) as cc, \
+                mock.patch("utils.ensure_sglang_repo", return_value=Path("sg")):
+            self.assertEqual(pr.run_analysis_agent({"events.md": "e", "report.md": "r"}, "2026-12-21", "2026-12-20"),
+                             {"summary": "s", "events": {}})
+        kw = cc.call_args.kwargs
+        self.assertEqual(kw["prompt"], "Task: InferenceX Daily Analysis\nDate: 2026-12-21\nSince: 2026-12-20\n"
+                                       "Context: .ci-context/events.md\nContext: .ci-context/report.md\n"
+                                       "Source: current directory\nGitHub API token: $GH_PAT")
+        self.assertEqual((kw["work_dir"], kw["output_must_contain"], kw["timeout_secs"]),
+                         (Path("sg"), "```json inferencex-analysis", pr.ANALYSIS_TIMEOUT_SECS))
+        with mock.patch("utils.claude_code_analyze", return_value=block + "\n*Note: agent timed out after 2400s*"), \
+                mock.patch("utils.ensure_sglang_repo", return_value=Path("sg")):
+            with self.assertRaises(RuntimeError):
+                pr.run_analysis_agent({}, "2026-12-21", "2026-12-20")
 
 
 class TestRenderImpact(unittest.TestCase):
@@ -951,7 +1063,9 @@ class TestRenderImpact(unittest.TestCase):
                 "prs": [{"repo": "sgl-project/sglang", "number": 9, "role": "cause", "confidence": "MEDIUM",
                          "note": "n", "title": "[Perf] a|b", "state": "merged"}],
                 "evidence": ["https://github.com/sgl-project/sglang/pull/9"]}
-        body = self.render(found, {"notes": {e["event"]: note}, "summary": "The day.", "skipped": [], "error": ""})
+        asked = [x["event"] for x in pr.events(found, {}, {}, pr._order([MUSE]))]
+        body = self.render(found, {"notes": {e["event"]: note}, "summary": "The day.", "skipped": [], "asked": asked,
+                                   "error": ""})
         impact = body.split("## Perf impact")[1].split("## Changes since")[0]
         self.assertIn("**Today:** The day.", impact)
         self.assertIn("### High priority (1)", impact)
@@ -962,7 +1076,8 @@ class TestRenderImpact(unittest.TestCase):
                       "(merged, cause, MEDIUM): n\n  - **To do**: t\n"
                       "  - Evidence: [1](https://github.com/sgl-project/sglang/pull/9)", impact)
         self.assertIn("<details><summary><b>Low priority (1)</b></summary>", impact)
-        self.assertIn("code read every PR it names", impact)
+        self.assertIn("code read every PR it names or links", impact)
+        self.assertNotIn("Not analysed", impact)
         self.assertIn("by the analysis agent, checked by code", body)
 
     def test_a_note_on_a_curve_that_changed_again_is_left_out(self):
@@ -985,9 +1100,64 @@ class TestRenderImpact(unittest.TestCase):
         body = self.render(found, None)
         self.assertNotIn("analysis agent", body)
         self.assertIn("by code only", body)
-        skipped = self.render(found, {"notes": {}, "skipped": [e["event"]], "error": ""})
+        skipped = self.render(found, {"notes": {}, "skipped": [e["event"]], "asked": [], "error": ""})
         self.assertIn("Not analysed: the agent is asked about at most 20 changes a day.", skipped)
         self.assertNotIn("## Perf impact", self.render([], {"notes": {}, "error": ""}))
+
+    def test_a_change_that_came_after_the_analysis_says_so(self):
+        first, late = change("mi355x", 100, 85), change("mi355x", 100, 80, fw="vllm")
+        evs = pr.events([first, late], {}, {}, pr._order([MUSE]))
+        asked = [e["event"] for e in evs if e["key"] == first["key"]]
+        body = self.render([first, late], {"notes": {}, "skipped": [], "asked": asked, "error": ""})
+        self.assertEqual(body.count("Not analysed: the change was not there yet when the analysis step read InferenceX."), 1)
+        self.assertIn("MI355X vLLM (draft model)**: **▼ -20.0%** at equal interactivity (10–20 tok/s/user)\n"
+                      "  - *Ranked high:* MI355X throughput -20.0%\n  - Not analysed: the change was not there yet", body)
+        # When the agent did not work, the notice says it all.
+        failed = self.render([first, late], {"error": "boom"})
+        self.assertNotIn("Not analysed", failed)
+
+    def test_notes_too_long_for_an_issue_go_and_the_facts_stay(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = pr.LocalReportStore(d)
+            with mock.patch("perf_report.infx_get", FakeInferenceX(TestRun.TODAY, TestRun.YESTERDAY)), \
+                    mock.patch("perf_report.take_screenshots", side_effect=shots):
+                g = pr.gather(store, date(2026, 12, 21))
+                [e] = pr.events(g["found"], g["vs"], g["vs_before"], pr._order(g["data"]["models"]))
+                note = {"fp": e["fp"], "todo": "\U0001F600" * 70_000}  # 280 KB
+                out = pr.run(store, date(2026, 12, 21), publish=lambda body: 7, analysis={
+                    "notes": {e["event"]: note}, "summary": "s", "skipped": [], "asked": [e["event"]], "error": ""})
+        self.assertLessEqual(len(out["body"].encode()), pr.GITHUB_ISSUE_BODY_MAX_BYTES)
+        self.assertIn("its notes made the report longer than an issue takes", out["body"])
+        self.assertIn("Low priority (1)", out["body"])
+        self.assertNotIn("\U0001F600", out["body"])
+        self.assertTrue(out["analysis_error"])
+
+    def test_no_change_no_analysis_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = pr.LocalReportStore(d)
+            store.put(pr.STATE_FILE, pr.with_snapshot({}, {"date": "2026-12-20", "curves": pr.build_curves(
+                MUSE, TestRun.TODAY["Muse-Spark-Open"])}), None, "seed")
+            with mock.patch("perf_report.infx_get", FakeInferenceX(TestRun.TODAY, None)), \
+                    mock.patch("perf_report.take_screenshots", side_effect=shots):
+                out = pr.run(store, date(2026, 12, 21), publish=lambda body: 7,
+                             analysis={"error": "the analysis step left no record"})
+        self.assertEqual(out["analysis_error"], "")
+        self.assertNotIn("did not work", out["body"])
+
+    def test_a_deprecated_workload_is_said_and_ranked_low(self):
+        ergo = OPTIONS["models"][0]
+        rows_1k = [row(20, model="ergo", scenario="1k/1k", x=10, y=100), row(21, model="ergo", scenario="1k/1k", x=20, y=50)]
+        old = pr.build_curves({**ergo, "deprecatedScenarios": []}, rows_1k)
+        with tempfile.TemporaryDirectory() as d:
+            store = pr.LocalReportStore(d)
+            store.put(pr.STATE_FILE, pr.with_snapshot({}, {"date": "2026-12-20", "curves": {
+                **pr.build_curves(MUSE, TestRun.TODAY["Muse-Spark-Open"]), **old}}), None, "seed")
+            with mock.patch("perf_report.infx_get", FakeInferenceX({**TestRun.TODAY, "Ergo": rows_1k}, None)), \
+                    mock.patch("perf_report.take_screenshots", side_effect=shots):
+                out = pr.run(store, date(2026, 12, 21), publish=lambda body: 7)
+        self.assertIn("InferenceX deprecated the workload", out["body"])
+        self.assertNotIn("### High priority", out["body"])
+        self.assertIn("Low priority (1)", out["body"])
 
 
 class TestMainAnalysis(TestMain):
@@ -1017,6 +1187,22 @@ class TestMainAnalysis(TestMain):
             self.assertIsNone(self.main([], ok)[1].call_args.kwargs["analysis"])
         with self.assertRaises(SystemExit):
             self.main(["--analyze", "a", "--analysis", "b"])
+
+    def test_a_record_that_cannot_be_read_is_the_agents_failure_not_the_reports(self):
+        ok = {"body": "", "issue": 3, "errors": {}, "charts": 1, "tried": 0, "analysis_error": ""}
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "dir.json").mkdir()  # what an agent's runner could leave in its place
+            _, run, _ = self.main(["--analysis", str(Path(d, "dir.json"))], ok)
+            self.assertEqual(run.call_args.kwargs["analysis"], {"error": "the analysis step left no record"})
+            big = Path(d, "big.json")
+            big.write_text("x")
+            with mock.patch.object(pr, "ANALYSIS_RECORD_MAX_BYTES", 0):
+                _, run, _ = self.main(["--analysis", str(big)], ok)
+            self.assertEqual(run.call_args.kwargs["analysis"], {"error": "the analysis step left no record"})
+            Path(d, "a.json").write_text(json.dumps({"day": "2026-12-21"}))
+            with mock.patch("perf_report.analysis_notes", side_effect=KeyError("x")):
+                _, run, _ = self.main(["--analysis", str(Path(d, "a.json"))], ok)
+            self.assertEqual(run.call_args.kwargs["analysis"], {"error": "its record could not be read (KeyError)"})
 
 
 class TestOldTitle(unittest.TestCase):
