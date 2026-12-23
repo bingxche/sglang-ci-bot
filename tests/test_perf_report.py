@@ -610,7 +610,7 @@ class TestPublish(unittest.TestCase):
                 mock.patch("perf_report.create_github_issue", return_value={"number": 6}) as create:
             self.assertEqual(pr.publish_issue("t", "b/r", date(2026, 12, 21), "body"), 6)
         self.assertEqual(create.call_args.kwargs["labels"], [pr.LABEL])
-        self.assertEqual(create.call_args.args[1], "[Perf Report] InferenceX MI355X vs B200/B300 - 2026-12-21")
+        self.assertEqual(create.call_args.args[1], "[InferenceX Daily Report] MI355X vs B200/B300 - 2026-12-21")
 
     def test_an_image_written_by_an_earlier_try_is_done(self):
         st = pr.GitHubReportStore("t", "b/r")

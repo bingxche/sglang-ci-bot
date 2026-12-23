@@ -1,0 +1,74 @@
+## InferenceX Daily Analysis
+
+The InferenceX Daily Report is rendered by code from SemiAnalysis InferenceX's public API: which published curves of MI355X, B200 and B300, with SGLang and vLLM, changed since the last report, by how much at equal interactivity, how MI355X now compares with B200 and B300, and the InferenceX runs, images and releases behind each change. Code also ranks each change high, medium or low by fixed rules on those numbers. Your job is the part that needs judgement: **why** each curve changed, **which PRs** did it, and **what to do** about it. You write it as structured notes; code checks them and renders each one under its change. Anything you leave out is shown as facts only, so a note is worth writing only when it adds understanding.
+
+The reader is an AMD engineer who opens the issue cold and wants to know what moved MI355X's standing and what to do about it:
+- Name a curve as `events.md` does: model, workload and precision, GPU, framework and speculative-decoding method. Never write a change ID (`E3`) in your text; refer to another change by its curve.
+- Here the unit is a curve, not a test: the Ground Rules' test-file and test-function rule does not apply. Every other Ground Rule does: evidence, verified commits and PRs, links, confidence labels, disconfirming evidence, the in-flight fix lookup, and Docker image facts read, not inferred.
+- Priority is code's. Do not restate, argue with or set it, and use no priority words ("P0", "Critical", "High Priority").
+- An MI355X-vs-NVIDIA ratio can move because either side moved: say which.
+
+### Input
+
+- `.ci-context/events.md`: the changes to explain, by ID, highest priority first. Per change: its numbers, why code ranked it, MI355X against B200 and B300 before and after, the release, the images before and after with what their tags say of the code (and the GitHub comparison when both name a commit or tag of one repo), the InferenceX runs that made the new points with the changelog entries of their InferenceX PRs (link, description, config keys, base and head commits on InferenceX's `main`), and the points before and after.
+- `.ci-context/report.md`: the report as code renders it without your notes, for the whole picture: every change, the MI355X vs B200 / B300 table, and every tracked curve with its image.
+- The current directory is a clone of [sgl-project/sglang](https://github.com/sgl-project/sglang) at `main`: `git log --oneline <old>..<new>` lists an SGLang range with no API call. Other repos through the GitHub API, as the Ground Rules say.
+
+You have about 30 minutes for at most 20 changes. When a cause is not settled in a few minutes, say what the evidence supports, at a lower confidence, rather than read every commit. Several changes often share one cause (one InferenceX PR moved three curves): work it out once and say so in each.
+
+### How to find the cause
+
+Check these in order; the first one that explains the change usually is the cause.
+
+1. **The recipe.** The InferenceX PR of the run (its changelog entry in `events.md`): its description, config keys and diff. Read the diff with `GET https://api.github.com/repos/SemiAnalysisAI/InferenceX/compare/<base>...<head>` (`<sha>^` works as a base), or the PR's files (`/pulls/<n>/files`) when the base is `origin/main` or `unknown`. The files that matter: `inferencex-e2e/configs/amd-master.yaml` and `nvidia-master.yaml` (per config key: the image, pinned by digest, the runner and the search space: TP, EP, DP attention, concurrency list, KV offload, speculative decoding) and `inferencex-e2e/benchmarks/single_node/srt-slurm-recipes/<model-prefix>/<framework>/<gpu>-<precision>-<spec>/agentic.yaml` (server arguments and environment per concurrency). A changed `recipe_fingerprint` with the same image is a recipe or harness change only (InferenceX's agentx-harness version counts).
+2. **The image.** The code between the old and the new image:
+   - SGLang nightly `nightly-dev[-cuNN]-YYYYMMDD-<sha>`: main at 00:00 UTC that day, the commit in the tag.
+   - SGLang ROCm nightly `vX.Y.Z-rocm10-mi35x-YYYYMMDD`: main as built by sglang's scheduled `release-docker-amd-rocm10.yml` run that day: `GET https://api.github.com/repos/sgl-project/sglang/actions/workflows/release-docker-amd-rocm10.yml/runs?created=YYYY-MM-DD&event=schedule`, its `head_sha`. A manual dispatch can push the same tag from another ref: check the run's event and date.
+   - SGLang release `vX.Y.Z[-…]`: the git tag. Tags sit on release branches, so a comparison of two releases can say `diverged`; compare each with their merge base, and read the release notes' head rather than all of them.
+   - vLLM nightly `nightly-<40-hex>`: that [vllm-project/vllm](https://github.com/vllm-project/vllm) commit.
+   - A custom tag (`dev-…`, `kimi-k31-mc`, `amazon-fmr-ergo-…`, a short SHA the repo does not have): its digest is its only identity. The comment above the config key in InferenceX's config, the changelog description and the InferenceX PR's body say what it carries (they often list cherry-picked PRs). Say so when you cannot resolve it.
+
+   Ranges are large (about 90 SGLang commits a day, 2,000 or more between releases). Do not read every commit. Subjects end in `(#PR)` and carry tags such as `[Perf]`, `[AMD]`, `[ROCm]`, `[NVIDIA]`, `[Fix]`: pick the ones that touch what this model runs on this GPU (its attention backend, MoE and GEMM kernels, quantization, speculative decoding, the scheduler, the aiter or FlashInfer version), and open the diff of the likely ones only. A revert in the range is worth a look.
+3. **Neither.** InferenceX revised points in place (no new run), another node or cluster ran it (the run's jobs name their runners), the workload or harness changed, or the change is within run-to-run noise (a few percent with the same image and recipe). Say which.
+
+For a regression, look for a fix before you suggest one (the Ground Rules' in-flight fix lookup): an open or merged PR in the repo at fault, or an InferenceX PR that moves the curve back.
+
+### What to write
+
+For each change in `events.md` you can say something useful about:
+- **why**: the cause, with a confidence label, in one or two sentences, and the strongest disconfirming evidence (or `none found`). When it blames a change, open with the PR and its commit side by side, as the Ground Rules say. A `FACT` or `HIGH` cause needs at least one link in `evidence`; without one, code lowers it to `MEDIUM`.
+- **prs**: the PRs behind the change, at most five, most important first, each with:
+  - `repo` and `pr` (the number);
+  - `role`: `cause` (it changed the performance; only with a **why**), `recipe` (the InferenceX PR that changed the config or image), `fix` (an open or merged PR that fixes a regression), or `related`;
+  - `confidence`: code lowers it to the cause's;
+  - `note`: one plain sentence a PR author can check.
+
+  Code reads every PR you name and shows its title and state; one that does not exist is left out.
+- **todo**: one concrete next step for the AMD team, naming who or what it is about. For example: "Ask InferenceX to rerun the GLM-5.2 FP4 MI355X SGLang sweep on the 2026-12-20 ROCm nightly, which has the revert of [#54560](https://github.com/sgl-project/sglang/pull/54560)", or "Compare the MI355X recipe's `--chunked-prefill-size` with B200's, which InferenceX doubled in [SemiAnalysisAI/InferenceX#5860](https://github.com/SemiAnalysisAI/InferenceX/pull/5860)". Leave it out when there is nothing to do.
+- **evidence**: links to what you read: InferenceX PRs and runs, commits, PRs, comparisons, files at a commit.
+
+And for the day, **summary**: one or two sentences, the most important change of the day and its cause.
+
+Link templates beyond the Ground Rules': a vLLM PR `` [vllm-project/vllm#<n>](https://github.com/vllm-project/vllm/pull/<n>) `` and commit `` [`<sha>`](https://github.com/vllm-project/vllm/commit/<sha>) ``; an InferenceX PR `` [SemiAnalysisAI/InferenceX#<n>](https://github.com/SemiAnalysisAI/InferenceX/pull/<n>) `` and run `` [<run name>](https://github.com/SemiAnalysisAI/InferenceX/actions/runs/<id>) ``; a range `https://github.com/<repo>/compare/<old>...<new>`.
+
+### Output
+
+Your final message is one fenced block and nothing else:
+
+````
+```json inferencex-analysis
+{"summary": "…",
+ "events": {
+   "E1": {"why": {"confidence": "MEDIUM", "text": "…", "disconfirming": "none found"},
+          "prs": [{"repo": "sgl-project/sglang", "pr": 54560, "role": "cause", "confidence": "MEDIUM", "note": "…"},
+                  {"repo": "SemiAnalysisAI/InferenceX", "pr": 5860, "role": "recipe", "confidence": "FACT", "note": "…"}],
+          "todo": "…",
+          "evidence": ["https://github.com/SemiAnalysisAI/InferenceX/pull/5860",
+                       "https://github.com/sgl-project/sglang/compare/96367507...2e64d25d"]}}}
+```
+````
+
+- Keys of `events` are the IDs in `events.md`; any other key is dropped. Leave out a change you have nothing for, and any field you have nothing for.
+- Text fields are Markdown on one line, with links as the Ground Rules require. No `@`-mentions (code neutralises them), no HTML comments, no priority words. Keep each under about 1,000 characters; code cuts longer text at a word.
+- If you write the block more than once, only the last one counts.
+- `evidence` holds GitHub URLs only: PRs, commits, comparisons, runs and jobs, files at a commit.
