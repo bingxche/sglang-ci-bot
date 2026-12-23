@@ -228,7 +228,7 @@ Each agent works in an isolated worktree of a shared sglang clone ([`ensure_sgla
 
 **GPT in the same harness.** The CI Autofix Shadow Review runs `claude -p` on a GPT model: its `gateway_path` points Claude Code at the gateway's Anthropic-compatible endpoint for GPT models, so it gets the same tools, restrictions and model check as the Claude agents. GPT is only ever an agent here, never a one-shot call without tools (repo owner's decision, 2026-12-17). A second model family is the point: it is there to catch what the two Claude agents share. Since 2026-12-18 its verdict binds: a fix it fails is not published ([§5.9](#59-ci-autofix)).
 
-**Output contracts.** Reports start with a fixed first line (`### Commit Info`, `**Counts**:`, `# Daily Cross-Workflow Summary`), and the harness strips anything before it. Machine-readable results come in hidden or fenced blocks that code parses and validates: `ci-status-verdicts`, `job-clusters`, `suspect-prs`, `daily-notes`, `inferencex-analysis`, and tracker data.
+**Output contracts.** Reports start with a fixed first line (`### Commit Info`, `**Counts**:`, `# Daily Cross-Workflow Summary`), and the harness strips anything before it. A cross-run analysis starts with its headline instead and starts no line with `#`, because the harness cuts everything before the first such line. The harness takes the agent's last message (step 5 has the exceptions), so the Ground Rules ask for the whole report there, once, with nothing after it. Machine-readable results come in hidden or fenced blocks that code parses and validates: `ci-status-verdicts`, `job-clusters`, `suspect-prs`, `daily-notes`, `inferencex-analysis`, and tracker data.
 
 ---
 

@@ -440,6 +440,8 @@ curl -sL -H "Authorization: token $GH_PAT" \
 
 ### Output format
 
+Your first output line is `### Commit Info`, and that heading appears once, even when the job failed several unrelated tests.
+
 ```
 ### Commit Info
 - **sglang**: `<head_sha>`
