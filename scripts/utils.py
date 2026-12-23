@@ -1592,6 +1592,9 @@ AUTOFIX_TOOLS = (
     "Bash(git blame:*)", "Bash(git grep:*)",
     # A probe on a Crusoe MI355X (scripts/autofix_probe.py), where the workflow provides it.
     "Bash(gpu-probe:*)",
+    # The clock. Claude Code already allows date's read-only forms (not -f, which reads a
+    # file); this keeps `date -u` if that changes. A wider date rule would allow -f.
+    "Bash(date -u)",
 )
 AUTOFIX_REVIEW_TOOLS = (
     "Read", "Grep", "Glob",
