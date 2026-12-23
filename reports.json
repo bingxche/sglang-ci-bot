@@ -1,5 +1,5 @@
 {
- "at": "2026-12-23T19:27:48Z",
+ "at": "2026-12-23T20:37:42Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -366,24 +366,26 @@
    "triage": "Approve and merge [#60755](https://github.com/sgl-project/sglang/pull/60755) once the H100 shard passes on a re-run; the next main PR Test (AMD) should then pass `multimodal-gen-test-1-gpu-amd (rocm10)` shards 1 and 2 and `multimodal-gen-test-2-gpu-amd (rocm10)` shards 0 and 1. Later, publish overlay revisions that import `runtime.loader.weights.overlay` and bump their `overlay_revision`s, so the alias can go."
   },
   "R11159": {
-   "fix": "\u274c none found",
+   "fix": "\u274c none found (No fix PR found (searched sgl-amd-mono PRs for the speed check, 20:30 UTC); none is needed for either PR.)",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "Not re-run. The PR half's mean TPOT was also 6% higher (1.85 against 1.75 ms), which a slower node during that half would also give. The server logs of the two halves were not compared.",
-    "text": "Measurement noise, not the PR. [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) changes DeepSeek-V4 code and tests, its CI entry and one DeepSeek-V4 registry key, none of which the Qwen3.8-Flash-Next server loads. The concurrency-1 point is a median over 10 requests. The base server itself measured [1.70 ms in its warm-up pass](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51205554986/job/158273909447#step:4:10136) and [1.49 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51205554986/job/158273909447#step:4:10208) in the pass right after. The PR's [1.72 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51205554986/job/158273909447#step:4:11448) came with a lower accept length (2.84 against 3.00)."
+    "disconfirming": "[sgl-project/sgl-amd-mono#167](https://github.com/sgl-project/sgl-amd-mono/pull/167) does change the Qwen3.8-Flash-Next verify kernel (`gfx950/kernel.py`), and both of its concurrency-1 passes had higher medians than both base passes (1.76 and 1.60 against 1.58 and 1.50 ms). [sgl-project/sgl-amd-mono#168](https://github.com/sgl-project/sgl-amd-mono/pull/168)'s own change could hide a small loss; \u2026",
+    "text": "Noise in the check, not either PR: each concurrency-1 point is the median TPOT of 10 requests, and base main alone spread 8% across today's runs on one image. In [sgl-project/sgl-amd-mono#167](https://github.com/sgl-project/sgl-amd-mono/pull/167)'s run the PR side had the lower [mean TPOT](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51307291441/job/158627504086#step:4:11312) (1.65 against [1.78 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51307291441/job/158627504086#step:4:10075)) and the higher throughput (537 against 503 tok/s), and [sgl-project/sgl-amd-mono#168](https://github.com/sgl-project/sgl-amd-mono/pull/168), which contains its commits, [passed the check](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51307323175/job/158631075587#step:4:12468) at 1.63 \u2192 1.48 ms. [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) touches no Qwen3.8-Flash-Next code and passed on re-run."
    },
    "jobs": [
-    158273909447
+    158273909447,
+    158627504086
    ],
    "keys": [
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-speed::median TPOT, base \u2192 PR: conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7) (no loss over _% at conc [_, _]) #pr167",
     "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-speed::median TPOT, base \u2192 PR: conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7) (no loss over _% at conc [_, _]) #pr341"
    ],
    "kind": "new",
-   "noted_at": "2026-12-23T07:27:33Z",
-   "status": "first seen Dec 23 06:38 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)). `[FACT]` In [`test (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51205554986/job/158273909447#step:4:12509) of [sgl-amd-mono PR Test (AMD), Dec 23 00:11, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51205554986) ([sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341), base main [`61c7392ec5`](https://github.com/sgl-project/sgl-amd-mono/commit/61c7392ec599de30079f1d56e513ed1737a965a9), image 20261222), startup, the 6 server tests and the 36 kernel tests passed. In the speed check, only concurrency 1 lost more than 5% (1.49 \u2192 1.72 ms); concurrency 2\u201316 stayed within 4%. A newer push then cancelled the run, and its re-run is queued.",
+   "noted_at": "2026-12-23T20:27:56Z",
+   "status": "first seen Dec 23 06:38 UTC; today 2 jobs in 2 runs (PR tests of [sgl-project/sgl-amd-mono#167](https://github.com/sgl-project/sgl-amd-mono/pull/167), [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)). `[FACT]` `test (qwen38_flash_next)` failed only the concurrency-1 speed point in two PR runs on image 20261222\u201323: [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) at [1.49 \u2192 1.72 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51205554986/job/158273909447#step:4:12509) (Dec 23 00:11; its re-run [passed at 1.62 \u2192 1.65 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773608#step:4:12636)) and [sgl-project/sgl-amd-mono#167](https://github.com/sgl-project/sgl-amd-mono/pull/167) at [1.50 \u2192 1.60 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51307291441/job/158627504086#step:4:12385) (Dec 23 10:16, while concurrency 4 came out 9% faster). Base main alone measured 1.50, 1.60, 1.62 and 1.63 ms at concurrency 1 in four runs on image 20261223.",
    "suspect": null,
-   "title": "sgl-amd-mono Qwen3.8-Flash-Next speed check: concurrency-1 median TPOT 15% slower in a DeepSeek-V4 PR's run, within the check's own noise",
-   "triage": "Read `test (qwen38_flash_next)` in the PR's re-run (queued 07:14 UTC on [`6647e2a86d`](https://github.com/sgl-project/sgl-amd-mono/commit/6647e2a86da2d33e330bb9190af05d8ebbd749d8)). If concurrency 1 loses over 5% again, run base and PR twice each on one node. In [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298)'s run the same point [measured 1.52 and 1.48 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50732879563/job/156558358591#step:4:12505). More requests at concurrency 1 would steady the check."
+   "title": "sgl-amd-mono Qwen3.8-Flash-Next speed check: the concurrency-1 median TPOT, taken over 10 requests, swings more than the check's 5% bound and failed two PRs' runs today",
+   "triage": "Re-run `test (qwen38_flash_next)` of [sgl-project/sgl-amd-mono#167](https://github.com/sgl-project/sgl-amd-mono/pull/167); if concurrency 1 loses over 5% again, run base and PR twice each on one node. In the harness, measure concurrency 1 over more requests (it uses 10, against 40 at concurrency 4), so one slow request mix does not turn a PR red."
   },
   "R11168": {
    "fix": "\u274c none found (No separate fix PR. The pin is deliberate, so the re-pin belongs in [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) itself.)",
@@ -409,28 +411,30 @@
    "triage": "In [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266), merge sgl-amd-mono main, which is 12 commits ahead and has the contract fixes. Read the two diffs against `_attn_pre_o_proj`, and if the routed draft step is unaffected, put `5e45fb9345c87148` in `REVIEWED_SOURCES`. Then re-run `test (common)` and `test (kimi_k31)` on image 20261223."
   },
   "R11172": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) (open; names `test_contract.py`) \u2014 Still a draft, unchanged since 10:35 UTC Dec 23, with no review, no `run-ci` label and no GPU run; its CPU unit tests pass (checked 18:30 UTC). It waits for that run and a review; SGLang's pin ([#60844](https://github.com/sgl-project/sglang/pull/60844)) then has to move to its merge commit.",
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) (open; names `test_contract.py`) \u2014 Still a draft, unchanged since 10:35 UTC Dec 23, with no review, no `run-ci` label and no GPU run; its CPU unit tests pass (checked 20:30 UTC). It waits for that run and a review; SGLang's pin ([#60844](https://github.com/sgl-project/sglang/pull/60844)) then has to move to its merge commit.",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. That a rename in sgl-amd-mono is enough comes from reading the diff (same signature, same HIP kernel), not from a run: [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) has not run on a GPU.",
-    "text": "[#58151](https://github.com/sgl-project/sglang/pull/58151) ([`4d0ad407b9`](https://github.com/sgl-project/sglang/commit/4d0ad407b968f3793dee60956e82f4d4d848781f)) renamed `dsv4.topk_transform_paged` to `topk_transform_paged_aot` on Dec 22 and left no alias; the arguments and the ROCm kernel did not change. sgl-amd-mono's DeepSeek-V4.1 spec imports the old name at [`spec.py:793`](https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/sgl_amd_mono/deepseek_v41/spec.py#L793). It is the only commit between image 20261222 ([`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3), passed) and 20261223 ([`e44ddda929`](https://github.com/sgl-project/sglang/commit/e44ddda9297f2a9389aac27dfe3c84ecf1fc2133), failed) that touches `dsv4/topk.py`, and SGLang main ([`34a2721af9`](https://github.com/sgl-project/sglang/commit/34a2721af9f3104a1acdb57d714d85207988ec0d)) still exports only the new names."
+    "text": "[#58151](https://github.com/sgl-project/sglang/pull/58151) ([`4d0ad407b9`](https://github.com/sgl-project/sglang/commit/4d0ad407b968f3793dee60956e82f4d4d848781f)) renamed `dsv4.topk_transform_paged` to `topk_transform_paged_aot` on Dec 22 and left no alias; the arguments and the ROCm kernel did not change. sgl-amd-mono's DeepSeek-V4.1 spec imports the old name at [`spec.py:793`](https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/sgl_amd_mono/deepseek_v41/spec.py#L793). It is the only commit between image 20261222 ([`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3), passed) and 20261223 ([`e44ddda929`](https://github.com/sgl-project/sglang/commit/e44ddda9297f2a9389aac27dfe3c84ecf1fc2133), failed) that touches `dsv4/topk.py`, and SGLang main ([`491a8120f8`](https://github.com/sgl-project/sglang/commit/491a8120f8d7ec8a2647f391233e789780484ff6)) still exports only the new names."
    },
    "jobs": [
     158324189699,
     158324189796,
     158444773581,
-    158619819739
+    158619819739,
+    158642204499
    ],
    "keys": [
     "sgl-project/sgl-amd-mono::job:nightly (deepseek_v41)::check server-startup::TP4: the server did not start: ImportError: cannot import name 'topk_transform_paged' from 'sglang.kernels.ops.attention.dsv4' (___init__.py)",
     "sgl-project/sgl-amd-mono::job:test (deepseek_v41)::check server-startup::TP4: the server did not start: ImportError: cannot import name 'topk_transform_paged' from 'sglang.kernels.ops.attention.dsv4' (___init__.py) #pr117",
     "sgl-project/sgl-amd-mono::job:test (deepseek_v41)::check server-startup::TP4: the server did not start: ImportError: cannot import name 'topk_transform_paged' from 'sglang.kernels.ops.attention.dsv4' (___init__.py) #pr341",
+    "sgl-project/sgl-amd-mono::job:test (deepseek_v41)::check server-startup::TP4: the server did not start: ImportError: cannot import name 'topk_transform_paged' from 'sglang.kernels.ops.attention.dsv4' (___init__.py) #pr38",
     "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/spec.py]",
     "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/spec.py] @image-baked-mono-unit-tests"
    ],
    "kind": "new",
-   "noted_at": "2026-12-23T18:27:11Z",
-   "status": "first seen Dec 23 07:42 UTC; today 4 jobs in 3 runs of 2 workflows. `[FACT]` New since the last notes: [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51305661652/job/158619819739#step:4:126) of [sgl-project/sgl-amd-mono#117](https://github.com/sgl-project/sgl-amd-mono/pull/117) stopped at 17:06 UTC on the same `ImportError`, now that the PR merges sgl-amd-mono main of Dec 23. With [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773581#step:4:126) of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) and, in the [sgl-amd-mono Nightly (AMD), Dec 23 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210), [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189796#step:4:10142) and [`nightly (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189699#step:4:1098), that makes 4 failed jobs today.",
+   "noted_at": "2026-12-23T20:27:56Z",
+   "status": "first seen Dec 23 07:42 UTC; today 5 jobs in 4 runs of 2 workflows. `[FACT]` New since the last notes: [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51308322613/job/158642204499#step:4:126) of [sgl-project/sgl-amd-mono#38](https://github.com/sgl-project/sgl-amd-mono/pull/38), which changes only kernel check scripts, stopped at 20:09 UTC on the same `ImportError`, on image 20261223 as re-pushed at 12:33 UTC (SGLang [`0d07f7bc31`](https://github.com/sgl-project/sglang/commit/0d07f7bc315a9a45e8d27b736c1d5f4d0c7c18dd)). That makes 5 failed jobs today, with `test (deepseek_v41)` of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) and of [sgl-project/sgl-amd-mono#117](https://github.com/sgl-project/sgl-amd-mono/pull/117), and `nightly (common)` and `nightly (deepseek_v41)` of the [sgl-amd-mono Nightly (AMD), Dec 23 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210).",
    "suspect": {
     "cluster": "R11172",
     "confidence": "HIGH",
