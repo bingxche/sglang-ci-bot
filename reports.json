@@ -1,5 +1,5 @@
 {
- "at": "2026-12-23T02:42:51Z",
+ "at": "2026-12-23T03:38:21Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -74,8 +74,30 @@
    "title": "Miles Kimi-K3 4-layer tests time out: their TP8 rollout engines abort at load when the Kimi-K3 LL communicator's `hipIpcGetMemHandle` fails under the memory saver",
    "triage": "Start a TP8 Kimi-K3 4-layer server with `--enable-memory-saver` on an MI355X from image `miles-rocm10-mi35x-20261222`. If it aborts the same way, create the LL communicator outside the memory saver's region (for example under the adapter's `disable()`), or skip it when the memory saver is on. Meanwhile `--disable-custom-all-reduce` in the two Miles tests makes `_ll_comm` return None ([`kimi_k3_amd/moe.py:773`](https://github.com/sgl-project/sglang/blob/486f3f51860944fb9db3a69c2a5c27d964793fd4/python/sglang/srt/models/kimi_k3_amd/moe.py#L773-L774)) and would save the hour each night."
   },
+  "R10294": {
+   "fix": "\u26a0\ufe0f possible: [#59723](https://github.com/sgl-project/sglang/pull/59723) (merged; it names or changes a failing test file; no agent named it)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "Not reproduced with the real files (no ROCm or torch here), and which of the two earlier files leaves the value was not isolated. The gate test file is unchanged since Dec 3.",
+    "text": "A test-isolation bug, not a regression: `envs` resolves `SGLANG_DIFFUSION_ULYSSES_PIPELINE_GROUPS` lazily from the environment, and these tests set only the variable. Earlier in the same process, `test_flashinfer_cute_dsl_backend.py` ([line 936](https://github.com/sgl-project/sglang/blob/97630f179649573a7147d288467abb881b3635a5/python/sglang/multimodal_gen/test/unit/test_flashinfer_cute_dsl_backend.py#L936)) and `test_minimax_h3_subblock_pipeline.py` ([line 34](https://github.com/sgl-project/sglang/blob/97630f179649573a7147d288467abb881b3635a5/python/sglang/multimodal_gen/test/unit/test_minimax_h3_subblock_pipeline.py#L34)) `monkeypatch.setattr` that name on `envs`. Under [pytest 9.0.3](https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828658#step:7:1297), undo writes the old value, -1, back as a real module attribute that hides the variable (reproduced on a stub module; pytest 9.2.0 restores it correctly). The gate then sees -1 and declines."
+   },
+   "jobs": [
+    158192828658
+   ],
+   "keys": [
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_rocm_ulysses_head_group_pipeline_gate.py::TestRocmUlyssesHeadGroupPipelineGate.test_applies_with_explicit_groups",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_rocm_ulysses_head_group_pipeline_gate.py::TestRocmUlyssesHeadGroupPipelineGate.test_attend_wrapper_adds_and_drops_the_batch_dim",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_ulysses_peer_devices.py::test_minimax_h3_declares_it_for_pipelined_dense_attention"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-23T03:27:53Z",
+   "status": "back after 2 days (last seen Dec 20 07:48); today 1 job in 1 run. `[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828658#step:11:3359) of [PR Test (AMD), Dec 23 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51215559761), the gate test's `test_applies_with_explicit_groups` and `test_attend_wrapper_adds_and_drops_the_batch_dim` failed in the 132-file unit pass; its three cases that expect the gate to decline passed. Both [passed on the retry](https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828658#step:11:4695), so the unit step succeeded. They failed and recovered the same way in the green runs of [Dec 22 13:09](https://github.com/sgl-project/sglang/actions/runs/51065637097/job/157673065521#step:11:3359) and [Dec 22 01:11](https://github.com/sgl-project/sglang/actions/runs/50942173042/job/157260952755#step:11:3104).",
+   "suspect": null,
+   "title": "Diffusion unit tests that set `SGLANG_DIFFUSION_ULYSSES_PIPELINE_GROUPS` through the environment fail after an earlier test in the same pytest process pinned it on `envs` (Ulysses head-group gate, \u2026",
+   "triage": "In `test_flashinfer_cute_dsl_backend.py` (lines 695 and 936) and `test_minimax_h3_subblock_pipeline.py` (lines 34, 131, 145), set the value with `monkeypatch.setenv` (or `mock.patch.object`, which deletes the attribute on exit) instead of `monkeypatch.setattr(envs, \u2026)`. Or add an autouse fixture in `multimodal_gen/test/unit/conftest.py` that removes registered names from `envs.__dict__` after each test. A failure of only these cases needs no re-run while the retry recovers it."
+  },
   "R10557": {
-   "fix": "\u2705 [#60546](https://github.com/sgl-project/sglang/pull/60546) (merged; names `test_deepseek_v41_flash_eval_mi35x.py`) \u2014 Merged at 18:01 UTC Dec 22 as [`f5795f0719`](https://github.com/sgl-project/sglang/commit/f5795f071928a35a1142cdf35cdc9c0aa1c503d0). Runs that check out main (Nightly Test and Nightly Benchmark (AMD)) get it in their next run. sgl-amd-mono's runs use the SGLang inside the image, so they wait for `v1.0.1-rocm10-mi35x-20261223`. The newest ROCm 10 tag on Docker Hub is still 20261222 (checked 00:45 \u2026",
+   "fix": "\u2705 [#60546](https://github.com/sgl-project/sglang/pull/60546) (merged; names `test_deepseek_v41_flash_eval_mi35x.py`) \u2014 Merged at 18:01 UTC Dec 22 as [`f5795f0719`](https://github.com/sgl-project/sglang/commit/f5795f071928a35a1142cdf35cdc9c0aa1c503d0). Runs that check out main get it in their next run, the Nightly Test (AMD) at 16:06 UTC Dec 23. sgl-amd-mono's runs use the SGLang inside the image, so they wait for `v1.0.1-rocm10-mi35x-20261223`; the newest ROCm 10 MI35X tag on Docker Hub is still 20261222, pushed \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "No ROCm 10 run with the fix has happened yet. The A/B in [#60546](https://github.com/sgl-project/sglang/pull/60546) (server fails on main, GSM8K 0.920 with the fix) ran on the ROCm 7.2.4 image.",
@@ -92,11 +114,22 @@
     "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_deepseek_v41_flash_eval_mi35x.py::TestDeepseekV41FlashEvalMI35x.test_deepseek_v41_flash_gsm8k_accuracy"
    ],
    "kind": "back",
-   "noted_at": "2026-12-23T00:28:39Z",
-   "status": "back after more than two weeks; today 3 jobs in 3 runs of 2 workflows. `[FACT]` Back at 23:02 UTC Dec 22 in sgl-amd-mono's PR Test of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341). [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51100013894/job/157998687211#step:4:126) ran on image `v1.0.1-rocm10-mi35x-20261222`, whose [SGLang is `c3ecce1844`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51100013894/job/157998687211#step:4:70), 26 commits before the fix. Its TP4 DSpark server died with this `AttributeError`; the PR's own change plays no part. On main, [`nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51104789906/job/157809176091#step:7:669) failed the same way at 16:34 UTC, on a checkout from before the fix.",
-   "suspect": null,
+   "noted_at": "2026-12-23T03:27:53Z",
+   "status": "back after more than two weeks; today 3 jobs in 3 runs of 2 workflows. `[FACT]` Back in two sgl-amd-mono PR Tests on image 20261222 (SGLang [`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3), 26 commits before the fix): [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012/job/158010518901#step:4:126) of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) at 02:16 UTC Dec 23, as [the one](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51100013894/job/157998687211#step:4:126) of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) at 23:02 UTC Dec 22. Both TP4 DSpark servers died with this `AttributeError`, unrelated to the PRs' changes. On main, [`nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51104789906/job/157809176091#step:7:669) failed the same way at 16:34 UTC Dec 22, on a checkout from before the fix merged.",
+   "suspect": {
+    "cluster": "R10557",
+    "confidence": "HIGH",
+    "evidence": "On ROCm, DeepSeek-V4.1 servers die in decode-graph capture with `'DeepseekV4HipRadixBackend' object has no attribute 'enable_decode_dp_for_prefill_cp'`. This PR added that read to `forward_low_ratio_sources`, which the HIP backend borrows without the CUDA class's attributes. #60546, merged Dec 22, sets the attribute to `False` on HIP.",
+    "first_fail_sha": "c23de43b17864701e9e4c458de408bfcf845e9b4",
+    "fix_pr": null,
+    "last_pass_sha": "e9e031a2d4ea675cc45de5c9fb390ae14da20853",
+    "pr": 45729,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "9481bceea828b00a848a8ab9c3ef0e59f1af9463"
+   },
    "title": "DeepSeek-V4.1 servers on ROCm crash at decode-graph capture: the HIP attention backend lacks `enable_decode_dp_for_prefill_cp`; fixed on main Dec 22, in no image yet",
-   "triage": "Read `nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)` in the Nightly Test (AMD) at 16:06 UTC Dec 23. Once image 20261223 is on Docker Hub, re-run `test (deepseek_v41)` of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341). A crash on this attribute on image 20261222, or on a checkout from before 18:01 UTC Dec 22, needs no further investigation."
+   "triage": "Read `nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)` in the Nightly Test (AMD) at 16:06 UTC Dec 23. Once image 20261223 is on Docker Hub, re-run `test (deepseek_v41)` of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) and [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341). A crash on this attribute on image 20261222 or older, or on a checkout from before 18:01 UTC Dec 22, needs no further investigation."
   },
   "R10603": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Open since Dec 4 with no review and not updated since (checked 02:35 UTC Dec 23). It edits the same Qwen3.5 test files as [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292), so whichever merges second needs a rebase.",
@@ -273,28 +306,32 @@
    "triage": "Rebase [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) onto main and re-run `test (qwen38_flash_next)`; main has [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298), which its eager check case needs. Also read this case in the Dec 23 sgl-amd-mono Nightly, the first main run on image 20261222 or newer. A second KL over 0.1 there points to the image."
   },
   "R11155": {
-   "fix": "\u274c none found (No fix PR found: no open PR restores the module or re-pins these overlays (searched 02:40 UTC Dec 23). Main up to [`416e858a7b`](https://github.com/sgl-project/sglang/commit/416e858a7be055fe75be746c928981e2deec2df5) has nothing at the old path.)",
+   "fix": "\u2705 [#60755](https://github.com/sgl-project/sglang/pull/60755) (open; the agent's judgment: it changes none of the files the failing tests or their traceback go through) \u2014 Opened as a draft at 03:02 UTC Dec 23. It adds `runtime/utils/model_overlay.py` back as a thin module that re-exports the helpers the five affected pinned overlay scripts import. It waits to leave draft, for review and for AMD CI on the four failing diffusion shards.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. The PR's own [H100 diffusion jobs](https://github.com/sgl-project/sglang/actions/runs/50993821484/job/157451672427) passed only because their LTX-2.3 server found the overlay already materialized and never ran the script. The AMD jobs materialize into an empty `/root/.cache` every time.",
-    "text": "[#59729](https://github.com/sgl-project/sglang/pull/59729) ([`edefd0033b`](https://github.com/sgl-project/sglang/commit/edefd0033bdd875ef2fd323084f435936147baee)) moved `multimodal_gen/runtime/utils/model_overlay.py` to `runtime/loader/weights/overlay.py`, leaving nothing at the old path. SGLang pins the overlays `MickJ/LTX-2.3-overlay@\u200be0cc94f2` and `AgainstEntropy/SANA-WM_streaming-overlay@\u200b62c68408` ([`overlay.py:34-51`](https://github.com/sgl-project/sglang/blob/97630f179649573a7147d288467abb881b3635a5/python/sglang/multimodal_gen/runtime/loader/weights/overlay.py#L34-L51)). Their custom `materialize.py` imports the old module, so the worker dies whenever it materializes them. On [`31290385b6`](https://github.com/sgl-project/sglang/commit/31290385b618978407e15314042cbe9cf40af727), the main commit tested just before the PR, the same 4 cases [passed](https://github.com/sgl-project/sglang/actions/runs/51065637097/job/157673065553#step:10:3588) with the materializer running."
+    "disconfirming": "None against the cause. NVIDIA runs pass only because their runners already hold the materialized models and never run the script.",
+    "text": "[#59729](https://github.com/sgl-project/sglang/pull/59729) ([`edefd0033b`](https://github.com/sgl-project/sglang/commit/edefd0033bdd875ef2fd323084f435936147baee)) moved `multimodal_gen/runtime/utils/model_overlay.py` to `runtime/loader/weights/overlay.py`, leaving nothing at the old path. The pinned overlays of LTX-2.3, JoyAI-Echo and SANA-WM streaming ([`overlay.py:34-51`](https://github.com/sgl-project/sglang/blob/97630f179649573a7147d288467abb881b3635a5/python/sglang/multimodal_gen/runtime/loader/weights/overlay.py#L34-L51)) run their own `materialize.py`, which imports the old module, so the worker dies whenever it has to materialize them, as AMD runners always do. On [`31290385b6`](https://github.com/sgl-project/sglang/commit/31290385b618978407e15314042cbe9cf40af727), the main commit tested just before the PR, the same cases [passed](https://github.com/sgl-project/sglang/actions/runs/51065637097/job/157673065553#step:10:3588) with the materializer running."
    },
    "jobs": [
+    158192828564,
     158192828638,
-    158192828657
+    158192828657,
+    158192828658
    ],
    "keys": [
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_1_gpu.py::TestDiffusionServerOneGpu.test_diffusion_generation[ltx_2_3_hq_pipeline]",
     "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_1_gpu.py::TestDiffusionServerOneGpu.test_diffusion_generation[sana_wm_ti2v]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[joy_echo_t2v_2gpu]",
     "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[ltx_2.3_one_stage_ti2v]",
     "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[ltx_2.3_two_stage_t2v_2gpus]"
    ],
    "kind": "new",
-   "noted_at": "2026-12-23T02:28:07Z",
-   "status": "first seen Dec 23 02:04 UTC; today 2 jobs in 1 run. `[FACT]` [PR Test (AMD), Dec 23 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51215559761) ran on [`97630f1796`](https://github.com/sgl-project/sglang/commit/97630f179649573a7147d288467abb881b3635a5). Every overlay case that ran there died at startup with `ModuleNotFoundError: No module named 'sglang.multimodal_gen.runtime.utils.model_overlay'`, raised inside the overlay's own `_overlay/materialize.py`. That is `sana_wm_ti2v` in [`multimodal-gen-test-1-gpu-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828657#step:10:1883), and three LTX-2.3 cases in [`multimodal-gen-test-2-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828638#step:10:3079): `ltx_2_3_two_stage_ti2v_2gpus`, `ltx_2.3_two_stage_t2v_2gpus` and `ltx_2.3_one_stage_ti2v`. All other cases of both shards passed. The error text files the `ltx_2_3_two_stage_ti2v_2gpus` row under the ffmpeg problem.",
+   "noted_at": "2026-12-23T03:27:53Z",
+   "status": "first seen Dec 23 02:04 UTC; today 4 jobs in 1 run. `[FACT]` In [PR Test (AMD), Dec 23 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51215559761), 6 overlay cases died at startup with this `ModuleNotFoundError`, raised in the overlay's own `_overlay/materialize.py`: `sana_wm_ti2v` and `ltx_2_3_hq_pipeline` in `multimodal-gen-test-1-gpu-amd (rocm10)` [1](https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828657#step:10:1883) \u00b7 [2](https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828658#step:10:2620), three LTX-2.3 cases and `joy_echo_t2v_2gpu` in `multimodal-gen-test-2-gpu-amd (rocm10)` [0](https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828638#step:10:3079) \u00b7 [1](https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828564#step:10:3126). Every other case of those shards passed. One LTX-2.3 row is filed under the ffmpeg problem by its error text.",
    "suspect": {
     "cluster": "R11155",
     "confidence": "HIGH",
-    "evidence": "LTX-2.3 and SANA-WM streaming diffusion servers die at startup with `ModuleNotFoundError: No module named 'sglang.multimodal_gen.runtime.utils.model_overlay'`. The error comes from the pinned overlays' `_overlay/materialize.py`, which imports that module. This PR moved the module to `runtime/loader/weights/overlay.py` with nothing left at the old path. The same 4 AMD cases passed at the main commi",
+    "evidence": "LTX-2.3, JoyAI-Echo and SANA-WM streaming diffusion servers die at startup with `ModuleNotFoundError: No module named 'sglang.multimodal_gen.runtime.utils.model_overlay'`, raised from the pinned overlays' `_overlay/materialize.py`, which imports that module. This PR moved it to `runtime/loader/weights/overlay.py` with nothing left at the old path. The six AMD cases passed at the main commit tested",
     "first_fail_sha": "97630f179649573a7147d288467abb881b3635a5",
     "fix_pr": null,
     "last_pass_sha": "31290385b618978407e15314042cbe9cf40af727",
@@ -303,8 +340,8 @@
     "repo": "sgl-project/sglang",
     "sha": "edefd0033bdd875ef2fd323084f435936147baee"
    },
-   "title": "LTX-2.3 and SANA-WM streaming diffusion servers can't start on main: their pinned overlay scripts import `runtime.utils.model_overlay`, which moved on Dec 22",
-   "triage": "Add `python/sglang/multimodal_gen/runtime/utils/model_overlay.py` as an alias of the moved module (`sys.modules[__name__] = overlay`, so private names resolve too). Or publish overlay revisions that import `runtime.loader.weights.overlay` and bump both `overlay_revision`s. Check the other pinned overlays that have a custom materializer the same way. Then re-run `multimodal-gen-test-1-gpu-amd (rocm10)` shard 1 and `multimodal-gen-test-2-gpu-amd (rocm10)` shard 0."
+   "title": "LTX-2.3, SANA-WM streaming and JoyAI-Echo diffusion servers can't start on main: their pinned overlay scripts import `runtime.utils.model_overlay`, which moved on Dec 22",
+   "triage": "Run AMD CI on [#60755](https://github.com/sgl-project/sglang/pull/60755): `multimodal-gen-test-1-gpu-amd (rocm10)` shards 1 and 2 and `multimodal-gen-test-2-gpu-amd (rocm10)` shards 0 and 1 should pass; then merge it. Later, publish overlay revisions that import `runtime.loader.weights.overlay` and bump the five `overlay_revision`s, so the alias can go."
   },
   "R207": {
    "fix": "\u274c none found (No fix PR: no open PR mentions `libtinfo`, `_nc_safe_fopen`, `torch.conf` or ffmpeg on ROCm 7.2.4 (searched 02:40 UTC Dec 23).)",
