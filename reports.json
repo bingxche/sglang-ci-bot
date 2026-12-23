@@ -1,5 +1,5 @@
 {
- "at": "2026-12-23T15:38:23Z",
+ "at": "2026-12-23T16:39:42Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -105,7 +105,6 @@
     "text": "[#45729](https://github.com/sgl-project/sglang/pull/45729) ([`9481bceea8`](https://github.com/sgl-project/sglang/commit/9481bceea828b00a848a8ab9c3ef0e59f1af9463)) made `DeepseekV4AttnBackend.forward_low_ratio_sources` read `self.enable_decode_dp_for_prefill_cp`, which only the CUDA backend sets. `DeepseekV4HipRadixBackend` borrows that function unbound ([`deepseek_v4_backend_hip_radix.py:908`](https://github.com/sgl-project/sglang/blob/c23de43b17864701e9e4c458de408bfcf845e9b4/python/sglang/srt/layers/attention/deepseek_v4_backend_hip_radix.py#L908)), so the read fails even when the feature is off. The PR landed between the passing Dec 21 nightly and the failing Dec 22 one, and the error names the attribute it added."
    },
    "jobs": [
-    157809176091,
     157998687211,
     158010518901
    ],
@@ -114,9 +113,9 @@
     "sgl-project/sgl-amd-mono::job:test (deepseek_v41)::check server-startup::TP4: the server did not start: AttributeError: 'DeepseekV4HipRadixBackend' object has no attribute 'enable_decode_dp_for_prefill_cp' #pr341",
     "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_deepseek_v41_flash_eval_mi35x.py::TestDeepseekV41FlashEvalMI35x.test_deepseek_v41_flash_gsm8k_accuracy"
    ],
-   "kind": "back",
+   "kind": "continuing",
    "noted_at": "2026-12-23T03:27:53Z",
-   "status": "back after more than two weeks; today 3 jobs in 3 runs of 2 workflows. `[FACT]` Back in two sgl-amd-mono PR Tests on image 20261222 (SGLang [`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3), 26 commits before the fix): [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012/job/158010518901#step:4:126) of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) at 02:16 UTC Dec 23, as [the one](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51100013894/job/157998687211#step:4:126) of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) at 23:02 UTC Dec 22. Both TP4 DSpark servers died with this `AttributeError`, unrelated to the PRs' changes. On main, [`nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51104789906/job/157809176091#step:7:669) failed the same way at 16:34 UTC Dec 22, on a checkout from before the fix merged.",
+   "status": "failing since Dec 6 12:50 (17 days); today 2 jobs in 2 runs. `[FACT]` Back in two sgl-amd-mono PR Tests on image 20261222 (SGLang [`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3), 26 commits before the fix): [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012/job/158010518901#step:4:126) of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) at 02:16 UTC Dec 23, as [the one](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51100013894/job/157998687211#step:4:126) of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) at 23:02 UTC Dec 22. Both TP4 DSpark servers died with this `AttributeError`, unrelated to the PRs' changes. On main, [`nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51104789906/job/157809176091#step:7:669) failed the same way at 16:34 UTC Dec 22, on a checkout from before the fix merged.",
    "suspect": {
     "cluster": "R10557",
     "confidence": "HIGH",
@@ -177,6 +176,26 @@
    "suspect": null,
    "title": "JIT kernel unit-test shards run past their 30-minute step limit: `test_triton_sparse_mla_hip.py` takes 600\u2013690 s on MI300 against an `est_time` of 35 s",
    "triage": "Raise the AMD `est_time` at `test_triton_sparse_mla_hip.py:36` to about 700 so the shards balance, or find why the file takes 10 minutes on MI300. A re-run keeps the same partition, so it is likely to time out again."
+  },
+  "R11043": {
+   "fix": "\u274c none found (No fix PR found (searched sgl-amd-mono PRs for `qwen35 numerics` and `k1.proj`, 16:35 UTC).)",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "Both misses came in this PR's runs (2 of 3), none in the one main-based run read. Why layer 16 runs near the bound was not examined. Today's run used a later build of the 20261223 tag (SGLang [`0d07f7bc31`](https://github.com/sgl-project/sglang/commit/0d07f7bc315a9a45e8d27b736c1d5f4d0c7c18dd)) than [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)'s run \u2026",
+    "text": "A bound with little margin for layer 16, not the PR. Layer 16 has the largest `k1.proj.rel` of all layers in every run read: 0.062 (Dec 7, failed), 0.042 (Dec 13), 0.066 (today, failed), and [0.045](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773588#step:4:13772) in [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)'s main-based run today, against the spec's [0.05](https://github.com/sgl-project/sgl-amd-mono/blob/254b3e24fffe6794311fb0e86bb5d0451f5ee239/sgl_amd_mono/qwen35_a17b/fp8/spec.py#L77-L93). [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) changes no `qwen35_a17b` file; its shared change only reworks the error path of the `PeerBuffer` handshake. The MTP check missed the same bound once on Dec 19 (layer 9, 0.059)."
+   },
+   "jobs": [
+    158611291734
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelCheck.test_each_new_launch_within_its_numerics #pr266"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-23T16:28:01Z",
+   "status": "failing since Dec 7 18:15 (15 days); today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266)). `[FACT]` In [`test (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291734#step:4:188) of [sgl-amd-mono PR Test (AMD), Dec 23 09:02, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717) ([sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266), image 20261223, node `crsuse2-m2m-v3-022`), startup and both `TestMonokernelDecode` cases passed. In `TestMonokernelCheck`, 1 of 405 K1 checks missed: [layer 16, 1 row, 0.066](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291734#step:4:782); the next worst was 0.035, the median 0.021. `pytest -x` then skipped `TestMonokernelFault` and the MTP file. The check [failed the same way on Dec 7](https://github.com/sgl-project/sgl-amd-mono/actions/runs/47783879886/job/146543074749#step:4:2681) (layer 16, 1 row, 0.062) and passed on Dec 13, when this file failed only `TestMonokernelFault`.",
+   "suspect": null,
+   "title": "sgl-amd-mono Qwen3.5-397B-A17B FP8 eager numerics check: one 1-row launch of layer 16 over the `k1.proj.rel` bound (0.066 > 0.05), twice in a Kimi-K3.1 PR's runs",
+   "triage": "Run `TestMonokernelCheck` 10 times on sgl-amd-mono main and 10 times on [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266)'s head, on one node, and collect layer 16's 1-row `k1.proj.rel`; one re-run proves little, since the PR passed once in three. If main crosses 0.05 too, the bound is the problem: compare layer 16's FP8 projection with torch per output channel, or give it its own bound. If only the PR crosses it, check what its `PeerBuffer` change does to the K1 launch."
   },
   "R11107": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298) (merged) \u2014 Merged at 20:11 UTC Dec 22 as [`61c7392ec5`](https://github.com/sgl-project/sgl-amd-mono/commit/61c7392ec599de30079f1d56e513ed1737a965a9), after all of today's `qwen38_flash_next` legs had timed out. The Dec 23 sgl-amd-mono Nightly checks out main and will be the first run to test it. The stacked PRs need a rebase onto it.",
@@ -502,6 +521,26 @@
    "title": "sgl-amd-mono PR test: `test (glm53)` and `test (kimi_k31)` lost their Slurm jobs when nodes 060 and 123 were both marked down at 09:26 UTC",
    "triage": "Re-run `test (glm53)` and `test (kimi_k31)` of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) once its run finishes (3 legs still queued). If `NODE_FAIL` comes back, ask the cluster admins for the Slurm controller log around 09:26 UTC Dec 23. `slurm_launch.sh` exits on a job that started and then died ([lines 170\u2013176](https://github.com/sgl-project/sgl-amd-mono/blob/254b3e24fffe6794311fb0e86bb5d0451f5ee239/scripts/ci/slurm_launch.sh#L170-L176)); resubmitting on `NODE_FAIL` would turn such a blip into a delay instead of a red leg."
   },
+  "R11182": {
+   "fix": "\u274c none found (No fix PR found, and none is needed for the PR itself: merging sgl-amd-mono main brings the Ergo files in. No sgl-amd-mono PR makes the harness skip a model whose package the PR's tree lacks (searched `ergo kernel-tests` and the check's message, 16:35 UTC).)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "None found against the cause. Only this run was read; other branches from before Dec 17 that touch shared code would fail the same way.",
+    "text": "A branch older than the CI's model list, not a fault in the PR's code or in SGLang. The PR test takes its jobs from sgl-amd-mono main's [`models.py`](https://github.com/sgl-project/sgl-amd-mono/blob/254b3e24fffe6794311fb0e86bb5d0451f5ee239/scripts/ci/models.py#L195-L216), whose `ergo` entry and test files came with [sgl-project/sgl-amd-mono#344](https://github.com/sgl-project/sgl-amd-mono/pull/344) on Dec 17. The PR edits `sgl_amd_mono/__init__.py` and `common/peer.py`, so [`scope.py`](https://github.com/sgl-project/sgl-amd-mono/blob/254b3e24fffe6794311fb0e86bb5d0451f5ee239/scripts/ci/scope.py#L92-L96) runs every model. [`run_model.py`](https://github.com/sgl-project/sgl-amd-mono/blob/254b3e24fffe6794311fb0e86bb5d0451f5ee239/scripts/ci/run_model.py#L397-L399) drops test files missing from the PR's checkout, and with none left the report fails the check."
+   },
+   "jobs": [
+    158611291741
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::job:test (ergo)::check kernel-tests::did not run: none of its test files is in the checkout #pr266"
+   ],
+   "kind": "new",
+   "noted_at": "2026-12-23T16:28:01Z",
+   "status": "first seen Dec 23 15:26 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266)). `[FACT]` In [`test (ergo)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291741#step:4:128) of [sgl-amd-mono PR Test (AMD), Dec 23 09:02, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717) ([sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266), based on Dec 16 main [`a9266f7`](https://github.com/sgl-project/sgl-amd-mono/commit/a9266f716f1b21ab80010d2daf7e3266fac7d3c4)), server-startup and server-tests were skipped as in every run (no Ergo checkpoint on the CI nodes), and kernel-tests failed at once: none of the three `test/kernels/test_ergo_*.py` files is in the PR's tree. On the same image, `test (ergo)` of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) [ran them: 14 cases passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51273789797/job/158444773618#step:4:960).",
+   "suspect": null,
+   "title": "sgl-amd-mono PR test runs the Ergo kernel tests on a branch older than Ergo: `test (ergo)` of a Dec 16-based PR finds none of their files",
+   "triage": "Merge sgl-amd-mono main into [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) and re-run; `test (ergo)` should then pass its kernel tests as in [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)'s run. In the harness, `kernel_tests` could warn instead of fail when the PR's tree lacks the model's package (`base_has_package` already checks this for the base side), so a stale branch is not shown as a red leg."
+  },
   "R207": {
    "fix": "\u274c none found (No fix PR: no open PR mentions `libtinfo`, `torch.conf` or ffmpeg on ROCm 7.2.4 (searched 14:35 UTC Dec 23).)",
    "hypothesis": {
@@ -722,10 +761,8 @@
    "jobs": [
     157386337319,
     157386337467,
-    157716548246,
     157716548324,
     157716548367,
-    157716548414,
     157716548448,
     157716548467,
     157716548483,
@@ -758,7 +795,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-23T15:27:13Z",
-   "status": "failing since Dec 2 14:13 (21 days); today 18 jobs in 6 runs of 3 workflows. `[FACT]` The newest row, [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291536#step:4:126) of [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) at 15:24 UTC, tested a branch based on [`a9266f7`](https://github.com/sgl-project/sgl-amd-mono/commit/a9266f716f1b21ab80010d2daf7e3266fac7d3c4) (Dec 16), from before [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356). In the [sgl-amd-mono Nightly (AMD), Dec 23 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210), the server on the image's copy `37ea81e` [died on this method](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189699#step:4:82), while sgl-amd-mono main [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189796#step:4:6899) the `glue/inject.py` contract case.",
+   "status": "failing since Dec 2 14:13 (21 days); today 16 jobs in 6 runs of 3 workflows. `[FACT]` The newest row, [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291536#step:4:126) of [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) at 15:24 UTC, tested a branch based on [`a9266f7`](https://github.com/sgl-project/sgl-amd-mono/commit/a9266f716f1b21ab80010d2daf7e3266fac7d3c4) (Dec 16), from before [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356). In the [sgl-amd-mono Nightly (AMD), Dec 23 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210), the server on the image's copy `37ea81e` [died on this method](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189699#step:4:82), while sgl-amd-mono main [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189796#step:4:6899) the `glue/inject.py` contract case.",
    "suspect": {
     "cluster": "R713",
     "confidence": "HIGH",
