@@ -22,7 +22,7 @@ This task is invoked when a single workflow has accumulated several runs in the 
 
 ### Output format
 
-Markdown report under 80 lines (no top-level heading; the harness adds its own):
+Markdown report under 80 lines. Start with the headline, and start no line with `#`, not even in a code block (section names go in bold): code adds the title and cuts everything before the first such line.
 
 1. **Headline** (1-3 sentences): are failures dominated by (a) a small set of persistent symptom clusters, (b) flakes, or (c) a fresh regression in the latest run? State the failure-count sequence and explicitly mark any in-flight run.
 
