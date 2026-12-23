@@ -77,16 +77,20 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      # The agent's only way to GitHub's API (scripts/gh_read.py): its tools are an allowlist
-      # (utils.INFERENCEX_ANALYSIS_TOOLS), with no curl, as the runner's own environment holds a PAT.
-      - name: gh-read for the agent
+      # The agent's only ways to git and to GitHub's API (scripts/git_ro.py, scripts/gh_read.py):
+      # its tools are an allowlist (utils.INFERENCEX_ANALYSIS_TOOLS), with no git or curl, as the
+      # runner's own environment and files hold a PAT.
+      - name: Read-only tools for the agent
         run: |
-          dir="$RUNNER_TEMP/gh-read/bin"
+          dir="$RUNNER_TEMP/agent-tools/bin"
           mkdir -p "$dir"
           # The python the dependencies were installed for, by absolute path.
-          printf '#!/bin/sh\nexec "%s" "%s/scripts/gh_read.py" "$@"\n' "$(command -v python)" "$GITHUB_WORKSPACE" \
-            > "$dir/gh-read"
-          chmod 755 "$dir/gh-read"
+          py="$(command -v python)"
+          for tool in gh-read:gh_read git-ro:git_ro; do
+            printf '#!/bin/sh\nexec "%s" "%s/scripts/%s.py" "$@"\n' "$py" "$GITHUB_WORKSPACE" "${tool#*:}" \
+              > "$dir/${tool%%:*}"
+            chmod 755 "$dir/${tool%%:*}"
+          done
           echo "$dir" >> "$GITHUB_PATH"
 
       # Reads InferenceX and the perf-report branch, writes only the artifact; fails when the

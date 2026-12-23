@@ -92,25 +92,25 @@ def main(argv: list[str] | None = None) -> int:
     if token:
         headers["Authorization"] = f"token {token}"
 
-    resp = None
+    whole = bool(grep or (args.fields and not (args.diff or args.raw)))
+    resp = body = None
+    error = ""
     for delay in (*RETRY_DELAYS, None):
         try:
             # A job's log redirects to storage off api.github.com; requests does not send the token there.
             resp = requests.get(url, headers=headers, timeout=TIMEOUT, allow_redirects=True, stream=True)
-        except requests.RequestException as e:
-            resp, error = None, type(e).__name__
+            body, more = read_body(resp, READ_MAX_BYTES if whole else MAX_BYTES + 1)
+        except requests.RequestException as e:  # no answer, or one cut off while it was read
+            resp, body, error = None, None, type(e).__name__
         else:
-            error = None
             if resp.status_code < 500:
                 break
         if delay is None:
             break
         time.sleep(delay)
-    if resp is None:
+    if resp is None or body is None:
         print(f"gh-read: no answer ({error})")
         return 1
-    whole = bool(grep or (args.fields and not (args.diff or args.raw)))
-    body, more = read_body(resp, READ_MAX_BYTES if whole else MAX_BYTES + 1)
     text = body.decode("utf-8", errors="replace")  # GitHub's answers are UTF-8, a log's too (no charset)
     if not resp.ok:
         try:
@@ -126,16 +126,14 @@ def main(argv: list[str] | None = None) -> int:
             pass
     if grep:
         text = "\n".join(line for line in text.splitlines() if grep.search(line))
-        if more:
-            text += f"\ngh-read: searched the first {READ_MAX_BYTES:,} bytes only"
     data = text.encode("utf-8", errors="replace")
     sys.stdout.write(data[:MAX_BYTES].decode("utf-8", errors="ignore"))
+    print()
     if len(data) > MAX_BYTES or (more and not grep):
-        size = resp.headers.get("Content-Length")
-        of = f" of {int(size):,}" if size and size.isdigit() else ""
-        print(f"\ngh-read: cut at {MAX_BYTES:,}{of} bytes; narrow it with --fields, --grep or a smaller page")
-    else:
-        print()
+        of = f" of {len(data):,}" if not more else ""  # the whole answer's size, when it was all read
+        print(f"gh-read: cut at {MAX_BYTES:,}{of} bytes; narrow it with --fields, --grep or a smaller page")
+    if grep and more:
+        print(f"gh-read: searched the first {READ_MAX_BYTES:,} bytes of the answer only")
     return 0
 
 

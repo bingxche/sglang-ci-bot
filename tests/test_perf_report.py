@@ -1031,7 +1031,7 @@ class TestCheckPrs(unittest.TestCase):
                 ("`<b>` ``a`b`` x \\`[a](https://evil.com)` y `open", "`<b>` ``a`b`` x \\\\`[a](https://evil.com)` y \\`open"),
                 ("x `[a](https://evil.com)`` y", "x \\`a\\`\\` y"),
                 # no emphasis, math, table cell or list
-                ("- 3*4_5 ~x~ $5 | a", "\\- 3\\*4\\_5 \\~x\\~ \\$5 \\| a")):
+                ("- 3*4_5 ~x~ $5 | a", "- 3\\*4\\_5 \\~x\\~ \\$5 \\| a")):
             dropped = []
             got = pr._safe_text(text, reader, dropped)
             self.assertEqual(got, want.replace("ZW", "\u200b"), text)
@@ -1042,6 +1042,33 @@ class TestCheckPrs(unittest.TestCase):
         pr._safe_text("[a](https://evil.example/x) https://github.com/a/./b", reader, dropped)
         self.assertEqual(dropped, ["a link to https://evil.example/x: not GitHub or InferenceX",
                                    "a link to https://github.com/a/./b: not a plain path"])
+
+    def test_what_pieces_make_together_is_escaped_together(self):
+        """A dropped link leaves its label as words next to other words or code: what they make
+        side by side (a code fence, #N, an autolink) is escaped as one text."""
+        reader = mock.Mock(side_effect=lambda repo, n: "no such PR" if n == 2 else {"title": "t", "state": "open"})
+        for text, want in (
+                # two code spans side by side stay two (`a``b` would be one span)
+                ("`a`[`b`](https://evil.com)", "`a`ZW`b`"),
+                ("[`a`](https://evil.com)[`b`](https://evil.io)", "`a`ZW`b`"),
+                ("#[12](https://evil.com), @[x](https://evil.com), www[.](https://evil.com)evil.io, "
+                 "https[:](https://e.com)//evil.io", "\\#ZW12, @ZWx, wwwZW.evil.io, https:ZW//evil.io"),
+                ("a/b[#](https://evil.com)3 and gh[-](https://evil.com)7", "a/b\\#ZW3 and gh-ZW7"),
+                # a PR's .diff or .patch is the PR, read like it; any other suffix, or an encoded path, is words
+                ("https://github.com/a/b/pull/2.diff https://github.com/a/b/pull/3.patch https://github.com/a/b/pull/3.txt",
+                 "a/b\\#ZW2 (no such PR) [a/b\\#ZW3](https://github.com/a/b/pull/3.patch) "
+                 "https:ZW//github.com/a/b/pull/3.txt"),
+                ("https://github.com/a/b/blob/x%20y/f.py", "https:ZW//github.com/a/b/blob/x%20y/f.py"),
+                # an HTML comment _text() already broke is escaped once, not twice
+                ("a --> b <!-- c", "a --&gt; b &lt;\\!-- c")):
+            self.assertEqual(pr._safe_text(pr._text(text, 900), reader, []), want.replace("ZW", "\u200b"), text)
+        self.assertEqual(reader.call_count, 2)  # a/b#2 and a/b#3
+
+    def test_words_that_begin_a_line_start_no_list_or_heading(self):
+        for text, want in (("1. x", "1\\. x"), ("12) y", "12\\) y"), ("+ a", "\\+ a"), ("- a", "\\- a"),
+                           ("= a", "\\= a"), ("# x", "\\# x"), ("> q", "&gt; q"), ("1.5 x", "1\\.5 x")):
+            self.assertEqual(pr._esc(text, line_start=True), want, text)
+        self.assertEqual(pr._esc("1. x"), "1. x")  # mid-line: the same words, no backslash shown
 
     def test_a_certain_cause_whose_evidence_code_could_not_read_is_medium(self):
         notes = {"k": {"why": {"confidence": "FACT", "text": "t", "disconfirming": "d"},
@@ -1097,26 +1124,37 @@ class TestHistory(unittest.TestCase):
                               env={**os.environ, **(env or {})}).stdout
 
     def test_deepening_reaches_00_utc_of_the_day_and_never_cuts_the_clone(self):
+        import subprocess
+        def fetches(day):
+            with mock.patch("subprocess.Popen", side_effect=subprocess.Popen) as popen:
+                pr.deepen_clone(clone, day)
+            return [c.args[0] for c in popen.call_args_list if "fetch" in c.args[0]]
         with tempfile.TemporaryDirectory() as d:
             origin = Path(d, "origin")
             origin.mkdir()
             self.git(origin, "init", "-q", "-b", "main")
+            commit = lambda msg, stamp: self.git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                                                 "--allow-empty", "-m", msg,
+                                                 env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp})
             for i, stamp in enumerate(("2026-11-25T12:00:00Z", "2026-11-28T23:00:00Z", "2026-11-29T01:00:00Z",
                                        "2026-11-30T12:00:00Z", "2026-12-05T12:00:00Z")):
-                self.git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty",
-                         "-m", f"c{i}", env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp})
+                commit(f"c{i}", stamp)
             self.git(d, "clone", "-q", "--depth", "1", origin.as_uri(), "clone")
             clone = Path(d, "clone")
-            pr.deepen_clone(clone, date(2026, 11, 29))
+            self.assertEqual(len(fetches(date(2026, 11, 29))), 1)
             self.assertEqual(self.git(clone, "log", "--format=%s").split(), ["c4", "c3", "c2"])  # from 11-29 00:00 UTC
-            pr.deepen_clone(clone, date(2026, 11, 30))  # a later day: nothing is cut
+            # Another ref with a newer shallow tip says nothing about main: it is not fetched, so not cut.
+            self.git(origin, "checkout", "-q", "--orphan", "side")
+            commit("s0", "2026-12-01T12:00:00Z")
+            commit("s1", "2026-12-06T12:00:00Z")
+            self.git(clone, "fetch", "-q", "--depth", "1", "origin", "side")
+            self.assertIn(self.git(clone, "rev-parse", "FETCH_HEAD").strip(),
+                          (clone / ".git" / "shallow").read_text())
+            self.assertEqual(fetches(date(2026, 11, 30)), [])  # a later day: main has it all
             self.assertEqual(self.git(clone, "log", "--format=%s").split(), ["c4", "c3", "c2"])
-            pr.deepen_clone(clone, date(2026, 11, 20))  # further back than main goes: all of it
+            self.assertEqual(len(fetches(date(2026, 11, 20))), 1)  # further back than main goes: all of it
             self.assertEqual(self.git(clone, "log", "--format=%s").split(), ["c4", "c3", "c2", "c1", "c0"])
-            import subprocess
-            with mock.patch("subprocess.Popen", side_effect=subprocess.Popen) as popen:
-                pr.deepen_clone(clone, date(2026, 11, 29))  # already that far: no fetch
-            self.assertFalse([c for c in popen.call_args_list if "fetch" in c.args[0]])
+            self.assertEqual(fetches(date(2026, 11, 29)), [])  # already that far
 
     def test_a_fetch_that_fails_or_hangs_leaves_the_clone_usable(self):
         import subprocess
@@ -1124,28 +1162,87 @@ class TestHistory(unittest.TestCase):
             git_dir = Path(d, ".git")
             git_dir.mkdir()
             (git_dir / "shallow").write_text("abc\n")
-            newest = subprocess.CompletedProcess([], 0, "4102444800\n", "")  # 2100: the clone is too short
-            failed = mock.Mock(returncode=128, communicate=mock.Mock(return_value=("", "fatal: no such ref")))
+            too_short = subprocess.CompletedProcess([], 0, "", "")  # main has nothing from before the day
+            failed = mock.Mock(returncode=128, pid=1)
+            failed.wait.return_value = 128
+
+            def popen(args, **kw):
+                kw["stderr"].write(b"fatal: no such ref")
+                self.assertTrue(kw["start_new_session"])
+                return failed
             with mock.patch("perf_report._git_path", side_effect=lambda repo, name: git_dir / name), \
-                    mock.patch("subprocess.run", return_value=newest), \
-                    mock.patch("subprocess.Popen", return_value=failed) as popen, \
+                    mock.patch("subprocess.run", return_value=too_short) as run, \
+                    mock.patch("subprocess.Popen", side_effect=popen) as fetch, \
                     self.assertLogs(pr.log, "WARNING") as logs:
                 pr.deepen_clone(Path(d), date(2026, 11, 30))
-            self.assertEqual(popen.call_args.args[0],
+            self.assertEqual(run.call_args.args[0], ["git", "rev-list", "-1", "--before=2026-11-30T00:00:00Z", "HEAD"])
+            self.assertEqual(fetch.call_args.args[0],
                              ["git", "fetch", "--quiet", "--shallow-since=2026-11-30T00:00:00Z", "origin", "main"])
             self.assertIn("fatal: no such ref", logs.output[0])
-            # Past the timeout: SIGTERM (git removes its lock), and a lock left anyway is removed.
+            # Past the timeout: SIGTERM to git's group (git removes its lock), and a lock left anyway is removed.
+            for waits, signals in (([subprocess.TimeoutExpired("git", 600), 0], [False]),
+                                   ([subprocess.TimeoutExpired("git", 600), subprocess.TimeoutExpired("git", 30), -9],
+                                    [False, True])):
+                (git_dir / "shallow.lock").write_text("")
+                hung = mock.Mock(returncode=None)
+                hung.wait.side_effect = waits
+                hung.poll.return_value = waits[-1]
+                with mock.patch("perf_report._git_path", side_effect=lambda repo, name: git_dir / name), \
+                        mock.patch("subprocess.run", return_value=too_short), \
+                        mock.patch("subprocess.Popen", return_value=hung), \
+                        mock.patch("perf_report._stop_group") as stop, self.assertLogs(pr.log, "WARNING") as logs:
+                    pr.deepen_clone(Path(d), date(2026, 11, 30))
+                self.assertEqual([c.args for c in stop.call_args_list], [(hung, k) for k in signals])
+                self.assertFalse((git_dir / "shallow.lock").exists())
+                self.assertIn("stopped after 600 s", logs.output[0])
+            # git outlived even SIGKILL (a disk that does not answer): its lock is its own.
             (git_dir / "shallow.lock").write_text("")
-            hung = mock.Mock(returncode=None)
-            hung.communicate.side_effect = [subprocess.TimeoutExpired("git", 600), ("", "")]
+            stuck = mock.Mock(returncode=None)
+            stuck.wait.side_effect = subprocess.TimeoutExpired("git", 30)
+            stuck.poll.return_value = None
             with mock.patch("perf_report._git_path", side_effect=lambda repo, name: git_dir / name), \
-                    mock.patch("subprocess.run", return_value=newest), \
-                    mock.patch("subprocess.Popen", return_value=hung), self.assertLogs(pr.log, "WARNING") as logs:
+                    mock.patch("subprocess.run", return_value=too_short), \
+                    mock.patch("subprocess.Popen", return_value=stuck), \
+                    mock.patch("perf_report._stop_group"), self.assertLogs(pr.log, "WARNING"):
                 pr.deepen_clone(Path(d), date(2026, 11, 30))
-            hung.terminate.assert_called_once()
-            hung.kill.assert_not_called()
-            self.assertFalse((git_dir / "shallow.lock").exists())
-            self.assertIn("stopped after 600 s", logs.output[0])
+            self.assertTrue((git_dir / "shallow.lock").exists())
+            # git cannot tell how far main goes: no fetch.
+            with mock.patch("perf_report._git_path", side_effect=lambda repo, name: git_dir / name), \
+                    mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 128, "", "bad HEAD")), \
+                    mock.patch("subprocess.Popen") as fetch, self.assertLogs(pr.log, "WARNING") as logs:
+                pr.deepen_clone(Path(d), date(2026, 11, 30))
+            fetch.assert_not_called()
+            self.assertIn("bad HEAD", logs.output[0])
+
+    def test_stopping_git_stops_its_helpers_too(self):
+        proc = mock.Mock(pid=4321)
+        with mock.patch.object(pr.os, "killpg", create=True) as killpg, \
+                mock.patch("signal.SIGKILL", 9, create=True), mock.patch("signal.SIGTERM", 15):
+            pr._stop_group(proc)
+            pr._stop_group(proc, kill=True)
+            killpg.side_effect = ProcessLookupError
+            pr._stop_group(proc)  # gone already
+        self.assertEqual([c.args for c in killpg.call_args_list], [(4321, 15), (4321, 9), (4321, 15)])
+
+    @unittest.skipUnless(hasattr(__import__("os"), "killpg"), "process groups are POSIX")
+    def test_a_helper_holding_the_pipe_is_stopped_with_git(self):
+        import os
+        import subprocess
+        import time
+        proc = subprocess.Popen(["sh", "-c", "sleep 60 & echo $!; wait"], stdout=subprocess.PIPE, text=True,
+                                start_new_session=True)
+        helper = int(proc.stdout.readline())
+        pr._stop_group(proc)
+        proc.wait(timeout=10)
+        proc.stdout.close()
+        for _ in range(100):
+            try:
+                os.kill(helper, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("the helper outlived git")
 
 
 class TestAnalysis(unittest.TestCase):

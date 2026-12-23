@@ -991,7 +991,7 @@ def render_impact(evs: list[dict], analysis: dict | None, labels: dict, multi: s
     dropped = (analysis or {}).get("dropped") or []
     if dropped:
         lines += ["<details><summary>What code left out of the agent's notes</summary>", ""]
-        lines += [f"- {_esc(_text(d, 300))}" for d in dropped[:30]] + ["", "</details>", ""]
+        lines += [f"- {_esc(_text(d, 300), line_start=True)}" for d in dropped[:30]] + ["", "</details>", ""]
     return lines
 
 
@@ -1217,44 +1217,73 @@ def _git_path(repo: Path, name: str) -> Path:
     return repo / r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else repo / ".git" / name
 
 
+def _stop_group(proc, kill: bool = False) -> None:
+    """SIGTERM (SIGKILL with *kill*) to the process group *proc* leads (it was started in a session
+    of its own), so git's helpers (``git-remote-https``, ``index-pack``) stop with it; to *proc*
+    alone where there are no process groups."""
+    import signal
+    try:
+        if hasattr(os, "killpg"):
+            os.killpg(proc.pid, signal.SIGKILL if kill else signal.SIGTERM)
+        else:
+            (proc.kill if kill else proc.terminate)()
+    except OSError:
+        pass  # gone already
+
+
 def deepen_clone(repo: Path, since: date) -> None:
     """Fetch main back to 00:00 UTC of *since* into the shallow clone, once, before the agent
-    starts: the agent may run no git command that changes the clone. Nothing when the clone
-    already reaches that far (a ``--shallow-since`` would cut it back). A failed fetch leaves the
-    clone as it was; one past ``DEEPEN_TIMEOUT_SECS`` is stopped with SIGTERM, so git removes its
-    lock (a stale ``shallow.lock`` would stop every later fetch of the runner's clone). The agent
-    then uses the compare API for what the clone does not have."""
+    starts: the agent may run no git command that changes the clone. Decided from main's own
+    history (HEAD, as ``ensure_sglang_repo()`` left it): nothing when it already has a commit
+    from before that time, as a ``--shallow-since`` would then cut it back; when it has none,
+    everything it has is newer, so the fetch only adds. A failed fetch leaves the clone as it
+    was. One past ``DEEPEN_TIMEOUT_SECS`` gets SIGTERM, so git removes its lock (a stale
+    ``shallow.lock`` would stop every later fetch of the runner's clone), then SIGKILL; both go to
+    git's whole process group, and every wait has a bound. The agent then uses the compare API for
+    what the clone does not have."""
     import subprocess
-    cutoff = datetime(since.year, since.month, since.day, tzinfo=timezone.utc)
+    import tempfile
+    cutoff = f"{since:%Y-%m-%d}T00:00:00Z"
     try:
-        shallow = _git_path(repo, "shallow")
-        tips = shallow.read_text().split() if shallow.exists() else []
-        if not tips:
+        if not _git_path(repo, "shallow").exists():
             return  # the whole history is there
-        r = subprocess.run(["git", "log", "--no-walk", "--format=%ct", *tips], cwd=repo, capture_output=True,
+        r = subprocess.run(["git", "rev-list", "-1", f"--before={cutoff}", "HEAD"], cwd=repo, capture_output=True,
                            text=True, timeout=60)
-        if r.returncode == 0 and r.stdout.split() and max(map(int, r.stdout.split())) <= cutoff.timestamp():
-            return
-        proc = subprocess.Popen(["git", "fetch", "--quiet", f"--shallow-since={cutoff:%Y-%m-%dT%H:%M:%SZ}",
-                                 "origin", "main"], cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                text=True)
-    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+    except (OSError, subprocess.TimeoutExpired) as e:
         log.warning("deepening the sglang clone to %s: %s", since, e)
         return
-    try:
-        _, err = proc.communicate(timeout=DEEPEN_TIMEOUT_SECS)
-    except subprocess.TimeoutExpired:
-        proc.terminate()
-        try:
-            proc.communicate(timeout=30)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.communicate()
-        _git_path(repo, "shallow.lock").unlink(missing_ok=True)  # git is gone: nothing else holds it
-        log.warning("deepening the sglang clone to %s: stopped after %d s", since, DEEPEN_TIMEOUT_SECS)
+    if r.returncode:
+        log.warning("deepening the sglang clone to %s: %s", since, r.stderr.strip()[:300])
         return
-    if proc.returncode:
-        log.warning("deepening the sglang clone to %s: %s", since, (err or "").strip()[:300])
+    if r.stdout.strip():
+        return  # main reaches back that far already
+    # git's messages go to a file: a pipe that a helper kept open would hold up the wait.
+    with tempfile.TemporaryFile() as err:
+        try:
+            proc = subprocess.Popen(["git", "fetch", "--quiet", f"--shallow-since={cutoff}", "origin", "main"],
+                                    cwd=repo, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
+                                    start_new_session=True)
+        except OSError as e:
+            log.warning("deepening the sglang clone to %s: %s", since, e)
+            return
+        try:
+            proc.wait(timeout=DEEPEN_TIMEOUT_SECS)
+        except subprocess.TimeoutExpired:
+            for kill in (False, True):
+                _stop_group(proc, kill)
+                try:
+                    proc.wait(timeout=30)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+            if proc.poll() is not None:  # git is gone: nothing else holds its lock
+                _git_path(repo, "shallow.lock").unlink(missing_ok=True)
+            log.warning("deepening the sglang clone to %s: stopped after %d s", since, DEEPEN_TIMEOUT_SECS)
+            return
+        if proc.returncode:
+            err.seek(0)
+            log.warning("deepening the sglang clone to %s: %s", since,
+                        err.read(4096).decode(errors="replace").strip()[:300])
 
 
 def run_analysis_agent(context: dict[str, str], day: str, since: str, history: date | None = None) -> dict | None:
@@ -1416,19 +1445,21 @@ _AGENT_TEXT_RE = re.compile(
     r"|(?<![\w./-])(?P<short>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<short_n>\d+)(?![\w-])",
     re.ASCII)
 _LINK_HOSTS = ("github.com", urlsplit(INFERENCEX).netloc)
-# A PR's or issue's page on GitHub (GitHub sends an issue URL of a PR to the PR).
-_PR_PATH_RE = re.compile(r"/([\w.-]+/[\w.-]+)/(?:pull|issues)/(\d+)(?:/[\w.-]*)*", re.ASCII)
+_NUMBER_RE = re.compile(r"\d+(?:\.(?:diff|patch))?")
 
 
-def _esc(text: str) -> str:
+def _esc(text: str, line_start: bool = False) -> str:
     """*text* as plain words on GitHub: every character Markdown reads escaped (``&`` too, so no
-    entity becomes one), and a zero-width space where GitHub would make a link or a mention."""
+    entity becomes one), and a zero-width space where GitHub would make a link or a mention.
+    *line_start*: the text begins a Markdown line (after a list marker): no list marker of its own."""
+    text = text.replace("&lt;!--", "<!--").replace("--&gt;", "-->")  # what _text() did: escaped below
     text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
     text = re.sub(r"([\\`*_\[\]~|!$#])", r"\\\1", text)
-    text = re.sub(r"^([-+=]|\d+(?=[.)]))", r"\\\1", text)  # no list item or heading underline
+    if line_start:
+        text = re.sub(r"^(?:([-+=])|(\d+)([.)]))", lambda m: f"\\{m[1]}" if m[1] else f"{m[2]}\\{m[3]}", text)
     text = re.sub(r"#(?=\d)", "#\u200b", text)
     text = re.sub(r"(?i)(?<![a-z0-9])(gh)-(?=\d)", "\\1-\u200b", text)
-    text = re.sub(r"(?<=[A-Za-z0-9]):(?=//)", ":\u200b", text)
+    text = re.sub(r":(?=//)", ":\u200b", text)
     text = re.sub(r"(?i)(www)\.", "\\1\u200b.", text)
     return re.sub("@(?!\u200b)", "@\u200b", text)
 
@@ -1440,19 +1471,40 @@ def _code(body: str) -> str:
     return f"{fence}{pad}{body}{pad}{fence}"
 
 
-def _inline(text: str) -> str:
-    """*text* as words (``_esc()``) and its code spans as code: no link."""
+def _split_code(text: str) -> list[tuple[str, str]]:
+    """*text* as ``("text", words)`` and ``("code", body)`` pieces."""
     out, pos = [], 0
     for m in _CODE_RE.finditer(text):
-        out += [_esc(text[pos:m.start()]), _code(m.group(2))]
+        out += [("text", text[pos:m.start()]), ("code", m.group(2))]
         pos = m.end()
-    return "".join(out) + _esc(text[pos:])
+    return out + [("text", text[pos:])]
+
+
+def _render(pieces: list[tuple]) -> str:
+    """Markdown of ``("text", words)``, ``("code", body)`` and ``("link", pieces, url)`` pieces.
+    Adjacent words are escaped as one (``_esc()`` sees a ``#`` and its number, or ``https`` and
+    its ``://``, together), and nothing two pieces put side by side reads as one: no backtick
+    run across them (a code span's fence would pair with its neighbour's)."""
+    merged: list[tuple] = []
+    for piece in pieces:
+        if piece[0] == "text" and merged and merged[-1][0] == "text":
+            merged[-1] = ("text", merged[-1][1] + piece[1])
+        elif piece[0] != "text" or piece[1]:
+            merged.append(piece)
+    out = ""
+    for piece in merged:
+        md = (_esc(piece[1]) if piece[0] == "text" else _code(piece[1]) if piece[0] == "code"
+              else f"[{_render(piece[1])}]({_dest(piece[2])})")
+        out += ("\u200b" if out.endswith("`") and md.startswith("`") else "") + md
+    return out
 
 
 def _link_target(url: str) -> tuple[str, tuple[str, int] | None] | str:
     """Where a link may lead: ``(the URL as code writes it, (repo, number) of the PR or issue it
     is on or None)`` for an https page of GitHub or InferenceX with a plain path (no ``.`` or
-    ``..`` segment, written or %-encoded, which a browser would follow elsewhere); else why not."""
+    ``..`` segment and no ``%``, which a browser or GitHub could read as another path); a page
+    under a PR's or issue's (``/pull/N``, ``/issues/N``, ``.diff``, ``/files``) is that PR's.
+    Else why not."""
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -1461,12 +1513,15 @@ def _link_target(url: str) -> tuple[str, tuple[str, int] | None] | str:
     if parts.scheme.lower() != "https" or host not in _LINK_HOSTS:
         return "not GitHub or InferenceX"
     segments = parts.path.split("/")[1:]
-    if ("\\" in url or re.search(r"%(?:2e|2f|5c)", parts.path, re.IGNORECASE)
-            or any(seg in (".", "..") for seg in segments) or "" in segments[:-1]):
+    if "\\" in url or "%" in parts.path or any(seg in (".", "..") for seg in segments) or "" in segments[:-1]:
         return "not a plain path"
-    pr = _PR_PATH_RE.fullmatch(parts.path) if host == "github.com" else None
-    return urlunsplit(("https", host, parts.path, parts.query, parts.fragment)), \
-        ((pr.group(1), int(pr.group(2))) if pr else None)
+    pr = None
+    if host == "github.com" and len(segments) >= 3 and segments[2] in ("pull", "pulls", "issues"):
+        number = segments[3] if len(segments) > 3 else ""
+        if not _NUMBER_RE.fullmatch(number):
+            return "not a plain path"
+        pr = (f"{segments[0]}/{segments[1]}", int(re.match(r"\d+", number).group()))
+    return urlunsplit(("https", host, parts.path, parts.query, parts.fragment)), pr
 
 
 def _dest(url: str) -> str:
@@ -1476,8 +1531,9 @@ def _dest(url: str) -> str:
 
 def _safe_text(text: str, reader: _PRReader, dropped: list[str]) -> str:
     """Agent *text* as Markdown safe to publish (R5): words, code spans, and the links code made
-    of its links to GitHub and InferenceX. A link to a PR or issue that is not on GitHub, or could
-    not be read, is words with why; a link anywhere else is its words; each is in *dropped*."""
+    of its links to GitHub and InferenceX (``_render()``). A link to a PR or issue that is not on
+    GitHub, or could not be read, is words with why; a link anywhere else is its words; each is
+    in *dropped*."""
     def unread(repo: str, number: int) -> str | None:
         info = reader(repo, number)
         if isinstance(info, str):
@@ -1485,39 +1541,43 @@ def _safe_text(text: str, reader: _PRReader, dropped: list[str]) -> str:
             return info
         return None
 
-    def link(url: str, label: str | None) -> str:
+    def link(url: str, label: str | None) -> list[tuple]:
+        words = _split_code(label) if label else [("text", url)]
         target = _link_target(url)
-        words = _inline(label) if label else _esc(url)
         if isinstance(target, str):
             dropped.append(f"a link to {url[:100]}: {target}")
             return words
         canon, pr = target
         why = unread(*pr) if pr else None
         if why:
-            return f"{_inline(label) if label else _esc(f'{pr[0]}#{pr[1]}')} ({why})"
-        shown = _inline(label) if label else _esc(f"{pr[0]}#{pr[1]}") if pr else _code(canon.split("://", 1)[1])
-        return f"[{shown}]({_dest(canon)})"
+            return (words if label else [("text", f"{pr[0]}#{pr[1]}")]) + [("text", f" ({why})")]
+        shown = (words if label else [("text", f"{pr[0]}#{pr[1]}")] if pr
+                 else [("code", canon.split("://", 1)[1])])
+        return [("link", shown, canon)]
 
-    def fix(m) -> str:
+    def pieces(m) -> list[tuple]:
         if m.group("code"):
-            return _code(m.group("body"))
+            return [("code", m.group("body"))]
         if m.group("short"):
             repo, number = m.group("short"), int(m.group("short_n"))
+            if any(part in (".", "..") for part in repo.split("/")):
+                return [("text", m.group(0))]
             why = unread(repo, number)
-            ref = _esc(f"{repo}#{number}")
-            return f"{ref} ({why})" if why else f"[{ref}](https://github.com/{repo}/pull/{number})"
+            ref = f"{repo}#{number}"
+            return ([("text", f"{ref} ({why})")] if why
+                    else [("link", [("text", ref)], f"https://github.com/{repo}/pull/{number}")])
         if m.group("url"):
             url = m.group("url")
             tail = url[len(url.rstrip(".,;:!?*_~")):]
-            return link(url[:len(url) - len(tail)], None) + _esc(tail)
+            return link(url[:len(url) - len(tail)], None) + [("text", tail)]
         return link(m.group("adest") if m.group("adest") is not None else m.group("dest"), m.group("label"))
 
     text = text or ""
     out, pos = [], 0
     for m in _AGENT_TEXT_RE.finditer(text):
-        out += [_esc(text[pos:m.start()]), fix(m)]
+        out += [("text", text[pos:m.start()])] + pieces(m)
         pos = m.end()
-    return "".join(out) + _esc(text[pos:])
+    return _render(out + [("text", text[pos:])])
 
 
 def check_prs(notes: dict[str, dict], token: str, reader: _PRReader | None = None) -> tuple[dict[str, dict], list[str]]:

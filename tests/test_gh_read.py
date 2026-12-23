@@ -102,8 +102,25 @@ class TestMain(unittest.TestCase):
     def test_a_long_answer_is_cut_and_says_so(self):
         with mock.patch.object(gh_read, "MAX_BYTES", 10):
             rc, out, _, _ = self.run_main(["/repos/a/b/pulls/1", "--diff"], answer(body="é" * 20))
-        self.assertEqual(rc, 0)
-        self.assertTrue(out.startswith("é" * 5 + "\ngh-read: cut at 10 of 40 bytes"), out)
+            self.assertEqual(rc, 0)
+            # Read just past the cut: its size is not known, nor said.
+            self.assertTrue(out.startswith("é" * 5 + "\ngh-read: cut at 10 bytes; narrow it"), out)
+            rc, out, _, _ = self.run_main(["/repos/a/b/actions/jobs/1/logs", "--grep", "é"], answer(body="é" * 20))
+            self.assertTrue(out.startswith("é" * 5 + "\ngh-read: cut at 10 of 40 bytes"), out)  # read whole
+
+    def test_an_answer_cut_off_while_it_was_read_is_tried_again(self):
+        def broken(chunk_size):
+            yield b'{"title": '
+            raise requests.exceptions.ChunkedEncodingError("connection reset")
+        cut_off = answer(body="")
+        cut_off.iter_content = broken
+        rc, out, get, sleep = self.run_main(["/repos/a/b/pulls/1", "--fields", "title"], cut_off,
+                                            answer(body='{"title": "t"}'))
+        self.assertEqual((rc, get.call_count, sleep.call_count), (0, 2, 1))
+        self.assertEqual(json.loads(out), {"title": "t"})
+        cut_off.close.assert_called_once()
+        rc, out, get, _ = self.run_main(["/repos/a/b/pulls/1"], *[cut_off] * 3)
+        self.assertEqual((rc, out), (1, "gh-read: no answer (ChunkedEncodingError)\n"))
 
     def test_a_huge_answer_is_never_read_whole(self):
         read = []
@@ -126,7 +143,7 @@ class TestMain(unittest.TestCase):
         with mock.patch.object(gh_read, "READ_MAX_BYTES", 1_000_000):
             rc, out, _, _ = self.run_main(["/repos/a/b/actions/jobs/1/logs", "--grep", "Cloning"], huge)
         self.assertLessEqual(len(read), 1_000_000 // 65536 + 2)
-        self.assertIn("searched the first 1,000,000 bytes only", out)
+        self.assertIn("searched the first 1,000,000 bytes of the answer only", out)
 
     def test_no_token_sends_no_authorization(self):
         _, _, get, _ = self.run_main(["/repos/a/b"], answer(body="{}"), env={})

@@ -1598,17 +1598,13 @@ AUTOFIX_REVIEW_TOOLS = (
     "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git blame:*)",
 )
 # The InferenceX Daily Analysis agent reads InferenceX PRs and changelogs anyone can write: it
-# reads the sglang clone (which code deepened for it) and GitHub's API through `gh-read`
-# (scripts/gh_read.py: GET-only, api.github.com only, its read-only token), and nothing else.
-# No curl, no shell: the runner container's own environment holds a write PAT, and its files
-# hold more. Only git commands that read no file outside the clone: not `git grep` (its -O runs
-# a command), `git blame` (-S, --ignore-revs-file and --contents, abbreviated past
-# DENIED_TOOLS, read any file) or `git diff` (a path outside the clone diffs that file). The
-# Grep tool searches; `git log -p`, `git show` and `gh-read --diff` show changes.
-INFERENCEX_ANALYSIS_TOOLS = (
-    "Read", "Grep", "Glob",
-    "Bash(git log:*)", "Bash(git show:*)", "Bash(git merge-base:*)", "Bash(gh-read:*)",
-)
+# reads the sglang clone (which code deepened for it), git through `git-ro` (scripts/git_ro.py:
+# log, show and merge-base, with no option that reads or writes a file outside the clone, such
+# as -O<orderfile>, which a prefix rule cannot see inside a cluster like -pO/dev/zero) and
+# GitHub's API through `gh-read` (scripts/gh_read.py: GET-only, api.github.com only, its
+# read-only token), and nothing else. No curl, no shell, no git: the runner container's own
+# environment and files hold a write PAT.
+INFERENCEX_ANALYSIS_TOOLS = ("Read", "Grep", "Glob", "Bash(git-ro:*)", "Bash(gh-read:*)")
 # Options of the allowed git commands that write a file (--output) or read one outside the working
 # directory (--contents, --no-index), denied to every task with an allowlist: the CLI's own path
 # checks (2.1.287) let --output and --contents through.
