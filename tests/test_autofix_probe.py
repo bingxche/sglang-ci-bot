@@ -657,6 +657,11 @@ class AllowlistTest(unittest.TestCase):
         self.assertIn("Bash(gpu-probe:*)", utils.AUTOFIX_TOOLS)
         self.assertNotIn("Bash(gpu-probe:*)", utils.AUTOFIX_REVIEW_TOOLS)
 
+    def test_the_fix_agent_has_a_clock_and_no_rule_lets_date_read_a_file(self):
+        self.assertIn("Bash(date -u)", utils.AUTOFIX_TOOLS)  # when a closed window reopens, how much time is left
+        # Claude Code's own read-only check refuses date -f (it reads a file); an allow rule skips that check.
+        self.assertEqual([t for t in utils.AUTOFIX_TOOLS if re.search(r"\bdate\b", t)], ["Bash(date -u)"])
+
 
 if __name__ == "__main__":
     unittest.main()
