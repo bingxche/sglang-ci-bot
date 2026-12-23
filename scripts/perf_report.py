@@ -1322,7 +1322,7 @@ def parse_analysis(text: str) -> dict | None:
 # A GitHub page and nothing after it, as the CI report's evidence, and a comparison of two refs.
 _EVIDENCE_RE = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/(?:actions/runs/\d+(?:/attempts/\d+)?(?:/job/\d+)?"
                           r"(?:#step:\d+:\d+)?|pull/\d+(?:/files)?|commit/[0-9a-f]{7,40}"
-                          r"|compare/[\w./^~-]+\.\.\.[\w./^~-]+|blob/[\w./-]+(?:#L\d+(?:-L\d+)?)?)$")
+                          r"|compare/[\w./^~-]+\.\.\.[\w./^~-]+|blob/[\w./-]+(?:#L\d+(?:-L\d+)?)?)$", re.ASCII)
 EVIDENCE_URL_MAX = 300
 
 
@@ -1445,7 +1445,10 @@ _AGENT_TEXT_RE = re.compile(
     r"|(?<![\w./-])(?P<short>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<short_n>\d+)(?![\w-])",
     re.ASCII)
 _LINK_HOSTS = ("github.com", urlsplit(INFERENCEX).netloc)
-_NUMBER_RE = re.compile(r"\d+(?:\.(?:diff|patch))?")
+_NUMBER_RE = re.compile(r"[0-9]+(?:\.(?:diff|patch))?")  # ASCII digits: int() reads others too
+# What words call a PR: owner/repo#N, #N (of the repo the link is on), GH-N, a PR's URL.
+_NAMED_PR_RE = re.compile(r"(?i)(?:([a-z0-9_.-]+/[a-z0-9_.-]+)?#|(?<![a-z0-9])gh-)(\d+)")
+_URL_RE = re.compile(r"(?i:https?)://[^\s<>()\[\]`'\"\\]+")
 
 
 def _esc(text: str, line_start: bool = False) -> str:
@@ -1503,8 +1506,9 @@ def _link_target(url: str) -> tuple[str, tuple[str, int] | None] | str:
     """Where a link may lead: ``(the URL as code writes it, (repo, number) of the PR or issue it
     is on or None)`` for an https page of GitHub or InferenceX with a plain path (no ``.`` or
     ``..`` segment and no ``%``, which a browser or GitHub could read as another path); a page
-    under a PR's or issue's (``/pull/N``, ``/issues/N``, ``.diff``, ``/files``) is that PR's.
-    Else why not."""
+    under a PR's or issue's (``/pull/N``, ``/issues/N``, ``.diff``, ``/files``) is that PR's, and
+    ``/pull/`` or ``/issues/`` with anything but a number after it is refused. A list or search
+    (``/pulls``, ``/pulls/N``, ``/issues?q=``) is a page like any other. Else why not."""
     try:
         parts = urlsplit(url)
     except ValueError:
@@ -1515,13 +1519,13 @@ def _link_target(url: str) -> tuple[str, tuple[str, int] | None] | str:
     segments = parts.path.split("/")[1:]
     if "\\" in url or "%" in parts.path or any(seg in (".", "..") for seg in segments) or "" in segments[:-1]:
         return "not a plain path"
-    pr = None
-    if host == "github.com" and len(segments) >= 3 and segments[2] in ("pull", "pulls", "issues"):
-        number = segments[3] if len(segments) > 3 else ""
-        if not _NUMBER_RE.fullmatch(number):
-            return "not a plain path"
-        pr = (f"{segments[0]}/{segments[1]}", int(re.match(r"\d+", number).group()))
-    return urlunsplit(("https", host, parts.path, parts.query, parts.fragment)), pr
+    pr, path = None, parts.path
+    if host == "github.com" and len(segments) >= 4 and segments[2].lower() in ("pull", "issues"):
+        if not _NUMBER_RE.fullmatch(segments[3]):
+            return "not a PR number"
+        pr = (f"{segments[0]}/{segments[1]}", int(re.match(r"[0-9]+", segments[3]).group()))
+        path = "/" + "/".join([*segments[:2], segments[2].lower(), *segments[3:]])  # /Pull/3: GitHub's /pull/3
+    return urlunsplit(("https", host, path, parts.query, parts.fragment)), pr
 
 
 def _dest(url: str) -> str:
@@ -1529,11 +1533,26 @@ def _dest(url: str) -> str:
     return quote(url, safe="/:?#=&%-._~+,;!$*'@").replace("&", "&amp;")
 
 
+def _names_only(label: str, canon: str, pr: tuple[str, int] | None) -> bool:
+    """Whether every PR the words *label* name (``_NAMED_PR_RE``, a PR's URL) is *pr*, the one
+    their link to *canon* opens: none when it opens no PR."""
+    label = re.sub("[\u200b-\u200d\u2060\ufeff]", "", label)  # #\u200b12 reads as #12
+    path = urlsplit(canon).path.split("/")[1:] if urlsplit(canon).netloc == "github.com" else []
+    repo = f"{path[0]}/{path[1]}".lower() if len(path) >= 2 else None
+    named = {((m[1] or repo or "").lower(), int(m[2])) for m in _NAMED_PR_RE.finditer(label)}
+    for m in _URL_RE.finditer(label):
+        target = _link_target(m[0].rstrip(".,;:!?*_~"))
+        if isinstance(target, tuple) and target[1]:
+            named.add((target[1][0].lower(), target[1][1]))
+    return named <= ({(pr[0].lower(), pr[1])} if pr else set())
+
+
 def _safe_text(text: str, reader: _PRReader, dropped: list[str]) -> str:
     """Agent *text* as Markdown safe to publish (R5): words, code spans, and the links code made
     of its links to GitHub and InferenceX (``_render()``). A link to a PR or issue that is not on
     GitHub, or could not be read, is words with why; a link anywhere else is its words; each is
-    in *dropped*."""
+    in *dropped*. A link whose words name another PR than the one it opens (or a PR, when it
+    opens none) is its words, read like any others, then the link as code names it."""
     def unread(repo: str, number: int) -> str | None:
         info = reader(repo, number)
         if isinstance(info, str):
@@ -1542,18 +1561,20 @@ def _safe_text(text: str, reader: _PRReader, dropped: list[str]) -> str:
         return None
 
     def link(url: str, label: str | None) -> list[tuple]:
-        words = _split_code(label) if label else [("text", url)]
         target = _link_target(url)
         if isinstance(target, str):
             dropped.append(f"a link to {url[:100]}: {target}")
-            return words
+            return tokens(label) if label else [("text", url)]
         canon, pr = target
         why = unread(*pr) if pr else None
+        ref = f"{pr[0]}#{pr[1]}" if pr else None
+        own = [("text", f"{ref} ({why})")] if why else [
+            ("link", [("text", ref)] if pr else [("code", canon.split("://", 1)[1])], canon)]
+        if label and not _names_only(label, canon, pr):  # nothing left out: both shown, each for what it is
+            return tokens(label) + [("text", " (")] + own + [("text", ")")]
         if why:
-            return (words if label else [("text", f"{pr[0]}#{pr[1]}")]) + [("text", f" ({why})")]
-        shown = (words if label else [("text", f"{pr[0]}#{pr[1]}")] if pr
-                 else [("code", canon.split("://", 1)[1])])
-        return [("link", shown, canon)]
+            return (tokens(label) if label else [("text", ref)]) + [("text", f" ({why})")]
+        return [("link", _split_code(label), canon)] if label else own
 
     def pieces(m) -> list[tuple]:
         if m.group("code"):
@@ -1572,12 +1593,14 @@ def _safe_text(text: str, reader: _PRReader, dropped: list[str]) -> str:
             return link(url[:len(url) - len(tail)], None) + [("text", tail)]
         return link(m.group("adest") if m.group("adest") is not None else m.group("dest"), m.group("label"))
 
-    text = text or ""
-    out, pos = [], 0
-    for m in _AGENT_TEXT_RE.finditer(text):
-        out += [("text", text[pos:m.start()])] + pieces(m)
-        pos = m.end()
-    return _render(out + [("text", text[pos:])])
+    def tokens(text: str) -> list[tuple]:
+        out, pos = [], 0
+        for m in _AGENT_TEXT_RE.finditer(text):
+            out += [("text", text[pos:m.start()])] + pieces(m)
+            pos = m.end()
+        return out + [("text", text[pos:])]
+
+    return _render(tokens(text or ""))
 
 
 def check_prs(notes: dict[str, dict], token: str, reader: _PRReader | None = None) -> tuple[dict[str, dict], list[str]]:

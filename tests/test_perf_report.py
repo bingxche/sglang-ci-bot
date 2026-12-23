@@ -1064,6 +1064,45 @@ class TestCheckPrs(unittest.TestCase):
             self.assertEqual(pr._safe_text(pr._text(text, 900), reader, []), want.replace("ZW", "\u200b"), text)
         self.assertEqual(reader.call_count, 2)  # a/b#2 and a/b#3
 
+    def test_a_link_says_what_it_opens(self):
+        """Words that name a PR link to that PR, read; a list is a list; a PR's number is ASCII."""
+        calls = []
+
+        def reader(repo, n):
+            calls.append((repo, n))
+            return "no such PR" if n in (2, 99999) else {"title": "t", "state": "open"}
+        for text, want, reads in (
+                # /pulls/N is GitHub's list of PRs, as /pulls?q= and /issues?q= are: pages like any other
+                ("https://github.com/a/b/pulls/7 and https://github.com/a/b/pulls?q=is%3Aopen+aiter",
+                 "[`github.com/a/b/pulls/7`](https://github.com/a/b/pulls/7) and "
+                 "[`github.com/a/b/pulls?q=is%3Aopen+aiter`](https://github.com/a/b/pulls?q=is%3Aopen+aiter)", []),
+                # anything but a number after /pull/ is no PR; /Pull/3 is GitHub's /pull/3
+                ("https://github.com/a/b/pull/abc and https://github.com/a/b/Pull/3/files",
+                 "https:ZW//github.com/a/b/pull/abc and [a/b\\#ZW3](https://github.com/a/b/pull/3/files)", [("a/b", 3)]),
+                # a number int() reads but GitHub does not: not read, not linked
+                ("https://github.com/a/b/pull/\uff13 https://github.com/a/b/issues/\u0663",
+                 "https:ZW//github.com/a/b/pull/\uff13 https:ZW//github.com/a/b/issues/\u0663", []),
+                # words that name another PR than the link opens: those words (their PR read), then the link
+                ("caused by [a/b#99999](https://github.com/a/b/pull/3)",
+                 "caused by a/b\\#ZW99999 (no such PR) ([a/b\\#ZW3](https://github.com/a/b/pull/3))",
+                 [("a/b", 3), ("a/b", 99999)]),
+                ("[https://github.com/a/b/pull/2](https://github.com/a/b/pull/3)",
+                 "a/b\\#ZW2 (no such PR) ([a/b\\#ZW3](https://github.com/a/b/pull/3))", [("a/b", 3), ("a/b", 2)]),
+                ("[#\u200b5](https://github.com/a/b/pull/3)", "\\#ZW5 ([a/b\\#ZW3](https://github.com/a/b/pull/3))",
+                 [("a/b", 3)]),
+                ("[#99999](https://github.com/a/b)", "\\#ZW99999 ([`github.com/a/b`](https://github.com/a/b))", []),
+                # words that name the PR the link opens, however they write it: the agent's link
+                ("[the fix (#3)](https://github.com/a/b/pull/3) [A/B#3](https://github.com/a/b/pull/3.diff) "
+                 "[GH-3](https://github.com/a/b/issues/3)",
+                 "[the fix (\\#ZW3)](https://github.com/a/b/pull/3) [A/B\\#ZW3](https://github.com/a/b/pull/3.diff) "
+                 "[GH-ZW3](https://github.com/a/b/issues/3)", [("a/b", 3)] * 3),
+                # an owner or repo of . or ..: words, never read (github.com/../evil is another path)
+                ("see ../evil#3 and a/..#4 and a/.#5", "see ../evil\\#ZW3 and a/..\\#ZW4 and a/.\\#ZW5", [])):
+            calls.clear()
+            self.assertEqual(pr._safe_text(pr._text(text, 900), reader, []), want.replace("ZW", "\u200b"), text)
+            self.assertEqual(calls, reads, text)
+        self.assertIsNone(pr._EVIDENCE_RE.match("https://github.com/a/b/actions/runs/\uff13"))
+
     def test_words_that_begin_a_line_start_no_list_or_heading(self):
         for text, want in (("1. x", "1\\. x"), ("12) y", "12\\) y"), ("+ a", "\\+ a"), ("- a", "\\- a"),
                            ("= a", "\\= a"), ("# x", "\\# x"), ("> q", "&gt; q"), ("1.5 x", "1\\.5 x")):
@@ -1176,6 +1215,8 @@ class TestHistory(unittest.TestCase):
                     self.assertLogs(pr.log, "WARNING") as logs:
                 pr.deepen_clone(Path(d), date(2026, 11, 30))
             self.assertEqual(run.call_args.args[0], ["git", "rev-list", "-1", "--before=2026-11-30T00:00:00Z", "HEAD"])
+            self.assertEqual(run.call_args.kwargs["timeout"], 60)
+            failed.wait.assert_called_once_with(timeout=pr.DEEPEN_TIMEOUT_SECS)
             self.assertEqual(fetch.call_args.args[0],
                              ["git", "fetch", "--quiet", "--shallow-since=2026-11-30T00:00:00Z", "origin", "main"])
             self.assertIn("fatal: no such ref", logs.output[0])
@@ -1193,6 +1234,8 @@ class TestHistory(unittest.TestCase):
                         mock.patch("perf_report._stop_group") as stop, self.assertLogs(pr.log, "WARNING") as logs:
                     pr.deepen_clone(Path(d), date(2026, 11, 30))
                 self.assertEqual([c.args for c in stop.call_args_list], [(hung, k) for k in signals])
+                self.assertEqual(hung.wait.call_args_list,  # every wait has its bound
+                                 [mock.call(timeout=pr.DEEPEN_TIMEOUT_SECS)] + [mock.call(timeout=30)] * len(signals))
                 self.assertFalse((git_dir / "shallow.lock").exists())
                 self.assertIn("stopped after 600 s", logs.output[0])
             # git outlived even SIGKILL (a disk that does not answer): its lock is its own.
@@ -1206,6 +1249,8 @@ class TestHistory(unittest.TestCase):
                     mock.patch("perf_report._stop_group"), self.assertLogs(pr.log, "WARNING"):
                 pr.deepen_clone(Path(d), date(2026, 11, 30))
             self.assertTrue((git_dir / "shallow.lock").exists())
+            self.assertEqual(stuck.wait.call_args_list,
+                             [mock.call(timeout=pr.DEEPEN_TIMEOUT_SECS), mock.call(timeout=30), mock.call(timeout=30)])
             # git cannot tell how far main goes: no fetch.
             with mock.patch("perf_report._git_path", side_effect=lambda repo, name: git_dir / name), \
                     mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 128, "", "bad HEAD")), \
@@ -1420,7 +1465,8 @@ class TestRenderImpact(unittest.TestCase):
         e = pr.events(found, {}, {}, pr._order([MUSE]))[0]
         body = self.render(found, {"notes": {}, "summary": "", "skipped": [], "asked": [e["event"]], "error": "",
                                    "dropped": ["the link to a/b#2: no such PR", "a link to https://evil.example/x: "
-                                               "not GitHub", "</details><img src=x> [y](https://evil.example)"]})
+                                               "not GitHub", "</details><img src=x> [y](https://evil.example)",
+                                               "1. E1: x", "- E2: y", "+ E3: z"]})
         fold = body[body.index("What code left out"):]
         fold = fold[fold.index("</summary>") + len("</summary>"):]
         fold = fold[:fold.index("</details>")]
@@ -1429,6 +1475,8 @@ class TestRenderImpact(unittest.TestCase):
         self.assertNotRegex(fold, r"(?<!\\)<")  # every < escaped: no HTML of the agent's
         self.assertIn("&lt;/details&gt;&lt;img src=x&gt;", fold)
         self.assertNotIn("](https://evil.example)", fold)
+        for line in ("- 1\\. E1: x", "- \\- E2: y", "- \\+ E3: z"):  # each its own item, with no list inside
+            self.assertIn(f"\n{line}\n", fold)
 
     def test_notes_too_long_for_an_issue_go_and_the_facts_stay(self):
         with tempfile.TemporaryDirectory() as d:

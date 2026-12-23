@@ -1599,8 +1599,9 @@ AUTOFIX_REVIEW_TOOLS = (
 )
 # The InferenceX Daily Analysis agent reads InferenceX PRs and changelogs anyone can write: it
 # reads the sglang clone (which code deepened for it), git through `git-ro` (scripts/git_ro.py:
-# log, show and merge-base, with no option that reads or writes a file outside the clone, such
-# as -O<orderfile>, which a prefix rule cannot see inside a cluster like -pO/dev/zero) and
+# log, show and merge-base, with no option that reads or writes a file outside the clone or
+# runs a program, such as -O<orderfile>, which a prefix rule cannot see inside a cluster like
+# -pO/dev/zero, checked in every argument, as git can take a `--` as an option's value) and
 # GitHub's API through `gh-read` (scripts/gh_read.py: GET-only, api.github.com only, its
 # read-only token), and nothing else. No curl, no shell, no git: the runner container's own
 # environment and files hold a write PAT.
