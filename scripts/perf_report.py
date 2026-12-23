@@ -46,6 +46,7 @@ import os
 import re
 import sys
 import time
+import traceback
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlencode
@@ -1357,7 +1358,7 @@ def analyze(store, day: date, *, as_of: bool = False) -> dict:
         record["dropped"] = [d for d in dropped if d.split(":", 1)[0] not in key]  # the rest is checked again
         log.info("analysis: notes on %d of %d changes", len(checked["events"]), len(asked))
     except Exception as e:  # the report goes out with the facts and says the agent did not work
-        log.exception("analysis")
+        log.error("analysis: %s", redact_secrets(traceback.format_exc()))
         record["error"] = redact_secrets(_why(e))[:1000]
     return record
 

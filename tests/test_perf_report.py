@@ -1,3 +1,4 @@
+import json
 import sys
 import tempfile
 import unittest
@@ -684,6 +685,347 @@ class TestPublish(unittest.TestCase):
         self.assertEqual(posted[0][1]["tree"][0]["content"], pr.BRANCH_README)
         self.assertEqual(posted[1][1]["message"], "perf-report: start")
         self.assertEqual(posted[2][1]["ref"], "refs/heads/perf-report")
+
+
+
+class TestChangelogEntries(unittest.TestCase):
+    def test_a_runs_inferencex_pr_is_kept_once_with_its_refs(self):
+        entry = {"workflow_run_id": 7, "pr_link": "https://github.com/SemiAnalysisAI/InferenceX/pull/5860",
+                 "description": "Update  SGLang\nto 2e64d25d", "config_keys": ["glm5-fp4-b200"],
+                 "base_ref": "125c038b", "head_ref": "5121114a"}
+        data = {"dates": [{"runs": [{"github_run_id": 7, "name": "Run Sweep - GLM", "html_url": "u"}],
+                           "changelogs": [entry]},
+                          {"runs": [], "changelogs": [entry, {**entry, "workflow_run_id": 8, "base_ref": "origin/main"}]}]}
+        with mock.patch("perf_report.infx_get", return_value=data):
+            runs = pr.read_changelog("2026-12-20", "2026-12-21")
+        self.assertEqual(runs["7"]["name"], "GLM")
+        self.assertEqual(runs["7"]["changes"], [{"pr": entry["pr_link"], "description": "Update SGLang to 2e64d25d",
+                                                 "keys": ["glm5-fp4-b200"], "base": "125c038b", "head": "5121114a"}])
+        self.assertEqual(runs["8"]["changes"][0]["base"], "origin/main")  # an entry with no run row is kept too
+
+
+class TestImageSource(unittest.TestCase):
+    def test_what_a_tag_says_of_the_code(self):
+        sha40 = "124544149d" + "0" * 30
+        self.assertEqual(pr.image_source("sglang:nightly-dev-cu13-20261215-2e64d25d"),
+                         {"repo": "sgl-project/sglang", "kind": "commit", "ref": "2e64d25d"})
+        self.assertEqual(pr.image_source("sglang:nightly-dev-20261215-2e64d25d")["ref"], "2e64d25d")
+        self.assertEqual(pr.image_source("sglang-rocm:v0.5.23-rocm10-mi35x-20261209"),
+                         {"repo": "sgl-project/sglang", "kind": "rocm-nightly", "rocm": "rocm10", "ref": "20261209"})
+        self.assertEqual(pr.image_source("sglang:v1.0.1-cu130"), {"repo": "sgl-project/sglang", "kind": "tag", "ref": "v1.0.1"})
+        self.assertEqual(pr.image_source("sglang:v0.5.22-rocm720-mi35x")["ref"], "v0.5.22")
+        self.assertEqual(pr.image_source(f"vllm-openai:cu134-nightly-{sha40}"),
+                         {"repo": "vllm-project/vllm", "kind": "commit", "ref": sha40})
+        self.assertEqual(pr.image_source(f"vllm-openai-rocm:nightly-{sha40}")["repo"], "vllm-project/vllm")
+        for custom in ("sglang:dev-minimax-m31-flash", "vllm-openai:kimi-k31-mc", "vllm-openai-rocm:amazon-fmr-ergo-92248b2d",
+                       "sglang-staging:k31-agentx-rocm10-mi35x-4e37a95", ""):
+            self.assertIsNone(pr.image_source(custom), custom)
+
+    def test_a_range_only_between_commits_or_tags_of_one_repo(self):
+        self.assertEqual(pr.compare_url("sglang:nightly-dev-cu13-20261128-96367507", "sglang:nightly-dev-cu13-20261215-2e64d25d"),
+                         "https://github.com/sgl-project/sglang/compare/96367507...2e64d25d")
+        self.assertEqual(pr.compare_url("sglang:v1.0.0-cu130", "sglang:v1.0.1-cu130"),
+                         "https://github.com/sgl-project/sglang/compare/v1.0.0...v1.0.1")
+        self.assertIsNone(pr.compare_url("sglang:v1.0.0-cu130", "sglang:v1.0.0-cu130"))
+        self.assertIsNone(pr.compare_url("sglang-rocm:v0.5.23-rocm10-mi35x-20261205", "sglang-rocm:v0.5.23-rocm10-mi35x-20261209"))
+        self.assertIsNone(pr.compare_url("sglang:dev-minimax-m31-flash", "sglang:nightly-dev-cu13-20261215-2e64d25d"))
+        self.assertIsNone(pr.compare_url("sglang:nightly-dev-cu13-20261215-2e64d25d", "vllm-openai:nightly-" + "a" * 40))
+
+
+def change(gpu, old_y, new_y, kind="updated", untracked=False, fw="sglang", spec="draft_model"):
+    """A change of one curve whose throughput goes from old_y to new_y at every point."""
+    old = curve(gpu, [(10, old_y), (20, old_y / 2)], fw=fw, spec=spec) if old_y else None
+    new = curve(gpu, [(10, new_y), (20, new_y / 2)], fw=fw, spec=spec) if new_y else None
+    if new:
+        new["points"] = [[*p[:3], p[3] + "n", p[4]] for p in new["points"]]
+    key = pr.curve_key("Muse-Spark-Open", {"scenario": "agentic-traces", "precision": "fp4", "framework": fw,
+                                            "spec_method": spec, "hardware": gpu})
+    if kind == "gone":
+        return {"kind": "gone", "key": key, "curve": old, "untracked": untracked}
+    if kind == "new":
+        return {"kind": "new", "key": key, "curve": new}
+    return {"kind": "updated", "key": key, "curve": new, "old": old, "delta": pr.ratio(new["points"], old["points"])}
+
+
+G = ("Muse-Spark-Open", "agentic-traces", "fp4", "sglang", "draft_model")
+
+
+def vs(**ratios):
+    return {G: {gpu: ({"ratio": r, "lo": 10, "hi": 20} if r is not None else None) for gpu, r in ratios.items()}}
+
+
+class TestPriority(unittest.TestCase):
+    def rank(self, ch, now=None, was=None):
+        return pr.event_priority(ch, pr._gaps(ch, now or {}, was or {}))
+
+    def test_mi355x_losses_rank_by_size(self):
+        self.assertEqual(self.rank(change("mi355x", 100, 88)), ("high", ["MI355X throughput -12.0%"]))
+        self.assertEqual(self.rank(change("mi355x", 100, 95))[0], "medium")
+        self.assertEqual(self.rank(change("mi355x", 100, 98)), ("low", []))
+        self.assertEqual(self.rank(change("mi355x", 100, 130)), ("low", []))  # a gain needs no attention
+
+    def test_mi355x_falling_behind_is_high_whatever_its_own_change(self):
+        level, why = self.rank(change("b200", 100, 108), vs(b200=0.95), vs(b200=1.04))
+        self.assertEqual((level, why), ("high", ["MI355X fell behind B200: 1.04× → 0.95×"]))
+        # As the report shows the ratios: 1.004 and 0.996 are both 1.00×.
+        self.assertEqual(self.rank(change("b200", 100, 101), vs(b200=0.996), vs(b200=1.004))[0], "low")
+
+    def test_lost_ground_and_nvidia_gains_are_medium(self):
+        self.assertEqual(self.rank(change("b300", 100, 101), vs(b300=1.5), vs(b300=1.8)),
+                         ("medium", ["MI355X vs B300 1.80× → 1.50×"]))
+        self.assertEqual(self.rank(change("b200", None, 100, kind="new"), vs(b200=0.8), vs()),
+                         ("medium", ["MI355X behind B200 on a new comparison: 0.80×"]))
+        self.assertEqual(self.rank(change("b200", 100, 115), vs(b200=1.9), vs(b200=2.0))[0], "medium")
+        # An NVIDIA curve MI355X is not compared with (no MI355X curve of its group) is low.
+        self.assertEqual(self.rank(change("b200", 100, 115))[0], "low")
+
+    def test_an_mi355x_curve_gone_is_high_unless_its_model_went(self):
+        self.assertEqual(self.rank(change("mi355x", 100, None, kind="gone"))[0], "high")
+        self.assertEqual(self.rank(change("mi355x", 100, None, kind="gone", untracked=True))[0], "low")
+
+    def test_events_highest_priority_first_numbered_with_a_key_and_fingerprint(self):
+        found = [change("b200", 100, 101), change("mi355x", 100, 85), change("b300", 100, 101, fw="vllm")]
+        evs = pr.events(found, {}, {}, pr._order([MUSE]))
+        self.assertEqual([(e["id"], e["priority"], e["curve"]["gpu"]) for e in evs],
+                         [("E1", "high", "mi355x"), ("E2", "low", "b200"), ("E3", "low", "b300")])
+        self.assertEqual(evs[0]["event"], "updated|" + found[1]["key"])
+        again = pr.events([change("mi355x", 100, 85)], {}, {}, pr._order([MUSE]))
+        self.assertEqual(again[0]["fp"], evs[0]["fp"])
+        self.assertNotEqual(pr.events([change("mi355x", 100, 84)], {}, {}, pr._order([MUSE]))[0]["fp"], evs[0]["fp"])
+
+
+def raw_notes(**extra):
+    note = {"why": {"confidence": "HIGH", "text": "[#1](https://github.com/sgl-project/sglang/pull/1) did it",
+                    "disconfirming": ""},
+            "prs": [{"repo": "sgl-project/sglang", "pr": 1, "role": "cause", "confidence": "FACT", "note": "n @x"},
+                    {"repo": "SemiAnalysisAI/InferenceX", "pr": "#5860", "role": "recipe", "confidence": "LOW"}],
+            "todo": "Ask @someone to rerun", "evidence": ["https://github.com/sgl-project/sglang/pull/1",
+                                                         "https://example.com/x", "https://github.com/a/b/pull/1)@x"]}
+    return {"summary": "the day", "events": {"E1": {**note, **extra}, "E7": {"todo": "x"}}}
+
+
+class TestValidateAnalysis(unittest.TestCase):
+    def test_every_field_is_checked(self):
+        notes, dropped = pr.validate_analysis(raw_notes(), {"E1"})
+        n = notes["events"]["E1"]
+        self.assertEqual(list(notes["events"]), ["E1"])
+        self.assertIn("E7: not a change the agent was asked about", dropped)
+        self.assertEqual(n["evidence"], ["https://github.com/sgl-project/sglang/pull/1"])
+        self.assertEqual(n["why"]["confidence"], "HIGH")
+        self.assertEqual(n["why"]["disconfirming"], "none found")
+        self.assertEqual([(p["repo"], p["number"], p["role"], p["confidence"]) for p in n["prs"]],
+                         [("sgl-project/sglang", 1, "cause", "HIGH"), ("SemiAnalysisAI/InferenceX", 5860, "recipe", "LOW")])
+        self.assertNotIn("@x", n["prs"][0]["note"])
+        self.assertNotIn("@someone", n["todo"])
+
+    def test_a_certain_cause_needs_a_link_and_a_cause_pr_needs_a_cause(self):
+        notes, dropped = pr.validate_analysis(raw_notes(evidence=[]), {"E1"})
+        self.assertEqual(notes["events"]["E1"]["why"]["confidence"], "MEDIUM")
+        self.assertEqual(notes["events"]["E1"]["prs"][0]["confidence"], "MEDIUM")
+        notes, dropped = pr.validate_analysis(raw_notes(why={"confidence": "sure"}), {"E1"})
+        self.assertEqual([p["role"] for p in notes["events"]["E1"]["prs"]], ["recipe"])
+        self.assertIn("E1: sgl-project/sglang#1 as the cause, with no cause given", dropped)
+        notes, _ = pr.validate_analysis(raw_notes(why={"confidence": "sure", "text": "t"}), {"E1"})
+        self.assertEqual(notes["events"]["E1"]["why"]["confidence"], "SPECULATION")
+
+    def test_prs_are_capped_and_named_once(self):
+        prs = [{"repo": "vllm-project/vllm", "pr": n, "role": "odd"} for n in (1, 1, 2, 3, 4, 5, 6)]
+        notes, dropped = pr.validate_analysis(raw_notes(prs=prs + ["no pr"]), {"E1"})
+        got = notes["events"]["E1"]["prs"]
+        self.assertEqual([p["number"] for p in got], [1, 2, 3, 4, 5])
+        self.assertEqual({p["role"] for p in got}, {"related"})
+        self.assertIn("E1: 1 PRs over 5", dropped)
+
+    def test_not_notes_are_no_notes(self):
+        self.assertEqual(pr.validate_analysis({"summary": "x"}, {"E1"}), (None, ["the analysis has no events object"]))
+        self.assertIsNone(pr.validate_analysis([], {"E1"})[0])
+
+    def test_the_last_block_counts(self):
+        text = ("draft\n```json inferencex-analysis\n{\"events\": {}}\n```\nfinal\n"
+                "```json inferencex-analysis\n{\"summary\": \"b\", \"events\": {}}\n```\n")
+        self.assertEqual(pr.parse_analysis(text), {"summary": "b", "events": {}})
+        self.assertIsNone(pr.parse_analysis("```json inferencex-analysis\n{broken\n```\n"))
+        self.assertIsNone(pr.parse_analysis("no block"))
+
+
+def pull(status=200, **body):
+    return mock.Mock(status_code=status, ok=status < 400, json=lambda: body)
+
+
+class TestCheckPrs(unittest.TestCase):
+    NOTES = {"k": {"why": {"confidence": "LOW"}, "prs": [
+        {"repo": "sgl-project/sglang", "number": 1, "role": "cause", "confidence": "LOW", "note": ""},
+        {"repo": "vllm-project/vllm", "number": 2, "role": "related", "confidence": "LOW", "note": ""},
+        {"repo": "SemiAnalysisAI/InferenceX", "number": 3, "role": "recipe", "confidence": "LOW", "note": ""}]}}
+
+    def test_only_prs_github_has_are_shown_with_their_title_and_state(self):
+        answers = {"sgl-project/sglang/pulls/1": pull(title="[Perf] x @y", merged_at="2026-12-01", state="closed"),
+                   "vllm-project/vllm/pulls/2": pull(404),
+                   "SemiAnalysisAI/InferenceX/pulls/3": pull(title="t", state="open", draft=True)}
+        with mock.patch("perf_report.gh_get", side_effect=lambda url, **_: answers[url.split("/repos/")[1]]):
+            notes, dropped = pr.check_prs(self.NOTES, "t")
+        self.assertEqual([(p["number"], p["state"]) for p in notes["k"]["prs"]], [(1, "merged"), (3, "draft")])
+        self.assertNotIn("@y", notes["k"]["prs"][0]["title"])
+        self.assertEqual(dropped, ["vllm-project/vllm#2: no such PR"])
+
+    def test_a_pr_code_could_not_read_is_left_out(self):
+        notes, dropped = pr.check_prs(self.NOTES, "")
+        self.assertNotIn("prs", notes["k"])
+        self.assertEqual(len(dropped), 3)
+        with mock.patch("perf_report.gh_get", return_value=pull(500)), mock.patch.object(pr, "ANALYSIS_PRS_MAX", 2):
+            notes, dropped = pr.check_prs(self.NOTES, "t")
+        self.assertEqual(dropped, ["sgl-project/sglang#1: could not be read (HTTP 500)",
+                                   "vllm-project/vllm#2: could not be read (HTTP 500)",
+                                   "SemiAnalysisAI/InferenceX#3: not checked: more than 2 PRs"])
+
+
+class TestAnalysis(unittest.TestCase):
+    TODAY, YESTERDAY = TestRun.TODAY, TestRun.YESTERDAY
+    DAY = date(2026, 12, 21)
+
+    def analyze(self, store, agent):
+        with mock.patch("perf_report.infx_get", FakeInferenceX(self.TODAY, self.YESTERDAY)), \
+                mock.patch("perf_report.run_analysis_agent", agent):
+            return pr.analyze(store, self.DAY)
+
+    def test_the_agent_gets_the_changes_and_its_notes_go_by_change(self):
+        with tempfile.TemporaryDirectory() as d:
+            agent = mock.Mock(return_value={"summary": "s", "events": {"E1": {"todo": "t"}, "E5": {"todo": "u"}}})
+            record = self.analyze(pr.LocalReportStore(d), agent)
+            context, day, since = agent.call_args.args
+            self.assertEqual((sorted(context), day, since), (["events.md", "report.md"], "2026-12-21", "2026-12-20"))
+            self.assertIn("## E1 · low · Muse-Spark-Open · Agentic FP4 · MI355X SGLang (draft model)", context["events.md"])
+            self.assertIn("MI355X retune: https://github.com/SemiAnalysisAI/InferenceX/actions/runs/r2", context["events.md"])
+            self.assertIn("## Perf impact", context["report.md"])
+            [key] = record["fps"]
+            self.assertTrue(key.startswith("updated|Muse-Spark-Open|"))
+            self.assertEqual(record["raw"], {"summary": "s", "events": {key: {"todo": "t"}}})
+            self.assertEqual(record["dropped"], ["E5: not a change the agent was asked about"])
+            self.assertNotIn("error", record)
+            self.assertFalse(list(Path(d).iterdir()))  # the analysis writes nothing
+
+    def test_no_change_asks_no_agent(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = pr.LocalReportStore(d)
+            store.put(pr.STATE_FILE, pr.with_snapshot({}, {"date": "2026-12-20", "curves": pr.build_curves(
+                MUSE, self.TODAY["Muse-Spark-Open"])}), None, "seed")
+            agent = mock.Mock()
+            record = self.analyze(store, agent)
+            agent.assert_not_called()
+            self.assertEqual((record["fps"], record.get("error")), ({}, None))
+
+    def test_an_agent_that_did_not_work_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("no inferencex-analysis block", self.analyze(pr.LocalReportStore(d), mock.Mock(return_value=None))["error"])
+            with mock.patch.dict("os.environ", {"GH_PAT": "SECRETVALUE123"}):
+                record = self.analyze(pr.LocalReportStore(d), mock.Mock(side_effect=RuntimeError("401 SECRETVALUE123")))
+            self.assertEqual(record["error"], "RuntimeError: 401 [redacted]")
+            self.assertIn("has no events object", self.analyze(pr.LocalReportStore(d), mock.Mock(return_value={"x": 1}))["error"])
+
+    def test_the_report_step_checks_the_notes_again_and_matches_them_to_their_change(self):
+        record = {"day": "2026-12-21", "fps": {"k1": "f1", "k2": "f2"}, "skipped": ["k3"], "dropped": ["E9: x"],
+                  "raw": {"summary": "s @a", "events": {"k1": {"todo": "t", "prs": [{"repo": "a/b", "pr": 1}]},
+                                                       "zz": {"todo": "u"}}}}
+        with mock.patch("perf_report.gh_get", return_value=pull(title="T", state="open")):
+            a = pr.analysis_notes(record, self.DAY, "t")
+        self.assertEqual(a["notes"], {"k1": {"todo": "t", "fp": "f1", "prs": [
+            {"repo": "a/b", "number": 1, "role": "related", "confidence": "SPECULATION", "note": "", "title": "T",
+             "state": "open"}]}})
+        self.assertEqual((a["summary"], a["skipped"], a["error"]), ("s @\u200ba", ["k3"], ""))
+        self.assertEqual(a["dropped"], ["E9: x", "zz: not a change the agent was asked about"])
+        self.assertEqual(pr.analysis_notes(None, self.DAY, "t"), {"error": "the analysis step left no record"})
+        self.assertIn("not of 2026-12-21", pr.analysis_notes({**record, "day": "2026-12-20"}, self.DAY, "t")["error"])
+        self.assertEqual(pr.analysis_notes({**record, "error": "boom"}, self.DAY, "t")["error"], "boom")
+
+
+class TestRenderImpact(unittest.TestCase):
+    def render(self, found, analysis, vs_now=None, vs_was=None):
+        data = {"labels": LABELS, "models": [MUSE], "unread": [], "curves": {}}
+        return pr.render_report(date(2026, 12, 21), data, {"date": "2026-12-20", "curves": {}}, found,
+                                vs_now or {}, vs_was or {}, [], {}, {}, analysis)
+
+    def test_the_changes_by_priority_with_the_notes_written_on_them(self):
+        found = [change("mi355x", 100, 85), change("b200", 100, 101)]
+        e = pr.events(found, {}, {}, pr._order([MUSE]))[0]
+        note = {"fp": e["fp"], "why": {"confidence": "MEDIUM", "text": "w", "disconfirming": "d"}, "todo": "t",
+                "prs": [{"repo": "sgl-project/sglang", "number": 9, "role": "cause", "confidence": "MEDIUM",
+                         "note": "n", "title": "[Perf] a|b", "state": "merged"}],
+                "evidence": ["https://github.com/sgl-project/sglang/pull/9"]}
+        body = self.render(found, {"notes": {e["event"]: note}, "summary": "The day.", "skipped": [], "error": ""})
+        impact = body.split("## Perf impact")[1].split("## Changes since")[0]
+        self.assertIn("**Today:** The day.", impact)
+        self.assertIn("### High priority (1)", impact)
+        self.assertIn("- **Muse-Spark-Open · Agentic FP4 · MI355X SGLang (draft model)**: **▼ -15.0%** at equal "
+                      "interactivity (10–20 tok/s/user)\n  - *Ranked high:* MI355X throughput -15.0%\n"
+                      "  - **Why** [MEDIUM]: w *Against it:* d\n"
+                      "  - **PRs**: [sglang#9](https://github.com/sgl-project/sglang/pull/9) *\\[Perf\\] a\\|b* "
+                      "(merged, cause, MEDIUM): n\n  - **To do**: t\n"
+                      "  - Evidence: [1](https://github.com/sgl-project/sglang/pull/9)", impact)
+        self.assertIn("<details><summary><b>Low priority (1)</b></summary>", impact)
+        self.assertIn("code read every PR it names", impact)
+        self.assertIn("by the analysis agent, checked by code", body)
+
+    def test_a_note_on_a_curve_that_changed_again_is_left_out(self):
+        found = [change("mi355x", 100, 85)]
+        e = pr.events(found, {}, {}, pr._order([MUSE]))[0]
+        body = self.render(found, {"notes": {e["event"]: {"fp": "old", "todo": "stale"}}, "skipped": [], "error": ""})
+        self.assertNotIn("stale", body)
+        self.assertIn("1 of the agent's notes were on curves that changed again", body)
+
+    def test_an_agent_that_did_not_work_is_said_and_the_facts_still_go_out(self):
+        found = [change("mi355x", 100, 85)]
+        body = self.render(found, {"error": "the analysis step left no record"})
+        self.assertIn("The Claude Code agent did not work", body)
+        self.assertIn("`the analysis step left no record`", body)
+        self.assertIn("### High priority (1)", body)
+
+    def test_without_an_agent_the_report_claims_none(self):
+        found = [change("mi355x", 100, 85)]
+        e = pr.events(found, {}, {}, pr._order([MUSE]))[0]
+        body = self.render(found, None)
+        self.assertNotIn("analysis agent", body)
+        self.assertIn("by code only", body)
+        skipped = self.render(found, {"notes": {}, "skipped": [e["event"]], "error": ""})
+        self.assertIn("Not analysed: the agent is asked about at most 20 changes a day.", skipped)
+        self.assertNotIn("## Perf impact", self.render([], {"notes": {}, "error": ""}))
+
+
+class TestMainAnalysis(TestMain):
+    def test_the_analysis_step_writes_its_record_and_fails_with_the_agent(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d, "a.json")
+            with mock.patch("perf_report.analyze", return_value={"day": "2026-12-21", "fps": {}}) as analyze:
+                rc, run, ensure = self.main(["--analyze", str(out)])
+            self.assertEqual((rc, analyze.call_args.kwargs["as_of"]), (0, False))
+            run.assert_not_called()
+            ensure.assert_not_called()
+            self.assertEqual(json.loads(out.read_text()), {"day": "2026-12-21", "fps": {}})
+            with mock.patch("perf_report.analyze", return_value={"day": "2026-12-21", "error": "x"}):
+                self.assertEqual(self.main(["--analyze", str(out)])[0], 1)
+
+    def test_the_report_shows_the_record_and_fails_after_posting_when_the_agent_did_not_work(self):
+        with tempfile.TemporaryDirectory() as d:
+            missing = str(Path(d, "none.json"))
+            ok = {"body": "", "issue": 3, "errors": {}, "charts": 1, "tried": 0, "analysis_error": ""}
+            rc, run, _ = self.main(["--analysis", missing], {**ok, "analysis_error": "the analysis step left no record"})
+            self.assertEqual(rc, 1)
+            self.assertEqual(run.call_args.kwargs["analysis"], {"error": "the analysis step left no record"})
+            self.assertTrue(run.call_args.kwargs["publish"])
+            Path(d, "a.json").write_text(json.dumps({"day": "2026-12-21", "fps": {}}))
+            rc, run, _ = self.main(["--analysis", str(Path(d, "a.json"))], ok)
+            self.assertEqual((rc, run.call_args.kwargs["analysis"]["error"]), (0, ""))
+            self.assertIsNone(self.main([], ok)[1].call_args.kwargs["analysis"])
+        with self.assertRaises(SystemExit):
+            self.main(["--analyze", "a", "--analysis", "b"])
+
+
+class TestOldTitle(unittest.TestCase):
+    def test_a_rerun_finds_the_days_issue_under_its_old_title(self):
+        found = mock.Mock(status_code=200, json=lambda: [
+            {"number": 5, "title": "[Perf Report] InferenceX MI355X vs B200/B300 - 2026-12-22"}])
+        found.raise_for_status = mock.Mock()
+        with mock.patch("perf_report.gh_get", return_value=found):
+            self.assertEqual(pr.find_report_issue("t", "b/r", date(2026, 12, 22)), 5)
 
 
 if __name__ == "__main__":

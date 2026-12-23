@@ -153,6 +153,26 @@ class DailySummaryTests(unittest.TestCase):
         self.assertIsNone(run.call_args.kwargs["earlier_block"])
 
 
+class InferenceXReportTests(unittest.TestCase):
+    """The InferenceX Daily Report goes out with its facts and priorities under the notice, and the job fails."""
+
+    def test_a_failed_analysis_is_published_as_the_notice(self):
+        import perf_report
+        from datetime import date
+        pts = [[10, 100, 1, "a", "r"], [20, 50, 2, "b", "r"]]
+        c = {"model": "M", "scenario": "s", "precision": "fp4", "framework": "sglang", "spec": "mtp", "gpu": "mi355x",
+             "points": pts, "releases": [], "images": [], "runs": {}, "date": "2026-12-21"}
+        new = {**c, "points": [[10, 80, 1, "c", "r"], [20, 40, 2, "d", "r"]]}
+        found = [{"kind": "updated", "key": "k", "curve": new, "old": c, "delta": perf_report.ratio(new["points"], pts)}]
+        evs = perf_report.events(found, {}, {}, lambda c: 0)
+        for record in (None, {"day": "2026-12-21", "error": "RuntimeError: gateway 502"}):
+            analysis = perf_report.analysis_notes(record, date(2026, 12, 21), "t")
+            body = "\n".join(perf_report.render_impact(evs, analysis, perf_report.labels_of({}), set()))
+            self.assertIn(NOTICE, body)
+            self.assertIn("### High priority (1)", body)  # the facts still go out
+            self.assertNotIn("**Why**", body)
+
+
 class MonitorWithoutAgentTests(unittest.TestCase):
     @patch.object(monitor_ci, "monitor_workflow", side_effect=AssertionError("must not analyse"))
     @patch.object(monitor_ci, "find_daily_issue", return_value=9)
