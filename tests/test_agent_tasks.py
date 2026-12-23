@@ -146,6 +146,21 @@ class ClaudeCommandTest(unittest.TestCase):
                 utils.claude_code_analyze("Task: Failure Tracker Data\nx", work_dir=Path(tmp))
         self.assertEqual(len(calls), 1)
 
+    def test_the_inferencex_agent_runs_on_its_allowlist(self):
+        # It reads text anyone can write; the runner's environment holds a write PAT.
+        cmd = self.run_agent("Task: InferenceX Daily Analysis\nDate: x", {})
+        self.assertNotIn("--dangerously-skip-permissions", cmd)
+        self.assertIn("--restricted", cmd)
+        self.assertEqual(cmd[cmd.index("--permission-mode") + 1], "dontAsk")
+        allowed = cmd[cmd.index("--allowedTools") + 1:cmd.index("--disallowedTools")]
+        self.assertEqual(tuple(allowed), utils.INFERENCEX_ANALYSIS_TOOLS)
+        self.assertIn("Bash(gh-read:*)", allowed)
+        for tool in allowed:  # no shell, no network but gh-read, no git that runs a command
+            self.assertTrue(tool in ("Read", "Grep", "Glob", "Bash(gh-read:*)")
+                            or tool.startswith(("Bash(git log", "Bash(git show", "Bash(git diff",
+                                                "Bash(git blame", "Bash(git merge-base")), tool)
+        self.assertEqual(cmd[cmd.index("--model") + 1], "opus[1m]")
+
     def test_unknown_task_never_starts_the_cli(self):
         with mock.patch.object(utils.subprocess, "run", side_effect=AssertionError("must not run")):
             with self.assertRaises(RuntimeError):

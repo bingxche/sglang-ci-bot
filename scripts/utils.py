@@ -1597,6 +1597,16 @@ AUTOFIX_REVIEW_TOOLS = (
     "Read", "Grep", "Glob",
     "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git blame:*)",
 )
+# The InferenceX Daily Analysis agent reads InferenceX PRs and changelogs anyone can write: it
+# reads the sglang clone (which code deepened for it) and GitHub's API through `gh-read`
+# (scripts/gh_read.py: GET-only, api.github.com only, its read-only token), and nothing else.
+# No curl, no shell: the runner container's own environment holds a write PAT. No `git grep`
+# either: its -O/--open-files-in-pager runs any command (the Grep tool searches instead).
+INFERENCEX_ANALYSIS_TOOLS = (
+    "Read", "Grep", "Glob",
+    "Bash(git log:*)", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git blame:*)",
+    "Bash(git merge-base:*)", "Bash(gh-read:*)",
+)
 # Options of the allowed git commands that write a file (--output) or read one outside the working
 # directory (--contents, --no-index), denied to every task with an allowlist: the CLI's own path
 # checks (2.1.287) let --output and --contents through.
@@ -1621,7 +1631,8 @@ AGENT_TASKS: dict[str, AgentTask] = {
     "PR Code Review": AgentTask("pr-code-review.md"),
     # The newest Opus the runner maps (claude.env's ANTHROPIC_DEFAULT_OPUS_MODEL), with its 1M
     # context, whatever the runner's default model (user's choice, 2026-12-22).
-    "InferenceX Daily Analysis": AgentTask("inferencex-daily-analysis.md", model="opus[1m]"),
+    "InferenceX Daily Analysis": AgentTask("inferencex-daily-analysis.md", model="opus[1m]",
+                                           tools=INFERENCEX_ANALYSIS_TOOLS),
     "CI Autofix": AgentTask(
         "ci-autofix.md", model=AUTOFIX_MODEL, effort="max", pinned=True,
         tools=AUTOFIX_TOOLS, github_token=False,

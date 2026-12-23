@@ -109,6 +109,8 @@ ANALYSIS_EVENTS_MAX = 20
 ANALYSIS_TIMEOUT_SECS = 2400
 ANALYSIS_PRS_MAX = 60
 ANALYSIS_RECORD_MAX_BYTES = 5_000_000
+# How far back code deepens the agent's sglang clone at most (history_since()).
+HISTORY_DAYS_MAX = 120
 PRS_PER_EVENT = 5
 PR_ROLES = ("cause", "recipe", "fix", "related")
 # Interactivity values a ratio is taken at, evenly over the range both curves cover.
@@ -358,23 +360,26 @@ _IMAGE_SOURCES = (
     (re.compile(r"^vllm-openai(?:-rocm)?:(?:cu\d+-)?nightly-(?:rocm\d+-)?([0-9a-f]{40})$"), _VLLM, "commit"),
     (re.compile(r"^vllm-openai(?:-rocm)?:(v\d+\.\d+\.\d+(?:\.post\d+|rc\d+)?)$"), _VLLM, "tag"),
 )
-# sglang's scheduled workflow that builds each ROCm's dated nightly.
-_NIGHTLY_WORKFLOWS = {"rocm10": "release-docker-amd-rocm10.yml", "rocm101": "release-docker-amd-rocm10.yml",
-                      "rocm720": "release-docker-amd-rocm720-nightly.yml",
-                      "rocm724": "release-docker-amd-rocm720-nightly.yml"}
+# sglang's scheduled workflow that builds each ROCm's dated nightly, and whether it builds the
+# run's own commit (rocm10: SGL_BRANCH=$GITHUB_SHA) or clones main when its build gets there
+# (rocm720 and rocm724: SGL_BRANCH=main, a --no-cache build of an hour or more).
+_NIGHTLY_WORKFLOWS = {"rocm10": ("release-docker-amd-rocm10.yml", True),
+                      "rocm720": ("release-docker-amd-rocm720-nightly.yml", False),
+                      "rocm724": ("release-docker-amd-rocm720-nightly.yml", False)}
 
 
 def image_source(image: str) -> dict | None:
     """The code an image ran, from its tag: a ``commit`` or a release ``tag`` of SGLang or vLLM,
     or SGLang's dated ROCm nightly (``rocm-nightly``: main as built by sglang's scheduled image
-    build of that day, with its ``workflow`` when known). None for a custom tag, whose only
-    identity is its digest."""
+    build of that day, with its ``workflow`` when known and whether that builds the run's own
+    commit, ``exact``). None for a custom tag, whose only identity is its digest."""
     for pattern, repo, kind in _IMAGE_SOURCES:
         m = pattern.match(image or "")
         if m:
             if kind == "rocm-nightly":
+                workflow, exact = _NIGHTLY_WORKFLOWS.get(m.group(1), (None, False))
                 return {"repo": repo, "kind": kind, "rocm": m.group(1), "ref": m.group(2),
-                        "workflow": _NIGHTLY_WORKFLOWS.get(m.group(1))}
+                        "workflow": workflow, "exact": exact}
             return {"repo": repo, "kind": kind, "ref": m.group(1)}
     return None
 
@@ -824,7 +829,7 @@ def _range(r: dict) -> str:
 
 
 def _pct(r: float) -> str:
-    pct = (r - 1) * 100
+    pct = round((r - 1) * 100, 1)  # the mark as the number shown, and as event_priority() ranks it
     mark = "▲" if pct >= SIGNIFICANT_PCT else "▼" if pct <= -SIGNIFICANT_PCT else "≈"
     text = f"{mark} {pct:+.1f}%"
     return f"**{text}**" if mark != "≈" else text
@@ -990,7 +995,7 @@ def render_impact(evs: list[dict], analysis: dict | None, labels: dict, multi: s
     dropped = (analysis or {}).get("dropped") or []
     if dropped:
         lines += ["<details><summary>What code left out of the agent's notes</summary>", ""]
-        lines += [f"- {_text(d, 300)}" for d in dropped[:30]] + ["", "</details>", ""]
+        lines += [f"- {_plain(_text(d, 300))}" for d in dropped[:30]] + ["", "</details>", ""]
     return lines
 
 
@@ -1131,8 +1136,13 @@ def _source_text(image: str) -> str:
         return "a custom tag: its digest is its only identity"
     if s["kind"] == "rocm-nightly":
         day = f"{s['ref'][:4]}-{s['ref'][4:6]}-{s['ref'][6:]}"
-        build = f"that day's scheduled `{s['workflow']}` run" if s.get("workflow") else "that day's scheduled image build"
-        return f"{s['repo']}'s {s['rocm']} ROCm nightly of {day}: main at the `head_sha` of {build}"
+        head = f"{s['repo']}'s {s['rocm']} ROCm nightly of {day}"
+        if not s.get("workflow"):
+            return f"{head}: main as that day's scheduled image build had it"
+        if s["exact"]:
+            return f"{head}: main at the `head_sha` of that day's scheduled `{s['workflow']}` run"
+        return (f"{head}: main as that day's scheduled `{s['workflow']}` run cloned it in its build job, at or "
+                "after the run's `head_sha` (the job's log has when)")
     return f"{s['repo']} {s['kind']} `{s['ref']}`"
 
 
@@ -1188,16 +1198,51 @@ def events_context(evs: list[dict], data: dict, baseline: dict, day: date) -> st
     return "\n".join(lines)
 
 
-def run_analysis_agent(context: dict[str, str], day: str, since: str) -> dict | None:
+def image_day(image: str) -> date | None:
+    """The day in an image's tag (a nightly's ``-YYYYMMDD``), or None."""
+    m = re.search(r"-(20\d{2})(\d{2})(\d{2})(?:-[0-9a-f]{7,40})?$", image or "")
+    try:
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+    except ValueError:
+        return None
+
+
+def history_since(evs: list[dict], day: date) -> date | None:
+    """How far back the sglang clone must reach for every image range of *evs*: a day before the
+    oldest dated image they ran, at most ``HISTORY_DAYS_MAX`` back; None when none is dated."""
+    days = [d for e in evs for c in (e.get("old"), e["curve"]) if c for i in c.get("images") or []
+            if (d := image_day(i))]
+    return max(min(days) - timedelta(days=1), day - timedelta(days=HISTORY_DAYS_MAX)) if days else None
+
+
+def deepen_clone(repo: Path, since: date) -> None:
+    """Fetch main back to *since* into the shallow clone, once, before the agent starts: the agent
+    may run no git command that changes the clone (and a later, newer ``--shallow-since`` would
+    cut history an earlier one added). A failed fetch leaves the clone as it was: the agent then
+    uses the compare API for what it does not have."""
+    import subprocess
+    try:
+        r = subprocess.run(["git", "fetch", "--quiet", f"--shallow-since={since.isoformat()}", "origin", "main"],
+                           cwd=repo, capture_output=True, text=True, timeout=600)
+        if r.returncode:
+            log.warning("deepening the sglang clone to %s: %s", since, (r.stderr or "").strip()[:300])
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log.warning("deepening the sglang clone to %s: %s", since, e)
+
+
+def run_analysis_agent(context: dict[str, str], day: str, since: str, history: date | None = None) -> dict | None:
     """The analysis agent's raw JSON, or None when it gave no readable block. Runs in the runner's
-    shallow sglang clone, which the agent deepens for an image's range (``git log`` then costs no
-    API call)."""
+    sglang clone, first deepened back to *history* (``history_since()``), so ``git log`` over an
+    image's range costs no API call."""
     from utils import claude_code_analyze, ensure_sglang_repo
     prompt = ("Task: InferenceX Daily Analysis\n"
               f"Date: {day}\nSince: {since}\n"
               + "".join(f"Context: .ci-context/{name}\n" for name in context)
-              + "Source: current directory\nGitHub API token: $GH_PAT")
-    text = claude_code_analyze(prompt=prompt, work_dir=ensure_sglang_repo(), context_files=context,
+              + "Source: current directory\nGitHub API: gh-read (token $GH_PAT)")
+    repo = ensure_sglang_repo()
+    if history:
+        deepen_clone(repo, history)
+    text = claude_code_analyze(prompt=prompt, work_dir=repo, context_files=context,
                                max_turns=int(os.environ.get("AGENT_MAX_TURNS", "200")),
                                timeout_secs=int(os.environ.get("PERF_ANALYSIS_TIMEOUT_SECS", str(ANALYSIS_TIMEOUT_SECS))),
                                output_must_contain="```json inferencex-analysis")
@@ -1316,54 +1361,93 @@ class _PRReader:
         return self.read[ref]
 
 
-# What links to a PR in the agent's text, read left to right: a code span (kept: GitHub links
-# nothing in it), a Markdown link to a PR (``md``), any other Markdown link (kept), a bare PR URL
-# (``url``), any other URL (kept: its ``#`` is a fragment), a short reference ``owner/repo#N``
-# (``short``, which GitHub links), and a bare ``#N`` (``bare``), which GitHub would link to this
-# repo's issue N, never the PR meant.
-_PR_LINK_RE = re.compile(
-    r"`[^`]*`"
-    r"|\[(?P<label>[^\[\]]*)\]\(https://github\.com/(?P<md>[\w.-]+/[\w.-]+)/pull/(?P<md_n>\d+)[^()\s]*\)"
-    r"|\[[^\[\]]*\]\([^()\s]*\)"
-    r"|https://github\.com/(?P<url>[\w.-]+/[\w.-]+)/pull/(?P<url_n>\d+)[^()\s\]]*"
-    r"|https?://[^\s()\]]+"
-    r"|(?<![\w/.-])(?P<short>[\w.-]+/[\w.-]+)#(?P<short_n>\d+)\b"
-    r"|(?<![\w&#/])#(?P<bare>\d+)\b")
-_PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+# Agent text, read left to right as GitHub would render it: a code span (kept: GitHub links
+# nothing in it), a Markdown link (its label may hold brackets, its destination angle brackets),
+# a bare URL, a short reference ``owner/repo#N`` (which GitHub links), a bare ``#N`` (which
+# GitHub would link to this repo's issue N, never the PR meant) and ``<`` (raw HTML: a
+# ``<details>`` of the agent's would fold the report's own sections).
+_LABEL = r"(?:\\.|[^\[\]\\\n]|\[(?:\\.|[^\[\]\\\n])*\])*"
+_AGENT_MD_RE = re.compile(
+    r"(?P<code>`[^`]*`)"
+    rf"|(?P<img>!?)\[(?P<label>{_LABEL})\]\((?P<dest><[^<>\n]*>|[^()\s]*)\)"
+    r"|(?P<url>https?://[^\s()<>\[\]`]+)"
+    r"|(?<![A-Za-z0-9_/.-])(?P<short>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<short_n>\d+)\b"
+    r"|(?<![A-Za-z0-9_&#/])#(?P<bare>\d+)\b"
+    r"|(?P<lt><)", re.ASCII)
+_PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.ASCII)
+# Where a link in the agent's text may lead: GitHub (R5's evidence), and InferenceX itself.
+_LINK_PREFIXES = ("https://github.com/", f"{INFERENCEX}/")
+
+
+def _plain(text: str) -> str:
+    """*text* as plain words: no Markdown, and nothing GitHub would turn into a link (a ``#N``, a
+    URL, ``www.``) or a mention (``_text()`` already broke ``@``)."""
+    text = _md(text)
+    text = re.sub(r"#(?=\d)", "#\u200b", text)
+    text = re.sub(r"(?i)\b(https?):(?=//)", "\\1:\u200b", text)
+    return re.sub(r"(?i)\bwww\.", "www\u200b.", text)
+
+
+def _no_html(text: str) -> str:
+    """``<`` outside code spans escaped: no raw HTML."""
+    return re.sub(r"(`[^`]*`)|<", lambda m: m.group(1) or "\\<", text)
 
 
 def _unlink_prs(text: str, reader: _PRReader, dropped: list[str]) -> str:
-    """*text* with each link or ``owner/repo#N`` reference to a PR that does not exist, or could
-    not be read, turned into code text (no link, and GitHub links no reference in it) with why;
-    a bare ``#N`` is code text too, since GitHub would link it to this repo's issue N."""
-    def fix(m):
-        if m.group("bare"):
-            return f"`#{m.group('bare')}`"
-        for kind in ("md", "url", "short"):
-            if m.group(kind):
-                repo, number = m.group(kind), int(m.group(f"{kind}_n"))
-                break
-        else:
-            return m.group(0)  # a code span, or a link to anything but a PR
+    """Agent *text* safe to publish (R5): a link or ``owner/repo#N`` reference to a PR that does
+    not exist, or could not be read, becomes plain words with why; a link anywhere but GitHub or
+    InferenceX becomes its plain label; a bare ``#N`` cannot link (GitHub would link it to this
+    repo's issue N), and raw HTML is escaped."""
+    def failed(repo: str, number: int) -> str | None:
         info = reader(repo, number)
-        if not isinstance(info, str):
+        if isinstance(info, str):
+            dropped.append(f"the link to {repo}#{number}: {info}")
+            return info
+        return None
+
+    def fix(m):
+        if m.group("code"):
             return m.group(0)
-        dropped.append(f"the link to {repo}#{number}: {info}")
-        label = (m.group("label") if kind == "md" else f"{repo}#{number}").replace("`", "").strip() or f"{repo}#{number}"
-        return f"`{label}` ({info})"
-    return _PR_LINK_RE.sub(fix, text or "")
+        if m.group("lt"):
+            return "\\<"
+        if m.group("bare"):
+            return "#\u200b" + m.group("bare")
+        if m.group("short"):
+            why = failed(m.group("short"), int(m.group("short_n")))
+            return f"{_plain(m.group(0))} ({why})" if why else m.group(0)
+        if m.group("url"):
+            url = m.group("url")
+            if not url.startswith(_LINK_PREFIXES):
+                dropped.append(f"a link to {url[:100]}: not GitHub")
+                return _plain(url)
+            pr = _PR_URL_RE.match(url)
+            why = failed(pr.group(1), int(pr.group(2))) if pr else None
+            return f"{_plain(pr.group(1) + '#' + pr.group(2))} ({why})" if why else url
+        label, dest = m.group("label"), m.group("dest")
+        url = dest[1:-1] if dest.startswith("<") else dest
+        if not url.startswith(_LINK_PREFIXES):
+            dropped.append(f"a link to {url[:100]}: not GitHub")
+            return _plain(label)
+        pr = _PR_URL_RE.match(url)
+        why = failed(pr.group(1), int(pr.group(2))) if pr else None
+        if why:
+            return f"{_plain(label)} ({why})"
+        return f"{m.group('img')}[{_no_html(label)}]({dest})"
+    return _AGENT_MD_RE.sub(fix, text or "")
 
 
 def _no_autolink(text: str) -> str:
-    """A PR title's bare ``#N`` as code text: it is the PR's repo's, not this repo's issue N."""
-    return re.sub(r"(?<![\w&#/`])#(\d+)\b", r"`#\1`", text)
+    """A PR title's ``#N`` that cannot link: it is the PR's repo's, not this repo's issue N."""
+    return re.sub(r"#(?=\d)", "#\u200b", text)
 
 
 def check_prs(notes: dict[str, dict], token: str, reader: _PRReader | None = None) -> tuple[dict[str, dict], list[str]]:
     """The notes with each PR as GitHub has it (its title and state), and every other link to a
-    PR read too (in the cause, to-do and PR notes, and the evidence). A PR that does not exist, or
-    that could not be read (no token, an error, more than ``ANALYSIS_PRS_MAX`` PRs), is left out,
-    and a link to it is unlinked (``_unlink_prs()``): the report links no PR code did not see (R5)."""
+    PR read too (in the cause, to-do and PR notes, and the evidence), the text made safe to
+    publish (``_unlink_prs()``). A PR that does not exist, or that could not be read (no token, an
+    error, more than ``ANALYSIS_PRS_MAX`` PRs), is left out, and a link to it is unlinked: the
+    report links no PR code did not see (R5). A ``FACT`` or ``HIGH`` cause left with no evidence
+    link is ``MEDIUM`` again, and no PR is more certain than its cause."""
     reader = reader or _PRReader(token)
     out, dropped = {}, []
     for key, n in notes.items():
@@ -1390,6 +1474,14 @@ def check_prs(notes: dict[str, dict], token: str, reader: _PRReader | None = Non
                 else:
                     ok.append(url)
             m["evidence"] = ok
+        why = m.get("why") if isinstance(m.get("why"), dict) else None
+        if why and why.get("confidence") in ("FACT", "HIGH") and not m.get("evidence"):
+            dropped.append(f"a {why['confidence']} cause whose evidence links code could not read is MEDIUM")
+            m["why"] = why = {**why, "confidence": "MEDIUM"}
+        if why and why.get("confidence") in CONFIDENCE_ORDER:
+            rank = CONFIDENCE_ORDER.index(why["confidence"])
+            kept = [{**p, "confidence": CONFIDENCE_ORDER[max(rank, CONFIDENCE_ORDER.index(p["confidence"]))]}
+                    if p.get("confidence") in CONFIDENCE_ORDER else p for p in kept]
         out[key] = {**{k: v for k, v in m.items() if v}, **({"prs": kept} if kept else {})}
     return out, list(dict.fromkeys(dropped))
 
@@ -1447,7 +1539,7 @@ def analyze(store, day: date, *, as_of: bool = False) -> dict:
             return record
         facts = render_report(day, g["data"], g["baseline"], g["found"], g["vs"], g["vs_before"], [], {}, {})
         context = {"events.md": events_context(asked, g["data"], g["baseline"], day), "report.md": facts}
-        raw = run_analysis_agent(context, day.isoformat(), g["baseline"]["date"])
+        raw = run_analysis_agent(context, day.isoformat(), g["baseline"]["date"], history_since(asked, day))
         if raw is None:
             raise RuntimeError("the analysis agent gave no inferencex-analysis block")
         checked, dropped = validate_analysis(raw, {e["id"] for e in asked})
@@ -1507,7 +1599,7 @@ def _fit(body: str) -> str:
     """*body* without the every-curve table when it would not fit an issue."""
     if _fits(body):
         return body
-    start = body.find("<details><summary>Every tracked curve")
+    start = body.rfind("<details><summary>Every tracked curve")  # code's own, after all agent text
     end = body.find("</details>", start) if start >= 0 else -1
     if end < 0:
         return body
@@ -1623,6 +1715,9 @@ def main() -> int:
     where.add_argument("--local", help="keep state.json and the images in this directory; post nothing")
     ap.add_argument("--out", help="also write report.md and the new screenshots here")
     ap.add_argument("--no-screenshots", action="store_true", help="take no screenshots")
+    ap.add_argument("--live", action="store_true",
+                    help="with --date of yesterday: read InferenceX now and take the screenshots, for a run whose "
+                         "day was fixed before 00:00 UTC (the workflow's day job); an older day is still read as of it")
     agent = ap.add_mutually_exclusive_group()
     agent.add_argument("--analyze", metavar="FILE",
                        help="the analysis step only: run the analysis agent on the day's changes and write its "
@@ -1632,10 +1727,16 @@ def main() -> int:
                             "published as the agent's failure, and the job fails after posting")
     args = ap.parse_args()
     today = datetime.now(timezone.utc).date()
-    day = date.fromisoformat(args.date) if args.date else today
+    try:
+        day = date.fromisoformat(args.date) if args.date else today
+    except ValueError:
+        print(f"ERROR: --date {args.date!r} is not a day (YYYY-MM-DD)", file=sys.stderr)
+        return 1
     if day > today:
         print(f"ERROR: --date {day} is after today ({today}, UTC)", file=sys.stderr)
         return 1
+    # A past day is read as InferenceX had it then, unless the run fixed its day before midnight.
+    as_of = day < today and not (args.live and day >= today - timedelta(days=1))
     repo = os.environ.get("BOT_REPO", "bingxche/sglang-ci-bot")
     token = os.environ.get("PERF_REPORT_TOKEN") or os.environ.get("GH_PAT") or os.environ.get("GITHUB_TOKEN") or ""
     out_dir = Path(args.out) if args.out else None
@@ -1644,7 +1745,7 @@ def main() -> int:
         return 1
     if args.analyze:
         store = LocalReportStore(args.local) if args.local else GitHubReportStore(token, repo)
-        record = analyze(store, day, as_of=day < today)
+        record = analyze(store, day, as_of=as_of)
         Path(args.analyze).write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8", errors="replace")
         if record.get("error"):
             print(f"ERROR: the analysis agent did not work: {record['error']}", file=sys.stderr)
@@ -1660,8 +1761,8 @@ def main() -> int:
             if f.stat().st_size > ANALYSIS_RECORD_MAX_BYTES:
                 raise ValueError(f"{f.stat().st_size:,} bytes, over {ANALYSIS_RECORD_MAX_BYTES:,}")
             record = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            log.warning("no analysis record: %s", e)
+        except Exception as e:  # a missing file, not JSON, too deep (RecursionError), ...
+            log.warning("no analysis record: %s: %s", type(e).__name__, str(e)[:200])
             record = None
         try:
             analysis = analysis_notes(record, day, token)
@@ -1679,7 +1780,7 @@ def main() -> int:
         if write:
             store.ensure_branch(readme=BRANCH_README)
     result = run(store, day, publish=publish, out_dir=out_dir, screenshots=not args.no_screenshots, write=write,
-                 as_of=day < today, analysis=analysis)
+                 as_of=as_of, analysis=analysis)
     if publish is None:
         sys.stdout.write(result["body"])
     else:
