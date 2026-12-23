@@ -42,7 +42,7 @@ from autofix_pr import (
     parse_review,
     workaround_signals,
 )
-from autofix_probe import PROBES_DIR, applied_part, closed_windows, utc, worktree_patch
+from autofix_probe import PROBES_DIR, applied_part, closed_windows, probe_models, utc, worktree_patch
 from autofix_select import run_id_of
 from autofix_shadow import SHADOW_TASK, ShadowReview
 from suspect_pr_comments import defang_mentions, neutralize_mentions
@@ -127,14 +127,19 @@ def run_fix_agent(wt: Path, plan: dict, attempt: int, base_sha: str, context: di
         f"Base: main at {base_sha}",
         f"Deadline: {utc(deadline)}, {AGENT_TIMEOUT_SECS // 60} minutes after this prompt",
     ]
+    env = {"AUTOFIX_DEADLINE": str(deadline)}
     if (plan.get("repo") or REPO) == REPO:  # only sglang worktrees can be probed
         closed = closed_windows(time.time(), deadline)
         lines.append("GPU probes closed: " + (", ".join(f"{utc(a)[:5]}-{utc(b)}" for a, b in closed) or "none"))
+        models = probe_models(log for name, log in context.items() if name.startswith("logs/"))
+        if models:  # gpu-probe has the gate download them for every probe
+            lines.append("GPU probe models: " + ", ".join(models))
+            env["AUTOFIX_PROBE_MODELS"] = " ".join(models)
     prompt = "\n".join([*lines, "Context: " + context_list(files)])
     session = str(uuid.uuid4())
     text = claude_code_analyze(prompt, work_dir=wt, context_files=files, max_turns=AGENT_MAX_TURNS,
                                timeout_secs=AGENT_TIMEOUT_SECS, output_must_contain="```json autofix",
-                               session_id=session, extra_env={"AUTOFIX_DEADLINE": str(deadline)})
+                               session_id=session, extra_env=env)
     try:
         fix = parse_fix_report(text)
         # PR text is worth a follow-up only for a patch the gate would take.
@@ -469,7 +474,9 @@ def timed_out_text(wt: Path, rejected: list[str]) -> str:
         except OSError:
             continue
         command, _, output = redact_secrets(data.decode(errors="replace").replace("\r\n", "\n")).partition("\n")
-        output = output.strip()
+        # From the script's own output on: job.sh's lines before it (the node, its models) would fill the
+        # head, and the command line names the image.
+        output = re.split(r"(?m)^PROBE: ---- output ----$", output, maxsplit=1)[-1].strip()
         if len(output) > room:  # where a probe prints its findings, and how it ended
             output = f"{output[:room // 2]}\n…\n{output[-(room // 2):]}"
         ran = re.search(r"\(patch (\w+)\)", command)  # gpu-probe's hash of the change it sent

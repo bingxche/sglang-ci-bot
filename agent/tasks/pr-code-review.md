@@ -4,6 +4,8 @@ When asked to review a PR: read the diff, read the full source files for context
 
 ### Output format
 
+Your first output line is `## Summary`, with no preamble: code posts the review as you write it.
+
 ```
 ## Summary
 (What this PR does and why)

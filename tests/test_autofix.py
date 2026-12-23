@@ -2370,6 +2370,21 @@ class AttemptTest(unittest.TestCase):
                       "of the change)", previous)
         self.assertIn(f"(patch {final}) --rocm rocm10 --image auto at sglang base: DONE 0`\n", previous)
 
+    def test_a_probes_own_output_not_the_jobs_header_fills_the_head(self):
+        models = " ".join(f"org/model-{i}" for i in range(50))  # job.sh names every model in the node's cache
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(af_agents, "worktree_patch", return_value=b""):
+            probes = Path(tmp) / ".ci-context" / "probes"
+            probes.mkdir(parents=True)
+            (probes / "p.out").write_text(
+                "gpu-probe p.py --rocm rocm10 --image rocm/sgl-dev:x at sglang base: DONE 1\n"
+                "PROBE: crsuse2-m2m-v3-022 GPU 0 (/dev/dri/renderD128), image rocm/sgl-dev:x\n"
+                f"PROBE: models (read-only, offline): {models}\nPROBE: ---- output ----\n"
+                f"built 1, configured 2\n{'x' * 5_000}\nPROBE: ---- exit 1 ----\n")
+            previous = af_agents.timed_out_text(Path(tmp), [])
+        self.assertIn("```\nbuilt 1, configured 2\n", previous)
+        self.assertNotIn("org/model-0", previous)
+        self.assertIn("PROBE: ---- exit 1 ----", previous)
+
     def test_what_a_timed_out_agent_left_reaches_github_without_secrets_or_links(self):
         # The state is a GitHub comment; code the agent ran could link a probe output to the probe key.
         key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----"
@@ -3073,13 +3088,13 @@ class FixReportFollowUpTest(unittest.TestCase):
     PLAN = {"id": "R678", "name": "TileLang crash"}
     GOOD = "```json autofix\n" + json.dumps(fix_report()) + "\n```"
 
-    def run_agent(self, *replies, diffs=("d", "d", "d"), gate=()):
+    def run_agent(self, *replies, diffs=("d", "d", "d"), gate=(), context=None):
         agent = mock.Mock(side_effect=list(replies))
         with mock.patch.object(af_agents, "claude_code_analyze", agent), \
                 mock.patch.object(af_agents, "gate_patch", mock.Mock(return_value=list(gate))), \
                 mock.patch.object(af_agents, "staged_diff", mock.Mock(side_effect=list(diffs))):
             try:
-                out = af_agents.run_fix_agent(Path("."), self.PLAN, 1, "base", {"problem.md": "x"})
+                out = af_agents.run_fix_agent(Path("."), self.PLAN, 1, "base", context or {"problem.md": "x"})
             except utils.ModelUnavailable:
                 raise
             except (ValueError, RuntimeError) as exc:
@@ -3108,6 +3123,17 @@ class FixReportFollowUpTest(unittest.TestCase):
         _, calls = self.run_agent(self.GOOD)
         self.assertNotIn("GPU probes", calls[0].args[0])
         self.assertIn("\nDeadline: ", calls[0].args[0])
+
+    def test_the_models_the_failing_logs_load_are_fetched_for_every_probe(self):
+        context = {"problem.md": "x", "suspect-pr.diff": "--model-path org/not-a-log",
+                   "logs/1.txt": "command=sglang serve --model-path Qwen/Qwen3-8B --host 127.0.0.1\n"}
+        _, calls = self.run_agent(self.GOOD, context=context)
+        self.assertIn("\nGPU probe models: Qwen/Qwen3-8B\n", calls[0].args[0])
+        self.assertEqual(calls[0].kwargs["extra_env"]["AUTOFIX_PROBE_MODELS"], "Qwen/Qwen3-8B")
+        self.PLAN = {**self.PLAN, "repo": "sgl-project/sgl-amd-mono"}  # its worktrees are not probed
+        _, calls = self.run_agent(self.GOOD, context=context)
+        self.assertNotIn("GPU probe models", calls[0].args[0])
+        self.assertNotIn("AUTOFIX_PROBE_MODELS", calls[0].kwargs["extra_env"])
 
     def test_the_same_session_re_emits_the_block(self):
         out, calls = self.run_agent("```json autofix\n{\"root_cause\": \"x\",\n```", self.GOOD)

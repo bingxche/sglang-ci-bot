@@ -1592,6 +1592,9 @@ AUTOFIX_TOOLS = (
     "Bash(git blame:*)", "Bash(git grep:*)",
     # A probe on a Crusoe MI355X (scripts/autofix_probe.py), where the workflow provides it.
     "Bash(gpu-probe:*)",
+    # The clock. Claude Code already allows date's read-only forms (not -f, which reads a
+    # file); this keeps `date -u` if that changes. A wider date rule would allow -f.
+    "Bash(date -u)",
 )
 # The reviewers only read, and they read CI logs anyone's PR can write: files in the worktree, and
 # git through `git-ro` only (scripts/git_ro.py: log, show, merge-base, diff and blame, every

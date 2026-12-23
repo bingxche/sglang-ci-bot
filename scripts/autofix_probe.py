@@ -2,13 +2,16 @@
 """Run a probe script on an MI355X GPU on Crusoe, for the CI Autofix agent.
 
     gpu-probe .ci-context/probes/<name>.py [--with-changes] [--rocm rocm10] [--image rocm/sgl-dev:<tag>]
+              [--model <org>/<name> ...]
 
 The script runs in /probe with the worktree's commit of sglang in /probe/src (``python/`` first on
 PYTHONPATH; ``test/`` too, so ``python3 -m pytest /probe/src/test/...`` runs a test), plus the
 worktree's uncommitted changes (new files included) with ``--with-changes``, in the node's own
 rocm/sgl-dev image, on one GPU of crsuse2-m2m-v3-022, for at most 25 minutes, with no network.
-Its output is printed, and saved as ``.ci-context/probes/<name>-<id>.out``, and its exit code returned
-(2: it did not run).
+It reads offline the models the node's CI jobs downloaded and those the gate downloaded for probes:
+first the Hub models ``--model`` and ``$AUTOFIX_PROBE_MODELS`` (the failing logs', ``probe_models()``)
+name, at most ``MAX_MODELS``. Its output is printed, and saved as
+``.ci-context/probes/<name>-<id>.out``, and its exit code returned (2: it did not run).
 
 The work is done by ``runner/crusoe-probe/gate.sh`` on crs-m2m-cpu-spur-arc-016, the only
 command the key in ``$AUTOFIX_PROBE_KEY_FILE`` may run there. The gate refuses a probe that
@@ -51,6 +54,40 @@ CI_STARTS = ((60, None), (780, None), (240, (6, 7)))
 CLOSED_BEFORE, CLOSED_AFTER = 35, 60
 REPORT_SECS = 15 * 60  # left to the fix agent after gpu-probe gives up, to write its report
 MIN_RUN_SECS = 5 * 60  # a probe sent later than this before then is cancelled before it has run
+MAX_MODELS = 8  # Hub models one probe may name: gate.sh refuses more
+# A Hub model id, as gate.sh and runner/crusoe-probe/fetch.py take it ("--" and ".." not in it).
+MODEL_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,94}[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9._-]{0,94}[A-Za-z0-9])?")
+# Where a test's log names a model it loads: a server's command line, sglang's server_args, a Hub URL
+# or error, AMD CI's check of the cache for a model (check_hf_cache_space.sh); and, looked for on its
+# own as it can be a command line's value, a path into a model's folder in the Hub cache (not a
+# listing of the cache's folders, which names every model in it).
+_MODEL_REFS = re.compile(  # each part bounded, as a log anyone can write must not make it crawl
+    r"--(?:model-path|model|tokenizer-path|speculative-draft-model-path)[= ]['\"]?(?P<arg>[^\s'\"]{1,200})"
+    r"|\b(?:model_path|tokenizer_path|speculative_draft_model_path)['\"]?\s*[:=]\s*['\"](?P<kw>[^'\"]{1,200})"
+    r"|(?<![\w.-])huggingface\.co/(?:api/models/)?(?P<url>[\w.-]{1,96}/[\w.-]{1,96})"
+    r"|\bModel (?P<err>[\w.-]{1,96}/[\w.-]{1,96}) not found"
+    r"|(?<![\w.-])(?P<chk>[\w.-]{1,96}/[\w.-]{1,96}) is (?:already cached at|NOT cached)")
+_CACHE_PATHS = re.compile(r"/models--((?:(?!--)[\w.-]){1,96})--((?:(?!--)[\w.-]){1,96})/(?:snapshots|blobs|refs)/")
+_NOT_ORGS = {"api", "datasets", "spaces", "docs", "blog", "models", "organizations", "settings", "papers", "collections",
+             "learn", "posts", "tasks", "chat", "enterprise", "repos"}  # huggingface.co pages that are no model
+
+
+def is_model(text: str) -> bool:
+    return bool(MODEL_RE.fullmatch(text)) and "--" not in text and ".." not in text
+
+
+def probe_models(texts) -> list[str]:
+    """The Hub models the failing tests' logs (*texts*) show them loading, first named first, at most
+    ``MAX_MODELS``; the gate downloads them for every probe of the attempt."""
+    found = []
+    for text in texts:
+        refs = [(m.start(), m["arg"] or m["kw"] or m["url"] or m["err"] or m["chk"]) for m in _MODEL_REFS.finditer(text)]
+        refs += [(m.start(), f"{m[1]}/{m[2]}") for m in _CACHE_PATHS.finditer(text)]
+        for _, ref in sorted(refs):
+            ref = ref.rstrip(".,;:)]}")
+            if is_model(ref) and ref.split("/")[0] not in _NOT_ORGS and ref not in found:
+                found.append(ref)
+    return found[:MAX_MODELS]
 
 
 def closed_windows(start: float, end: float) -> list[tuple[float, float]]:
@@ -139,14 +176,17 @@ def applied_part(patch: bytes) -> tuple[bytes, list[str]]:
     return kept, left_out
 
 
-def bundle(script: Path, worktree: Path, with_changes: bool) -> bytes:
-    """tar.gz with probe.py and, with *with_changes*, the worktree's change as patch.diff."""
+def bundle(script: Path, worktree: Path, with_changes: bool, models: list[str] = ()) -> bytes:
+    """tar.gz with probe.py, with *with_changes* the worktree's change as patch.diff, and the Hub
+    models to download first as models.txt."""
     data = script.read_bytes()
     if len(data) > MAX_SCRIPT_BYTES:
         sys.exit(f"gpu-probe: {script} is over {MAX_SCRIPT_BYTES} bytes")
     files = {"probe.py": data}
     if with_changes:
         files["patch.diff"] = worktree_patch(worktree)
+    if models:
+        files["models.txt"] = "".join(f"{m}\n" for m in models).encode()
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         for name, content in files.items():
@@ -185,14 +225,14 @@ def submit(probe_id: str, sha: str, rocm: str, image: str, payload: bytes,
         return False
 
 
-def run(script: Path, worktree: Path, with_changes: bool, rocm: str, image: str) -> int:
+def run(script: Path, worktree: Path, with_changes: bool, rocm: str, image: str, models: list[str] = ()) -> int:
     stop = stop_time()
     if time.time() > stop - MIN_RUN_SECS:
         print(f"gpu-probe: not run: it sends no probe after {utc(stop - MIN_RUN_SECS)}; {clock(stop)}")
         return 2
     sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=worktree, capture_output=True, text=True,
                          check=True).stdout.strip()
-    payload = bundle(script, worktree, with_changes)
+    payload = bundle(script, worktree, with_changes, models)
     patch = ""
     if with_changes:
         with tarfile.open(fileobj=io.BytesIO(payload)) as tar:
@@ -208,8 +248,9 @@ def run(script: Path, worktree: Path, with_changes: bool, rocm: str, image: str)
         if not submitted:
             return 2
         print(f"gpu-probe: submitted {probe_id} at sglang {sha[:12]}"
-              f"{' with the worktree changes' if with_changes else ''} ({rocm}, {image}); waiting for it",
-              flush=True)
+              f"{' with the worktree changes' if with_changes else ''} ({rocm}, {image})"
+              f"{', downloading ' + ', '.join(models) + ' first if the node lacks them' if models else ''}; "
+              "waiting for it", flush=True)
         end = min(time.time() + RUN_TIMEOUT_SECS, stop)
         status = ""
         while time.time() < end:
@@ -233,7 +274,8 @@ def run(script: Path, worktree: Path, with_changes: bool, rocm: str, image: str)
                              os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
                 with os.fdopen(fd, "wb") as f:
                     f.write(f"gpu-probe {script.name}{' --with-changes' + patch if with_changes else ''} --rocm {rocm} "
-                            f"--image {used} at sglang {sha[:12]}: {status}\n{output}\n".encode())
+                            f"--image {used} at sglang {sha[:12]}: {status}"
+                            f"{' (models: ' + ', '.join(models) + ')' if models else ''}\n{output}\n".encode())
             except OSError as exc:
                 print(f"gpu-probe: output not saved ({exc})")
         code = status.removeprefix("DONE").strip()
@@ -253,10 +295,19 @@ def main() -> int:
                     help="apply the worktree's uncommitted change to the sglang source first")
     ap.add_argument("--rocm", default="rocm10", choices=["rocm10", "rocm720", "rocm724"])
     ap.add_argument("--image", default="auto", help="rocm/sgl-dev:<tag> on the node; default the newest of --rocm")
+    ap.add_argument("--model", action="append", default=[], metavar="ORG/NAME",
+                    help="a Hub model the probe loads that the node may not have: downloaded before the script runs")
     args = ap.parse_args()
     if not os.environ.get("AUTOFIX_PROBE_KEY_FILE"):
         print(f"gpu-probe: no GPU access here (AUTOFIX_PROBE_KEY_FILE is not set); {clock(stop_time())}")
         return 2
+    bad = [m for m in args.model if not is_model(m)]
+    if bad or len(set(args.model)) > MAX_MODELS:
+        print(f"gpu-probe: not run: --model takes up to {MAX_MODELS} Hub models as <org>/<name>"
+              + (f", not {', '.join(bad)}" if bad else "") + f"; {clock(stop_time())}")
+        return 2
+    found = [m for m in os.environ.get("AUTOFIX_PROBE_MODELS", "").split() if is_model(m)]
+    models = list(dict.fromkeys(args.model + found))[:MAX_MODELS]
     # The top of the worktree, wherever the agent runs it from: what --with-changes sends, where outputs go.
     worktree = Path(subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=Path.cwd(), capture_output=True,
                                    text=True, check=True).stdout.strip())
@@ -266,7 +317,7 @@ def main() -> int:
         return 2
     # Killed by the caller (a tool timeout): run()'s finally cancels the probe.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(2))
-    return run(script, worktree, args.with_changes, args.rocm, args.image)
+    return run(script, worktree, args.with_changes, args.rocm, args.image, models)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,8 @@
 # the key in ~/.ssh/authorized_keys with command="...gate.sh",from="<runner host>",restrict.
 # The client is scripts/autofix_probe.py. SSH_ORIGINAL_COMMAND is one of:
 #
-#   submit <id> <sha> <rocm> <image|auto>   stdin: tar.gz with probe.py, optionally patch.diff
+#   submit <id> <sha> <rocm> <image|auto>   stdin: tar.gz with probe.py, optionally patch.diff and
+#                                           models.txt (Hub models job.sh downloads with fetch.py first)
 #   status <id>                             PENDING | RUNNING | UNKNOWN | DONE <exit code> | GONE
 #   fetch <id>                              the probe's output; then its files are deleted
 #   cancel <id>                             scancel, then its files are deleted
@@ -23,6 +24,8 @@ MIRROR=/var/tmp/autofix-probe/sglang.git   # local disk on arc-016
 NODE=crsuse2-m2m-v3-022
 MAX_PER_DAY=40
 MAX_FILE_BYTES=2000000
+MAX_MODELS=8   # Hub repo ids per probe, each as MODEL_RE, without "--" or "..": nothing for a shell or a path
+MODEL_RE='^[A-Za-z0-9]([A-Za-z0-9._-]{0,94}[A-Za-z0-9])?/[A-Za-z0-9]([A-Za-z0-9._-]{0,94}[A-Za-z0-9])?$'
 
 set -a
 # shellcheck disable=SC1091
@@ -93,13 +96,21 @@ submit)
     trap 'rm -rf "$DIR"' ERR
     head -c $((MAX_FILE_BYTES + 1)) > "$DIR/input.tgz"
     mkdir "$DIR/in" "$DIR/src"
-    # Only these two names, as plain files, each capped while it is written: a crafted archive
+    # Only these names, as plain files, each capped while it is written: a crafted archive
     # cannot place anything else, link anywhere, or expand to fill /home.
-    for f in probe.py patch.diff; do
+    for f in probe.py patch.diff models.txt; do
         tar -xzOf "$DIR/input.tgz" "$f" 2>/dev/null | head -c $((MAX_FILE_BYTES + 1)) > "$DIR/in/$f" || true
         (( $(stat -c %s "$DIR/in/$f") <= MAX_FILE_BYTES )) || { rm -rf "$DIR"; echo "ERROR $f too large"; exit 2; }
     done
     [[ -s "$DIR/in/probe.py" ]] || { rm -rf "$DIR"; echo "ERROR no probe.py"; exit 2; }
+    named=0
+    while IFS= read -r m || [[ -n "$m" ]]; do
+        [[ -n "$m" ]] || continue
+        named=$((named + 1))
+        if (( named > MAX_MODELS )) || ! [[ "$m" =~ $MODEL_RE ]] || [[ "$m" == *--* || "$m" == *..* ]]; then
+            rm -rf "$DIR"; echo "ERROR bad model list (at most $MAX_MODELS Hub ids <org>/<name>)"; exit 2
+        fi
+    done < "$DIR/in/models.txt"
 
     if [[ ! -d "$MIRROR" ]]; then
         mkdir -p "$(dirname "$MIRROR")"
@@ -114,7 +125,7 @@ submit)
     fi
     JOB=$(sbatch --parsable -p "$SLURM_PARTITION" -A "$SLURM_ACCOUNT" -q "$SLURM_QOS" \
         -N1 -w "$NODE" --gres=gpu:1 -t 30 -J autofix-probe --output "$DIR/out.txt" --error "$DIR/err.txt" \
-        --export=ALL,PROBE_DIR="$DIR",PROBE_ROCM="$ROCM",PROBE_IMAGE="$IMAGE" "$BASE/job.sh")
+        --export=ALL,PROBE_DIR="$DIR",PROBE_ROCM="$ROCM",PROBE_IMAGE="$IMAGE",PROBE_FETCH="$BASE/fetch.py" "$BASE/job.sh")
     echo "${JOB%%;*}" > "$DIR/jobid"
     echo "$n" > "$COUNT"
     echo "SUBMITTED ${JOB%%;*}"
@@ -143,7 +154,16 @@ status)
     ;;
 fetch)
     [[ -d "$DIR" ]] || { echo GONE; exit 0; }
-    tail -c 200000 "$DIR/out.txt" 2>/dev/null || true
+    # The size as read through an open file: stat can return an NFS client's stale size.
+    if (( $(wc -c 2>/dev/null < "$DIR/out.txt" || echo 0) > 220000 )); then
+        # job.sh's own lines (the node, the image, the models; at most 20 KB) however long the
+        # script's output is, then the output's tail, which cannot reach back into them
+        { sed '/^PROBE: ---- output ----$/q' "$DIR/out.txt" | head -c 20000; } || true
+        echo "PROBE: ... (the output's middle is cut)"
+        tail -c 200000 "$DIR/out.txt" 2>/dev/null || true
+    else
+        head -c 220000 "$DIR/out.txt" 2>/dev/null || true
+    fi
     [[ -s "$DIR/err.txt" ]] && { echo "---- stderr ----"; tail -c 20000 "$DIR/err.txt"; }
     rm -rf "$DIR"
     ;;
