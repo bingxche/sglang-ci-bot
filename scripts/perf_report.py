@@ -48,6 +48,7 @@ import re
 import sys
 import time
 import traceback
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit
@@ -1446,9 +1447,10 @@ _AGENT_TEXT_RE = re.compile(
     re.ASCII)
 _LINK_HOSTS = ("github.com", urlsplit(INFERENCEX).netloc)
 _NUMBER_RE = re.compile(r"[0-9]+(?:\.(?:diff|patch))?")  # ASCII digits: int() reads others too
-# What words call a PR: owner/repo#N, #N (of the repo the link is on), GH-N, a PR's URL.
-_NAMED_PR_RE = re.compile(r"(?i)(?:([a-z0-9_.-]+/[a-z0-9_.-]+)?#|(?<![a-z0-9])gh-)(\d+)")
-_URL_RE = re.compile(r"(?i:https?)://[^\s<>()\[\]`'\"\\]+")
+# What words call a PR, as a reader sees them (_plain()): a #N however it is qualified
+# (owner/repo#N, vllm#N), GH-N, PR N, pull request N, and a PR's path in any URL or none.
+_NAMES_PR_RE = re.compile(r"(?i)#\s*\d|(?<![a-z0-9])gh\s*[-\u2010-\u2015]\s*\d"
+                          r"|\b(?:pr|pull\s*request)\s*[-#:]?\s*\d|\b(?:pull|pulls|issues)/+\d")
 
 
 def _esc(text: str, line_start: bool = False) -> str:
@@ -1533,26 +1535,38 @@ def _dest(url: str) -> str:
     return quote(url, safe="/:?#=&%-._~+,;!$*'@").replace("&", "&amp;")
 
 
-def _names_only(label: str, canon: str, pr: tuple[str, int] | None) -> bool:
-    """Whether every PR the words *label* name (``_NAMED_PR_RE``, a PR's URL) is *pr*, the one
-    their link to *canon* opens: none when it opens no PR."""
-    label = re.sub("[\u200b-\u200d\u2060\ufeff]", "", label)  # #\u200b12 reads as #12
-    path = urlsplit(canon).path.split("/")[1:] if urlsplit(canon).netloc == "github.com" else []
-    repo = f"{path[0]}/{path[1]}".lower() if len(path) >= 2 else None
-    named = {((m[1] or repo or "").lower(), int(m[2])) for m in _NAMED_PR_RE.finditer(label)}
-    for m in _URL_RE.finditer(label):
-        target = _link_target(m[0].rstrip(".,;:!?*_~"))
-        if isinstance(target, tuple) and target[1]:
-            named.add((target[1][0].lower(), target[1][1]))
-    return named <= ({(pr[0].lower(), pr[1])} if pr else set())
+def _plain(text: str) -> str:
+    """*text* as a reader sees it: compatibility forms folded (a fullwidth ``＃`` is ``#``) and
+    invisible characters (format characters such as a zero-width space or a soft hyphen, and the
+    blank fillers) left out."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text)
+                   if unicodedata.category(c) != "Cf" and c not in "\u034f\u115f\u1160\u3164")
+
+
+def _names_pr(words: str) -> bool:
+    """Whether a reader would take *words* to name a PR (``_NAMES_PR_RE``)."""
+    return bool(_NAMES_PR_RE.search(_plain(words)))
+
+
+def _only_ref(words: str, canon: str, pr: tuple[str, int]) -> bool:
+    """Whether *words* say nothing but the PR *pr* that their link to *canon* opens: its
+    reference or its URL, which code's own reference then says alone."""
+    repo, n = pr[0].lower(), pr[1]
+    short = {k.lower(): v for k, v in _REPO_LABELS.items()}.get(repo, repo.split("/")[-1])
+    urls = (canon, f"https://github.com/{repo}/pull/{n}")
+    forms = {f"{repo}#{n}", f"#{n}", f"{short.lower()}#{n}", f"gh-{n}", *(u.lower() for u in urls),
+             *(u.split("://", 1)[1].lower() for u in urls)}
+    return _plain(words).strip().strip("`").strip().lower() in forms
 
 
 def _safe_text(text: str, reader: _PRReader, dropped: list[str]) -> str:
     """Agent *text* as Markdown safe to publish (R5): words, code spans, and the links code made
     of its links to GitHub and InferenceX (``_render()``). A link to a PR or issue that is not on
     GitHub, or could not be read, is words with why; a link anywhere else is its words; each is
-    in *dropped*. A link whose words name another PR than the one it opens (or a PR, when it
-    opens none) is its words, read like any others, then the link as code names it."""
+    in *dropped*. Code's own ``owner/repo#N`` is the text of every link to a PR, with the
+    agent's words beside it (unless they say only that), so no PR a reader sees named is one
+    the link does not open; a link elsewhere keeps the agent's words unless they name a PR
+    (``_names_pr()``), which then go beside it too, read like any others."""
     def unread(repo: str, number: int) -> str | None:
         info = reader(repo, number)
         if isinstance(info, str):
@@ -1566,15 +1580,19 @@ def _safe_text(text: str, reader: _PRReader, dropped: list[str]) -> str:
             dropped.append(f"a link to {url[:100]}: {target}")
             return tokens(label) if label else [("text", url)]
         canon, pr = target
-        why = unread(*pr) if pr else None
-        ref = f"{pr[0]}#{pr[1]}" if pr else None
-        own = [("text", f"{ref} ({why})")] if why else [
-            ("link", [("text", ref)] if pr else [("code", canon.split("://", 1)[1])], canon)]
-        if label and not _names_only(label, canon, pr):  # nothing left out: both shown, each for what it is
+        if pr:
+            ref, why = f"{pr[0]}#{pr[1]}", unread(*pr)
+            words = tokens(label) if label and not _only_ref(label, canon, pr) else []
+            if why:
+                return words + [("text", f" ({ref}: {why})" if words else f"{ref} ({why})")]
+            own = [("link", [("text", ref)], canon)]
+            return words + [("text", " (")] + own + [("text", ")")] if words else own
+        own = [("link", [("code", canon.split("://", 1)[1])], canon)]
+        if not label:
+            return own
+        if _names_pr(label):
             return tokens(label) + [("text", " (")] + own + [("text", ")")]
-        if why:
-            return (tokens(label) if label else [("text", ref)]) + [("text", f" ({why})")]
-        return [("link", _split_code(label), canon)] if label else own
+        return [("link", _split_code(label), canon)]
 
     def pieces(m) -> list[tuple]:
         if m.group("code"):
