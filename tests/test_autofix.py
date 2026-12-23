@@ -2370,6 +2370,21 @@ class AttemptTest(unittest.TestCase):
                       "of the change)", previous)
         self.assertIn(f"(patch {final}) --rocm rocm10 --image auto at sglang base: DONE 0`\n", previous)
 
+    def test_a_probes_own_output_not_the_jobs_header_fills_the_head(self):
+        models = " ".join(f"org/model-{i}" for i in range(50))  # job.sh names every model in the node's cache
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(af_agents, "worktree_patch", return_value=b""):
+            probes = Path(tmp) / ".ci-context" / "probes"
+            probes.mkdir(parents=True)
+            (probes / "p.out").write_text(
+                "gpu-probe p.py --rocm rocm10 --image rocm/sgl-dev:x at sglang base: DONE 1\n"
+                "PROBE: crsuse2-m2m-v3-022 GPU 0 (/dev/dri/renderD128), image rocm/sgl-dev:x\n"
+                f"PROBE: models (read-only, offline): {models}\nPROBE: ---- output ----\n"
+                f"built 1, configured 2\n{'x' * 5_000}\nPROBE: ---- exit 1 ----\n")
+            previous = af_agents.timed_out_text(Path(tmp), [])
+        self.assertIn("```\nbuilt 1, configured 2\n", previous)
+        self.assertNotIn("org/model-0", previous)
+        self.assertIn("PROBE: ---- exit 1 ----", previous)
+
     def test_what_a_timed_out_agent_left_reaches_github_without_secrets_or_links(self):
         # The state is a GitHub comment; code the agent ran could link a probe output to the probe key.
         key = "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----"
