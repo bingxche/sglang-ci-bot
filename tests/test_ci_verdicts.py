@@ -197,7 +197,7 @@ class TestAgentHarness(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, stdout="## CI Status for PR #1\nok", stderr="")
 
             env = {"GH_PAT": "SECRETVALUE123", "AGENT_GH_TOKEN": "READONLY789", "BOT_PAT": "BOTVALUE000",
-                   "AGENT_ARCHIVE_DIR": str(archive)}
+                   "PERF_REPORT_TOKEN": "REPORTVALUE111", "AGENT_ARCHIVE_DIR": str(archive)}
             with mock.patch.dict(os.environ, env), mock.patch.object(utils.Path, "home", return_value=home), \
                     mock.patch.object(utils.subprocess, "run", side_effect=fake_run):
                 out = utils.claude_code_analyze("Task: PR CI Status Check\nPR: #1", work_dir=work)
@@ -205,6 +205,7 @@ class TestAgentHarness(unittest.TestCase):
             self.assertIn("--disable-slash-commands", seen["cmd"])
             self.assertEqual((seen["env"]["GH_PAT"], seen["env"]["GH_TOKEN"]), ("READONLY789", "READONLY789"))
             self.assertNotIn("BOT_PAT", seen["env"])
+            self.assertNotIn("PERF_REPORT_TOKEN", seen["env"])  # the InferenceX report's write token
             [session_dir] = archive.iterdir()
             self.assertTrue(session_dir.name.endswith("PR_CI_Status_Check"))
             self.assertEqual((session_dir / "s.jsonl").read_text(), '{"text": "token [redacted]"}\n')

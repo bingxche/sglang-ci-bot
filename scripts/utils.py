@@ -1597,6 +1597,15 @@ AUTOFIX_REVIEW_TOOLS = (
     "Read", "Grep", "Glob",
     "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git blame:*)",
 )
+# The InferenceX Daily Analysis agent reads InferenceX PRs and changelogs anyone can write: it
+# reads the sglang clone (which code deepened for it), git through `git-ro` (scripts/git_ro.py:
+# log, show and merge-base, with no option that reads or writes a file outside the clone or
+# runs a program, such as -O<orderfile>, which a prefix rule cannot see inside a cluster like
+# -pO/dev/zero, checked in every argument, as git can take a `--` as an option's value) and
+# GitHub's API through `gh-read` (scripts/gh_read.py: GET-only, api.github.com only, its
+# read-only token), and nothing else. No curl, no shell, no git: the runner container's own
+# environment and files hold a write PAT.
+INFERENCEX_ANALYSIS_TOOLS = ("Read", "Grep", "Glob", "Bash(git-ro:*)", "Bash(gh-read:*)")
 # Options of the allowed git commands that write a file (--output) or read one outside the working
 # directory (--contents, --no-index), denied to every task with an allowlist: the CLI's own path
 # checks (2.1.287) let --output and --contents through.
@@ -1619,6 +1628,10 @@ AGENT_TASKS: dict[str, AgentTask] = {
     "Failure Tracker Data": AgentTask("failure-tracker-data.md"),
     "PR CI Status Check": AgentTask("pr-ci-status-check.md"),
     "PR Code Review": AgentTask("pr-code-review.md"),
+    # The newest Opus the runner maps (claude.env's ANTHROPIC_DEFAULT_OPUS_MODEL), with its 1M
+    # context, whatever the runner's default model (user's choice, 2026-12-22).
+    "InferenceX Daily Analysis": AgentTask("inferencex-daily-analysis.md", model="opus[1m]",
+                                           tools=INFERENCEX_ANALYSIS_TOOLS),
     "CI Autofix": AgentTask(
         "ci-autofix.md", model=AUTOFIX_MODEL, effort="max", pinned=True,
         tools=AUTOFIX_TOOLS, github_token=False,
@@ -2475,11 +2488,12 @@ def _remove_deployed_claude_md(target_dir: Path | None = None):
 
 
 _SECRET_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_CUSTOM_HEADERS", "GH_PAT", "GH_TOKEN",
-               "GITHUB_TOKEN", "AGENT_GH_TOKEN", "LLM_GATEWAY_KEY", "BOT_PAT", "AUTOFIX_TOKEN", "LEDGER_TOKEN")
+               "GITHUB_TOKEN", "AGENT_GH_TOKEN", "LLM_GATEWAY_KEY", "BOT_PAT", "AUTOFIX_TOKEN", "LEDGER_TOKEN",
+               "PERF_REPORT_TOKEN")
 # Every GitHub token a workflow may export; a task with
 # ``github_token=False`` gets none of them.
 _TOKEN_ENV = ("GH_PAT", "GH_TOKEN", "GITHUB_TOKEN", "AGENT_GH_TOKEN", "BOT_PAT", "AUTOFIX_TOKEN",
-              "RUNNER_STATUS_TOKEN", "SGLANG_CI_TOKEN", "LEDGER_TOKEN")
+              "RUNNER_STATUS_TOKEN", "SGLANG_CI_TOKEN", "LEDGER_TOKEN", "PERF_REPORT_TOKEN")
 
 
 def env_without_tokens() -> dict:
@@ -2850,7 +2864,7 @@ def claude_code_analyze(
     if spec.github_token and env.get("AGENT_GH_TOKEN"):
         env["GH_PAT"] = env["GH_TOKEN"] = env["AGENT_GH_TOKEN"]
         env.pop("GITHUB_TOKEN", None)
-    for name in ("BOT_PAT", "LLM_GATEWAY_KEY", "AUTOFIX_TOKEN", "LEDGER_TOKEN"):
+    for name in ("BOT_PAT", "LLM_GATEWAY_KEY", "AUTOFIX_TOKEN", "LEDGER_TOKEN", "PERF_REPORT_TOKEN"):
         env.pop(name, None)
     if spec.gateway_path:  # every call of the session goes to the task's model, background ones too
         host = urlsplit(env.get("ANTHROPIC_BASE_URL", ""))
