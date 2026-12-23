@@ -1,5 +1,5 @@
 {
- "at": "2026-12-23T21:27:52Z",
+ "at": "2026-12-23T22:35:12Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -281,26 +281,6 @@
    },
    "title": "sgl-amd-mono's DeepSeek-V4.1 draft-sampler contract case names `kernels/plugin_kernels/nvidia/spec.py`, which SGLang renamed on Dec 17; passes on sgl-amd-mono main, fails in SGLang's pinned copy",
    "triage": "Run AMD CI on [#60844](https://github.com/sgl-project/sglang/pull/60844) and merge it. The image-baked case clears with the first ROCm 10 image built after that. [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) passes it once it merges main."
-  },
-  "R11150": {
-   "fix": "\u274c none found",
-   "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "Seen once and not re-run. It is the only GLM-5.3-Flash kernel run on image 20261222 (SGLang [`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3)). The Dec 21 pass used image 20261220 with the same AITER `620fdaac5` and FlyDSL 0.5.5, so a change in the image is not excluded. Which wait is site 2 was not read.",
-    "text": "Intermittent, not the PR's change: in the first graph replay, one rank's cross-rank wait in the GLM-5.3-Flash embed launch passed its deadline, either from a late peer or from a rare race in that wait at 8 rows, and flagged the others ([guard words](https://github.com/sgl-project/sgl-amd-mono/blob/ff7f8085d83152f79eb07b4c2631990ef94e1a14/sgl_amd_mono/common/guard.py#L16-L26)). Of the PR's 114 files, all but two are DeepSeek-V4 files. The two are its CI model entry in `scripts/ci/models.py` and one DeepSeek-V4 registry entry in `sgl_amd_mono/__init__.py`. It touches no GLM-5.3-Flash or common kernel file."
-   },
-   "jobs": [
-    157998687198
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/kernels/test_glm53_flash_kernels.py::TestMonoGlm53FlashKernels.test_graph_replays_equal_the_eager_step #pr341"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-22T22:26:48Z",
-   "status": "first seen Dec 22 21:35 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341)). `[FACT]` In [sgl-amd-mono PR Test (AMD), Dec 22 15:45, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51100013894) of [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) (image 20261222, node `crsuse2-m2m-v3-060`), `test (glm53_flash)` passed startup, all 11 server tests and 17 of 18 kernel cases. In `test_graph_replays_equal_the_eager_step`, each kind passed at every TP size and width until the 1-layer `embed` launch at TP8 with 8 rows. There, [every rank's first replay differed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51100013894/job/157998687198#step:4:20744): rank 5's error words were `[3, 1, 0]` (its wait at site 2 passed the 10 s deadline), and the other 7 ranks had `[0, 1, 0]` (peer flag only). The test [passed on Dec 21](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50761322267/job/156915048749#step:4:56348) on image 20261220 on the same node.",
-   "suspect": null,
-   "title": "GLM-5.3-Flash kernel test: the embed launch's graph replay at TP8 with 8 rows timed out a cross-rank wait (seen once, in a DeepSeek-V4 PR's run)",
-   "triage": "Re-run the failed leg once the run's queued `test (glm53)` and `test (deepseek_v41)` legs finish. If it fails again, run `torchrun --nproc-per-node 8 test/kernels/glm53_flash/check_layer.py --kind embed --layers 1 --replays 20 --rows 8` 20 times on image 20261222 and on 20261220, and find the embed launch's wait at site 2. If the re-run passes, the PR needs no change."
   },
   "R11154": {
    "fix": "\u274c none found (No fix PR found; none is known to be needed until the failure repeats.)",
@@ -648,19 +628,19 @@
    "triage": "On an MI355X, call `torch.topk` twice on a tied score block like the test's (2\u00d78 rows, 549 keys, `-inf` past each length) and compare the picks. If they differ, change the test in radixark/miles to use untied scores, or to run only the `canonical` backend on ROCm."
   },
   "R603": {
-   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open and unchanged since Dec 8 (checked 11:30 UTC Dec 23): it has only the review bot's comment, no approval, and its merge is blocked. It changes one file, `docker/amd/prebuild_aiter_jit.py`, so that the prebuild sizes its jobs itself. It comes from a fork branch now 178 commits behind Miles main. It waits for a Miles maintainer's review. Once it merges, an MI30X image has to be built by hand, \u2026",
+   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open and unchanged since Dec 8 (checked 22:30 UTC Dec 23): only the review bot has commented, there is no approval, and its merge is blocked. It changes one file, `docker/amd/prebuild_aiter_jit.py`, so that the prebuild sets its own job count. It comes from a fork branch now 182 commits behind Miles main, and it waits for a Miles maintainer's review. After it merges, the MI30X Miles nightly can \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "none found. The last green scheduled build (Dec 3, Miles [`5b0ffc8c56`](https://github.com/radixark/miles/commit/5b0ffc8c56f21a7a319359236dde1513fd09508a)) predates the bump. Of the Miles commits up to the first failing one ([`22de66fe8d`](https://github.com/radixark/miles/commit/22de66fe8db743394708bd49879035460de06ff8)), only this one touches `Dockerfile.rocm` or `build.py`.",
     "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker` in `aiter/jit/core.py`. Only the rocm10-mi30x variant runs the aiter JIT prebuild (`AITER_PREBUILD_JIT=1`). Its script has not changed since [radixark/miles#3858](https://github.com/radixark/miles/pull/3858) added it on Oct 5, and it still calls the function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/a393d19f2aa02942ac95fb5cc34fbb98b59defcc/docker/amd/prebuild_aiter_jit.py#L150)."
    },
    "jobs": [
-    158081067942,
-    158081068350,
-    158081068493,
-    158081068590,
-    158081068646,
-    158528719772
+    158528719772,
+    158988239731,
+    158988240153,
+    158988240164,
+    158988240267,
+    158988240275
    ],
    "keys": [
     "sgl-project/sglang::job:publish (rocm10-mi30x)::step Build image via miles docker/build.py and tag with date",
@@ -671,8 +651,8 @@
     "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-8-gpu-mi350, part 2/2)::step Resolve newest miles ROCm 10 MI30X image"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-23T11:26:58Z",
-   "status": "failing since Dec 4 11:17 (19 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` In [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 23 11:05, rocm10](https://github.com/sgl-project/sglang/actions/runs/51316525176), [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/51316525176/job/158528719772#step:6:1634) built Miles main [`55a4cbd6a9`](https://github.com/radixark/miles/commit/55a4cbd6a9524f607afd48d281c904b0f391b428) and stopped at 11:16 UTC on `AttributeError: module 'jit.core' has no attribute 'check_and_set_ninja_worker'`. It is the 20th scheduled build in a row to fail; `publish (rocm10-mi35x)` is still building. Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 11:30 UTC). Unless an MI30X image is pushed first, tonight's MI30X Miles nightly will stop at the image lookup, as [all 5 `test-miles-mi30x` jobs did on Dec 22](https://github.com/sgl-project/sglang/actions/runs/51182703397/job/158081068646#step:5:26).",
+   "noted_at": "2026-12-23T22:27:45Z",
+   "status": "failing since Dec 4 11:17 (19 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` In [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 23 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51449840382), all 5 `test-miles-mi30x` jobs [stopped at the image lookup](https://github.com/sgl-project/sglang/actions/runs/51449840382/job/158988240275#step:5:26) by 22:11 UTC, the 9th night in a row. [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/51316525176/job/158528719772#step:6:1634) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 23 11:05, rocm10](https://github.com/sgl-project/sglang/actions/runs/51316525176) built Miles main [`55a4cbd6a9`](https://github.com/radixark/miles/commit/55a4cbd6a9524f607afd48d281c904b0f391b428) and stopped at 11:16 UTC on `module 'jit.core' has no attribute 'check_and_set_ninja_worker'`, the 20th scheduled build in a row to fail. Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 22:30 UTC); no build was run by hand.",
    "suspect": {
     "cluster": "R603",
     "confidence": "HIGH",
@@ -686,7 +666,7 @@
     "sha": "777715600f9251e52bcfeec2afe1f0f923786a7c"
    },
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
-   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x`, followed by the MI30X Miles nightly. As a stopgap, the same build with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` makes an image from the fix branch, which has Miles as of early December. Start it only after today's `publish (rocm10-mi35x)` leg finishes: the workflow cancels an in-progress run at the same SGLang commit. Do not merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
+   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x`, followed by the MI30X Miles nightly. As a stopgap, the same build with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` makes an image from the fix branch (Miles as of early December). Do not merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
   },
   "R629": {
    "fix": "\u2705 [#56005](https://github.com/sgl-project/sglang/pull/56005) (open) \u2014 Its [PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/51270029814) on head [`be2d47da6a`](https://github.com/sgl-project/sglang/commit/be2d47da6a0bbaee084ecccce8687aeb73b8be41), which only merges main into the reviewed [`eb00f61daf`](https://github.com/sgl-project/sglang/commit/eb00f61dafe6b159d1848244a4ab4467ef5bde42), passed at 16:56 UTC Dec 23 after a long queue. GitHub shows \u2026",
@@ -782,7 +762,6 @@
     "text": "[#54707](https://github.com/sgl-project/sglang/pull/54707) ([`e755585db6`](https://github.com/sgl-project/sglang/commit/e755585db6e20c852d3263e6f372395413180ef1)) replaced `DeepseekV4ForCausalLMDSpark.project_target_hidden` with `_project_main_hidden` and `_commit_kv_input` on Dec 21 and left no alias. The sgl-amd-mono copy that SGLang pins, and branches based on it or older, still call it ([`inject.py:195`](https://github.com/sgl-project/sgl-amd-mono/blob/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a/sgl_amd_mono/deepseek_v41/glue/inject.py#L195)). The benchmark points passed at [`a879a02165`](https://github.com/sgl-project/sglang/commit/a879a021659c207322927dc82c505f5f8d6e9274) (Dec 20) and failed at [`186e8e9be1`](https://github.com/sgl-project/sglang/commit/186e8e9be16de4c6fd688aca8757379681169e46); the PR landed between them, and the error names the method it removed."
    },
    "jobs": [
-    157716548448,
     157716548522,
     158278945984,
     158324189699,
@@ -809,7 +788,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-23T15:27:13Z",
-   "status": "failing since Dec 2 14:13 (21 days); today 7 jobs in 5 runs of 3 workflows. `[FACT]` The newest row, [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291536#step:4:126) of [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) at 15:24 UTC, tested a branch based on [`a9266f7`](https://github.com/sgl-project/sgl-amd-mono/commit/a9266f716f1b21ab80010d2daf7e3266fac7d3c4) (Dec 16), from before [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356). In the [sgl-amd-mono Nightly (AMD), Dec 23 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210), the server on the image's copy `37ea81e` [died on this method](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189699#step:4:82), while sgl-amd-mono main [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189796#step:4:6899) the `glue/inject.py` contract case.",
+   "status": "failing since Dec 2 14:13 (21 days); today 6 jobs in 5 runs of 3 workflows. `[FACT]` The newest row, [`test (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291536#step:4:126) of [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) at 15:24 UTC, tested a branch based on [`a9266f7`](https://github.com/sgl-project/sgl-amd-mono/commit/a9266f716f1b21ab80010d2daf7e3266fac7d3c4) (Dec 16), from before [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356). In the [sgl-amd-mono Nightly (AMD), Dec 23 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210), the server on the image's copy `37ea81e` [died on this method](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189699#step:4:82), while sgl-amd-mono main [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189796#step:4:6899) the `glue/inject.py` contract case.",
    "suspect": {
     "cluster": "R713",
     "confidence": "HIGH",
