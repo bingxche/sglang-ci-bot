@@ -3088,13 +3088,13 @@ class FixReportFollowUpTest(unittest.TestCase):
     PLAN = {"id": "R678", "name": "TileLang crash"}
     GOOD = "```json autofix\n" + json.dumps(fix_report()) + "\n```"
 
-    def run_agent(self, *replies, diffs=("d", "d", "d"), gate=()):
+    def run_agent(self, *replies, diffs=("d", "d", "d"), gate=(), context=None):
         agent = mock.Mock(side_effect=list(replies))
         with mock.patch.object(af_agents, "claude_code_analyze", agent), \
                 mock.patch.object(af_agents, "gate_patch", mock.Mock(return_value=list(gate))), \
                 mock.patch.object(af_agents, "staged_diff", mock.Mock(side_effect=list(diffs))):
             try:
-                out = af_agents.run_fix_agent(Path("."), self.PLAN, 1, "base", {"problem.md": "x"})
+                out = af_agents.run_fix_agent(Path("."), self.PLAN, 1, "base", context or {"problem.md": "x"})
             except utils.ModelUnavailable:
                 raise
             except (ValueError, RuntimeError) as exc:
@@ -3123,6 +3123,17 @@ class FixReportFollowUpTest(unittest.TestCase):
         _, calls = self.run_agent(self.GOOD)
         self.assertNotIn("GPU probes", calls[0].args[0])
         self.assertIn("\nDeadline: ", calls[0].args[0])
+
+    def test_the_models_the_failing_logs_load_are_fetched_for_every_probe(self):
+        context = {"problem.md": "x", "suspect-pr.diff": "--model-path org/not-a-log",
+                   "logs/1.txt": "command=sglang serve --model-path Qwen/Qwen3-8B --host 127.0.0.1\n"}
+        _, calls = self.run_agent(self.GOOD, context=context)
+        self.assertIn("\nGPU probe models: Qwen/Qwen3-8B\n", calls[0].args[0])
+        self.assertEqual(calls[0].kwargs["extra_env"]["AUTOFIX_PROBE_MODELS"], "Qwen/Qwen3-8B")
+        self.PLAN = {**self.PLAN, "repo": "sgl-project/sgl-amd-mono"}  # its worktrees are not probed
+        _, calls = self.run_agent(self.GOOD, context=context)
+        self.assertNotIn("GPU probe models", calls[0].args[0])
+        self.assertNotIn("AUTOFIX_PROBE_MODELS", calls[0].kwargs["extra_env"])
 
     def test_the_same_session_re_emits_the_block(self):
         out, calls = self.run_agent("```json autofix\n{\"root_cause\": \"x\",\n```", self.GOOD)

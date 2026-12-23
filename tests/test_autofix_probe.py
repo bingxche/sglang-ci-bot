@@ -1,14 +1,20 @@
+import fnmatch
 import hashlib
+import importlib.util
 import io
 import itertools
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -255,6 +261,353 @@ class ProbeClientTest(unittest.TestCase):
                 mock.patch.object(sys, "argv", ["gpu-probe", str(self.script)]), mock.patch("builtins.print") as out:
             self.assertEqual(autofix_probe.main(), 2)
         self.assertIn("no GPU access", str(out.call_args))
+
+    def main_with(self, *args, found=""):
+        with mock.patch.dict(autofix_probe.os.environ, {"AUTOFIX_PROBE_KEY_FILE": "k", "AUTOFIX_PROBE_MODELS": found}), \
+                mock.patch.object(sys, "argv", ["gpu-probe", str(self.script), *args]), \
+                mock.patch.object(autofix_probe.signal, "signal"), mock.patch("builtins.print") as out, \
+                mock.patch.object(autofix_probe, "run", return_value=0) as run:
+            return autofix_probe.main(), run, str(out.call_args_list)
+
+    def test_the_agents_models_go_first_then_the_failing_logs_up_to_what_the_gate_takes(self):
+        found = " ".join(f"org/m{i}" for i in range(8))
+        code, run, _ = self.main_with("--model", "OpenMOSS-Team/MOVA-360p", "--model", "org/m1", found=found)
+        self.assertEqual(code, 0)
+        self.assertEqual(run.call_args.args[5], ["OpenMOSS-Team/MOVA-360p", "org/m1", "org/m0", "org/m2", "org/m3",
+                                                 "org/m4", "org/m5", "org/m6"])
+        self.assertEqual(self.main_with()[1].call_args.args[5], [])
+
+    def test_a_model_that_is_no_hub_id_is_refused_before_anything_is_sent(self):
+        for bad in (["../../etc"], ["a/b/c"], ["org--x/y"], ["-x/y"], ["x/y."], [f"o/m{i}" for i in range(9)]):
+            code, run, out = self.main_with(*[f"--model={m}" for m in bad])
+            self.assertEqual(code, 2, bad)
+            run.assert_not_called()
+            self.assertIn("--model takes up to 8 Hub models", out)
+
+    def test_the_models_reach_the_gate_and_the_saved_output_names_them(self):
+        output = ("PROBE: v3-022 GPU 0 (/dev/dri/renderD128), image rocm/sgl-dev:x\n"
+                  "PROBE: model OpenMOSS-Team/MOVA-360p: fetched, 72.4 GiB in 41 s")
+        gate = Gate(["SUBMITTED 1"], ["DONE 0"], output=output)
+        with mock.patch.object(autofix_probe, "gate", gate), mock.patch("builtins.print"):
+            self.assertEqual(autofix_probe.run(self.script, self.wt, False, "rocm10", "auto",
+                                               ["OpenMOSS-Team/MOVA-360p"]), 0)
+        with tarfile.open(fileobj=io.BytesIO(gate.calls[0][1])) as tar:
+            self.assertEqual(sorted(tar.getnames()), ["models.txt", "probe.py"])
+            self.assertEqual(tar.extractfile("models.txt").read(), b"OpenMOSS-Team/MOVA-360p\n")
+        saved = next((self.wt / autofix_probe.PROBES_DIR).glob("probe-*.out")).read_text()
+        self.assertRegex(saved.splitlines()[0], r"--image rocm/sgl-dev:x at sglang \w{12}: DONE 0 "
+                                                r"\(models: OpenMOSS-Team/MOVA-360p\)$")  # the status first
+
+
+class ProbeModelsTest(unittest.TestCase):
+    def test_the_models_a_failing_test_loads_not_every_model_a_log_lists(self):
+        log = "\n".join([
+            "command=sglang serve --model-path Qwen/Qwen3-8B --speculative-draft-model-path "
+            "lmsys/sglang-EAGLE3-LLaMA3.1-Instruct-8B --host 127.0.0.1 --port 21000",
+            "server_args={'model_path': 'meta-llama/Llama-3.1-8B-Instruct', 'tokenizer_path': "
+            "'meta-llama/Llama-3.1-8B-Instruct', 'tokenizer_mode': 'auto'}",
+            "'[Errno -3] Temporary failure in name resolution' thrown while requesting HEAD "
+            "https://huggingface.co/Wan-AI/Wan2.1-T2V-1.3B-Diffusers/resolve/main/model_index.json",
+            "E   ValueError: Model OpenMOSS-Team/MOVA-360p not found in local cache and download=False.",
+            "FileNotFoundError: /sgl-data/hf-cache/hub/models--Tongyi-MAI--Z-Image-Turbo/snapshots/f332/vae",
+            "Repository Not Found for url: https://huggingface.co/api/models/acme/gone-model.",
+            # R10164's job lists the whole ARC cache: none of these is a model its tests loaded
+            "drwxr-xr-x   6 root root   0 Jun 26 14:23 models--Lightricks--LTX-2",
+            "--model-path /data/models/x --model-impl auto https://huggingface.co/datasets/openai/gsm8k "
+            "https://huggingface.co/docs/hub/index",
+            "21G /sgl-data/hf-cache/hub/models--Wan-AI--Wan2.2-T2V-A14B-Diffusers",  # du of the cache
+            "GET https://cdn-lfs-us-1.huggingface.co/repos/96/91/abc?response-content-disposition=x",
+            "command=sglang serve --model-path /sgl-data/hf-cache/hub/models--Qwen--Qwen3-0.6B/snapshots/c1899de2 --tp 1",
+        ])
+        self.assertEqual(autofix_probe.probe_models([log]), [
+            "Qwen/Qwen3-8B", "lmsys/sglang-EAGLE3-LLaMA3.1-Instruct-8B", "meta-llama/Llama-3.1-8B-Instruct",
+            "Wan-AI/Wan2.1-T2V-1.3B-Diffusers", "OpenMOSS-Team/MOVA-360p", "Tongyi-MAI/Z-Image-Turbo",
+            "acme/gone-model", "Qwen/Qwen3-0.6B"])
+        check = "\u2713 amd/GLM-5.2-MXFP4 is already cached at /sgl-data/hf-cache/hub/models--amd--GLM-5.2-MXFP4; no download"
+        self.assertEqual(autofix_probe.probe_models([check]), ["amd/GLM-5.2-MXFP4"])  # AMD CI's check_hf_cache_space.sh
+        many = [f"command=sglang serve --model-path org/m{i}\n" for i in range(12)]
+        self.assertEqual(autofix_probe.probe_models(many), [f"org/m{i}" for i in range(autofix_probe.MAX_MODELS)])
+
+    def test_the_gate_and_the_fetch_take_the_ids_the_client_sends(self):
+        gate = (ROOT / "runner" / "crusoe-probe" / "gate.sh").read_text()
+        self.assertIn(f"\nMAX_MODELS={autofix_probe.MAX_MODELS} ", gate)
+        regex = re.search(r"^MODEL_RE='([^']+)'$", gate, re.M).group(1)
+        self.assertEqual(regex, "^" + autofix_probe.MODEL_RE.pattern.replace("(?:", "(") + "$")
+        self.assertEqual(_fetch_module().MODEL_RE.pattern, autofix_probe.MODEL_RE.pattern)
+        ids = ["Qwen/Qwen3-8B", "OpenMOSS-Team/MOVA-360p", "a/b", "a_b/c.d-e", "../x", "a/b/c", "a--b/c", "a/b..c",
+               "-a/b", "a/b-", "a/b.", "a /b", "a/b;id", "a/" + "b" * 96, "a/" + "b" * 97, ""]
+        checked = subprocess.run(
+            ["bash", "-c", 'for m in "$@"; do [[ "$m" =~ $RE && "$m" != *--* && "$m" != *..* ]] && echo 1 || echo 0; done',
+             "-", *ids], env={**os.environ, "RE": regex}, capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(checked, ["1" if autofix_probe.is_model(m) else "0" for m in ids])
+        self.assertEqual(checked[:6], ["1"] * 4 + ["0"] * 2)
+
+
+NO = "not fetched: not an open model on the Hub (private and gated ones are not fetched)"
+
+
+def _fetch_module():
+    spec = importlib.util.spec_from_file_location("probe_fetch", ROOT / "runner" / "crusoe-probe" / "fetch.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class FetchTest(unittest.TestCase):
+    """runner/crusoe-probe/fetch.py, with a stand-in for the Hub."""
+
+    def setUp(self):
+        self.f = _fetch_module()
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        self.f.MODELS, self.f.CI_HUB = tmp / "models", tmp / "ci-hub"
+        self.f.HUB, self.f.USED = self.f.MODELS / "hub", self.f.MODELS / "used"
+        self.f.MAX_MODEL_BYTES, self.f.MAX_TOTAL_BYTES = 60, 100
+        self.repos, self.private, self.gated, self.downloads = {}, set(), set(), []
+        self.hub = SimpleNamespace(HfApi=lambda: SimpleNamespace(model_info=self.model_info),
+                                   snapshot_download=self.snapshot_download)
+        for patcher in (mock.patch.dict(sys.modules, {"huggingface_hub": self.hub}),
+                        mock.patch.object(self.f.shutil, "disk_usage", return_value=SimpleNamespace(total=10**15, free=10**15))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def model_info(self, repo, files_metadata):
+        if repo not in self.repos:
+            raise type("RepositoryNotFoundError", (Exception,), {})(f"404 Client Error. Repository Not Found: {repo}")
+        return SimpleNamespace(sha="rev1", private=repo in self.private, gated="manual" if repo in self.gated else False,
+                               siblings=[SimpleNamespace(rfilename=f, size=n) for f, n in self.repos[repo].items()])
+
+    def snapshot_download(self, repo, revision, cache_dir, ignore_patterns, max_workers, skip=()):
+        self.downloads.append(repo)
+        snapshot = Path(cache_dir) / self.f.folder(repo) / "snapshots" / revision
+        for name, nbytes in self.repos[repo].items():
+            if name in skip or any(fnmatch.fnmatch(name, p) for p in ignore_patterns):
+                continue
+            for path in (Path(cache_dir) / self.f.folder(repo) / "blobs" / name.replace("/", "_"), snapshot / name):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"x" * nbytes)  # the blob, and a copy where the Hub puts a link
+        return str(snapshot)
+
+    def cached(self, repo, nbytes, days_ago):  # a model an earlier probe fetched
+        self.repos[repo] = {"model.safetensors": nbytes}
+        blob = self.f.HUB / self.f.folder(repo) / "blobs" / "b"
+        blob.parent.mkdir(parents=True, exist_ok=True)
+        blob.write_bytes(b"x" * nbytes)
+        self.f.USED.mkdir(parents=True, exist_ok=True)
+        marker = self.f.USED / self.f.folder(repo)
+        marker.write_text("rev1\n")
+        when = time.time() - days_ago * 86400
+        os.utime(marker, (when, when))
+
+    def in_ci(self, repo, *names, main="rev1"):
+        snapshot = self.f.CI_HUB / self.f.folder(repo) / "snapshots" / "rev1"
+        snapshot.mkdir(parents=True)
+        for name in names:
+            (snapshot / name).write_text("{}")
+        (self.f.CI_HUB / self.f.folder(repo) / "refs").mkdir()
+        (self.f.CI_HUB / self.f.folder(repo) / "refs" / "main").write_text(main)
+
+    def run_fetch(self, *repos):
+        with mock.patch("builtins.print") as out:
+            self.f.main(list(repos))
+        return [str(c.args[0]) for c in out.call_args_list]
+
+    def names(self, where):
+        return sorted(p.name for p in where.iterdir()) if where.exists() else []
+
+    def test_a_model_is_fetched_once_and_one_in_cis_cache_not_at_all(self):
+        self.repos["OpenMOSS-Team/MOVA-360p"] = {"video_dit/w.safetensors": 30, "model_index.json": 1, "README.md": 1}
+        self.repos["Qwen/Qwen3-8B"] = {"model.safetensors": 40, "config.json": 1, "README.md": 1}
+        self.in_ci("Qwen/Qwen3-8B", "model.safetensors", "config.json")  # CI never needed the README
+        lines = self.run_fetch("OpenMOSS-Team/MOVA-360p", "Qwen/Qwen3-8B", "acme/gone", "../../x")
+        self.assertEqual(self.downloads, ["OpenMOSS-Team/MOVA-360p"])
+        self.assertEqual((self.f.USED / "models--OpenMOSS-Team--MOVA-360p").read_text(), "rev1\n")
+        self.assertEqual((self.f.HUB / "models--OpenMOSS-Team--MOVA-360p" / "refs" / "main").read_text(), "rev1")
+        self.assertRegex(lines[1], r"^model OpenMOSS-Team/MOVA-360p: fetched, 0\.0 GiB in \d+ s$")
+        self.assertEqual(lines[2], "model Qwen/Qwen3-8B: in the node's CI cache")
+        self.assertEqual(lines[3], "model acme/gone: not fetched: not an open model on the Hub (private and gated ones are not fetched)")
+        self.assertEqual(lines[4], "model ../../x: not a Hub model id")
+        self.assertEqual(self.run_fetch("OpenMOSS-Team/MOVA-360p"), ["model OpenMOSS-Team/MOVA-360p: fetched before"])
+        self.assertEqual(self.downloads, ["OpenMOSS-Team/MOVA-360p"])
+
+    def test_a_partial_copy_in_cis_cache_is_downloaded_whole(self):
+        # A CI job cut off mid-download left the config: the probe would fail on the weights forever.
+        self.repos["Qwen/Qwen3-8B"] = {"model.safetensors": 40, "config.json": 1}
+        self.in_ci("Qwen/Qwen3-8B", "config.json")
+        # CI's copy is whole, but offline lookups of main find an older revision
+        self.repos["org/m"] = {"model.safetensors": 10}
+        self.in_ci("org/m", "model.safetensors", main="rev0")
+        self.run_fetch("Qwen/Qwen3-8B", "org/m")
+        self.assertEqual(self.downloads, ["Qwen/Qwen3-8B", "org/m"])
+        self.assertTrue((self.f.USED / "models--Qwen--Qwen3-8B").exists())
+
+    def test_only_open_models_without_the_formats_sglang_never_loads(self):
+        self.repos["amd/internal"] = {"model.safetensors": 1}
+        self.private.add("amd/internal")
+        self.repos["vendor/preview"] = {"model.safetensors": 1}  # shared early with whoever accepted
+        self.gated.add("vendor/preview")
+        self.repos["meta-llama/Llama-3.1-70B-Instruct"] = {"model.safetensors": 50, "original/consolidated.00.pth": 50}
+        lines = self.run_fetch("amd/internal", "meta-llama/Llama-3.1-70B-Instruct", "vendor/preview")
+        self.assertEqual(lines[-1], f"model vendor/preview: {NO}")
+        self.assertEqual(lines[0], "model amd/internal: not fetched: not an open model on the Hub (private and gated ones are not fetched)")  # as if not there
+        self.assertEqual(self.downloads, ["meta-llama/Llama-3.1-70B-Instruct"])  # 50 of 100 bytes: under the cap
+        self.repos["org/listless"] = {}  # no file list: no size to check
+        self.assertEqual(self.run_fetch("org/listless"),
+                         ["model org/listless: not fetched: 0 files, or sizes the Hub does not give"])
+        snapshot = self.f.HUB / "models--meta-llama--Llama-3.1-70B-Instruct" / "snapshots" / "rev1"
+        self.assertEqual(self.names(snapshot), ["model.safetensors"])
+
+    def test_room_is_made_from_the_least_recently_named_never_from_this_probes(self):
+        self.cached("org/old", 30, days_ago=3)
+        self.cached("org/older", 30, days_ago=5)
+        self.cached("org/oldest", 30, days_ago=7)
+        self.repos["org/new"] = {"model.safetensors": 50}
+        self.run_fetch("org/oldest", "org/new")
+        # 90 cached + 50 new > 100: org/older goes, then org/old; org/oldest is named by this probe
+        self.assertEqual(self.names(self.f.HUB), ["models--org--new", "models--org--oldest"])
+        self.assertEqual(self.names(self.f.USED), ["models--org--new", "models--org--oldest"])
+
+    def test_a_model_unnamed_for_two_weeks_goes_even_when_nothing_is_downloaded(self):
+        self.cached("org/stale", 10, days_ago=15)
+        self.cached("org/fresh", 10, days_ago=1)
+        self.assertEqual(self.run_fetch("org/fresh"), ["model org/fresh: fetched before"])
+        self.assertEqual(self.names(self.f.HUB), ["models--org--fresh"])
+
+    def test_room_on_the_disk_counts_too(self):
+        self.cached("org/a", 30, days_ago=1)
+        self.cached("org/b", 30, days_ago=2)
+        self.repos["org/new"] = {"model.safetensors": 20}
+        disk = SimpleNamespace(total=1000, free=110)  # 10 bytes over the 10% to keep free
+        with mock.patch.object(self.f.shutil, "disk_usage", return_value=disk):
+            self.run_fetch("org/a", "org/new")
+        self.assertEqual(self.names(self.f.HUB), ["models--org--a", "models--org--new"])  # b made the room
+        disk.free = 100
+        self.repos["org/next"] = {"model.safetensors": 50}
+        with mock.patch.object(self.f.shutil, "disk_usage", return_value=disk):
+            lines = self.run_fetch("org/a", "org/new", "org/next")
+        self.assertIn("model org/next: not fetched: 0.0 GiB does not fit (the probe cache may hold 0.0 GiB)", lines)
+        self.assertEqual(self.names(self.f.HUB), ["models--org--a", "models--org--new"])  # nothing dropped for it
+
+    def test_nothing_is_dropped_for_a_model_that_cannot_fit(self):
+        self.repos["org/huge"] = {"model.safetensors": 61}
+        self.cached("org/a", 30, days_ago=1)
+        self.cached("org/b", 30, days_ago=2)
+        self.cached("org/c", 20, days_ago=3)
+        self.repos["org/new"] = {"model.safetensors": 50}
+        lines = self.run_fetch("org/huge", "org/a", "org/b", "org/new")
+        self.assertIn("model org/huge: not fetched: 0.0 GiB is over the 0.0 GiB a probe's model may have", lines)
+        self.assertIn("model org/new: not fetched: 0.0 GiB does not fit (the probe cache may hold 0.0 GiB)", lines)
+        self.assertEqual(self.downloads, [])
+        self.assertIn("models--org--c", self.names(self.f.HUB))  # 60 named + 50 cannot fit in 100: c stays
+
+    def test_an_unfinished_download_is_never_shown_and_resumes_until_it_expires(self):
+        self.repos["org/big"] = {"model.safetensors": 40}
+        with mock.patch.object(self.hub, "snapshot_download", side_effect=TimeoutError()):
+            lines = self.run_fetch("org/big")
+        self.assertEqual(lines[-1], "model org/big: not fetched after 0 s: TimeoutError: ")  # no message, no crash
+        self.assertFalse((self.f.USED / "models--org--big").exists())
+        partial = self.f.HUB / "models--org--big" / "blobs" / "b"  # a file the cut-off download had finished
+        partial.parent.mkdir(parents=True)
+        partial.write_bytes(b"x" * 20)
+        self.repos["org/other"] = {"model.safetensors": 10}
+        self.run_fetch("org/other")
+        self.assertTrue(partial.exists())  # room enough: kept for the probe that names it again
+        when = time.time() - 15 * 86400
+        os.utime(self.f.HUB / "models--org--big", (when, when))
+        self.repos["org/third"] = {"model.safetensors": 10}
+        self.run_fetch("org/third")
+        self.assertFalse((self.f.HUB / "models--org--big").exists())
+
+    def test_a_download_that_did_not_bring_every_file_is_not_shown(self):
+        self.repos["org/m"] = {"model.safetensors": 10, "config.json": 1}
+        with mock.patch.object(self.hub, "snapshot_download",
+                               side_effect=lambda *a, **k: self.snapshot_download(*a, **k, skip={"config.json"})):
+            lines = self.run_fetch("org/m")
+        self.assertEqual(lines[-1], "model org/m: not fetched: the download did not bring every file")
+        self.assertFalse((self.f.USED / "models--org--m").exists())
+
+    def test_a_model_follows_the_hubs_revision_and_gives_way_to_cis(self):
+        self.cached("org/m", 10, days_ago=1)
+        (self.f.USED / "models--org--m").write_text("rev0\n")  # fetched before the Hub moved on
+        self.run_fetch("org/m")
+        self.assertEqual(self.downloads, ["org/m"])
+        self.assertEqual((self.f.USED / "models--org--m").read_text(), "rev1\n")
+        with mock.patch.object(self, "model_info", side_effect=OSError("Temporary failure in name resolution")):
+            lines = self.run_fetch("org/m")
+        self.assertIn("model org/m: fetched before (the Hub could not be asked whether it changed: OSError", lines[0])
+        self.in_ci("org/m", "model.safetensors")  # CI has the current revision now: ours would hide it
+        self.assertEqual(self.run_fetch("org/m"), ["model org/m: in the node's CI cache"])
+        self.assertFalse((self.f.HUB / "models--org--m").exists())
+
+    def test_a_new_revision_that_cannot_fit_leaves_the_older_one_and_says_so(self):
+        self.cached("org/m", 30, days_ago=1)
+        (self.f.HUB / "models--org--m" / "snapshots" / "rev0").mkdir(parents=True)
+        (self.f.USED / "models--org--m").write_text("rev0\n")
+        self.cached("org/a", 40, days_ago=1)
+        self.repos["org/m"] = {"model.safetensors": 61}  # over the 60 a model may have
+        self.assertEqual(self.run_fetch("org/m", "org/a")[0], "model org/m: not fetched: 0.0 GiB is over the "
+                         "0.0 GiB a probe's model may have; probes see its older revision rev0")
+        self.repos["org/m"] = {"model.safetensors": 60}  # 40 named + 60 fits only with the old 30 gone
+        self.run_fetch("org/m", "org/a")
+        self.assertEqual(self.names(self.f.HUB / "models--org--m" / "snapshots"), ["rev1"])
+        self.assertEqual((self.f.USED / "models--org--m").read_text(), "rev1\n")
+
+    def test_another_revisions_files_never_count_as_room(self):
+        # A repo pushing a new revision between probes must not grow its folder past the caps.
+        old = self.f.HUB / "models--org--m" / "snapshots" / "rev0"
+        old.mkdir(parents=True)
+        (self.f.HUB / "models--org--m" / "blobs").mkdir()
+        (self.f.HUB / "models--org--m" / "blobs" / "old").write_bytes(b"x" * 50)
+        self.repos["org/m"] = {"model.safetensors": 40}
+        self.run_fetch("org/m")
+        self.assertEqual(self.names(self.f.HUB / "models--org--m" / "snapshots"), ["rev1"])
+        self.assertFalse((self.f.HUB / "models--org--m" / "blobs" / "old").exists())
+
+    def test_what_a_killed_download_left_half_written_goes(self):
+        half = self.f.HUB / "models--org--m" / "blobs" / "abc.1234abcd.incomplete"
+        half.parent.mkdir(parents=True)
+        half.write_bytes(b"x" * 20)
+        self.repos["org/m"] = {"model.safetensors": 10}
+        self.run_fetch("org/other")
+        self.assertFalse(half.exists())
+
+    def test_a_model_made_private_since_goes(self):
+        self.cached("org/m", 10, days_ago=1)
+        self.private.add("org/m")
+        self.assertEqual(self.run_fetch("org/m"), ["model org/m: not fetched: not an open model on the Hub (private and gated ones are not fetched)"])
+        self.assertEqual(self.names(self.f.HUB), [])
+
+    def test_a_model_that_cannot_be_removed_frees_nothing(self):
+        self.cached("org/old", 50, days_ago=2)
+        self.repos["org/new"] = {"model.safetensors": 60}
+        with mock.patch.object(self.f.shutil, "rmtree"):  # a file the job's user cannot delete
+            lines = self.run_fetch("org/new")
+        self.assertIn("model org/new: not fetched: 0.0 GiB does not fit (the probe cache may hold 0.0 GiB)", lines)
+        self.assertEqual(self.downloads, [])
+
+    def test_with_no_model_named_it_only_clears(self):
+        self.cached("org/stale", 10, days_ago=15)
+        half = self.f.HUB / "models--org--x" / "blobs" / "a.1234abcd.incomplete"
+        half.parent.mkdir(parents=True)
+        half.write_bytes(b"x")
+        self.assertEqual(self.run_fetch(), [])
+        self.assertEqual(self.names(self.f.HUB), ["models--org--x"])
+        self.assertFalse(half.exists())
+
+    def test_one_models_trouble_stops_no_other(self):
+        self.repos["org/broken"] = {"model.safetensors": 10}
+        self.repos["org/m"] = {"model.safetensors": 10}
+        real = self.f.complete
+
+        def complete(snapshot, files):  # the cache changing under one model's check
+            if "broken" in str(snapshot):
+                raise FileNotFoundError()
+            return real(snapshot, files)
+
+        with mock.patch.object(self.f, "complete", side_effect=complete):
+            lines = self.run_fetch("org/broken", "org/m")
+        self.assertIn("model org/broken: not fetched: FileNotFoundError: ", lines)  # no message, no crash
+        self.assertTrue((self.f.USED / "models--org--m").exists())
 
 
 class ClosedWindowsTest(unittest.TestCase):
