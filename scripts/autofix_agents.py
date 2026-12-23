@@ -469,7 +469,9 @@ def timed_out_text(wt: Path, rejected: list[str]) -> str:
         except OSError:
             continue
         command, _, output = redact_secrets(data.decode(errors="replace").replace("\r\n", "\n")).partition("\n")
-        output = output.strip()
+        # From the script's own output on: job.sh's lines before it (the node, its models) would fill the
+        # head, and the command line names the image.
+        output = re.split(r"(?m)^PROBE: ---- output ----$", output, maxsplit=1)[-1].strip()
         if len(output) > room:  # where a probe prints its findings, and how it ended
             output = f"{output[:room // 2]}\n…\n{output[-(room // 2):]}"
         ran = re.search(r"\(patch (\w+)\)", command)  # gpu-probe's hash of the change it sent

@@ -143,7 +143,16 @@ status)
     ;;
 fetch)
     [[ -d "$DIR" ]] || { echo GONE; exit 0; }
-    tail -c 200000 "$DIR/out.txt" 2>/dev/null || true
+    # The size as read through an open file: stat can return an NFS client's stale size.
+    if (( $(wc -c 2>/dev/null < "$DIR/out.txt" || echo 0) > 220000 )); then
+        # job.sh's own lines (the node, the image, the models; at most 20 KB) however long the
+        # script's output is, then the output's tail, which cannot reach back into them
+        { sed '/^PROBE: ---- output ----$/q' "$DIR/out.txt" | head -c 20000; } || true
+        echo "PROBE: ... (the output's middle is cut)"
+        tail -c 200000 "$DIR/out.txt" 2>/dev/null || true
+    else
+        head -c 220000 "$DIR/out.txt" 2>/dev/null || true
+    fi
     [[ -s "$DIR/err.txt" ]] && { echo "---- stderr ----"; tail -c 20000 "$DIR/err.txt"; }
     rm -rf "$DIR"
     ;;

@@ -3,12 +3,14 @@
 #
 # Runs $PROBE_DIR/in/probe.py with the sglang source ($PROBE_DIR/src: python/ first on
 # PYTHONPATH, and test/), in a container of the node's own rocm/sgl-dev image (never pulled:
-# images are 60-100 GB), with only the GPU Spur assigned, no network and no credentials.
-# Everything it creates on the node goes when it ends; gate.sh's fetch deletes $PROBE_DIR.
+# images are 60-100 GB), with only the GPU Spur assigned, no network and no credentials, and
+# the models CI jobs left on the node read-only. Everything it creates on the node goes when it
+# ends; gate.sh's fetch deletes $PROBE_DIR.
 set -uo pipefail
 
 JOB="${SLURM_JOB_ID:-${SPUR_JOB_ID:-0}}"
 ROOT=/mnt/m2m_nobackup/sglang-ci/autofix-probe
+CI_HUB=/mnt/m2m_nobackup/sglang-ci/sglang-data/hf-cache/hub   # amd_ci_job_mi35x.sh's model cache
 WORK="$ROOT/$JOB"
 NAME="autofix_probe_$JOB"   # not ci_sglang_<id>: the CI jobs' clean-up owns those
 EXIT_FILE="$PROBE_DIR/exit"
@@ -67,16 +69,32 @@ mkdir -p "$WORK"
 cp -a "$PROBE_DIR/src" "$WORK/src"
 cp "$PROBE_DIR/in/probe.py" "$WORK/probe.py"
 echo "PROBE: $(hostname) GPU $gpu ($render), image $image"
+# CI's models where CI's containers see them, read-only (a mount that cannot create its source),
+# and the Hub offline: a model that is not there fails at once, not after the DNS retries. Offline
+# through TRANSFORMERS_OFFLINE, which huggingface_hub honors when HF_HUB_OFFLINE is unset: with
+# HF_HUB_OFFLINE=1, sglang's popen_launch_server launches a server that failed once more, online.
+# Only through a path with no link in it: CI's containers can write under sglang-data, and this
+# host resolves the mount's source.
+hub=()
+if [[ -d "$CI_HUB" && "$(realpath -e "$CI_HUB")" == "$CI_HUB" ]]; then
+    hub=(--mount "type=bind,src=$CI_HUB,dst=/sgl-data/hf-cache/hub,readonly")
+    echo "PROBE: models (read-only, offline): $(find "$CI_HUB" -mindepth 1 -maxdepth 1 -name 'models--*' -printf '%f\n' \
+        | sed -n 's/^models--//p' | sed 's/--/\//' | grep -E '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$' | sort | head -50 | paste -sd' ')"
+else
+    echo "PROBE: models: none (no CI model cache on this node)"
+fi
 echo "PROBE: ---- output ----"
 # The script is the agent's, written from logs anyone can write: no network, Docker's default
 # capabilities and seccomp (CI's containers turn seccomp off), no privilege escalation, and
-# limits that keep the node's CI jobs (the other 7 GPUs) safe.
+# limits that keep the node's CI jobs (the other 7 GPUs) safe. Killed if it ignores the timeout's
+# SIGTERM: the container is not in Spur's job, and would outlive it with its GPU and file locks.
 docker run --rm --name "$NAME" --network none \
     --device=/dev/kfd --device="$render" --group-add video \
     --security-opt no-new-privileges \
     --memory 200g --pids-limit 4096 --cpus 24 \
     --shm-size 16g --ulimit nofile=65536:65536 \
     -v "$WORK:/probe" -w /probe -e PYTHONPATH=/probe/src/python -e HIP_VISIBLE_DEVICES=0 \
-    "$image" timeout 1500 python3 /probe/probe.py 2>&1
+    "${hub[@]}" -e HF_HOME=/sgl-data/hf-cache -e HF_HUB_CACHE=/sgl-data/hf-cache/hub -e TRANSFORMERS_OFFLINE=1 \
+    "$image" timeout -k 30 1500 python3 /probe/probe.py 2>&1
 code=$?
 echo "PROBE: ---- exit $code ----"
