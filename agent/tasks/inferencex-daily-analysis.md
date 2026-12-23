@@ -69,6 +69,6 @@ Your final message is one fenced block and nothing else:
 ````
 
 - Keys of `events` are the IDs in `events.md`; any other key is dropped. Leave out a change you have nothing for, and any field you have nothing for.
-- Text fields are Markdown on one line, with links as the Ground Rules require. No `@`-mentions (code neutralises them), no HTML comments, no priority words. Code cuts longer text at a word: `why.text` at 1,500 characters, `summary` at 900, `todo` at 600, `why.disconfirming` at 400 and a PR's `note` at 300.
+- Text fields are Markdown on one line, with links as the Ground Rules require. No `@`-mentions (code neutralises them), no HTML comments, no priority words. Never a bare `#123`: the report is an issue in another repo, where GitHub links it to that repo's issue 123, so code shows it as plain code text. Link the PR (`[SemiAnalysisAI/InferenceX#5897](https://github.com/SemiAnalysisAI/InferenceX/pull/5897)`), even when you name it again. Code cuts longer text at a word: `why.text` at 1,500 characters, `summary` at 900, `todo` at 600, `why.disconfirming` at 400 and a PR's `note` at 300.
 - If you write the block more than once, only the last one counts.
 - `evidence` holds GitHub URLs only, at most eight of up to 300 characters each: PRs, commits, comparisons, runs and jobs, files at a commit.

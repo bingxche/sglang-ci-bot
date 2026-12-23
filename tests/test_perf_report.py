@@ -944,9 +944,24 @@ class TestCheckPrs(unittest.TestCase):
         self.assertEqual(n["why"]["disconfirming"], "see `sgl-project/sglang#99999` (no such PR)")
         self.assertNotIn(fake, json.dumps(out))
         self.assertEqual(n["prs"][0]["note"], "after `the bad one` (no such PR)")
+        self.assertEqual(n["todo"], "Revert `sgl-project/sglang#99999` (no such PR) (`sgl-project/sglang#99999` (no such PR))")
         self.assertEqual(n["evidence"], [real])
         self.assertEqual(get.call_count, 2)  # each PR read once
         self.assertIn("the evidence link to sgl-project/sglang#99999: no such PR", dropped)
+
+    def test_a_reference_github_would_link_to_this_repo_is_not_a_link(self):
+        reader = mock.Mock(side_effect=lambda repo, n: {"title": "t", "state": "open"} if n == 1 else "no such PR")
+        text = ("#79 and (#5897) moved it, as a/b#1 did, not a/b#2; kept: [#79](https://github.com/x/y/pull/1), "
+                "`#3`, https://github.com/x/y/blob/s/f.py#L10, &#38;, issue#4, [x](https://github.com/x/y/commit/abc)")
+        dropped = []
+        self.assertEqual(pr._unlink_prs(text, reader, dropped),
+                         "`#79` and (`#5897`) moved it, as a/b#1 did, not `a/b#2` (no such PR); kept: "
+                         "[#79](https://github.com/x/y/pull/1), `#3`, https://github.com/x/y/blob/s/f.py#L10, &#38;, "
+                         "issue#4, [x](https://github.com/x/y/commit/abc)")
+        self.assertEqual(dropped, ["the link to a/b#2: no such PR"])
+        self.assertEqual(pr._pr_text({"repo": "a/b", "number": 1, "title": "Revert #12 (fix #3)", "role": "fix",
+                                      "confidence": "LOW"}),
+                         "[a/b#1](https://github.com/a/b/pull/1) *Revert `#12` (fix `#3`)* (fix, LOW)")
 
 
 class TestAnalysis(unittest.TestCase):

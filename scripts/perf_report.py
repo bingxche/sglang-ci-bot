@@ -915,7 +915,7 @@ def _pr_text(p: dict) -> str:
     label = f"{_REPO_LABELS.get(p['repo'], p['repo'])}#{p['number']}"
     text = f"[{label}](https://github.com/{p['repo']}/pull/{p['number']})"
     if p.get("title"):
-        text += f" *{_md(p['title'][:120])}*"
+        text += f" *{_no_autolink(_md(p['title'][:120]))}*"
     text += f" ({', '.join(x for x in (p.get('state'), p['role']) if x)}, {p['confidence']})"
     return text + (f": {p['note']}" if p.get("note") else "")
 
@@ -1316,24 +1316,47 @@ class _PRReader:
         return self.read[ref]
 
 
-# A link to a PR in the agent's text: as Markdown (``[label](url)``) or bare.
-_PR_LINK_RE = re.compile(r"\[([^\[\]]*)\]\(https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)[^()\s]*\)"
-                         r"|https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)[^()\s\]]*")
+# What links to a PR in the agent's text, read left to right: a code span (kept: GitHub links
+# nothing in it), a Markdown link to a PR (``md``), any other Markdown link (kept), a bare PR URL
+# (``url``), any other URL (kept: its ``#`` is a fragment), a short reference ``owner/repo#N``
+# (``short``, which GitHub links), and a bare ``#N`` (``bare``), which GitHub would link to this
+# repo's issue N, never the PR meant.
+_PR_LINK_RE = re.compile(
+    r"`[^`]*`"
+    r"|\[(?P<label>[^\[\]]*)\]\(https://github\.com/(?P<md>[\w.-]+/[\w.-]+)/pull/(?P<md_n>\d+)[^()\s]*\)"
+    r"|\[[^\[\]]*\]\([^()\s]*\)"
+    r"|https://github\.com/(?P<url>[\w.-]+/[\w.-]+)/pull/(?P<url_n>\d+)[^()\s\]]*"
+    r"|https?://[^\s()\]]+"
+    r"|(?<![\w/.-])(?P<short>[\w.-]+/[\w.-]+)#(?P<short_n>\d+)\b"
+    r"|(?<![\w&#/])#(?P<bare>\d+)\b")
 _PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 
 
 def _unlink_prs(text: str, reader: _PRReader, dropped: list[str]) -> str:
-    """*text* with each link to a PR that does not exist, or could not be read, turned into code
-    text (no link, and GitHub does not link a ``repo#N`` in it) with why."""
+    """*text* with each link or ``owner/repo#N`` reference to a PR that does not exist, or could
+    not be read, turned into code text (no link, and GitHub links no reference in it) with why;
+    a bare ``#N`` is code text too, since GitHub would link it to this repo's issue N."""
     def fix(m):
-        repo, number = (m.group(2), m.group(3)) if m.group(2) else (m.group(4), m.group(5))
-        info = reader(repo, int(number))
+        if m.group("bare"):
+            return f"`#{m.group('bare')}`"
+        for kind in ("md", "url", "short"):
+            if m.group(kind):
+                repo, number = m.group(kind), int(m.group(f"{kind}_n"))
+                break
+        else:
+            return m.group(0)  # a code span, or a link to anything but a PR
+        info = reader(repo, number)
         if not isinstance(info, str):
             return m.group(0)
         dropped.append(f"the link to {repo}#{number}: {info}")
-        label = (m.group(1) if m.group(2) else f"{repo}#{number}").replace("`", "").strip() or f"{repo}#{number}"
+        label = (m.group("label") if kind == "md" else f"{repo}#{number}").replace("`", "").strip() or f"{repo}#{number}"
         return f"`{label}` ({info})"
     return _PR_LINK_RE.sub(fix, text or "")
+
+
+def _no_autolink(text: str) -> str:
+    """A PR title's bare ``#N`` as code text: it is the PR's repo's, not this repo's issue N."""
+    return re.sub(r"(?<![\w&#/`])#(\d+)\b", r"`#\1`", text)
 
 
 def check_prs(notes: dict[str, dict], token: str, reader: _PRReader | None = None) -> tuple[dict[str, dict], list[str]]:
