@@ -49,6 +49,19 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt pre-commit pytest
 
+      # The reviewers' only way to git (scripts/git_ro.py): their tools are an allowlist
+      # (utils.AUTOFIX_REVIEW_TOOLS) with no `git`, as they read CI logs anyone's PR can write and
+      # the runner's own environment and files hold a PAT.
+      - name: Read-only git for the reviewers
+        run: |
+          dir="$RUNNER_TEMP/agent-tools/bin"
+          mkdir -p "$dir"
+          # The python the dependencies were installed for, by absolute path.
+          py="$(command -v python)"
+          printf '#!/bin/sh\nexec "%s" "%s/scripts/git_ro.py" "$@"\n' "$py" "$GITHUB_WORKSPACE" > "$dir/git-ro"
+          chmod 755 "$dir/git-ro"
+          echo "$dir" >> "$GITHUB_PATH"
+
       # The fix agent's `gpu-probe` (scripts/autofix_probe.py): the key may only run
       # runner/crusoe-probe/gate.sh on Crusoe, from the runner host (authorized_keys), which
       # refuses probes that would get in CI's way. Without the secret `gpu-probe` only says it

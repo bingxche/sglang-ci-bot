@@ -1593,18 +1593,22 @@ AUTOFIX_TOOLS = (
     # A probe on a Crusoe MI355X (scripts/autofix_probe.py), where the workflow provides it.
     "Bash(gpu-probe:*)",
 )
-AUTOFIX_REVIEW_TOOLS = (
-    "Read", "Grep", "Glob",
-    "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git blame:*)",
-)
+# The reviewers only read, and they read CI logs anyone's PR can write: files in the worktree, and
+# git through `git-ro` only (scripts/git_ro.py: log, show, merge-base, diff and blame, every
+# argument checked), never `Bash(git …:*)`. A prefix rule cannot see inside an option cluster
+# (-pO/x) or past a `--` git takes as an option's value, and blame takes abbreviations of its
+# own options (--conte=): `git blame -S`/`--ignore-revs-file`, `git log -O<file>` and
+# `git diff <path outside> <path>` read any file, and `--show-signature` runs gpg; the runner
+# container's own environment and files hold a write PAT.
+AUTOFIX_REVIEW_TOOLS = ("Read", "Grep", "Glob", "Bash(git-ro:*)")
 # The InferenceX Daily Analysis agent reads InferenceX PRs and changelogs anyone can write: it
 # reads the sglang clone (which code deepened for it), git through `git-ro` (scripts/git_ro.py:
-# log, show and merge-base, with no option that reads or writes a file outside the clone or
-# runs a program, such as -O<orderfile>, which a prefix rule cannot see inside a cluster like
-# -pO/dev/zero, checked in every argument, as git can take a `--` as an option's value) and
-# GitHub's API through `gh-read` (scripts/gh_read.py: GET-only, api.github.com only, its
-# read-only token), and nothing else. No curl, no shell, no git: the runner container's own
-# environment and files hold a write PAT.
+# log, show, merge-base, diff and blame, with no option or path that reads or writes a file
+# outside the clone or runs a program, such as -O<orderfile>, which a prefix rule cannot see
+# inside a cluster like -pO/dev/zero, checked in every argument, as git can take a `--` as an
+# option's value) and GitHub's API through `gh-read` (scripts/gh_read.py: GET-only,
+# api.github.com only, its read-only token), and nothing else. No curl, no shell, no git: the
+# runner container's own environment and files hold a write PAT.
 INFERENCEX_ANALYSIS_TOOLS = ("Read", "Grep", "Glob", "Bash(git-ro:*)", "Bash(gh-read:*)")
 # Options of the allowed git commands that write a file (--output) or read one outside the working
 # directory (--contents, --no-index), denied to every task with an allowlist: the CLI's own path
