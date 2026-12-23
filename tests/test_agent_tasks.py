@@ -155,10 +155,10 @@ class ClaudeCommandTest(unittest.TestCase):
         allowed = cmd[cmd.index("--allowedTools") + 1:cmd.index("--disallowedTools")]
         self.assertEqual(tuple(allowed), utils.INFERENCEX_ANALYSIS_TOOLS)
         self.assertIn("Bash(gh-read:*)", allowed)
-        for tool in allowed:  # no shell, no network but gh-read, no git that runs a command
-            self.assertTrue(tool in ("Read", "Grep", "Glob", "Bash(gh-read:*)")
-                            or tool.startswith(("Bash(git log", "Bash(git show", "Bash(git diff",
-                                                "Bash(git blame", "Bash(git merge-base")), tool)
+        # No shell, no network but gh-read, no git that runs a command or reads a file outside
+        # the clone (grep -O, blame -S/--contents, diff <outside path>).
+        self.assertEqual(sorted(allowed), sorted(["Read", "Grep", "Glob", "Bash(gh-read:*)", "Bash(git log:*)",
+                                                  "Bash(git show:*)", "Bash(git merge-base:*)"]))
         self.assertEqual(cmd[cmd.index("--model") + 1], "opus[1m]")
 
     def test_unknown_task_never_starts_the_cli(self):

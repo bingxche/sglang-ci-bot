@@ -50,7 +50,7 @@ import time
 import traceback
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import requests
 
@@ -111,6 +111,7 @@ ANALYSIS_PRS_MAX = 60
 ANALYSIS_RECORD_MAX_BYTES = 5_000_000
 # How far back code deepens the agent's sglang clone at most (history_since()).
 HISTORY_DAYS_MAX = 120
+DEEPEN_TIMEOUT_SECS = 600
 PRS_PER_EVENT = 5
 PR_ROLES = ("cause", "recipe", "fix", "related")
 # Interactivity values a ratio is taken at, evenly over the range both curves cover.
@@ -886,11 +887,6 @@ def _runs(change: dict, changelog: dict) -> str:
     return "<br>".join(links) or "—"
 
 
-def _md(text: str) -> str:
-    """Text from elsewhere (a PR title) as plain Markdown in a list or table."""
-    return re.sub(r"([\\|\[\]*_`<>])", r"\\\1", text)
-
-
 def _ratio_text(r: float | None) -> str:
     return "none" if r is None else f"{r:.2f}×"
 
@@ -920,7 +916,7 @@ def _pr_text(p: dict) -> str:
     label = f"{_REPO_LABELS.get(p['repo'], p['repo'])}#{p['number']}"
     text = f"[{label}](https://github.com/{p['repo']}/pull/{p['number']})"
     if p.get("title"):
-        text += f" *{_no_autolink(_md(p['title'][:120]))}*"
+        text += f" *{_esc(p['title'][:120].strip())}*"  # whoever opened the PR wrote it
     text += f" ({', '.join(x for x in (p.get('state'), p['role']) if x)}, {p['confidence']})"
     return text + (f": {p['note']}" if p.get("note") else "")
 
@@ -995,7 +991,7 @@ def render_impact(evs: list[dict], analysis: dict | None, labels: dict, multi: s
     dropped = (analysis or {}).get("dropped") or []
     if dropped:
         lines += ["<details><summary>What code left out of the agent's notes</summary>", ""]
-        lines += [f"- {_plain(_text(d, 300))}" for d in dropped[:30]] + ["", "</details>", ""]
+        lines += [f"- {_esc(_text(d, 300))}" for d in dropped[:30]] + ["", "</details>", ""]
     return lines
 
 
@@ -1215,19 +1211,50 @@ def history_since(evs: list[dict], day: date) -> date | None:
     return max(min(days) - timedelta(days=1), day - timedelta(days=HISTORY_DAYS_MAX)) if days else None
 
 
-def deepen_clone(repo: Path, since: date) -> None:
-    """Fetch main back to *since* into the shallow clone, once, before the agent starts: the agent
-    may run no git command that changes the clone (and a later, newer ``--shallow-since`` would
-    cut history an earlier one added). A failed fetch leaves the clone as it was: the agent then
-    uses the compare API for what it does not have."""
+def _git_path(repo: Path, name: str) -> Path:
     import subprocess
+    r = subprocess.run(["git", "rev-parse", "--git-path", name], cwd=repo, capture_output=True, text=True, timeout=60)
+    return repo / r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else repo / ".git" / name
+
+
+def deepen_clone(repo: Path, since: date) -> None:
+    """Fetch main back to 00:00 UTC of *since* into the shallow clone, once, before the agent
+    starts: the agent may run no git command that changes the clone. Nothing when the clone
+    already reaches that far (a ``--shallow-since`` would cut it back). A failed fetch leaves the
+    clone as it was; one past ``DEEPEN_TIMEOUT_SECS`` is stopped with SIGTERM, so git removes its
+    lock (a stale ``shallow.lock`` would stop every later fetch of the runner's clone). The agent
+    then uses the compare API for what the clone does not have."""
+    import subprocess
+    cutoff = datetime(since.year, since.month, since.day, tzinfo=timezone.utc)
     try:
-        r = subprocess.run(["git", "fetch", "--quiet", f"--shallow-since={since.isoformat()}", "origin", "main"],
-                           cwd=repo, capture_output=True, text=True, timeout=600)
-        if r.returncode:
-            log.warning("deepening the sglang clone to %s: %s", since, (r.stderr or "").strip()[:300])
-    except (OSError, subprocess.TimeoutExpired) as e:
+        shallow = _git_path(repo, "shallow")
+        tips = shallow.read_text().split() if shallow.exists() else []
+        if not tips:
+            return  # the whole history is there
+        r = subprocess.run(["git", "log", "--no-walk", "--format=%ct", *tips], cwd=repo, capture_output=True,
+                           text=True, timeout=60)
+        if r.returncode == 0 and r.stdout.split() and max(map(int, r.stdout.split())) <= cutoff.timestamp():
+            return
+        proc = subprocess.Popen(["git", "fetch", "--quiet", f"--shallow-since={cutoff:%Y-%m-%dT%H:%M:%SZ}",
+                                 "origin", "main"], cwd=repo, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                text=True)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
         log.warning("deepening the sglang clone to %s: %s", since, e)
+        return
+    try:
+        _, err = proc.communicate(timeout=DEEPEN_TIMEOUT_SECS)
+    except subprocess.TimeoutExpired:
+        proc.terminate()
+        try:
+            proc.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+        _git_path(repo, "shallow.lock").unlink(missing_ok=True)  # git is gone: nothing else holds it
+        log.warning("deepening the sglang clone to %s: stopped after %d s", since, DEEPEN_TIMEOUT_SECS)
+        return
+    if proc.returncode:
+        log.warning("deepening the sglang clone to %s: %s", since, (err or "").strip()[:300])
 
 
 def run_analysis_agent(context: dict[str, str], day: str, since: str, history: date | None = None) -> dict | None:
@@ -1275,6 +1302,18 @@ def _confidence(value) -> str | None:
     return conf if conf in CONFIDENCE_ORDER else None
 
 
+def _redact(value):
+    """Every string of the agent's answer (keys too) with tokens and keys taken out
+    (``redact_secrets()``): nothing it read from its runner reaches the artifact or the issue."""
+    if isinstance(value, str):
+        return redact_secrets(value)
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    if isinstance(value, dict):
+        return {_redact(k) if isinstance(k, str) else k: _redact(v) for k, v in value.items()}
+    return value
+
+
 def validate_analysis(raw, ids: set[str]) -> tuple[dict | None, list[str]]:
     """The agent's notes with every field checked, as the CI report's are: only changes the agent
     was shown, known confidence labels (``FACT`` or ``HIGH`` with no evidence link is ``MEDIUM``),
@@ -1283,6 +1322,7 @@ def validate_analysis(raw, ids: set[str]) -> tuple[dict | None, list[str]]:
     agent sets none. Returns (notes, what was left out and why); None when they are not notes."""
     if not isinstance(raw, dict) or not isinstance(raw.get("events"), dict):
         return None, ["the analysis has no events object"]
+    raw = _redact(raw)
     dropped: list[str] = []
     out = {"summary": _text(raw.get("summary"), 900), "events": {}}
     for eid, note in raw["events"].items():
@@ -1292,7 +1332,7 @@ def validate_analysis(raw, ids: set[str]) -> tuple[dict | None, list[str]]:
         n: dict = {"todo": _text(note.get("todo"), 600)}
         ev = note.get("evidence")
         n["evidence"] = [e for e in ev if isinstance(e, str) and len(e) <= EVIDENCE_URL_MAX and _EVIDENCE_RE.match(e)
-                         ][:8] if isinstance(ev, list) else []
+                         and isinstance(_link_target(e), tuple)][:8] if isinstance(ev, list) else []
         why = note.get("why") if isinstance(note.get("why"), dict) else {}
         if why.get("text"):
             conf = _confidence(why.get("confidence"))
@@ -1361,90 +1401,129 @@ class _PRReader:
         return self.read[ref]
 
 
-# Agent text, read left to right as GitHub would render it: a code span (kept: GitHub links
-# nothing in it), a Markdown link (its label may hold brackets, its destination angle brackets),
-# a bare URL, a short reference ``owner/repo#N`` (which GitHub links), a bare ``#N`` (which
-# GitHub would link to this repo's issue N, never the PR meant) and ``<`` (raw HTML: a
-# ``<details>`` of the agent's would fold the report's own sections).
-_LABEL = r"(?:\\.|[^\[\]\\\n]|\[(?:\\.|[^\[\]\\\n])*\])*"
-_AGENT_MD_RE = re.compile(
-    r"(?P<code>`[^`]*`)"
-    rf"|(?P<img>!?)\[(?P<label>{_LABEL})\]\((?P<dest><[^<>\n]*>|[^()\s]*)\)"
-    r"|(?P<url>https?://[^\s()<>\[\]`]+)"
-    r"|(?<![A-Za-z0-9_/.-])(?P<short>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<short_n>\d+)\b"
-    r"|(?<![A-Za-z0-9_&#/])#(?P<bare>\d+)\b"
-    r"|(?P<lt><)", re.ASCII)
-_PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.ASCII)
-# Where a link in the agent's text may lead: GitHub (R5's evidence), and InferenceX itself.
-_LINK_PREFIXES = ("https://github.com/", f"{INFERENCEX}/")
+# Agent text is plain text (R5: the agent reads text anyone can write). Code escapes every
+# character Markdown or GitHub would act on, and makes only two things of it: a code span (shown
+# as code, in a code span of code's own) and a link code checked: a Markdown link or bare URL to a
+# GitHub or InferenceX page (``_link_target()``; a PR's or issue's read first), and an
+# ``owner/repo#N`` reference (read first). The rest is words: no HTML, emphasis, image or table,
+# and nothing GitHub would link or notify (``#N``, ``GH-N``, ``@``, a URL, ``www.``, an entity).
+_CODE_SPAN = r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)"
+_CODE_RE = re.compile(_CODE_SPAN)
+_AGENT_TEXT_RE = re.compile(
+    r"(?P<code>(?<!`)(?P<ticks>`+)(?!`)(?P<body>.+?)(?<!`)(?P=ticks)(?!`))"
+    r"|\[(?P<label>(?:[^\[\]]|\[[^\[\]]*\])*)\]\(\s*(?:<(?P<adest>[^<>\s]*)>|(?P<dest>[^\s()<>]*))(?:\s+\"[^\"]*\")?\s*\)"
+    r"|(?P<url>(?i:https?)://[^\s<>()\[\]`'\"\\]+)"
+    r"|(?<![\w./-])(?P<short>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)#(?P<short_n>\d+)(?![\w-])",
+    re.ASCII)
+_LINK_HOSTS = ("github.com", urlsplit(INFERENCEX).netloc)
+# A PR's or issue's page on GitHub (GitHub sends an issue URL of a PR to the PR).
+_PR_PATH_RE = re.compile(r"/([\w.-]+/[\w.-]+)/(?:pull|issues)/(\d+)(?:/[\w.-]*)*", re.ASCII)
 
 
-def _plain(text: str) -> str:
-    """*text* as plain words: no Markdown, and nothing GitHub would turn into a link (a ``#N``, a
-    URL, ``www.``) or a mention (``_text()`` already broke ``@``)."""
-    text = _md(text)
+def _esc(text: str) -> str:
+    """*text* as plain words on GitHub: every character Markdown reads escaped (``&`` too, so no
+    entity becomes one), and a zero-width space where GitHub would make a link or a mention."""
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = re.sub(r"([\\`*_\[\]~|!$#])", r"\\\1", text)
+    text = re.sub(r"^([-+=]|\d+(?=[.)]))", r"\\\1", text)  # no list item or heading underline
     text = re.sub(r"#(?=\d)", "#\u200b", text)
-    text = re.sub(r"(?i)\b(https?):(?=//)", "\\1:\u200b", text)
-    return re.sub(r"(?i)\bwww\.", "www\u200b.", text)
+    text = re.sub(r"(?i)(?<![a-z0-9])(gh)-(?=\d)", "\\1-\u200b", text)
+    text = re.sub(r"(?<=[A-Za-z0-9]):(?=//)", ":\u200b", text)
+    text = re.sub(r"(?i)(www)\.", "\\1\u200b.", text)
+    return re.sub("@(?!\u200b)", "@\u200b", text)
 
 
-def _no_html(text: str) -> str:
-    """``<`` outside code spans escaped: no raw HTML."""
-    return re.sub(r"(`[^`]*`)|<", lambda m: m.group(1) or "\\<", text)
+def _code(body: str) -> str:
+    """*body* as a code span: GitHub shows it as it is, and links nothing in it."""
+    fence = "`" * (max((len(r) for r in re.findall("`+", body)), default=0) + 1)
+    pad = " " if body[:1] in ("`", " ") or body[-1:] in ("`", " ") else ""
+    return f"{fence}{pad}{body}{pad}{fence}"
 
 
-def _unlink_prs(text: str, reader: _PRReader, dropped: list[str]) -> str:
-    """Agent *text* safe to publish (R5): a link or ``owner/repo#N`` reference to a PR that does
-    not exist, or could not be read, becomes plain words with why; a link anywhere but GitHub or
-    InferenceX becomes its plain label; a bare ``#N`` cannot link (GitHub would link it to this
-    repo's issue N), and raw HTML is escaped."""
-    def failed(repo: str, number: int) -> str | None:
+def _inline(text: str) -> str:
+    """*text* as words (``_esc()``) and its code spans as code: no link."""
+    out, pos = [], 0
+    for m in _CODE_RE.finditer(text):
+        out += [_esc(text[pos:m.start()]), _code(m.group(2))]
+        pos = m.end()
+    return "".join(out) + _esc(text[pos:])
+
+
+def _link_target(url: str) -> tuple[str, tuple[str, int] | None] | str:
+    """Where a link may lead: ``(the URL as code writes it, (repo, number) of the PR or issue it
+    is on or None)`` for an https page of GitHub or InferenceX with a plain path (no ``.`` or
+    ``..`` segment, written or %-encoded, which a browser would follow elsewhere); else why not."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "not a URL"
+    host = parts.netloc.lower()
+    if parts.scheme.lower() != "https" or host not in _LINK_HOSTS:
+        return "not GitHub or InferenceX"
+    segments = parts.path.split("/")[1:]
+    if ("\\" in url or re.search(r"%(?:2e|2f|5c)", parts.path, re.IGNORECASE)
+            or any(seg in (".", "..") for seg in segments) or "" in segments[:-1]):
+        return "not a plain path"
+    pr = _PR_PATH_RE.fullmatch(parts.path) if host == "github.com" else None
+    return urlunsplit(("https", host, parts.path, parts.query, parts.fragment)), \
+        ((pr.group(1), int(pr.group(2))) if pr else None)
+
+
+def _dest(url: str) -> str:
+    """A checked URL as a Markdown link destination: nothing in it Markdown reads."""
+    return quote(url, safe="/:?#=&%-._~+,;!$*'@").replace("&", "&amp;")
+
+
+def _safe_text(text: str, reader: _PRReader, dropped: list[str]) -> str:
+    """Agent *text* as Markdown safe to publish (R5): words, code spans, and the links code made
+    of its links to GitHub and InferenceX. A link to a PR or issue that is not on GitHub, or could
+    not be read, is words with why; a link anywhere else is its words; each is in *dropped*."""
+    def unread(repo: str, number: int) -> str | None:
         info = reader(repo, number)
         if isinstance(info, str):
             dropped.append(f"the link to {repo}#{number}: {info}")
             return info
         return None
 
-    def fix(m):
+    def link(url: str, label: str | None) -> str:
+        target = _link_target(url)
+        words = _inline(label) if label else _esc(url)
+        if isinstance(target, str):
+            dropped.append(f"a link to {url[:100]}: {target}")
+            return words
+        canon, pr = target
+        why = unread(*pr) if pr else None
+        if why:
+            return f"{_inline(label) if label else _esc(f'{pr[0]}#{pr[1]}')} ({why})"
+        shown = _inline(label) if label else _esc(f"{pr[0]}#{pr[1]}") if pr else _code(canon.split("://", 1)[1])
+        return f"[{shown}]({_dest(canon)})"
+
+    def fix(m) -> str:
         if m.group("code"):
-            return m.group(0)
-        if m.group("lt"):
-            return "\\<"
-        if m.group("bare"):
-            return "#\u200b" + m.group("bare")
+            return _code(m.group("body"))
         if m.group("short"):
-            why = failed(m.group("short"), int(m.group("short_n")))
-            return f"{_plain(m.group(0))} ({why})" if why else m.group(0)
+            repo, number = m.group("short"), int(m.group("short_n"))
+            why = unread(repo, number)
+            ref = _esc(f"{repo}#{number}")
+            return f"{ref} ({why})" if why else f"[{ref}](https://github.com/{repo}/pull/{number})"
         if m.group("url"):
             url = m.group("url")
-            if not url.startswith(_LINK_PREFIXES):
-                dropped.append(f"a link to {url[:100]}: not GitHub")
-                return _plain(url)
-            pr = _PR_URL_RE.match(url)
-            why = failed(pr.group(1), int(pr.group(2))) if pr else None
-            return f"{_plain(pr.group(1) + '#' + pr.group(2))} ({why})" if why else url
-        label, dest = m.group("label"), m.group("dest")
-        url = dest[1:-1] if dest.startswith("<") else dest
-        if not url.startswith(_LINK_PREFIXES):
-            dropped.append(f"a link to {url[:100]}: not GitHub")
-            return _plain(label)
-        pr = _PR_URL_RE.match(url)
-        why = failed(pr.group(1), int(pr.group(2))) if pr else None
-        if why:
-            return f"{_plain(label)} ({why})"
-        return f"{m.group('img')}[{_no_html(label)}]({dest})"
-    return _AGENT_MD_RE.sub(fix, text or "")
+            tail = url[len(url.rstrip(".,;:!?*_~")):]
+            return link(url[:len(url) - len(tail)], None) + _esc(tail)
+        return link(m.group("adest") if m.group("adest") is not None else m.group("dest"), m.group("label"))
 
-
-def _no_autolink(text: str) -> str:
-    """A PR title's ``#N`` that cannot link: it is the PR's repo's, not this repo's issue N."""
-    return re.sub(r"#(?=\d)", "#\u200b", text)
+    text = text or ""
+    out, pos = [], 0
+    for m in _AGENT_TEXT_RE.finditer(text):
+        out += [_esc(text[pos:m.start()]), fix(m)]
+        pos = m.end()
+    return "".join(out) + _esc(text[pos:])
 
 
 def check_prs(notes: dict[str, dict], token: str, reader: _PRReader | None = None) -> tuple[dict[str, dict], list[str]]:
     """The notes with each PR as GitHub has it (its title and state), and every other link to a
     PR read too (in the cause, to-do and PR notes, and the evidence), the text made safe to
-    publish (``_unlink_prs()``). A PR that does not exist, or that could not be read (no token, an
+    publish (``_safe_text()``). A PR that does not exist, or that could not be read (no token, an
     error, more than ``ANALYSIS_PRS_MAX`` PRs), is left out, and a link to it is unlinked: the
     report links no PR code did not see (R5). A ``FACT`` or ``HIGH`` cause left with no evidence
     link is ``MEDIUM`` again, and no PR is more certain than its cause."""
@@ -1457,26 +1536,29 @@ def check_prs(notes: dict[str, dict], token: str, reader: _PRReader | None = Non
             if isinstance(info, str):
                 dropped.append(f"{p['repo']}#{p['number']}: {info}")
             else:
-                kept.append({**p, **info, "note": _unlink_prs(p.get("note") or "", reader, dropped)})
+                kept.append({**p, **info, "note": _safe_text(p.get("note") or "", reader, dropped)})
         m = {k: v for k, v in n.items() if k != "prs"}
         if isinstance(m.get("why"), dict):
-            m["why"] = {**m["why"], **{f: _unlink_prs(m["why"][f], reader, dropped)
+            m["why"] = {**m["why"], **{f: _safe_text(m["why"][f], reader, dropped)
                                        for f in ("text", "disconfirming") if m["why"].get(f)}}
         if m.get("todo"):
-            m["todo"] = _unlink_prs(m["todo"], reader, dropped)
+            m["todo"] = _safe_text(m["todo"], reader, dropped)
         if m.get("evidence"):
             ok = []
             for url in m["evidence"]:
-                pr = _PR_URL_RE.match(url)
-                info = reader(pr.group(1), int(pr.group(2))) if pr else None
-                if isinstance(info, str):
-                    dropped.append(f"the evidence link to {pr.group(1)}#{pr.group(2)}: {info}")
+                target = _link_target(url)
+                pr = target[1] if isinstance(target, tuple) else None
+                info = reader(*pr) if pr else None
+                if isinstance(target, str):
+                    dropped.append(f"the evidence link {url[:100]}: {target}")
+                elif isinstance(info, str):
+                    dropped.append(f"the evidence link to {pr[0]}#{pr[1]}: {info}")
                 else:
-                    ok.append(url)
+                    ok.append(target[0])
             m["evidence"] = ok
         why = m.get("why") if isinstance(m.get("why"), dict) else None
         if why and why.get("confidence") in ("FACT", "HIGH") and not m.get("evidence"):
-            dropped.append(f"a {why['confidence']} cause whose evidence links code could not read is MEDIUM")
+            dropped.append(f"{key}: a {why['confidence']} cause whose evidence links code could not read is MEDIUM")
             m["why"] = why = {**why, "confidence": "MEDIUM"}
         if why and why.get("confidence") in CONFIDENCE_ORDER:
             rank = CONFIDENCE_ORDER.index(why["confidence"])
@@ -1513,7 +1595,7 @@ def analysis_notes(record: dict | None, day: date, token: str) -> dict:
         return out
     reader = _PRReader(token)
     notes, unread = check_prs(checked["events"], token, reader)
-    summary = _unlink_prs(checked["summary"], reader, unread)
+    summary = _safe_text(checked["summary"], reader, unread)
     out.update(summary=summary, notes={k: {**n, "fp": fps[k]} for k, n in notes.items()},
                dropped=[_text(d, 300) for d in _strs(record.get("dropped"))][:20] + dropped + list(dict.fromkeys(unread)))
     return out
@@ -1542,6 +1624,7 @@ def analyze(store, day: date, *, as_of: bool = False) -> dict:
         raw = run_analysis_agent(context, day.isoformat(), g["baseline"]["date"], history_since(asked, day))
         if raw is None:
             raise RuntimeError("the analysis agent gave no inferencex-analysis block")
+        raw = _redact(raw)  # before the record: it is a public artifact
         checked, dropped = validate_analysis(raw, {e["id"] for e in asked})
         if checked is None:
             raise RuntimeError("; ".join(dropped))
@@ -1610,10 +1693,15 @@ def gather(store, day: date, as_of: bool = False) -> dict:
     """What a report of *day* compares: InferenceX's curves (as of the end of *day* with *as_of*),
     the state and its version, the baseline (the newest snapshot from before the day, else
     InferenceX as of the day before), the changes and both days' MI355X comparisons. The analysis
-    step and the report step read the same."""
+    step and the report step read the same. A day a later report has followed (its snapshot is
+    in the state) is read as of the day whatever *as_of* says: a re-run of it, live, would report
+    again what the later report did."""
+    state, version = read_state(store)
+    if not as_of and any(s.get("date", "") > day.isoformat() for s in state.get("snapshots") or []):
+        log.info("the report of a later day is out: InferenceX is read as of %s", day)
+        as_of = True
     data = read_inferencex(day, as_of=as_of)
     tracked = {m["name"] for m in data["models"]}
-    state, version = read_state(store)
     baseline = baseline_of(state, day)
     if baseline is None:
         baseline = inferencex_as_of(data["models"], day - timedelta(days=1))
@@ -1631,7 +1719,7 @@ def gather(store, day: date, as_of: bool = False) -> dict:
         if ch["kind"] == "gone" and (ch["curve"]["model"], ch["curve"]["scenario"]) in deprecated:
             ch["deprecated"] = True
     return {"data": data, "state": state, "version": version, "baseline": baseline, "found": found,
-            "vs": versus(data["curves"]), "vs_before": versus(baseline["curves"])}
+            "vs": versus(data["curves"]), "vs_before": versus(baseline["curves"]), "as_of": as_of}
 
 
 def run(store, day: date, *, publish=None, out_dir: Path | None = None, screenshots: bool = True,
@@ -1642,7 +1730,7 @@ def run(store, day: date, *, publish=None, out_dir: Path | None = None, screensh
     (``analysis_notes()``) is the agent's part, None when no agent was asked. Returns the body,
     the issue, the screenshots tried and those of them that failed, and the analysis's error."""
     g = gather(store, day, as_of=as_of)
-    data, state, version, baseline = g["data"], g["state"], g["version"], g["baseline"]
+    data, state, version, baseline, as_of = g["data"], g["state"], g["version"], g["baseline"], g["as_of"]
     found, vs, vs_before = g["found"], g["vs"], g["vs_before"]
 
     charts = plan_charts(data["models"], data["curves"])

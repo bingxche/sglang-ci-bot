@@ -1600,12 +1600,14 @@ AUTOFIX_REVIEW_TOOLS = (
 # The InferenceX Daily Analysis agent reads InferenceX PRs and changelogs anyone can write: it
 # reads the sglang clone (which code deepened for it) and GitHub's API through `gh-read`
 # (scripts/gh_read.py: GET-only, api.github.com only, its read-only token), and nothing else.
-# No curl, no shell: the runner container's own environment holds a write PAT. No `git grep`
-# either: its -O/--open-files-in-pager runs any command (the Grep tool searches instead).
+# No curl, no shell: the runner container's own environment holds a write PAT, and its files
+# hold more. Only git commands that read no file outside the clone: not `git grep` (its -O runs
+# a command), `git blame` (-S, --ignore-revs-file and --contents, abbreviated past
+# DENIED_TOOLS, read any file) or `git diff` (a path outside the clone diffs that file). The
+# Grep tool searches; `git log -p`, `git show` and `gh-read --diff` show changes.
 INFERENCEX_ANALYSIS_TOOLS = (
     "Read", "Grep", "Glob",
-    "Bash(git log:*)", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git blame:*)",
-    "Bash(git merge-base:*)", "Bash(gh-read:*)",
+    "Bash(git log:*)", "Bash(git show:*)", "Bash(git merge-base:*)", "Bash(gh-read:*)",
 )
 # Options of the allowed git commands that write a file (--output) or read one outside the working
 # directory (--contents, --no-index), denied to every task with an allowlist: the CLI's own path

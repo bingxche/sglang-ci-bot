@@ -954,7 +954,7 @@ class TestCheckPrs(unittest.TestCase):
                                    "SemiAnalysisAI/InferenceX#3: not checked: more than 2 PRs"])
 
 
-    def test_a_link_to_a_pr_github_does_not_have_is_unlinked_everywhere(self):
+    def test_a_link_to_a_pr_github_does_not_have_is_words_everywhere(self):
         real, fake = "https://github.com/sgl-project/sglang/pull/1", "https://github.com/sgl-project/sglang/pull/99999"
         notes = {"k": {"why": {"confidence": "LOW", "text": f"[#99999]({fake}) ([`abc`](https://github.com/x/y/commit/abc)) "
                                                            f"did it, not [#1]({real})", "disconfirming": f"see {fake}/files"},
@@ -966,49 +966,82 @@ class TestCheckPrs(unittest.TestCase):
         with mock.patch("perf_report.gh_get", side_effect=lambda url, **_: answers[url.rsplit("/", 1)[1]]) as get:
             out, dropped = pr.check_prs(notes, "t")
         n = out["k"]
-        self.assertEqual(n["why"]["text"], "#\u200b99999 (no such PR) ([`abc`](https://github.com/x/y/commit/abc)) did it, "
-                                           f"not [#1]({real})")
-        self.assertEqual(n["why"]["disconfirming"], "see sgl-project/sglang#\u200b99999 (no such PR)")
+        self.assertEqual(n["why"]["text"], "\\#\u200b99999 (no such PR) ([`abc`](https://github.com/x/y/commit/abc)) did it, "
+                                           f"not [\\#\u200b1]({real})")
+        self.assertEqual(n["why"]["disconfirming"], "see sgl-project/sglang\\#\u200b99999 (no such PR)")
         self.assertNotIn(fake, json.dumps(out))
         self.assertEqual(n["prs"][0]["note"], "after the bad one (no such PR)")
-        self.assertEqual(n["todo"], "Revert sgl-project/sglang#\u200b99999 (no such PR) (sgl-project/sglang#\u200b99999 (no such PR))")
+        self.assertEqual(n["todo"], "Revert sgl-project/sglang\\#\u200b99999 (no such PR) (sgl-project/sglang\\#\u200b99999 (no such PR))")
         self.assertEqual(n["evidence"], [real])
         self.assertEqual(get.call_count, 2)  # each PR read once
         self.assertIn("the evidence link to sgl-project/sglang#99999: no such PR", dropped)
 
-    def test_a_reference_github_would_link_to_this_repo_is_not_a_link(self):
+    def test_what_github_would_link_or_notify_is_words(self):
         reader = mock.Mock(side_effect=lambda repo, n: {"title": "t", "state": "open"} if n == 1 else "no such PR")
-        text = ("#79 and (#5897) moved it, as a/b#1 did, not a/b#2; kept: [#79](https://github.com/x/y/pull/1), "
-                "`#3`, https://github.com/x/y/blob/s/f.py#L10, &#38;, issue#4, [x](https://github.com/x/y/commit/abc)")
-        dropped = []
-        self.assertEqual(pr._unlink_prs(text, reader, dropped),
-                         "#\u200b79 and (#\u200b5897) moved it, as a/b#1 did, not a/b#\u200b2 (no such PR); kept: "
-                         "[#79](https://github.com/x/y/pull/1), `#3`, https://github.com/x/y/blob/s/f.py#L10, &#38;, "
-                         "issue#4, [x](https://github.com/x/y/commit/abc)")
-        self.assertEqual(dropped, ["the link to a/b#2: no such PR"])
-        # Not even a stray backtick before it, or a letter of another script, lets it link.
-        self.assertEqual(pr._unlink_prs("`a` b `c and (#12), 修复#13", reader, []), "`a` b `c and (#\u200b12), 修复#\u200b13")
-        self.assertEqual(pr._pr_text({"repo": "a/b", "number": 1, "title": "Revert `#12` (fix #3)", "role": "fix",
-                                      "confidence": "LOW"}),
-                         "[a/b#1](https://github.com/a/b/pull/1) *Revert \\`#\u200b12\\` (fix #\u200b3)* (fix, LOW)")
+        for text, want in (
+                ("#79 and (#5897) moved it, issue#4, 修复#13", "\\#ZW79 and (\\#ZW5897) moved it, issue\\#ZW4, 修复\\#ZW13"),
+                ("GH-12, gh-3 and a/b@abc1234", "GH-ZW12, gh-ZW3 and a/b@ZWabc1234"),
+                # an entity is its characters: none decodes to #, @ or /
+                ("&#35;12 &#x23;12 &num;13 &commat;x a&sol;b&#x23;1", "&amp;\\#ZW35;12 &amp;\\#x23;12 &amp;num;13 &amp;commat;x "
+                 "a&amp;sol;b&amp;\\#x23;1"),
+                ("www.evil.com, HTTPS://evil.com/x, ftp://evil.com", "wwwZW.evil.com, HTTPS:ZW//evil.com/x, ftp:ZW//evil.com"),
+                ("mail a@b.com", "mail a@ZWb.com")):
+            dropped = []
+            self.assertEqual(pr._safe_text(text, reader, dropped), want.replace("ZW", "\u200b"), text)
+        # A PR's title is whoever opened it's: words.
+        self.assertEqual(pr._pr_text({"repo": "a/b", "number": 1, "title": "Revert `#12` (fix GH-3) www.x.io https://x.io",
+                                      "role": "fix", "confidence": "LOW"}),
+                         "[a/b#1](https://github.com/a/b/pull/1) *Revert \\`\\#\u200b12\\` (fix GH-\u200b3) "
+                         "www\u200b.x.io https:\u200b//x.io* (fix, LOW)")
 
-    def test_a_link_code_cannot_vouch_for_is_plain_words(self):
-        reader = mock.Mock(side_effect=lambda repo, n: "no such PR" if n == 54560 else {"title": "t", "state": "open"})
+    def test_only_code_makes_links_and_only_to_pages_it_checked(self):
+        reader = mock.Mock(side_effect=lambda repo, n: "no such PR" if n in (2, 54560) else {"title": "t", "state": "open"})
         bad = "https://github.com/sgl-project/sglang/pull/54560"
         for text, want in (
-                # a label with brackets, escaped or not, and a destination in angle brackets
-                (f"[[AMD] Bump aiter (#54560)]({bad}) moved it", "\\[AMD\\] Bump aiter (#\u200b54560) (no such PR) moved it"),
-                (f"[\\[AMD\\] Fix]({bad})", "\\\\\\[AMD\\\\\\] Fix (no such PR)"),
+                # kept: GitHub and InferenceX pages, PRs read first; owner/repo#N linked by code
+                ("[SemiAnalysisAI/InferenceX#5897](https://github.com/SemiAnalysisAI/InferenceX/pull/5897) "
+                 "([`2e25e893`](https://github.com/x/y/commit/2e25e893)) and a/b#3, not a/b#2",
+                 "[SemiAnalysisAI/InferenceX\\#ZW5897](https://github.com/SemiAnalysisAI/InferenceX/pull/5897) "
+                 "([`2e25e893`](https://github.com/x/y/commit/2e25e893)) and [a/b\\#ZW3](https://github.com/a/b/pull/3), "
+                 "not a/b\\#ZW2 (no such PR)"),
+                ("see https://github.com/x/y/blob/s/f.py#L10-L20.", "see [`github.com/x/y/blob/s/f.py#L10-L20`]"
+                 "(https://github.com/x/y/blob/s/f.py#L10-L20)."),
+                ("[InferenceX](https://inferencex.semianalysis.com?model=x&gpu=y) and https://inferencex.semianalysis.com",
+                 "[InferenceX](https://inferencex.semianalysis.com?model=x&amp;gpu=y) and "
+                 "[`inferencex.semianalysis.com`](https://inferencex.semianalysis.com)"),
+                ("an issue URL is read as a PR: https://github.com/a/b/issues/2", "an issue URL is read as a PR: a/b\\#ZW2 (no such PR)"),
+                # a PR that is not there: words, whatever the label or destination looks like
+                (f"[[AMD] Bump aiter (#54560)]({bad}) moved it", "\\[AMD\\] Bump aiter (\\#ZW54560) (no such PR) moved it"),
+                ("[[AMD] Fix (#1)](https://github.com/a/b/pull/1)", "[\\[AMD\\] Fix (\\#ZW1)](https://github.com/a/b/pull/1)"),
                 (f"[x](<{bad}>) moved it", "x (no such PR) moved it"),
-                # anywhere but GitHub and InferenceX, and raw HTML
-                ("[Fix it here](https://evil.example/x) and https://evil.example/y",
-                 "Fix it here and https:\u200b//evil.example/y"),
-                ("All fine. <details><summary>Every tracked curve", "All fine. \\<details>\\<summary>Every tracked curve"),
-                ("kept: [a](https://github.com/x/y/pull/1), [b](https://inferencex.semianalysis.com/infx), `<b>`",
-                 "kept: [a](https://github.com/x/y/pull/1), [b](https://inferencex.semianalysis.com/infx), `<b>`")):
+                # anywhere else: words
+                ("[Fix it here](https://evil.example/x) and https://evil.example/y", "Fix it here and https:ZW//evil.example/y"),
+                ('[x](//evil.com "t"), [y]( //evil.com ), [z](https:\\/\\/evil.com)', "x, y, z"),
+                ("[x](//evil.com/a(b)) [[[a]]](//evil.com)", "\\[x\\](//evil.com/a(b)) \\[\\[\\[a\\]\\]\\](//evil.com)"),
+                ("https://github.com/a/b/pull/1/../../../../evil/repo/pull/9", "https:ZW//github.com/a/b/pull/1/../../../../evil/repo/pull/9"),
+                ("https://github.com/a/b/blob/%2e%2e/x https://github.com.evil.io/a https://u@github.com/a",
+                 "https:ZW//github.com/a/b/blob/%2e%2e/x https:ZW//github.com.evil.io/a https:ZW//u@ZWgithub.com/a"),
+                # no link or image inside a kept link's label
+                ("[x [a](https://evil.com)](https://github.com/y)", "[x \\[a\\](https:ZW//evil.com)](https://github.com/y)"),
+                ("[![i](https://evil.com/p.png)](https://github.com/y)", "[\\!\\[i\\](https:ZW//evil.com/p.png)](https://github.com/y)"),
+                # no HTML, escaped or not
+                ("All fine. <details><summary>Every tracked curve \\<img src=//e.io/p.png>",
+                 "All fine. &lt;details&gt;&lt;summary&gt;Every tracked curve \\\\&lt;img src=//e.io/p.png&gt;"),
+                # code spans are code, in a fence of code's own; an unclosed one is words
+                ("`<b>` ``a`b`` x \\`[a](https://evil.com)` y `open", "`<b>` ``a`b`` x \\\\`[a](https://evil.com)` y \\`open"),
+                ("x `[a](https://evil.com)`` y", "x \\`a\\`\\` y"),
+                # no emphasis, math, table cell or list
+                ("- 3*4_5 ~x~ $5 | a", "\\- 3\\*4\\_5 \\~x\\~ \\$5 \\| a")):
             dropped = []
-            self.assertEqual(pr._unlink_prs(text, reader, dropped), want, text)
-            self.assertNotIn(f"]({bad}", pr._unlink_prs(text, reader, []))
+            got = pr._safe_text(text, reader, dropped)
+            self.assertEqual(got, want.replace("ZW", "\u200b"), text)
+            self.assertNotIn(f"]({bad}", got)
+            if "`" not in text:  # (in a code span, which links nothing, the want above says it all)
+                self.assertNotRegex(got, r"(?<!\\)\]\((?!https://(github\.com|inferencex\.semianalysis\.com)[/?)])")
+        dropped = []
+        pr._safe_text("[a](https://evil.example/x) https://github.com/a/./b", reader, dropped)
+        self.assertEqual(dropped, ["a link to https://evil.example/x: not GitHub or InferenceX",
+                                   "a link to https://github.com/a/./b: not a plain path"])
 
     def test_a_certain_cause_whose_evidence_code_could_not_read_is_medium(self):
         notes = {"k": {"why": {"confidence": "FACT", "text": "t", "disconfirming": "d"},
@@ -1020,7 +1053,22 @@ class TestCheckPrs(unittest.TestCase):
         self.assertEqual(out["k"]["why"]["confidence"], "MEDIUM")
         self.assertEqual(out["k"]["prs"][0]["confidence"], "MEDIUM")
         self.assertNotIn("evidence", out["k"])
-        self.assertIn("a FACT cause whose evidence links code could not read is MEDIUM", dropped)
+        self.assertIn("k: a FACT cause whose evidence links code could not read is MEDIUM", dropped)
+
+    def test_evidence_with_a_path_a_browser_would_follow_elsewhere_is_not_evidence(self):
+        raw = {"events": {"E1": {"why": {"confidence": "FACT", "text": "t"}, "evidence": [
+            "https://github.com/a/b/blob/../../../evil/repo/pull/9", "https://github.com/a/b/blob/s/./f.py"]}}}
+        notes, dropped = pr.validate_analysis(raw, {"E1"})
+        self.assertNotIn("evidence", notes["events"]["E1"])
+        self.assertEqual(notes["events"]["E1"]["why"]["confidence"], "MEDIUM")
+
+    def test_a_token_the_agent_read_is_never_published(self):
+        token = "ghp_" + "A" * 36
+        raw = {"summary": f"found {token}", "events": {"E1": {"why": {"confidence": "LOW", "text": f"url = https://{token}@github.com"},
+                                                           "todo": token, "prs": [{"number": 1, "note": token}]}}}
+        notes, _ = pr.validate_analysis(raw, {"E1"})
+        self.assertNotIn(token, json.dumps(notes))
+        self.assertIn("[redacted]", notes["summary"])
 
 
 class TestHistory(unittest.TestCase):
@@ -1041,18 +1089,63 @@ class TestHistory(unittest.TestCase):
         self.assertIsNone(pr.history_since([ev(["lmsysorg/sglang:v0.5.9"], ["vllm/vllm-openai:v0.12.0"])], day))
         self.assertIsNone(pr.history_since([], day))
 
-    def test_deepening_runs_git_once_and_a_failure_is_only_a_warning(self):
+    @staticmethod
+    def git(cwd, *args, env=None):
+        import os
         import subprocess
-        done = subprocess.CompletedProcess([], 128, "", "fatal: no such ref")
-        with mock.patch("subprocess.run", return_value=done) as run, self.assertLogs(pr.log, "WARNING") as logs:
-            pr.deepen_clone(Path("sg"), date(2026, 11, 30))
-        self.assertEqual(run.call_args.args[0],
-                         ["git", "fetch", "--quiet", "--shallow-since=2026-11-30", "origin", "main"])
-        self.assertEqual(run.call_args.kwargs["cwd"], Path("sg"))
-        self.assertIn("fatal: no such ref", logs.output[0])
-        with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("git", 600)), \
-                self.assertLogs(pr.log, "WARNING"):
-            pr.deepen_clone(Path("sg"), date(2026, 11, 30))
+        return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True,
+                              env={**os.environ, **(env or {})}).stdout
+
+    def test_deepening_reaches_00_utc_of_the_day_and_never_cuts_the_clone(self):
+        with tempfile.TemporaryDirectory() as d:
+            origin = Path(d, "origin")
+            origin.mkdir()
+            self.git(origin, "init", "-q", "-b", "main")
+            for i, stamp in enumerate(("2026-11-25T12:00:00Z", "2026-11-28T23:00:00Z", "2026-11-29T01:00:00Z",
+                                       "2026-11-30T12:00:00Z", "2026-12-05T12:00:00Z")):
+                self.git(origin, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty",
+                         "-m", f"c{i}", env={"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp})
+            self.git(d, "clone", "-q", "--depth", "1", origin.as_uri(), "clone")
+            clone = Path(d, "clone")
+            pr.deepen_clone(clone, date(2026, 11, 29))
+            self.assertEqual(self.git(clone, "log", "--format=%s").split(), ["c4", "c3", "c2"])  # from 11-29 00:00 UTC
+            pr.deepen_clone(clone, date(2026, 11, 30))  # a later day: nothing is cut
+            self.assertEqual(self.git(clone, "log", "--format=%s").split(), ["c4", "c3", "c2"])
+            pr.deepen_clone(clone, date(2026, 11, 20))  # further back than main goes: all of it
+            self.assertEqual(self.git(clone, "log", "--format=%s").split(), ["c4", "c3", "c2", "c1", "c0"])
+            import subprocess
+            with mock.patch("subprocess.Popen", side_effect=subprocess.Popen) as popen:
+                pr.deepen_clone(clone, date(2026, 11, 29))  # already that far: no fetch
+            self.assertFalse([c for c in popen.call_args_list if "fetch" in c.args[0]])
+
+    def test_a_fetch_that_fails_or_hangs_leaves_the_clone_usable(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            git_dir = Path(d, ".git")
+            git_dir.mkdir()
+            (git_dir / "shallow").write_text("abc\n")
+            newest = subprocess.CompletedProcess([], 0, "4102444800\n", "")  # 2100: the clone is too short
+            failed = mock.Mock(returncode=128, communicate=mock.Mock(return_value=("", "fatal: no such ref")))
+            with mock.patch("perf_report._git_path", side_effect=lambda repo, name: git_dir / name), \
+                    mock.patch("subprocess.run", return_value=newest), \
+                    mock.patch("subprocess.Popen", return_value=failed) as popen, \
+                    self.assertLogs(pr.log, "WARNING") as logs:
+                pr.deepen_clone(Path(d), date(2026, 11, 30))
+            self.assertEqual(popen.call_args.args[0],
+                             ["git", "fetch", "--quiet", "--shallow-since=2026-11-30T00:00:00Z", "origin", "main"])
+            self.assertIn("fatal: no such ref", logs.output[0])
+            # Past the timeout: SIGTERM (git removes its lock), and a lock left anyway is removed.
+            (git_dir / "shallow.lock").write_text("")
+            hung = mock.Mock(returncode=None)
+            hung.communicate.side_effect = [subprocess.TimeoutExpired("git", 600), ("", "")]
+            with mock.patch("perf_report._git_path", side_effect=lambda repo, name: git_dir / name), \
+                    mock.patch("subprocess.run", return_value=newest), \
+                    mock.patch("subprocess.Popen", return_value=hung), self.assertLogs(pr.log, "WARNING") as logs:
+                pr.deepen_clone(Path(d), date(2026, 11, 30))
+            hung.terminate.assert_called_once()
+            hung.kill.assert_not_called()
+            self.assertFalse((git_dir / "shallow.lock").exists())
+            self.assertIn("stopped after 600 s", logs.output[0])
 
 
 class TestAnalysis(unittest.TestCase):
@@ -1127,7 +1220,7 @@ class TestAnalysis(unittest.TestCase):
                   "raw": {"summary": "[#7](https://github.com/a/b/pull/7) moved it", "events": {"k1": {"todo": "t"}}}}
         with mock.patch("perf_report.gh_get", return_value=pull(404)):
             a = pr.analysis_notes(record, self.DAY, "t")
-        self.assertEqual(a["summary"], "#\u200b7 (no such PR) moved it")
+        self.assertEqual(a["summary"], "\\#\u200b7 (no such PR) moved it")
         self.assertIn("the link to a/b#7: no such PR", a["dropped"])
 
     def test_changes_past_the_limit_are_not_asked_about(self):
@@ -1234,10 +1327,10 @@ class TestRenderImpact(unittest.TestCase):
         fold = body[body.index("What code left out"):]
         fold = fold[fold.index("</summary>") + len("</summary>"):]
         fold = fold[:fold.index("</details>")]
-        self.assertIn("- the link to a/b#\u200b2: no such PR", fold)
+        self.assertIn("- the link to a/b\\#\u200b2: no such PR", fold)
         self.assertIn("https:\u200b//evil.example/x", fold)
         self.assertNotRegex(fold, r"(?<!\\)<")  # every < escaped: no HTML of the agent's
-        self.assertIn("\\</details\\>\\<img src=x\\>", fold)
+        self.assertIn("&lt;/details&gt;&lt;img src=x&gt;", fold)
         self.assertNotIn("](https://evil.example)", fold)
 
     def test_notes_too_long_for_an_issue_go_and_the_facts_stay(self):
@@ -1255,6 +1348,25 @@ class TestRenderImpact(unittest.TestCase):
         self.assertIn("Low priority (1)", out["body"])
         self.assertNotIn("\U0001F600", out["body"])
         self.assertTrue(out["analysis_error"])
+
+    def test_a_live_rerun_after_the_next_days_report_reads_its_own_day(self):
+        # 12-21's run re-run on 12-22, after 12-22's report saved its snapshot: as of 12-21, not now.
+        with tempfile.TemporaryDirectory() as d:
+            store = pr.LocalReportStore(d)
+            state = {}
+            for day in ("2026-12-20", "2026-12-22"):
+                state = pr.with_snapshot(state, {"date": day, "curves": pr.build_curves(MUSE, TestRun.YESTERDAY["Muse-Spark-Open"])})
+            store.put(pr.STATE_FILE, state, None, "seed")
+            fake = FakeInferenceX(TestRun.TODAY, TestRun.YESTERDAY)
+            with mock.patch("perf_report.infx_get", fake), self.assertLogs(pr.log, "INFO") as logs:
+                g = pr.gather(store, date(2026, 12, 21), as_of=False)
+            self.assertTrue(g["as_of"])
+            self.assertTrue(all("date" in params for path, params in fake.calls if path == "benchmarks"))
+            self.assertIn("the report of a later day is out", "\n".join(logs.output))
+            fake = FakeInferenceX(TestRun.TODAY, TestRun.YESTERDAY)
+            with mock.patch("perf_report.infx_get", fake):  # no later report: live, as asked
+                self.assertFalse(pr.gather(store, date(2026, 12, 22), as_of=False)["as_of"])
+            self.assertFalse(any("date" in params for path, params in fake.calls if path == "benchmarks"))
 
     def test_no_change_no_analysis_failure(self):
         with tempfile.TemporaryDirectory() as d:

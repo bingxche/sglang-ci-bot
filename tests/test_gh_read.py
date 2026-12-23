@@ -13,8 +13,9 @@ import gh_read  # noqa: E402
 
 
 def answer(status=200, body="", ctype="application/json"):
-    r = mock.Mock(status_code=status, ok=status < 400, text=body, headers={"Content-Type": ctype})
-    r.json = lambda: json.loads(body)
+    data = body.encode() if isinstance(body, str) else body
+    r = mock.Mock(status_code=status, ok=status < 400, headers={"Content-Type": ctype, "Content-Length": str(len(data))})
+    r.iter_content = lambda chunk_size: (data[i:i + chunk_size] for i in range(0, len(data), chunk_size))
     return r
 
 
@@ -102,7 +103,30 @@ class TestMain(unittest.TestCase):
         with mock.patch.object(gh_read, "MAX_BYTES", 10):
             rc, out, _, _ = self.run_main(["/repos/a/b/pulls/1", "--diff"], answer(body="é" * 20))
         self.assertEqual(rc, 0)
-        self.assertTrue(out.startswith("é" * 5 + "\ngh-read: cut at 10 of 40 bytes"))
+        self.assertTrue(out.startswith("é" * 5 + "\ngh-read: cut at 10 of 40 bytes"), out)
+
+    def test_a_huge_answer_is_never_read_whole(self):
+        read = []
+
+        def chunks(chunk_size):
+            for i in range(10_000):  # 655 MB, were it all read
+                read.append(i)
+                yield b"x" * chunk_size
+        huge = answer(body="")
+        huge.iter_content = chunks
+        rc, out, _, _ = self.run_main(["/repos/a/b/tarball/main"], huge)
+        self.assertEqual(rc, 0)
+        self.assertLessEqual(len(read), gh_read.MAX_BYTES // 65536 + 2)
+        huge.close.assert_called_once()
+        self.assertIn("gh-read: cut at 200,000", out)
+        # A log searched with --grep is read further, to READ_MAX_BYTES, and says so.
+        read.clear()
+        huge = answer(body="")
+        huge.iter_content = chunks
+        with mock.patch.object(gh_read, "READ_MAX_BYTES", 1_000_000):
+            rc, out, _, _ = self.run_main(["/repos/a/b/actions/jobs/1/logs", "--grep", "Cloning"], huge)
+        self.assertLessEqual(len(read), 1_000_000 // 65536 + 2)
+        self.assertIn("searched the first 1,000,000 bytes only", out)
 
     def test_no_token_sends_no_authorization(self):
         _, _, get, _ = self.run_main(["/repos/a/b"], answer(body="{}"), env={})

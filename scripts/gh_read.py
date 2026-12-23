@@ -6,7 +6,8 @@
 
 The InferenceX Daily Analysis agent may run no other network command (no curl): this reads
 ``api.github.com`` only, with ``$GH_PAT`` (the job's read-only token), never writes, and prints
-the answer cut to ``MAX_BYTES``. ``--diff`` asks for a PR's, commit's or comparison's diff,
+the answer cut to ``MAX_BYTES``, reading no more of it than that (``READ_MAX_BYTES`` for
+``--fields`` and ``--grep``). ``--diff`` asks for a PR's, commit's or comparison's diff,
 ``--raw`` for a file's content (``/contents/<path>?ref=<sha>``), ``--fields`` keeps those keys of
 a JSON object (of each item of a list or of a search's ``items``), ``--grep`` keeps the lines
 that match (a job's log: ``/actions/jobs/<id>/logs``). A path outside ``/repos/`` and
@@ -25,6 +26,9 @@ import requests
 
 API = "https://api.github.com"
 MAX_BYTES = 200_000
+# What is read of an answer at most: all of it for --fields (a JSON page) and --grep (a job's
+# log), else just past what is printed. A tarball or artifact is never read whole.
+READ_MAX_BYTES = 20_000_000
 TIMEOUT = (10, 60)
 RETRY_DELAYS = (5, 15)
 _PATH_RE = re.compile(r"/(?:repos|search)/[!-~]*")  # printable ASCII, no space
@@ -92,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     for delay in (*RETRY_DELAYS, None):
         try:
             # A job's log redirects to storage off api.github.com; requests does not send the token there.
-            resp = requests.get(url, headers=headers, timeout=TIMEOUT, allow_redirects=True)
+            resp = requests.get(url, headers=headers, timeout=TIMEOUT, allow_redirects=True, stream=True)
         except requests.RequestException as e:
             resp, error = None, type(e).__name__
         else:
@@ -105,29 +109,50 @@ def main(argv: list[str] | None = None) -> int:
     if resp is None:
         print(f"gh-read: no answer ({error})")
         return 1
+    whole = bool(grep or (args.fields and not (args.diff or args.raw)))
+    body, more = read_body(resp, READ_MAX_BYTES if whole else MAX_BYTES + 1)
+    text = body.decode("utf-8", errors="replace")  # GitHub's answers are UTF-8, a log's too (no charset)
     if not resp.ok:
         try:
-            message = resp.json().get("message", "")
-        except ValueError:
-            message = resp.text[:300]
+            message = json.loads(text).get("message", "")
+        except (ValueError, AttributeError):
+            message = text[:300]
         print(f"gh-read: HTTP {resp.status_code}: {message}")
         return 1
-
-    text = resp.text
-    if args.fields and not (args.diff or args.raw):
+    if args.fields and not (args.diff or args.raw) and not more:
         try:
-            text = json.dumps(pick(resp.json(), [f.strip() for f in args.fields.split(",") if f.strip()]), indent=1)
+            text = json.dumps(pick(json.loads(text), [f.strip() for f in args.fields.split(",") if f.strip()]), indent=1)
         except ValueError:
             pass
     if grep:
         text = "\n".join(line for line in text.splitlines() if grep.search(line))
+        if more:
+            text += f"\ngh-read: searched the first {READ_MAX_BYTES:,} bytes only"
     data = text.encode("utf-8", errors="replace")
     sys.stdout.write(data[:MAX_BYTES].decode("utf-8", errors="ignore"))
-    if len(data) > MAX_BYTES:
-        print(f"\ngh-read: cut at {MAX_BYTES:,} of {len(data):,} bytes; narrow it with --fields, --grep or a smaller page")
+    if len(data) > MAX_BYTES or (more and not grep):
+        size = resp.headers.get("Content-Length")
+        of = f" of {int(size):,}" if size and size.isdigit() else ""
+        print(f"\ngh-read: cut at {MAX_BYTES:,}{of} bytes; narrow it with --fields, --grep or a smaller page")
     else:
         print()
     return 0
+
+
+def read_body(resp, limit: int) -> tuple[bytes, bool]:
+    """At most *limit* bytes of *resp*'s body, and whether there was more; the rest is never read."""
+    chunks, size, more = [], 0, False
+    try:
+        for chunk in resp.iter_content(chunk_size=65536):
+            if size + len(chunk) > limit:
+                chunks.append(chunk[:limit - size])
+                more = True
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    finally:
+        resp.close()
+    return b"".join(chunks), more
 
 
 if __name__ == "__main__":
