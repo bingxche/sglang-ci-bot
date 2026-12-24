@@ -35,6 +35,21 @@ REAL_ERROR_LOG = """\
 2026-10-27T10:00:01.0000000Z ##[error]Process completed with exit code 1.
 """
 
+# Tail of a real failure: release-docker-amd-rocm720-nightly.yml, run
+# 47313265927, job 144973754729. pypi.amd.com did not list the pinned wheel,
+# while job 144973753879 of the same run installed it.
+INDEX_MISS_LOG = """\
+2026-12-04T12:36:58.0000000Z #47 12.53 ERROR: Could not find a version that satisfies the requirement triton-kernels==1.0.0+amd.rocm7.2.0.git89002410 (from versions: 0.1.0)
+2026-12-04T12:36:58.0000000Z #47 12.53 ERROR: No matching distribution found for triton-kernels==1.0.0+amd.rocm7.2.0.git89002410
+2026-12-04T12:37:00.0000000Z ERROR: failed to build: failed to solve: process "/bin/sh -c ..." did not complete successfully: exit code: 1
+2026-12-04T12:37:00.0000000Z ##[error]Process completed with exit code 1.
+"""
+
+SIBLING_INSTALL_LOG = """\
+2026-12-04T12:20:00.0000000Z #48 5.921 Collecting triton-kernels==1.0.0+amd.rocm7.2.0.git89002410
+2026-12-04T12:20:01.0000000Z #48 6.100 Successfully installed triton-kernels-1.0.0+amd.rocm7.2.0.git89002410
+"""
+
 
 def _run(**overrides) -> dict:
     run = {
@@ -73,6 +88,15 @@ class TransientCauseTests(unittest.TestCase):
             + "2026-10-27T10:00:02Z ##[error]Process completed with exit code 1.\n"
         )
         self.assertIsNone(auto_rerun.transient_cause(log))
+
+
+    def test_index_miss_is_not_transient_on_its_own(self):
+        self.assertIsNone(auto_rerun.transient_cause(INDEX_MISS_LOG))
+        self.assertEqual(
+            auto_rerun.index_miss(INDEX_MISS_LOG),
+            "triton-kernels==1.0.0+amd.rocm7.2.0.git89002410",
+        )
+        self.assertIsNone(auto_rerun.index_miss(REAL_ERROR_LOG))
 
 
 class SkipReasonTests(unittest.TestCase):
@@ -174,6 +198,42 @@ class ConsiderRunTests(unittest.TestCase):
         self.assertIsNone(record)
         self.assertEqual(records, {})
         logs.assert_not_called()
+
+
+    @patch.object(auto_rerun, "get_run_jobs")
+    def test_index_miss_reruns_when_a_sibling_installed_it(self, jobs, logs, post):
+        jobs.return_value = [
+            {"id": 1, "name": "publish (gfx942-rocm720, all)", "conclusion": "failure"},
+            {"id": 2, "name": "publish (gfx950-rocm724, all)", "conclusion": "failure"},
+            {"id": 3, "name": "publish (gfx942-rocm724, all)", "conclusion": "success"},
+        ]
+        logs.side_effect = lambda _tok, job_id: (
+            SIBLING_INSTALL_LOG if job_id == 3 else INDEX_MISS_LOG
+        )
+        post.return_value = Mock(status_code=201)
+
+        record, _ = self._consider([_job(1, "a"), _job(2, "b")])
+
+        self.assertEqual(record["decision"], "rerun-failed-jobs")
+        self.assertIn("package index miss", record["jobs"][0]["cause"])
+        self.assertIn("gfx942-rocm724", record["jobs"][0]["cause"])
+        jobs.assert_called_once()  # sibling logs are fetched once per run
+        self.assertEqual(logs.call_count, 3)
+
+    @patch.object(auto_rerun, "get_run_jobs")
+    def test_index_miss_without_a_sibling_install_is_skipped(self, jobs, logs, post):
+        jobs.return_value = [
+            {"id": 1, "name": "a", "conclusion": "failure"},
+            {"id": 3, "name": "other", "conclusion": "success"},
+        ]
+        logs.side_effect = lambda _tok, job_id: (
+            "2026-12-04T12:20:00Z building\n" if job_id == 3 else INDEX_MISS_LOG
+        )
+
+        record, _ = self._consider([_job(1, "a")])
+
+        self.assertEqual(record["decision"], "skip")
+        post.assert_not_called()
 
 
 class RenderTests(unittest.TestCase):
