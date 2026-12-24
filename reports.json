@@ -1,5 +1,5 @@
 {
- "at": "2026-12-24T20:30:05Z",
+ "at": "2026-12-24T21:36:10Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -168,6 +168,38 @@
    "suspect": null,
    "title": "Ulysses head-group gate unit tests fail in the diffusion unit pass once an earlier test has pinned `SGLANG_DIFFUSION_ULYSSES_PIPELINE_GROUPS` on `envs`; they pass on the retry",
    "triage": "Merge [#61028](https://github.com/sgl-project/sglang/pull/61028); afterwards both gate cases should pass on the first attempt in whichever `multimodal-gen-test-1-gpu-amd (rocm10)` shard holds them. Until then a failure of only these two cases needs no re-run, since the retry recovers it."
+  },
+  "R10533": {
+   "fix": "\u274c none found (No fix PR open (searched `DFlashGroupedConv`, `mlp_conv` and the DFlash PRs opened Dec 24; checked 21:32 UTC). [#59186](https://github.com/sgl-project/sglang/pull/59186), which code found because it edits `test_muse_spark_mxfp4_eval_mi35x.py`, only rewords the test's docstring.)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "None found. Only one job has failed so far, and no run with the attribute restored has been tried.",
+    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)), merged at 15:06 UTC Dec 24, deleted `self.fused = muse_gfx95_like and envs.SGLANG_ROCM_MUSE_DFLASH_FUSED_CONV.get()` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` ([`dflash.py:1106`](https://github.com/sgl-project/sglang/blob/6512f42f98969fc425e662618e0898a4554a1ac6/python/sglang/srt/models/dflash.py#L1106)), which [raises `AttributeError`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895#step:7:16750) on the draft's first forward. `[FACT]` It is the only commit touching `dflash.py` among the 125 between the passing and failing runs, and main ([`27323830fc`](https://github.com/sgl-project/sglang/commit/27323830fc37c65264c84c389c1bf08c15f010a5)) still has the read."
+   },
+   "jobs": [
+    159557525895
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_muse_spark_mxfp4_eval_mi35x.py::TestMuseSparkMXFP4EvalMI35x.test_muse_spark_mxfp4_gsm8k_accuracy",
+    "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_muse_spark_mxfp4_mmmu_eval_mi35x.py::TestMuseSparkMXFP4MMMUEvalMI35x.test_muse_spark_mxfp4_mmmu_accuracy"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-24T21:28:16Z",
+   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` All four server launches of each step of [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895) (offline and online, each retried once) died on all 8 ranks while capturing the DFlash draft's CUDA graph, right after the target's own graphs captured; exit code -9 is the launcher killing the process tree after the scheduler's exception, not an out-of-memory kill. The GSM8K and MMMU tests both passed in [Nightly Test (AMD), Dec 23 16:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51377383386); their earlier failures, on Dec 5\u20136, were on the ROCm 7.2.0 images.",
+   "suspect": {
+    "cluster": "R10533",
+    "confidence": "HIGH",
+    "evidence": "The PR deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` (`python/sglang/srt/models/dflash.py:1106`). The Muse Spark MXFP4 server on MI35X now dies on all 8 ranks at the DFlash draft's CUDA graph capture with `AttributeError: 'DFlashGroupedConv' object has no attribute 'fused'`.",
+    "first_fail_sha": "6512f42f98969fc425e662618e0898a4554a1ac6",
+    "fix_pr": null,
+    "last_pass_sha": "8fbe512ff2a2a995d7c9b01970ae3e7604d32ae5",
+    "pr": 60271,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "2bc4165345a5121b111bfa72816f3b17b6970b35"
+   },
+   "title": "Muse Spark MXFP4 server can't start on MI35X: its DFlash draft reads `DFlashGroupedConv.fused`, which a Dec 24 refactor removed",
+   "triage": "Suggested triage: on a branch, set `self.fused = muse_gfx95_like` in `DFlashGroupedConv.__init__` (the removed `SGLANG_ROCM_MUSE_DFLASH_FUSED_CONV` defaulted to on, and `finish_add_norm` already falls back when the fused kernel does not apply) or test `muse_gfx95_like` at `dflash.py:1106`, and run `nightly-8-gpu-mi35x-muse-spark (rocm10)` by hand. The read is not ROCm-gated, so Muse Spark DFlash on other GPUs may fail the same way."
   },
   "R10603": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Open since Dec 4, with no review and no commit since (checked 18:25 UTC Dec 24); GitHub still reports it mergeable without conflicts, but its only CI run is from Dec 4. [sgl-project/sgl-amd-mono#383](https://github.com/sgl-project/sgl-amd-mono/pull/383) and [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) edit the same file but not the fault test's launch.",
