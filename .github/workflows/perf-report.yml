@@ -93,6 +93,17 @@ jobs:
           done
           echo "$dir" >> "$GITHUB_PATH"
 
+      # Validation only (never merged): the runner CLI's answer to direct git and git-ro.
+      - name: Probe git deny rules
+        continue-on-error: true
+        env:
+          GH_PAT: ${{ github.token }}
+          LLM_GATEWAY_KEY: ${{ secrets.LLM_GATEWAY_KEY }}
+          LLM_GATEWAY_URL: ${{ secrets.LLM_GATEWAY_URL }}
+        run: |
+          export AGENT_ARCHIVE_DIR="$RUNNER_TEMP/probe-archive"
+          python scripts/_probe_git_deny.py
+
       # Reads InferenceX and the perf-report branch, writes only the artifact; fails when the
       # agent did, so "Re-run failed jobs" runs it again. Its token is read-only: AGENT_GH_TOKEN,
       # else this job's own (contents: read; public repos read with it too). Never GH_PAT, which
