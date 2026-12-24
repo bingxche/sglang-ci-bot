@@ -159,6 +159,9 @@ class ClaudeCommandTest(unittest.TestCase):
         # with no option or path that runs a command or reads a file outside the clone: grep -O,
         # blame -S/--contents, diff <outside path>, log -O<file>).
         self.assertEqual(sorted(allowed), sorted(["Read", "Grep", "Glob", "Bash(gh-read:*)", "Bash(git-ro:*)"]))
+        # Direct git is denied, which Claude Code would otherwise run as read-only with no allow rule.
+        denied = cmd[cmd.index("--disallowedTools") + 1:cmd.index("--model")]
+        self.assertEqual(tuple(denied), (*utils.DENIED_TOOLS, "Bash(git:*)"))
         self.assertEqual(cmd[cmd.index("--model") + 1], "opus[1m]")
 
     def test_the_autofix_reviewers_reach_git_only_through_git_ro(self):
@@ -169,12 +172,25 @@ class ClaudeCommandTest(unittest.TestCase):
         for task in ("CI Autofix Review", "CI Autofix Shadow Review"):
             spec = utils.AGENT_TASKS[task]
             self.assertEqual(spec.tools, utils.AUTOFIX_REVIEW_TOOLS, task)
+            self.assertEqual(spec.denied, ("Bash(git:*)",), task)
             self.assertFalse(spec.github_token, task)
             # Their instructions name git-ro, never a git command the allowlist would deny.
             text = (ROOT / "agent" / "tasks" / spec.doc).read_text(encoding="utf-8")
             self.assertIn("`git-ro diff", text, task)
             self.assertIn("`git-ro blame", text, task)
             self.assertEqual(re.findall(r"`git (?:diff|log|show|blame|grep)\b", text), [], task)
+
+    def test_every_git_ro_agent_has_direct_git_denied(self):
+        # Under dontAsk, Claude Code runs its own read-only git commands with no allow rule
+        # (`git blame --ignore-revs-file <file>` among them); a deny rule wins over that. The
+        # rule is `git …`, so it leaves `git-ro …`, and the fix agent's own git rules, alone.
+        for task, spec in utils.AGENT_TASKS.items():
+            uses_git_ro = "Bash(git-ro:*)" in spec.tools
+            self.assertEqual("Bash(git:*)" in spec.denied, uses_git_ro, task)
+            if uses_git_ro:
+                self.assertEqual([t for t in spec.tools if t.startswith("Bash(git")], ["Bash(git-ro:*)"], task)
+        self.assertEqual(utils.GIT_RO_DENIED, ("Bash(git:*)",))
+        self.assertEqual(utils.AGENT_TASKS["CI Autofix"].denied, ())
 
     def test_the_autofix_fix_job_puts_git_ro_on_the_path(self):
         # The reviewers run in the fix job; publish runs no agent.

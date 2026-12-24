@@ -3936,6 +3936,13 @@ class PinnedModelTest(unittest.TestCase):
             denied = cmd.index("--disallowedTools") + 1
             self.assertEqual(tuple(cmd[denied:denied + len(utils.DENIED_TOOLS)]), utils.DENIED_TOOLS)
             self.assertIn("Bash(*--output*)", utils.DENIED_TOOLS)
+            # The reviewer reaches git only through git-ro: direct git, which Claude Code would run
+            # as read-only with no allow rule, is denied; the fix agent keeps its git rules.
+            after = cmd[denied + len(utils.DENIED_TOOLS)]
+            if task == "CI Autofix Review":
+                self.assertEqual(after, "Bash(git:*)")
+            else:
+                self.assertTrue(after.startswith("--"), after)
             for name in ("GH_PAT", "GH_TOKEN", "GITHUB_TOKEN", "AGENT_GH_TOKEN", "AUTOFIX_TOKEN"):
                 self.assertNotIn(name, env, task)
 
@@ -3975,6 +3982,8 @@ class PinnedModelTest(unittest.TestCase):
         allowed = cmd.index("--allowedTools") + 1
         self.assertEqual(tuple(cmd[allowed:allowed + len(utils.AUTOFIX_REVIEW_TOOLS) + 1]),
                          (*utils.AUTOFIX_REVIEW_TOOLS, "--disallowedTools"))
+        denied = cmd.index("--disallowedTools") + 1
+        self.assertEqual(tuple(cmd[denied:denied + len(utils.DENIED_TOOLS) + 1]), (*utils.DENIED_TOOLS, "Bash(git:*)"))
         self.assertEqual(env["ANTHROPIC_BASE_URL"], "https://gw/Unified")
         for name in ("ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
                      "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_FABLE_MODEL"):
