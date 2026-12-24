@@ -966,11 +966,11 @@ class TestCheckPrs(unittest.TestCase):
         with mock.patch("perf_report.gh_get", side_effect=lambda url, **_: answers[url.rsplit("/", 1)[1]]) as get:
             out, dropped = pr.check_prs(notes, "t")
         n = out["k"]
-        self.assertEqual(n["why"]["text"], "\\#\u200b99999 (no such PR) ([`abc`](https://github.com/x/y/commit/abc)) did it, "
-                                           f"not [\\#\u200b1]({real})")
+        self.assertEqual(n["why"]["text"], "sgl-project/sglang\\#\u200b99999 (no such PR) ([`abc`](https://github.com/x/y/commit/abc)) "
+                                           f"did it, not [sgl-project/sglang\\#\u200b1]({real})")
         self.assertEqual(n["why"]["disconfirming"], "see sgl-project/sglang\\#\u200b99999 (no such PR)")
         self.assertNotIn(fake, json.dumps(out))
-        self.assertEqual(n["prs"][0]["note"], "after the bad one (no such PR)")
+        self.assertEqual(n["prs"][0]["note"], "after the bad one (sgl-project/sglang\\#\u200b99999: no such PR)")
         self.assertEqual(n["todo"], "Revert sgl-project/sglang\\#\u200b99999 (no such PR) (sgl-project/sglang\\#\u200b99999 (no such PR))")
         self.assertEqual(n["evidence"], [real])
         self.assertEqual(get.call_count, 2)  # each PR read once
@@ -1011,9 +1011,12 @@ class TestCheckPrs(unittest.TestCase):
                  "[`inferencex.semianalysis.com`](https://inferencex.semianalysis.com)"),
                 ("an issue URL is read as a PR: https://github.com/a/b/issues/2", "an issue URL is read as a PR: a/b\\#ZW2 (no such PR)"),
                 # a PR that is not there: words, whatever the label or destination looks like
-                (f"[[AMD] Bump aiter (#54560)]({bad}) moved it", "\\[AMD\\] Bump aiter (\\#ZW54560) (no such PR) moved it"),
-                ("[[AMD] Fix (#1)](https://github.com/a/b/pull/1)", "[\\[AMD\\] Fix (\\#ZW1)](https://github.com/a/b/pull/1)"),
-                (f"[x](<{bad}>) moved it", "x (no such PR) moved it"),
+                (f"[[AMD] Bump aiter (#54560)]({bad}) moved it",
+                 "\\[AMD\\] Bump aiter (\\#ZW54560) (sgl-project/sglang\\#ZW54560: no such PR) moved it"),
+                # a PR's link says code's own reference; the agent's words go beside it
+                ("[[AMD] Fix (#1)](https://github.com/a/b/pull/1)",
+                 "\\[AMD\\] Fix (\\#ZW1) ([a/b\\#ZW1](https://github.com/a/b/pull/1))"),
+                (f"[x](<{bad}>) moved it", "x (sgl-project/sglang\\#ZW54560: no such PR) moved it"),
                 # anywhere else: words
                 ("[Fix it here](https://evil.example/x) and https://evil.example/y", "Fix it here and https:ZW//evil.example/y"),
                 ('[x](//evil.com "t"), [y]( //evil.com ), [z](https:\\/\\/evil.com)', "x, y, z"),
@@ -1091,17 +1094,44 @@ class TestCheckPrs(unittest.TestCase):
                 ("[#\u200b5](https://github.com/a/b/pull/3)", "\\#ZW5 ([a/b\\#ZW3](https://github.com/a/b/pull/3))",
                  [("a/b", 3)]),
                 ("[#99999](https://github.com/a/b)", "\\#ZW99999 ([`github.com/a/b`](https://github.com/a/b))", []),
-                # words that name the PR the link opens, however they write it: the agent's link
-                ("[the fix (#3)](https://github.com/a/b/pull/3) [A/B#3](https://github.com/a/b/pull/3.diff) "
-                 "[GH-3](https://github.com/a/b/issues/3)",
-                 "[the fix (\\#ZW3)](https://github.com/a/b/pull/3) [A/B\\#ZW3](https://github.com/a/b/pull/3.diff) "
-                 "[GH-ZW3](https://github.com/a/b/issues/3)", [("a/b", 3)] * 3),
+                # a PR's link says code's own reference, with the agent's words beside it unless they say
+                # only that, so the words never name a PR it does not open, however they write it
+                (("[the fix (#3)](https://github.com/a/b/pull/3) [A/B#3](https://github.com/a/b/pull/3.diff) "
+                  "[GH-3](https://github.com/a/b/issues/3) [https://github.com/a/b/pull/3/files](https://github.com/a/b/pull/3/files)"),
+                 ("the fix (\\#ZW3) ([a/b\\#ZW3](https://github.com/a/b/pull/3)) [a/b\\#ZW3](https://github.com/a/b/pull/3.diff) "
+                  "[a/b\\#ZW3](https://github.com/a/b/issues/3) [a/b\\#ZW3](https://github.com/a/b/pull/3/files)"), [("a/b", 3)] * 4),
+                ("caused by [vllm#3](https://github.com/sgl-project/sglang/pull/3) and [#4](https://github.com/vllm-project/vllm/pull/4)",
+                 ("caused by vllm\\#ZW3 ([sgl-project/sglang\\#ZW3](https://github.com/sgl-project/sglang/pull/3)) and "
+                  "[vllm-project/vllm\\#ZW4](https://github.com/vllm-project/vllm/pull/4)"),
+                 [("sgl-project/sglang", 3), ("vllm-project/vllm", 4)]),
+                ("[http://github.com/a/b/pull/99999](https://github.com/a/b/pull/7) [PR 99999](https://github.com/a/b/pull/7)",
+                 ("http:ZW//github.com/a/b/pull/99999 ([a/b\\#ZW7](https://github.com/a/b/pull/7)) "
+                  "PR 99999 ([a/b\\#ZW7](https://github.com/a/b/pull/7))"), [("a/b", 7), ("a/b", 7)]),
+                # a PR that is not there says why once
+                ("[a/b#2](https://github.com/a/b/pull/2) and [the bad one](https://github.com/a/b/pull/2)",
+                 "a/b\\#ZW2 (no such PR) and the bad one (a/b\\#ZW2: no such PR)", [("a/b", 2), ("a/b", 2)]),
+                # a link that opens no PR keeps the agent's words, unless a reader would take them to name one
+                (("[PR 99999](https://inferencex.semianalysis.com/) [Bump (#5)](https://github.com/a/b/commit/abc1234) "
+                  "[`2e25e893`](https://github.com/a/b/commit/2e25e893)"),
+                 ("PR 99999 ([`inferencex.semianalysis.com/`](https://inferencex.semianalysis.com/)) "
+                  "Bump (\\#ZW5) ([`github.com/a/b/commit/abc1234`](https://github.com/a/b/commit/abc1234)) "
+                  "[`2e25e893`](https://github.com/a/b/commit/2e25e893)"), []),
                 # an owner or repo of . or ..: words, never read (github.com/../evil is another path)
                 ("see ../evil#3 and a/..#4 and a/.#5", "see ../evil\\#ZW3 and a/..\\#ZW4 and a/.\\#ZW5", [])):
             calls.clear()
             self.assertEqual(pr._safe_text(pr._text(text, 900), reader, []), want.replace("ZW", "\u200b"), text)
             self.assertEqual(calls, reads, text)
         self.assertIsNone(pr._EVIDENCE_RE.match("https://github.com/a/b/actions/runs/\uff13"))
+
+    def test_what_a_reader_takes_to_name_a_pr(self):
+        for words in ("#3", "a/b#3", "vllm#3", "GH-3", "gh\u20103", "GH\u20133", "PR 3", "PR3", "pr-3", "pull request 3",
+                      "\uff033", "\ufe5f3", "#\u00ad3", "#\u200e3", "#\u20633", "#\u034f3", "`#3`",  # lookalikes, invisibles
+                      "github.com/a/b/pull/3", "www.github.com/a/b/pull/3", "a/b/pull/3", "pull/3", "https://github.com/a/b//pull/3",
+                      "https://github.com:443/a/b/issues/3", "https://e.example/https://github.com/a/b/pull/3"):
+            self.assertTrue(pr._names_pr(words), words)
+        for words in ("InferenceX", "`2e25e893`", "the aiter bump", "v0.5.9", "MI355X at 1.2x", "step 3", "approx 3",
+                      "Proposal 5", "a PR review"):
+            self.assertFalse(pr._names_pr(words), words)
 
     def test_words_that_begin_a_line_start_no_list_or_heading(self):
         for text, want in (("1. x", "1\\. x"), ("12) y", "12\\) y"), ("+ a", "\\+ a"), ("- a", "\\- a"),
@@ -1362,7 +1392,7 @@ class TestAnalysis(unittest.TestCase):
                   "raw": {"summary": "[#7](https://github.com/a/b/pull/7) moved it", "events": {"k1": {"todo": "t"}}}}
         with mock.patch("perf_report.gh_get", return_value=pull(404)):
             a = pr.analysis_notes(record, self.DAY, "t")
-        self.assertEqual(a["summary"], "\\#\u200b7 (no such PR) moved it")
+        self.assertEqual(a["summary"], "a/b\\#\u200b7 (no such PR) moved it")
         self.assertIn("the link to a/b#7: no such PR", a["dropped"])
 
     def test_changes_past_the_limit_are_not_asked_about(self):
