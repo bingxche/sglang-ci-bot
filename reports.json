@@ -1,5 +1,5 @@
 {
- "at": "2026-12-24T21:36:10Z",
+ "at": "2026-12-24T22:37:53Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -1265,6 +1265,26 @@
    "title": "Wan FP8 fused-QKV unit test failed its first pass on ROCm 10 and passed on the retry (bit-exact CPU check on an unseeded input)",
    "triage": "Seed `x` with a `torch.Generator`, as `_populate_fp8_layer` does for the weights, or compare within one BF16 ULP; if it then fails on a fixed seed, print the mismatching element to see which side rounds differently."
   },
+  "R11245": {
+   "fix": "\u274c none found",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "0.152 is more than twice the largest value the bound's comment records ([`spec.py:233-237`](https://github.com/sgl-project/sgl-amd-mono/blob/157114d8928188787d1c288a7e9aeb690eb80086/sgl_amd_mono/glm53/spec.py#L233-L237): 0.068 at 108K keys) and above every value in today's passing runs (at most 0.091). Layer 0 of the same step was about ten times its usual value too, so one run can't rule out a \u2026",
+    "text": "Most likely a rare excursion just past the bound, not a regression: one value of 51 went over by 1.5%, and the same check passed three times today, on both images. The PR under test changes only the prefill-match KL helper and `TestMonokernelDecode`, which uses it. It doesn't change `TestMonokernelCheckTp2`, the monokernels or [`glm53/check.py`](https://github.com/sgl-project/sgl-amd-mono/blob/157114d8928188787d1c288a7e9aeb690eb80086/sgl_amd_mono/glm53/check.py), so it is not a candidate cause."
+   },
+   "jobs": [
+    159726931487
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelCheckTp2.test_each_covered_layer_past_the_parallel_top_k #pr389"
+   ],
+   "kind": "new",
+   "noted_at": "2026-12-24T22:29:10Z",
+   "status": "first seen Dec 24 22:22 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#389](https://github.com/sgl-project/sgl-amd-mono/pull/389)). `[FACT]` One value of 51 was over the bound: layer 1's `dense.attn.rel` was [0.152273](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51669781061/job/159726931487#step:4:1177) on a 1-row step at position 102,005. Layer 0 of the same step was 0.089 (about 0.008 on the other steps), and the top-k matched exactly (`layer.topk_exact.max_abs=0`). pytest ran with `-x`, so the last five tests of `test_glm53_server.py` didn't run. `test (glm52_mxfp4)` passed the same test in three other sgl-amd-mono PR runs today, with maxima of [0.065](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51536800274/job/159284993173#step:4:20856) (image 20261223, same node `crsuse2-m2m-v3-022`), [0.091](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51581374823/job/159435344333#step:4:20444) and [0.077](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51654115988/job/159675506404#step:4:20260) (image 20261224).",
+   "suspect": null,
+   "title": "GLM-5.2 MXFP4 TP2 monokernel check went just over its dense-attention bound (0.152 vs 0.15) at 102K keys, in an sgl-amd-mono PR test whose PR doesn't touch the check",
+   "triage": "Re-run `test (glm52_mxfp4)` of [sgl-project/sgl-amd-mono#389](https://github.com/sgl-project/sgl-amd-mono/pull/389) and judge the PR on its own tests. If `TestMonokernelCheckTp2.test_each_covered_layer_past_the_parallel_top_k` fails again anywhere, compare the layer 0\u20131 `dense.attn.rel` of its 1-row steps past 98,304 keys across runs. Then check the GLM-5.3 TP2 dense launch for the kind of missing barrier that [sgl-project/sgl-amd-mono#363](https://github.com/sgl-project/sgl-amd-mono/pull/363) found in GLM-5.3-Flash."
+  },
   "R207": {
    "fix": "\u274c none found (No fix PR for this cause: no open PR mentions `libtinfo`, `torch.conf` or `ld.so.conf` (searched 02:35 UTC Dec 24). [#60998](https://github.com/sgl-project/sglang/pull/60998), which code found, fixes only today's ROCm 10 rows (the overlay import).)",
    "hypothesis": {
@@ -1407,19 +1427,19 @@
    "triage": "On an MI355X, call `torch.topk` twice on a tied score block like the test's (2\u00d78 rows, 549 keys, `-inf` past each length) and compare the picks. If they differ, change the test in radixark/miles to use untied scores, or to run only the `canonical` backend on ROCm."
   },
   "R603": {
-   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open and unchanged since Dec 8 (checked 13:35 UTC Dec 24): only the review bot has commented, there is no approval, and its merge is blocked. It changes one file, `docker/amd/prebuild_aiter_jit.py`, so that the prebuild sets its own job count, from a fork branch based on early-December Miles, and it waits for a Miles maintainer's review. After it merges, run the MI30X image build by hand, then \u2026",
+   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open and unchanged since Dec 8 (checked 22:33 UTC Dec 24): only the review bot has commented, there is no approval, and the merge is blocked. It changes one file, `docker/amd/prebuild_aiter_jit.py`, so that the prebuild sets its own job count. It comes from a fork branch based on early-December Miles and waits for a Miles maintainer's review. After it merges, run the MI30X image build by hand, \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "none found. The last green scheduled build (Dec 3, Miles [`5b0ffc8c56`](https://github.com/radixark/miles/commit/5b0ffc8c56f21a7a319359236dde1513fd09508a)) predates the bump. Of the Miles commits up to the first failing one ([`22de66fe8d`](https://github.com/radixark/miles/commit/22de66fe8db743394708bd49879035460de06ff8)), only this one touches `Dockerfile.rocm` or `build.py`.",
-    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker` in `aiter/jit/core.py`. Only the rocm10-mi30x variant runs the aiter JIT prebuild (`AITER_PREBUILD_JIT=1`), and its script, unchanged since [radixark/miles#3858](https://github.com/radixark/miles/pull/3858) added it on Oct 5, still calls the function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/de8d34868ad3a0044e2e823724f9f89f8c01070f/docker/amd/prebuild_aiter_jit.py#L150)."
+    "disconfirming": "None found. The last green scheduled build (Dec 3, Miles [`5b0ffc8c56`](https://github.com/radixark/miles/commit/5b0ffc8c56f21a7a319359236dde1513fd09508a)) predates the bump. Of the Miles commits up to the first failing one ([`22de66fe8d`](https://github.com/radixark/miles/commit/22de66fe8db743394708bd49879035460de06ff8)), only this one touches `Dockerfile.rocm` or `build.py`.",
+    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker` in `aiter/jit/core.py`. Only the rocm10-mi30x variant runs the aiter JIT prebuild (`AITER_PREBUILD_JIT=1`). Its script hasn't changed since [radixark/miles#3858](https://github.com/radixark/miles/pull/3858) added it on Oct 5, and it still calls the function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/de8d34868ad3a0044e2e823724f9f89f8c01070f/docker/amd/prebuild_aiter_jit.py#L150)."
    },
    "jobs": [
-    158988239731,
-    158988240153,
-    158988240164,
-    158988240267,
-    158988240275,
-    159391576041
+    159391576041,
+    159738645492,
+    159738645690,
+    159738645722,
+    159738645727,
+    159738645780
    ],
    "keys": [
     "sgl-project/sglang::job:publish (rocm10-mi30x)::step Build image via miles docker/build.py and tag with date",
@@ -1430,8 +1450,8 @@
     "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-8-gpu-mi350, part 2/2)::step Resolve newest miles ROCm 10 MI30X image"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-24T13:29:33Z",
-   "status": "failing since Dec 4 11:17 (20 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/51571650483/job/159391576041#step:6:1646) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 24 11:05](https://github.com/sgl-project/sglang/actions/runs/51571650483) built Miles main [`de8d34868a`](https://github.com/radixark/miles/commit/de8d34868ad3a0044e2e823724f9f89f8c01070f) and stopped at 12:26 UTC on `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`prebuild_aiter_jit.py:150`), the 21st scheduled build in a row to fail. Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 13:35 UTC), so in [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 23 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51449840382) all 5 `test-miles-mi30x` jobs [stopped at the image lookup](https://github.com/sgl-project/sglang/actions/runs/51449840382/job/158988240275#step:5:26), the 9th night in a row.",
+   "noted_at": "2026-12-24T22:29:10Z",
+   "status": "failing since Dec 4 11:17 (20 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` The MI30X image build failed again at 12:26 UTC in [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/51571650483/job/159391576041#step:6:1646) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 24 11:05](https://github.com/sgl-project/sglang/actions/runs/51571650483) (Miles main [`de8d34868a`](https://github.com/radixark/miles/commit/de8d34868ad3a0044e2e823724f9f89f8c01070f), `prebuild_aiter_jit.py:150`), the 21st scheduled build in a row to fail. Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 22:33 UTC). So in [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 24 22:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51675708960) all five `test-miles-mi30x` legs [stopped at the image lookup](https://github.com/sgl-project/sglang/actions/runs/51675708960/job/159738645722#step:5:26) at 22:09\u201322:10 UTC, the 10th night in a row.",
    "suspect": {
     "cluster": "R603",
     "confidence": "HIGH",
@@ -1445,7 +1465,7 @@
     "sha": "777715600f9251e52bcfeec2afe1f0f923786a7c"
    },
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
-   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x`, followed by the MI30X Miles nightly. As a stopgap, the same build with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` makes an image from the fix branch (Miles as of early December). Do not merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
+   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x`, followed by the MI30X Miles nightly. As a stopgap, the same build with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` makes an image from the fix branch (Miles as of early December). Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
   },
   "R667": {
    "fix": "\u2705 [#60577](https://github.com/sgl-project/sglang/pull/60577) (merged; changes `test_runtime_utils_regressions.py`) \u2014 Merged at 12:19 UTC Dec 24 ([`ee08a3c52a`](https://github.com/sgl-project/sglang/commit/ee08a3c52a29ae934b92ae6b59fd2275e4abfbfc)). Its one GPU run had the file in shard 1, where main passed too, so the next main run with the file in shard 0 is the real check.",
