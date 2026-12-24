@@ -1575,6 +1575,10 @@ class AgentTask:
     # The only tools the agent may use (--allowedTools); every other tool call
     # is denied. Empty: every tool, without prompts.
     tools: tuple[str, ...] = ()
+    # Tool rules denied on top of DENIED_TOOLS (--disallowedTools), whatever the allowlist or a
+    # follow-up's narrower tools: a deny rule also wins over the commands Claude Code itself
+    # treats as read-only, which run under dontAsk with no allow rule.
+    denied: tuple[str, ...] = ()
     # False: no GitHub token of any kind in the agent's environment.
     github_token: bool = True
     # The gateway path Claude Code calls for this task, on ANTHROPIC_BASE_URL's host (the
@@ -1596,23 +1600,34 @@ AUTOFIX_TOOLS = (
     # file); this keeps `date -u` if that changes. A wider date rule would allow -f.
     "Bash(date -u)",
 )
-AUTOFIX_REVIEW_TOOLS = (
-    "Read", "Grep", "Glob",
-    "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git blame:*)",
-)
+# The reviewers only read, and they read CI logs anyone's PR can write: files in the worktree, and
+# git through `git-ro` only (scripts/git_ro.py: log, show, merge-base, diff and blame, every
+# argument checked), never `Bash(git …:*)`, and direct git denied (GIT_RO_DENIED). A prefix
+# rule cannot see inside an option cluster (-pO/x) or past a `--` git takes as an option's
+# value, and blame takes abbreviations of its own options (--conte=): `git blame -S` or
+# `--ignore-revs-file`, `git log -O<file>` and `git diff <path outside> <path>` read any file,
+# and `--show-signature` runs gpg; the runner container's own environment and files hold a
+# write PAT.
+AUTOFIX_REVIEW_TOOLS = ("Read", "Grep", "Glob", "Bash(git-ro:*)")
 # The InferenceX Daily Analysis agent reads InferenceX PRs and changelogs anyone can write: it
 # reads the sglang clone (which code deepened for it), git through `git-ro` (scripts/git_ro.py:
-# log, show and merge-base, with no option that reads or writes a file outside the clone or
-# runs a program, such as -O<orderfile>, which a prefix rule cannot see inside a cluster like
-# -pO/dev/zero, checked in every argument, as git can take a `--` as an option's value) and
-# GitHub's API through `gh-read` (scripts/gh_read.py: GET-only, api.github.com only, its
-# read-only token), and nothing else. No curl, no shell, no git: the runner container's own
-# environment and files hold a write PAT.
+# log, show, merge-base, diff and blame, with no option or path that reads or writes a file
+# outside the clone or runs a program, such as -O<orderfile>, which a prefix rule cannot see
+# inside a cluster like -pO/dev/zero, checked in every argument, as git can take a `--` as an
+# option's value) and GitHub's API through `gh-read` (scripts/gh_read.py: GET-only,
+# api.github.com only, its read-only token), and nothing else. No curl, no shell, no git: the
+# runner container's own environment and files hold a write PAT.
 INFERENCEX_ANALYSIS_TOOLS = ("Read", "Grep", "Glob", "Bash(git-ro:*)", "Bash(gh-read:*)")
 # Options of the allowed git commands that write a file (--output) or read one outside the working
 # directory (--contents, --no-index), denied to every task with an allowlist: the CLI's own path
 # checks (2.1.287) let --output and --contents through.
 DENIED_TOOLS = ("Bash(*--output*)", "Bash(*--contents*)", "Bash(*--no-index*)")
+# Direct git, denied to the agents that reach git through `git-ro`: Claude Code runs its own
+# read-only git commands (git log, diff, show, blame, grep, ...) under dontAsk with no allow
+# rule, and its safe flags for blame include --ignore-revs-file: with the reviewers' flags,
+# `git blame --ignore-revs-file ../x f` ran and printed x's first line (2.1.325, 2026-12-24).
+# The rule matches `git …`, not `git-ro …`.
+GIT_RO_DENIED = ("Bash(git:*)",)
 # Fixed by the user (2026-11-09) for both autofix tasks: never overridden, never downgraded.
 AUTOFIX_MODEL = "Claude-Opus-5.5[1m]"
 # A second model family for the autofix shadow review (user's decision, 2026-12-14).
@@ -1634,18 +1649,18 @@ AGENT_TASKS: dict[str, AgentTask] = {
     # The newest Opus the runner maps (claude.env's ANTHROPIC_DEFAULT_OPUS_MODEL), with its 1M
     # context, whatever the runner's default model (user's choice, 2026-12-22).
     "InferenceX Daily Analysis": AgentTask("inferencex-daily-analysis.md", model="opus[1m]",
-                                           tools=INFERENCEX_ANALYSIS_TOOLS),
+                                           tools=INFERENCEX_ANALYSIS_TOOLS, denied=GIT_RO_DENIED),
     "CI Autofix": AgentTask(
         "ci-autofix.md", model=AUTOFIX_MODEL, effort="max", pinned=True,
         tools=AUTOFIX_TOOLS, github_token=False,
     ),
     "CI Autofix Review": AgentTask(
         "ci-autofix-review.md", model=AUTOFIX_MODEL, effort="max", pinned=True,
-        tools=AUTOFIX_REVIEW_TOOLS, github_token=False,
+        tools=AUTOFIX_REVIEW_TOOLS, denied=GIT_RO_DENIED, github_token=False,
     ),
     "CI Autofix Shadow Review": AgentTask(
         "ci-autofix-shadow-review.md", model=AUTOFIX_SHADOW_MODEL, effort="max", pinned=True,
-        tools=AUTOFIX_REVIEW_TOOLS, github_token=False, gateway_path="/Unified",
+        tools=AUTOFIX_REVIEW_TOOLS, denied=GIT_RO_DENIED, github_token=False, gateway_path="/Unified",
     ),
 }
 
@@ -2908,7 +2923,8 @@ def claude_code_analyze(
             # dontAsk denies every tool call the allowlist does not cover; --restricted keeps
             # the file tools inside the working directory (no ~/.claude, no shared clone's .git).
             cmd += ["--restricted", "--tools", ",".join(dict.fromkeys(t.split("(")[0] for t in allowed)),
-                    "--permission-mode", "dontAsk", "--allowedTools", *allowed, "--disallowedTools", *DENIED_TOOLS]
+                    "--permission-mode", "dontAsk", "--allowedTools", *allowed,
+                    "--disallowedTools", *DENIED_TOOLS, *spec.denied]
         else:
             cmd.append("--dangerously-skip-permissions")
         if model:
