@@ -323,34 +323,35 @@
  ],
  "day": {
   "ask": [
-   "**Fix Miles for the v1.0.1 `sglang-miles` before the 11:05 UTC Dec 24 Miles image build**: pin `tml-renderers==0.4.2` in `docker/Dockerfile.rocm` (both Inkling-Small 6-layer tests), and in `miles/utils/hf_utils/weight_mapping.py` import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (the three DeepSeek-V4 tests). No PR exists for either, and Miles main still has both problems (checked 02:35 UTC).",
-   "**Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles` before the same build**: the Miles Qwen3.5 RL tests (7 files last night) have failed at the first weight sync every night since Dec 2, and the branch head [`0a126aaf94`](https://github.com/sgl-project/sglang/commit/0a126aaf944d68baded99c1299d29327ca77eb9f) still lacks the fix.",
-   "**Review and merge [#60998](https://github.com/sgl-project/sglang/pull/60998)** (or [#60755](https://github.com/sgl-project/sglang/pull/60755), and close the other): it restores the moved diffusion overlay module that keeps the LTX-2.3, SANA-WM and JoyAI-Echo servers from starting in PR Test (AMD) on main; its own AMD run passed every affected shard.",
-   "**Review [#60577](https://github.com/sgl-project/sglang/pull/60577) and run its PR Test (AMD) on current main**: the diffusion unit-test hang in `test_ffmpeg_budget_applies_to_materialized_frames` took down `multimodal-gen-test-1-gpu-amd (rocm10, 0)` in both runs since the suite reached 533 files, on main and in a PR.",
-   "**Run the GPU test of [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) and take it out of draft**, then re-point [#60844](https://github.com/sgl-project/sglang/pull/60844) at its merge commit: DeepSeek-V4.1 with the sgl-amd-mono monokernels can't start on SGLang from Dec 23.",
+   "**Fix Miles for the v1.0.1 `sglang-miles` before the 11:05 UTC Dec 24 Miles image build**: pin `tml-renderers==0.4.2` in `docker/Dockerfile.rocm` (both Inkling-Small 6-layer tests), and in `miles/utils/hf_utils/weight_mapping.py` import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (the three DeepSeek-V4 tests, the BSHD/THD parity test included). No PR exists, and Miles main still reads the name off the class (checked 03:35 UTC).",
+   "**Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles` before the same build**: the Miles Qwen3.5 RL tests have failed at the first weight sync every night since Dec 2, and the branch head [`0a126aaf94`](https://github.com/sgl-project/sglang/commit/0a126aaf944d68baded99c1299d29327ca77eb9f) still lacks the fix.",
+   "**Review and merge [#60998](https://github.com/sgl-project/sglang/pull/60998)** (or [#60755](https://github.com/sgl-project/sglang/pull/60755), and close the other): it restores the moved diffusion overlay module that keeps the LTX-2.3, SANA-WM and JoyAI-Echo servers from starting; four PR Test (AMD) shards fail on it on main and in PR runs such as [#61028](https://github.com/sgl-project/sglang/pull/61028)'s.",
+   "**Merge [#61028](https://github.com/sgl-project/sglang/pull/61028)** (approved): it ends the Ulysses head-group gate tests' first-attempt failures in the diffusion unit pass; its only red jobs are the overlay import.",
+   "**Review [#60577](https://github.com/sgl-project/sglang/pull/60577) and run its PR Test (AMD) on current main**: the diffusion unit-test hang in `test_ffmpeg_budget_applies_to_materialized_frames` takes down `multimodal-gen-test-1-gpu-amd (rocm10, 0)` on main.",
+   "**Watch the GPU test of [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364), merge it, then re-point [#60844](https://github.com/sgl-project/sglang/pull/60844) at its merge commit**: DeepSeek-V4.1 with the sgl-amd-mono monokernels can't start on SGLang from Dec 23.",
    "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: without it the Miles MI30X image can't build, so no MI30X Miles test runs."
   ],
-  "better": "[Nightly Test (AMD), Dec 23 16:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51377383386) passed all 46 jobs, and [Nightly Benchmark (AMD), Dec 23 14:05](https://github.com/sgl-project/sglang/actions/runs/51351302967) passed its 6 jobs (13 of 40 failed on Dec 22). [#60998](https://github.com/sgl-project/sglang/pull/60998)'s PR Test (AMD) shows the overlay alias clears all four affected diffusion shards.",
+  "better": "[Nightly Test (AMD), Dec 23 16:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51377383386) passed all 46 jobs and [Nightly Benchmark (AMD), Dec 23 14:05](https://github.com/sgl-project/sglang/actions/runs/51351302967) its 6 (13 of 40 failed on Dec 22). Both PR Test (AMD) diffusion problems on main have a tested fix: [#60998](https://github.com/sgl-project/sglang/pull/60998) for the overlay module and [#61028](https://github.com/sgl-project/sglang/pull/61028) for the Ulysses gate tests.",
   "more": [
    "No Miles MI30X test has run since Dec 14: the MI30X image build fails at the aiter prebuild every day, so all 5 `test-miles-mi30x` jobs stop at the image lookup; [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) has waited for review since Dec 8.",
-   "MI355X disagg: the Kimi-K2.6 FP8 1P1D leg still runs past its 1-hour limit ([#56005](https://github.com/sgl-project/sglang/pull/56005) waits for `/approve-ci` on a head that only merges main), and the GLM-5.1 FP4 MTP 4-node leg lost its runner `pit2-sglang-mi355x-di-02` on Dec 23.",
+   "MI355X disagg: the Kimi-K2.6 FP8 1P1D leg still runs past its 1-hour limit ([#56005](https://github.com/sgl-project/sglang/pull/56005) again waits for `/approve-ci` on a head that only merges main), and the GLM-5.1 FP4 MTP 4-node leg lost its runner `pit2-sglang-mi355x-di-02` on Dec 23.",
    "sgl-amd-mono: DeepSeek-V4.1 and GLM-5.3-Flash with the monokernels fail on SGLang's pinned sgl-amd-mono copy and on PR branches from before Dec 19; [#60844](https://github.com/sgl-project/sglang/pull/60844) moves the pin, but its PR Test (AMD) has not run."
   ],
-  "new": "`[HIGH]` [radixark/miles#5602](https://github.com/radixark/miles/pull/5602) ([`3b10be9eaa`](https://github.com/radixark/miles/commit/3b10be9eaa1b157c111c2137f2ee09d32f2e2bae)) moved the Miles ROCm 10 nightly to the v1.0.1 `sglang-miles` branch, and its first run there broke five tests that passed on Dec 22: three DeepSeek-V4 tests (Miles still reads `remap_weight_name_to_dpsk_hf_format` off the model class) and both Inkling-Small 6-layer tests (the Miles ROCm image pins `tml-renderers` 0.1.0). Also new on Dec 23: the LTX-2.3, SANA-WM and JoyAI-Echo diffusion servers can't start on main, and DeepSeek-V4.1 with the sgl-amd-mono monokernels can't start on SGLang from Dec 23.",
+  "new": "Three `test_component_offload_does_not_retain_unbudgeted_host_weights` cases (`pinned`, `mixed`, `mmap-room`) failed for the first time, in the [first unit pass](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446679#step:11:4678) of `multimodal-gen-test-1-gpu-amd (rocm10, 2)`, and passed on the retry. `[MEDIUM]` The test reads the weights right after `finish_use`'s non-blocking device-to-host copy ([`strategies.py:550`](https://github.com/sgl-project/sglang/blob/0573dd8fba25ddcea18e87dcf510fa53c9e097b1/python/sglang/multimodal_gen/runtime/managers/memory_managers/residency/strategies.py#L550-L553)) without the `torch.cuda.synchronize()` its neighbour test adds for this reason; no fix PR. From Dec 23: the Miles v1.0.1 move broke five Miles tests, the LTX-2.3, SANA-WM and JoyAI-Echo servers can't start on main, and DeepSeek-V4.1 with the sgl-amd-mono monokernels \u2026",
   "since_last": [
-   "[PR Test (AMD), Dec 24 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51479794512) is still running (2 jobs running, 2 queued). Its 2 failed jobs are known problems: [`multimodal-gen-test-2-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446533) on the moved diffusion overlay module (the same three LTX-2.3 cases), and [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446667), where `test_ffmpeg_budget_applies_to_materialized_frames` hung until the 30-minute \u2026",
-   "That unit-test hang is back after three days because the diffusion unit suite reached 533 files, which moved its file into shard 0; it hung in both runs with that layout, [#60998](https://github.com/sgl-project/sglang/pull/60998)'s own PR Test (AMD) included. A Dec 20 stack dump shows ffmpeg's forked child never reaching `exec`; [#60577](https://github.com/sgl-project/sglang/pull/60577) removes that fork path and has waited for review since Dec 22.",
-   "No fix moved since 01:45 UTC: the overlay fixes, the Miles fixes for the v1.0.1 `sglang-miles`, a `sglang-miles` cherry-pick of [#56410](https://github.com/sgl-project/sglang/pull/56410), [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) (draft) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) are still open or missing (checked 02:35 UTC)."
+   "[PR Test (AMD), Dec 24 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51479794512) now has 5 failed jobs, one shard still running. The 3 new ones fail only on the moved diffusion overlay module: `joy_echo_t2v_2gpu` in [`multimodal-gen-test-2-gpu-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446574#step:10:3199), `sana_wm_ti2v` and `ltx_2_3_hq_pipeline` in `multimodal-gen-test-1-gpu-amd (rocm10)` [1](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:10:1893) \u00b7 \u2026",
+   "[#61028](https://github.com/sgl-project/sglang/pull/61028) (opened 00:48, approved 02:01 UTC) makes the diffusion unit tests patch `os.environ` instead of `envs` attributes. In [its PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/51476499439/job/159078655573#step:11:3836) the Ulysses head-group gate cases ran after `test_minimax_h3_subblock_pipeline.py` and passed on the first attempt; on main they again failed first and passed on the retry.",
+   "[sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) left draft at 03:16 UTC with `run-ci`; [its PR Test (AMD)](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51498846022) is running."
   ],
   "status": "RED",
   "workflows": {
    "nightly-test-amd-miles-rocm10-mi30x.yml": "no MI30X Miles image since Dec 14: all 5 jobs stop at the image lookup",
-   "nightly-test-amd-miles-rocm10.yml": "Dec 23 22:10 run finished with all 5 jobs failed; first run on the v1.0.1 `sglang-miles`",
-   "pr-test-amd.yml": "Dec 24 01:09 still running; its 2 failed jobs so far are the diffusion overlay import and the diffusion unit-test hang",
+   "nightly-test-amd-miles-rocm10.yml": "first run on the v1.0.1 `sglang-miles`; all 5 jobs failed",
+   "pr-test-amd.yml": "Dec 24 01:09 still running (1 shard); its 5 failed jobs are the moved diffusion overlay module (4 shards) and the diffusion unit-test hang (shard 0)",
    "release-docker-amd-miles-rocm10-nightly.yml": "MI35X image built; the MI30X leg fails at the aiter prebuild every day"
   }
  },
- "day_at": "2026-12-24T02:28:12Z",
+ "day_at": "2026-12-24T03:27:00Z",
  "failures": {
   "ids": []
  },
@@ -373,18 +374,18 @@
   "R11182:158611291741",
   "R10250:158988795198",
   "R10250:158988795412",
-  "R10294:158192828658",
-  "R10294:158609055685",
-  "R10207:158474352939",
   "R272:158988795198",
+  "R272:159089446679",
+  "R10207:158474352939",
   "R667:159089446667",
-  "R11155:158192828658",
-  "R11155:158192828564",
   "R11155:158609055717",
   "R11155:158609055801",
   "R11155:158609055685",
   "R11155:158609055665",
   "R11155:159089446533",
+  "R11155:159089446638",
+  "R11155:159089446574",
+  "R11155:159089446679",
   "R603:158528719772",
   "R603:158988239731",
   "R603:158988240267",
@@ -403,6 +404,8 @@
   "R706:158278945984",
   "R706:158324189796",
   "R706:158611291531",
+  "R10294:158609055685",
+  "R10294:159089446638",
   "R207:158609055717",
   "R207:159089446533",
   "R11124:158278945984",
@@ -420,7 +423,7 @@
   "R10132": "continuing",
   "R10207": "back",
   "R10250": "back",
-  "R10294": "back",
+  "R10294": "continuing",
   "R10603": "continuing",
   "R11043": "continuing",
   "R11107": "continuing",
@@ -443,7 +446,7 @@
   "R706": "continuing",
   "R713": "continuing"
  },
- "notes_at": "2026-12-24T02:28:12Z",
+ "notes_at": "2026-12-24T03:27:00Z",
  "problems": {
   "R10009": {
    "at": "2026-12-18T21:25:06Z",
@@ -929,29 +932,33 @@
    "triage": "In `test_utils.py`, give concurrent `run_distributed_test` calls distinct master ports (let the caller pass one, or hand them out as [#47974](https://github.com/sgl-project/sglang/pull/47974)'s `_distinct_free_ports` does). Move `init_process_group` inside the worker's `try`, and join with a timeout that terminates leftover ranks. Then raise `_wait_for_dumper_http`'s 30 s limit for slow starts and re-run `nightly-accuracy-2-gpu`."
   },
   "R10294": {
-   "at": "2026-12-23T15:27:13Z",
+   "at": "2026-12-24T03:27:00Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51340097075/job/158609055685#step:11:3360",
-    "https://github.com/sgl-project/sglang/actions/runs/51340097075/job/158609055685#step:11:7375",
-    "https://github.com/sgl-project/sglang/actions/runs/51340097075/job/158609055685#step:7:2331",
-    "https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828658#step:11:3359",
-    "https://github.com/sgl-project/sglang/actions/runs/51065637097/job/157673065521#step:11:3359",
-    "https://github.com/sgl-project/sglang/blob/9514cc4fbcb77e11d05737715c506698810eb912/python/sglang/multimodal_gen/test/unit/test_flashinfer_cute_dsl_backend.py#L936",
-    "https://github.com/sgl-project/sglang/blob/9514cc4fbcb77e11d05737715c506698810eb912/python/sglang/multimodal_gen/test/unit/test_minimax_h3_subblock_pipeline.py#L34"
+    "https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:11:7624",
+    "https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:11:7669",
+    "https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:11:3159",
+    "https://github.com/sgl-project/sglang/actions/runs/51476499439/job/159078655573#step:11:3836",
+    "https://github.com/sgl-project/sglang/blob/0573dd8fba25ddcea18e87dcf510fa53c9e097b1/python/sglang/multimodal_gen/test/unit/test_minimax_h3_subblock_pipeline.py#L34",
+    "https://github.com/sgl-project/sglang/pull/61028"
    ],
-   "fix_note": "No fix PR: [#60755](https://github.com/sgl-project/sglang/pull/60755) only restores the overlay module and does not touch these tests; no open PR mentions `ULYSSES_PIPELINE_GROUPS` or the gate test (searched 15:20 UTC Dec 23).",
+   "fix": {
+    "linked": "names `test_rocm_ulysses_head_group_pipeline_gate.py`",
+    "number": 61028,
+    "repo": "sgl-project/sglang"
+   },
+   "fix_note": "Approved at 02:01 UTC Dec 24, not merged. Its PR Test (AMD) is red only on the overlay import ('LTX-2.3, SANA-WM streaming and JoyAI-Echo diffusion servers can't start on main'), in the same four shards as main.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "Not reproduced with the real files (no ROCm or torch here), and which of the two earlier files leaves the value behind was not isolated. When the gate file runs alone, as on the retry, it passes.",
-    "text": "A test-isolation bug, not a regression: `envs` reads `SGLANG_DIFFUSION_ULYSSES_PIPELINE_GROUPS` from the environment on access, and the gate tests set only the variable. Earlier in the process, `test_flashinfer_cute_dsl_backend.py` ([line 936](https://github.com/sgl-project/sglang/blob/9514cc4fbcb77e11d05737715c506698810eb912/python/sglang/multimodal_gen/test/unit/test_flashinfer_cute_dsl_backend.py#L936)) and `test_minimax_h3_subblock_pipeline.py` ([line 34](https://github.com/sgl-project/sglang/blob/9514cc4fbcb77e11d05737715c506698810eb912/python/sglang/multimodal_gen/test/unit/test_minimax_h3_subblock_pipeline.py#L34)) `monkeypatch.setattr` that name on `envs`. Under the job's [pytest 9.0.3](https://github.com/sgl-project/sglang/actions/runs/51340097075/job/158609055685#step:7:2331), undo writes the old value, -1, back as a real module attribute that hides the variable, so the gate sees -1 and declines; a stub module reproduces this on 9.0.3, not on 9.2.0."
+    "disconfirming": "Not reproduced outside CI with the real files; the A/B is one run of the fix branch, where the shard layout also differs from main's.",
+    "text": "A test-isolation bug, not a regression: `envs` resolves `SGLANG_DIFFUSION_ULYSSES_PIPELINE_GROUPS` from the environment on access, and the gate tests set only the variable. `test_minimax_h3_subblock_pipeline.py` ([line 34](https://github.com/sgl-project/sglang/blob/0573dd8fba25ddcea18e87dcf510fa53c9e097b1/python/sglang/multimodal_gen/test/unit/test_minimax_h3_subblock_pipeline.py#L34)) and `test_flashinfer_cute_dsl_backend.py` `monkeypatch.setattr` that name on `envs`, and teardown writes the value it read, -1, back as a real module attribute that hides the variable, so the gate sees -1 and declines. On a branch whose tests patch `os.environ` instead, the gate cases ran after `test_minimax_h3_subblock_pipeline.py` in one process and [passed on the first attempt](https://github.com/sgl-project/sglang/actions/runs/51476499439/job/159078655573#step:11:3836)."
    },
    "jobs": [
-    158192828658,
-    158609055685
+    158609055685,
+    159089446638
    ],
-   "status": "`[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51340097075/job/158609055685#step:11:3360) of [PR Test (AMD), Dec 23 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51340097075), `test_applies_with_explicit_groups` and `test_attend_wrapper_adds_and_drops_the_batch_dim` failed in the 2,544-case unit pass and [passed on the retry](https://github.com/sgl-project/sglang/actions/runs/51340097075/job/158609055685#step:11:7375), as at 01:09; the gate's three decline cases passed. The job is red only because `ltx_2_3_hq_pipeline` can't import the moved overlay module. The two cases failed and recovered the same way in the green [PR Test (AMD), Dec 22 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51065637097/job/157673065521#step:11:3359).",
-   "title": "Ulysses head-group gate unit tests fail in the diffusion unit pass once earlier tests have pinned `SGLANG_DIFFUSION_ULYSSES_PIPELINE_GROUPS` on `envs`; they pass on the retry",
-   "triage": "In `test_flashinfer_cute_dsl_backend.py` (lines 695 and 936) and `test_minimax_h3_subblock_pipeline.py` (lines 34 and 131), set the value with `monkeypatch.setenv` instead of `monkeypatch.setattr(envs, \u2026)`, or add an autouse fixture in `multimodal_gen/test/unit/conftest.py` that removes registered names from `envs.__dict__` after each test. A failure of only these two cases needs no re-run while the retry recovers it."
+   "status": "`[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:11:7624) of [PR Test (AMD), Dec 24 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51479794512), `test_applies_with_explicit_groups` and `test_attend_wrapper_adds_and_drops_the_batch_dim` failed in the first unit pass and [passed on the retry](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:11:7669), as on Dec 23; the job is red only because `sana_wm_ti2v` can't import the moved overlay module. That shard ran [`test_minimax_h3_subblock_pipeline.py`](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:11:3159) before the gate file but not `test_flashinfer_cute_dsl_backend.py`, so the first file alone is enough.",
+   "title": "Ulysses head-group gate unit tests fail in the diffusion unit pass once an earlier test has pinned `SGLANG_DIFFUSION_ULYSSES_PIPELINE_GROUPS` on `envs`; they pass on the retry",
+   "triage": "Merge [#61028](https://github.com/sgl-project/sglang/pull/61028); afterwards both gate cases should pass on the first attempt in whichever `multimodal-gen-test-1-gpu-amd (rocm10)` shard holds them. Until then a failure of only these two cases needs no re-run, since the retry recovers it."
   },
   "R10344": {
    "at": "2026-12-20T04:53:21Z",
@@ -1944,10 +1951,11 @@
    "triage": "Rebase [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) onto main and re-run `test (qwen38_flash_next)`; main has [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298), which its eager check case needs. Also read this case in the Dec 23 sgl-amd-mono Nightly, the first main run on image 20261222 or newer. A second KL over 0.1 there points to the image."
   },
   "R11155": {
-   "at": "2026-12-24T02:28:12Z",
+   "at": "2026-12-24T03:27:00Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446533#step:10:3123",
     "https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446533#step:10:5944",
+    "https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446574#step:10:3121",
+    "https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446679#step:10:2593",
     "https://github.com/sgl-project/sglang/actions/runs/51433873886/job/158934317044#step:10:6637",
     "https://github.com/sgl-project/sglang/actions/runs/51065637097/job/157673065553#step:10:3588",
     "https://github.com/sgl-project/sglang/commit/edefd0033bdd875ef2fd323084f435936147baee",
@@ -1958,22 +1966,23 @@
     "number": 60998,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Open since 20:43 UTC Dec 23 with `run-ci`, no review yet. Its PR Test (AMD) passed all four overlay shards; its one red job is the unrelated unit-test hang in `test_ffmpeg_budget_applies_to_materialized_frames`. [#60755](https://github.com/sgl-project/sglang/pull/60755) does the same with three re-exported names: merge one and close the other.",
+   "fix_note": "Open since 20:43 UTC Dec 23 with `run-ci`; no approving review yet, so merging is blocked (checked 03:35 UTC). Its PR Test (AMD) passed all four overlay shards; its one red job is the unrelated unit-test hang in `test_ffmpeg_budget_applies_to_materialized_frames`. [#60755](https://github.com/sgl-project/sglang/pull/60755) does the same with three re-exported names: merge one and close the other.",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. Why only AMD fails is inferred, not checked: the script runs only when no materialized copy is cached, and the AMD CI container does not mount `~/.cache`, so every job runs it.",
     "text": "[#59729](https://github.com/sgl-project/sglang/pull/59729) ([`edefd0033b`](https://github.com/sgl-project/sglang/commit/edefd0033bdd875ef2fd323084f435936147baee)) moved `runtime/utils/model_overlay.py` to `runtime/loader/weights/overlay.py` and left nothing at the old path, but the pinned LTX-2.3, JoyAI-Echo and SANA-WM streaming overlays run their own `_overlay/materialize.py`, which imports the old module. The cases passed on main [`31290385b6`](https://github.com/sgl-project/sglang/commit/31290385b618978407e15314042cbe9cf40af727), tested just before it, and with the old path restored as an alias, [#60998's PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/51433873886) passed all four affected shards, the [three LTX-2.3 cases](https://github.com/sgl-project/sglang/actions/runs/51433873886/job/158934317044#step:10:6637) included."
    },
    "jobs": [
-    158192828658,
-    158192828564,
     158609055717,
     158609055801,
     158609055685,
     158609055665,
-    159089446533
+    159089446533,
+    159089446638,
+    159089446574,
+    159089446679
    ],
-   "status": "`[FACT]` In [PR Test (AMD), Dec 24 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51479794512) (still running), on main [`0573dd8fba`](https://github.com/sgl-project/sglang/commit/0573dd8fba25ddcea18e87dcf510fa53c9e097b1), [`multimodal-gen-test-2-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446533#step:10:5944) failed the same three LTX-2.3 cases as on Dec 23 (`ltx_2_3_two_stage_ti2v_2gpus`, `ltx_2.3_two_stage_t2v_2gpus`, `ltx_2.3_one_stage_ti2v`), each on the import. The legs with the other three cases were still running or queued at 02:32 UTC. Main [`1f138f779b`](https://github.com/sgl-project/sglang/commit/1f138f779b6aaa44f5508876a24ecd9ee6d6752b) still has no `runtime/utils/model_overlay.py`.",
+   "status": "`[FACT]` In [PR Test (AMD), Dec 24 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51479794512), all four affected shards failed on the import again: the three LTX-2.3 2-GPU cases and `joy_echo_t2v_2gpu` in `multimodal-gen-test-2-gpu-amd (rocm10)` [0](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446533#step:10:5944) \u00b7 [1](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446574#step:10:3121), `sana_wm_ti2v` and `ltx_2_3_hq_pipeline` in `multimodal-gen-test-1-gpu-amd (rocm10)` [1](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:10:1869) \u00b7 [2](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446679#step:10:2593). Main [`76efa838b3`](https://github.com/sgl-project/sglang/commit/76efa838b3d9d45f5d86a37920b764a4e8b7c16d) (03:31 UTC) still has no `runtime/utils/model_overlay.py`.",
    "suspect": {
     "cluster": "R11155",
     "confidence": "HIGH",
@@ -2297,24 +2306,25 @@
    "triage": "In the newest ROCm 7.2.4 image, `rocm/sgl-dev:v1.0.1-rocm724-mi30x-20261223`, confirm with `ldd $(which ffmpeg) | grep tinfo`. Then, on a branch, build an image that keeps torch's `lib` out of `ld.so.conf.d` (for instance `LD_LIBRARY_PATH` only where MORI needs it), or drop torch's `libtinfo.so.6`, and re-run `multimodal-gen-test-1-gpu-amd (rocm724)` shards 1 and 3 and both `multimodal-gen-test-2-gpu-amd (rocm724)` shards. Today's ROCm 10 rows need nothing here; they go away with [#60998](https://github.com/sgl-project/sglang/pull/60998) or [#60755](https://github.com/sgl-project/sglang/pull/60755)."
   },
   "R272": {
-   "at": "2026-12-24T00:27:23Z",
+   "at": "2026-12-24T03:27:00Z",
    "evidence": [
     "https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926603774#step:11:4594",
     "https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926603792#step:11:4009",
-    "https://github.com/sgl-project/sglang/actions/runs/50579130023/job/156068203195#step:11:4614",
-    "https://github.com/sgl-project/sglang/actions/runs/51450004406/job/158988795198#step:8:105345"
+    "https://github.com/sgl-project/sglang/actions/runs/50579130023/job/156068203195#step:11:4614"
    ],
+   "fix_note": "No fix PR for the encoder mismatch. [radixark/miles#5315](https://github.com/radixark/miles/pull/5315), which code links by the Miles parity test's name, fixed that test's `KeyError: 'log_probs'` on Dec 10, not this mismatch nor today's `remap_weight_name_to_dpsk_hf_format` failure.",
    "hypothesis": {
     "confidence": "MEDIUM",
     "disconfirming": "The kernel has not been isolated: the GEMMs, norms and the masked linear-attention path also run on ROCm 7.2 libraries, and the padded 1-, 65- and 129-token cases pass.",
-    "text": "A kernel in the ROCm 7.2 images' stack, not sglang code: the same commit and shard pass on the ROCm 10 image and fail on ROCm 7.2.0 (torch `2.9.1+rocm7.2.0`) and 7.2.4 (torch `2.11.0+rocm7.2`). The leading suspect is the fused SDPA kernel under a padding mask. The test runs the HF reference on SDPA's math backend ([test](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/python/sglang/multimodal_gen/test/unit/test_qwen3_5_encoder.py#L211-L215)), while the native encoder's full-attention layers use the default `TORCH_SDPA` backend ([`qwen3_5.py`](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/python/sglang/multimodal_gen/runtime/models/encoders/qwen3_5.py#L191-L197))."
+    "text": "A kernel in the ROCm 7.2 images' stack, not sglang code: the same commit and shard pass on the ROCm 10 image and fail on ROCm 7.2.0 (torch `2.9.1+rocm7.2.0`) and 7.2.4 (torch `2.11.0+rocm7.2`). The leading suspect is the fused SDPA kernel under a padding mask: the test runs the HF reference on SDPA's math backend ([test](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/python/sglang/multimodal_gen/test/unit/test_qwen3_5_encoder.py#L211-L215)), while the native encoder's full-attention layers use the default `TORCH_SDPA` backend ([`qwen3_5.py`](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/python/sglang/multimodal_gen/runtime/models/encoders/qwen3_5.py#L191-L197))."
    },
    "jobs": [
-    158988795198
+    158988795198,
+    159089446679
    ],
-   "status": "`[FACT]` No Qwen3.5 encoder case failed in the last 24 h: both of today's PR Test (AMD) runs were ROCm 10 only, and the AMD AITER Scout has not run since Dec 19. Today's only row is Miles' `test_dsv4_bshd_thd_rollout_parity.py` in [`test-miles-mi35x (nightly-stage-c-4-gpu-mi350, part 2/2)`](https://github.com/sgl-project/sglang/actions/runs/51450004406/job/158988795198#step:8:105345). It fails on `remap_weight_name_to_dpsk_hf_format`, like the problem 'Miles DeepSeek-V4 tests stop in `fp8_cast_bf16.py`', so it is split out again. The encoder cases last failed on Dec 20, for example in [PR Test (AMD), Dec 20 04:07, rocm720](https://github.com/sgl-project/sglang/actions/runs/50579130023/job/156068203195#step:11:4614).",
+   "status": "`[FACT]` No Qwen3.5 encoder case failed in the last 24 h: PR Test (AMD) ran ROCm 10 only and the AMD AITER Scout has not run since Dec 19; the cases last failed on Dec 20 ([PR Test (AMD), Dec 20 04:07, rocm720](https://github.com/sgl-project/sglang/actions/runs/50579130023/job/156068203195#step:11:4614)). Today's two rows have other causes and are split out: Miles' `test_dsv4_bshd_thd_rollout_parity.py` stops on `remap_weight_name_to_dpsk_hf_format` like 'Miles DeepSeek-V4 tests stop in `fp8_cast_bf16.py`', and three `test_component_residency.py` offload cases failed the first unit pass of [`multimodal-gen-test-1-gpu-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446679#step:11:4678) and passed on the retry.",
    "title": "Qwen3.5 native text encoder differs from HF on padded 17-token inputs on the ROCm 7.2 images (7.2.0 and 7.2.4); ROCm 10 passes on the same commit",
-   "triage": "On a rocm720 MI300 runner, run `test_native_hybrid_encoder_matches_hf[1-right-17]` (it fails the same way on every attempt) with the native call also under `sdpa_kernel(SDPBackend.MATH)`. If it then passes, allow only `EFFICIENT_ATTENTION` to confirm the kernel, and report the case to the ROCm PyTorch owners. If it still fails, compare per-layer hidden states to find the first layer that diverges."
+   "triage": "On a rocm720 MI300 runner, run `test_native_hybrid_encoder_matches_hf[1-right-17]` (it fails the same way on every attempt) with the native call also under `sdpa_kernel(SDPBackend.MATH)`. If it then passes, allow only `EFFICIENT_ATTENTION` to confirm the kernel and report the case to the ROCm PyTorch owners; if it still fails, compare per-layer hidden states to find the first layer that diverges."
   },
   "R368": {
    "at": "2026-12-19T21:39:31Z",
@@ -3365,6 +3375,9 @@
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_saved_video_decodes_to_every_frame"
   ],
   "R272": [
+   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/memory/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mixed]",
+   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/memory/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mmap-room]",
+   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/memory/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[pinned]",
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[dtype]",
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mixed]",
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mmap-room]",
