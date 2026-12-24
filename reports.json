@@ -1,5 +1,5 @@
 {
- "at": "2026-12-24T17:35:50Z",
+ "at": "2026-12-24T18:36:56Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -170,16 +170,17 @@
    "triage": "Merge [#61028](https://github.com/sgl-project/sglang/pull/61028); afterwards both gate cases should pass on the first attempt in whichever `multimodal-gen-test-1-gpu-amd (rocm10)` shard holds them. Until then a failure of only these two cases needs no re-run, since the retry recovers it."
   },
   "R10603": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Open since Dec 4. It has no review and no commit since then (checked 16:39 UTC Dec 24); its only CI run is from Dec 4. [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292), which moves the Qwen3.5 tests' launch into one helper, does not add the switches; it edits the same files, so whichever merges second needs a rebase.",
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Open since Dec 4, with no review and no commit since (checked 18:25 UTC Dec 24); GitHub still reports it mergeable without conflicts, but its only CI run is from Dec 4. [sgl-project/sgl-amd-mono#383](https://github.com/sgl-project/sgl-amd-mono/pull/383) and [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) edit the same file but not the fault test's launch.",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "The fix branch's only run is from Dec 4 (image 20261203), so it has not run on a current image. The log does not show why neither `--watchdog-timeout 600` nor the SIGTERM drain stops the server once the dumps start.",
-    "text": "The Qwen3.5 fault tests start their server without `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`, `SGLANG_PYSPY_DUMP_BEFORE_CRASH=0` and `SGLANG_CUDA_COREDUMP_BEFORE_CRASH=0`, while the GLM-5.3, GLM-5.3-Flash, Qwen3.8-Flash-Next and MiniMax-M3.1 server tests set them. After the deliberate fault, each rank writes its VRAM to a core file instead of aborting, and the server outlives the test's 600 s wait. On the fix branch, which only adds the three switches, [both Qwen3.5 fault tests passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/47251772327/job/144917037952#step:4:1649) on Dec 4."
+    "text": "The Qwen3.5 fault test starts its server with only `SGLANG_AMD_MONO_FAULT_INJECT` ([line 182](https://github.com/sgl-project/sgl-amd-mono/blob/1db2837e7c2114b42b64f3677e4582a9d87768d1/test/e2e/test_qwen35_a17b_fp8_server.py#L182)), while the GLM-5.3, GLM-5.3-Flash and Qwen3.8-Flash-Next fault tests also set `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`, `SGLANG_PYSPY_DUMP_BEFORE_CRASH=0` and `SGLANG_CUDA_COREDUMP_BEFORE_CRASH=0` ([Qwen3.8-Flash-Next](https://github.com/sgl-project/sgl-amd-mono/blob/1db2837e7c2114b42b64f3677e4582a9d87768d1/test/e2e/test_qwen38_flash_next_server.py#L221-L227)). After the deliberate fault each rank writes its VRAM to a core file instead of aborting, and the server outlives the test's 600 s wait. On the fix branch, which only adds the three switches, [both Qwen3.5 fault tests passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/47251772327/job/144917037952#step:4:1649) on Dec 4."
    },
    "jobs": [
     159284993197,
     159435344349,
-    159471995665
+    159471995665,
+    159586646693
    ],
    "keys": [
     "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens",
@@ -190,17 +191,17 @@
     "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens #pr384"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-24T16:31:08Z",
-   "status": "failing since Dec 6 11:33 (18 days); today 3 jobs in 3 runs. `[FACT]` `test (qwen35_a17b_fp8)` failed this case three times on Dec 24, in PR tests of PRs that don't touch it: for [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) at [10:40 UTC](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51536800274/job/159284993197#step:4:139) (image 20261223, `crsuse2-m2m-v3-123`), for [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384) at [14:40](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51581374823/job/159435344349#step:4:186) (image 20261224, same node) and for [sgl-project/sgl-amd-mono#383](https://github.com/sgl-project/sgl-amd-mono/pull/383) at [15:49](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51578273678/job/159471995665#step:4:186) (image 20261224, `crsuse2-m2m-v3-060`). Each time all 4 ranks took the injected fault, each fell back to a file-based GPU core dump, and the server was still draining both requests at the test's SIGTERM.",
+   "noted_at": "2026-12-24T18:28:48Z",
+   "status": "failing since Dec 6 11:33 (18 days); today 4 jobs in 4 runs. `[FACT]` `test (qwen35_a17b_fp8)` failed this case in all four of its runs since Dec 18, all on Dec 24 in PR tests of PRs that don't touch it (sgl-amd-mono's nightly doesn't run the job): 10:40, 14:40, 15:49 and [17:43 UTC](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51628747566/job/159586646693#step:4:139), on nodes `v3-123`, `v3-060` and `v3-022`, images 20261223 and 20261224. In the 17:43 run the file's other three cases passed; all 4 ranks took the injected fault at 17:22 ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51628747566/job/159586646693#step:4:632)), each fell back to a [file-based GPU core dump](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51628747566/job/159586646693#step:4:644), and at the test's SIGTERM 20 minutes later the server was still [draining both requests](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51628747566/job/159586646693#step:4:653).",
    "suspect": null,
    "title": "sgl-amd-mono Qwen3.5-397B-A17B FP8 fault test: each rank writes a GPU core dump instead of exiting, so the server keeps running",
-   "triage": "Rebase [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) onto main, run its `test (qwen35_a17b_fp8)` on image 20261224, and merge it if `TestMonokernelFault` passes. If the server still keeps running, run `py-spy dump` on the scheduler PIDs after the fault. Until it merges, this failure says nothing about the sgl-amd-mono PR under test."
+   "triage": "Re-run [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252)'s `test (qwen35_a17b_fp8)` on image 20261224 (it carries `run-ci`) and merge it if `TestMonokernelFault` passes. If the server still keeps running, run `py-spy dump` on the scheduler PIDs after the fault. Until it merges, this failure says nothing about the sgl-amd-mono PR under test."
   },
   "R10912": {
-   "fix": "\u2705 [#58701](https://github.com/sgl-project/sglang/pull/58701) (open) \u2014 Open since Dec 16 (base CI passed): it stages each leg's checkout without `.git` (227 MB instead of about 2.2 GB) and has not run as a nightly leg. A maintainer review on Dec 21 asked for two changes, with no reply or new commit since (checked 14:29 UTC Dec 24). It may not be enough: what fills the quota is not known, and the lost-runner legs show no quota error.",
+   "fix": "\u2705 [#58701](https://github.com/sgl-project/sglang/pull/58701) (open) \u2014 Open since Dec 16 (base CI passed): it stages each leg's checkout without `.git` (227 MB instead of about 2.2 GB) and has not run as a nightly leg. A maintainer review on Dec 21 asked for two changes, with no reply or new commit since (checked 18:25 UTC Dec 24). It may not be enough: what fills the quota is not known, and the lost-runner legs show no quota error.",
    "hypothesis": {
     "confidence": "MEDIUM",
-    "disconfirming": "Ten of the 14 legs carry only GitHub's lost-communication annotation, among them the two four-node legs lost at 11:32 and 12:05, three hours after the last quota error. The preflight sees no quota limit and showed [about 1.7 TB free](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159305234144#step:4:29) at 10:41; no log shows what fills the home, and the runners have passed \u2026",
+    "disconfirming": "Ten of the 14 legs carry only GitHub's lost-communication annotation, among them the two four-node legs lost at 11:32 and 12:05, three hours after the last quota error; the 12:05 leg's headroom check passed at 11:35. The preflight sees no quota limit and showed [about 1.7 TB free](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159305234144#step:4:29) at 10:41, no log shows \u2026",
     "text": "Storage and the runner hosts, not SGLang: the two pit2 runners share one NFS home with a per-user quota, and four legs stopped when the runner's own `_diag` log writes failed with `Disk quota exceeded`. A runner that can't write its logs stops answering GitHub, which then marks its leg lost; `launch_mi355x.sh` copies each leg's whole checkout, `.git` included, into that home ([lines 273\u2013288](https://github.com/sgl-project/sglang/blob/4edb338a578fa566b04f42652ce2d0c1c733e48d/scripts/ci/slurm/launch_mi355x.sh#L273-L288))."
    },
    "jobs": [
@@ -216,6 +217,7 @@
     159177347556,
     159177349014,
     159305234174,
+    159305234237,
     159305234293
    ],
    "keys": [
@@ -244,44 +246,15 @@
     "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::runner-lost",
     "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d-mtp, kimik26-fp8-mi355x-mtp-sglang, moonshotai/Kimi-K2.6...)::runner-lost",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16-mtp, dsv4flash-fp4-mi355x-ep16-mtp-sglang, deepse...)::runner-lost",
-    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16, dsv4flash-fp8-mi355x-ep16-sglang, sgl-project/De...)::runner-lost"
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16, dsv4flash-fp8-mi355x-ep16-sglang, sgl-project/De...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16, dsv4pro-fp4-mi355x-ep16-sglang, deepseek-ai/DeepSe...)::step Launch MI355X benchmark"
    ],
    "kind": "back",
-   "noted_at": "2026-12-24T14:29:23Z",
-   "status": "back after 2 days (last seen Dec 22 08:12); today 13 jobs in 1 run. `[FACT]` [Nightly Test (AMD MI355X Disagg), Dec 24 04:08](https://github.com/sgl-project/sglang/actions/runs/51506452533) lost 14 legs on `pit2-sglang-mi355x-di-01` and `-di-02`: 11 of 23 two-node legs and 3 of 11 finished four-node legs. Four stopped on `Disk quota exceeded` in the runners' own `_diag` logs (05:00\u201308:18 UTC), the last [`nightly-mi355x-2n (dsv4flash-fp4-1k1k-1p1d-mooncake, dsv4flash-fp4-mi355x-mooncake-sglang, deepse...`](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159177349014) on di-01; ten lost their runner, the last two at 11:32 (di-02) and 12:05 (di-01). Since then the two runners passed four four-node legs (12:46\u201314:19), and at 14:29 the last leg, [`nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16-mtp, glm51-fp4-mi355x-ep16-mtp-sglang, amd/GLM-5.1-MX...`](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159305236964), was running on di-02.",
+   "noted_at": "2026-12-24T18:28:48Z",
+   "status": "back after 2 days (last seen Dec 22 08:12); today 14 jobs in 1 run. `[FACT]` [Nightly Test (AMD MI355X Disagg), Dec 24 04:08](https://github.com/sgl-project/sglang/actions/runs/51506452533) finished at 14:43 with 14 of 35 legs lost, all on `pit2-sglang-mi355x-di-01` and `-di-02`: 11 of 23 two-node legs and 3 of 12 four-node legs. Four stopped on `Disk quota exceeded` in the runners' own `_diag` logs (05:00\u201308:18 UTC), the last [`nightly-mi355x-2n (dsv4flash-fp4-1k1k-1p1d-mooncake, dsv4flash-fp4-mi355x-mooncake-sglang, deepse...`](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159177349014) on di-01; ten lost their runner, the last two at [11:32](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159305234293) (di-02) and [12:05](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159305234237) (di-01). The five legs after 12:05 all passed.",
    "suspect": null,
    "title": "MI355X disagg legs fail or lose their runner on the two pit2 runners, whose shared home ran out of quota (14 legs on Dec 24, 05:00\u201312:05 UTC)",
-   "triage": "Ask the pit2 admins what used the runners' home quota around 05:00, 06:57 and 08:18 UTC Dec 24, whether the limit counts files too, and what the hosts logged when di-02 and di-01 dropped (legs ended 11:32 and 12:05). Answer the Dec 21 review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it. Once the run ends, run the workflow by hand with `configs=dsv4pro-fp4-1k1k-1p1d,dsv4flash-fp4-1k1k-1p1d,dsv4flash-fp8-1k1k-1p1d-mtp,dsv4flash-fp8-1k1k-1p1d-dp8ep8,dsv4pro-fp4-1k1k-1p1d-dp8ep8,dsv4pro-fp4-1k1k-1p1d-dp8ep8-mtp,glm51-fp4-1k1k-1p1d,kimik26-fp8-1k1k-1p1d-mtp,glm51-fp4-1k1k-1p1d-dp8ep8-mtp,dsv4flash-fp4-1k1k-1p1d-mooncake,dsv4flash-fp8-1k1k-2p1d-ep16,dsv4flash-fp4-1k1k-2p1d-ep16-mtp,dsv4pro-fp4-1k1k-2p1d-ep16`."
-  },
-  "R11107": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298) (merged) \u2014 Merged at 20:11 UTC Dec 22 as [`61c7392ec5`](https://github.com/sgl-project/sgl-amd-mono/commit/61c7392ec599de30079f1d56e513ed1737a965a9); main has passed since. Nothing waits on it: the failing [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) run tested a branch without it, which has to merge main.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "The check server's log is not kept, so the re-tracing itself has not been seen in a log; the evidence is 3 hours against 40 minutes on the same image, FlyDSL and test. The two runs used different nodes (`crsuse2-m2m-v3-060` and `-123`).",
-    "text": "Not SGLang and not the PRs' own code: FlyDSL 0.5, in SGLang's ROCm images since 20261204 (0.5.5 in 20261220\u201320261223), re-traces a `flyc.jit` launcher in Python on every call, and `TestMonokernelCheck` runs every step eagerly. sgl-amd-mono's Qwen3.8-Flash-Next runner called the raw launcher until Dec 22, as the failing Dec 16-based branch still does at [`runner.py:150-159`](https://github.com/sgl-project/sgl-amd-mono/blob/3897220b3eb2c046d0994eb284acf0c4e067baab/sgl_amd_mono/qwen38_flash_next/gfx950/runner.py#L150-L159); since the Dec 22 fix the launch goes through AITER's compiled call, and main's server tests take 40 minutes instead of over 3 hours. The failing PR touches no Qwen3.8-Flash-Next file; it runs this leg only because it edits shared files."
-   },
-   "jobs": [
-    158611291547
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr167",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr168",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr169",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr170",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr171",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr266",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr272",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr273",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr299",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-tests::no results: pytest timed out; see the job log #pr341"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-23T18:27:11Z",
-   "status": "failing since Dec 18 05:34 (6 days); today 1 job in 1 run. `[FACT]` With the fix, in the [sgl-amd-mono Nightly (AMD), Dec 23 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210) (main, image 20261223, FlyDSL 0.5.5), [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189706#step:4:5443) passed all 6 server tests in 39:46. The one failure since: [`test (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291547#step:4:141) of [sgl-amd-mono PR Test (AMD), Dec 23 09:02, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717) ([sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266)), on the same image and FlyDSL, passed the 4 verify cases, then ran `TestMonokernelCheck` to the 180-minute limit at 17:47 UTC. Its Dec 16 base lacks [`61c7392ec5`](https://github.com/sgl-project/sgl-amd-mono/commit/61c7392ec599de30079f1d56e513ed1737a965a9).",
-   "suspect": null,
-   "title": "Qwen3.8-Flash-Next eager check (`TestMonokernelCheck`) in sgl-amd-mono runs past its 3-hour limit on branches without the Dec 22 launcher fix: FlyDSL 0.5 re-traces every eager launch",
-   "triage": "Merge sgl-amd-mono main into [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) and re-run `test (qwen38_flash_next)`; its server tests should finish in about 40 minutes. A `TestMonokernelCheck` timeout on a branch based before [`61c7392ec5`](https://github.com/sgl-project/sgl-amd-mono/commit/61c7392ec599de30079f1d56e513ed1737a965a9) says nothing about the PR. If one comes on a branch that has it, keep the check server's log ([sgl-project/sgl-amd-mono#303](https://github.com/sgl-project/sgl-amd-mono/pull/303)) to see where the time goes."
+   "triage": "Ask the pit2 admins what used the runners' home quota around 05:00, 06:57 and 08:18 UTC Dec 24, whether the limit counts files too, and what the hosts logged when di-02 and di-01 dropped (legs ended 11:32 and 12:05). Answer the Dec 21 review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it. Run the workflow by hand with `configs=dsv4pro-fp4-1k1k-1p1d,dsv4flash-fp4-1k1k-1p1d,dsv4flash-fp8-1k1k-1p1d-mtp,dsv4flash-fp8-1k1k-1p1d-dp8ep8,dsv4pro-fp4-1k1k-1p1d-dp8ep8,dsv4pro-fp4-1k1k-1p1d-dp8ep8-mtp,glm51-fp4-1k1k-1p1d,kimik26-fp8-1k1k-1p1d-mtp,glm51-fp4-1k1k-1p1d-dp8ep8-mtp,dsv4flash-fp4-1k1k-1p1d-mooncake,dsv4flash-fp8-1k1k-2p1d-ep16,dsv4flash-fp4-1k1k-2p1d-ep16-mtp,dsv4pro-fp4-1k1k-2p1d-ep16` (the 14th, `kimik26-fp8-1k1k-1p1d`, runs past its 1-hour limit every night)."
   },
   "R11124": {
    "fix": "\u2705 [#61173](https://github.com/sgl-project/sglang/pull/61173) (merged) \u2014 [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356) fixed it on sgl-amd-mono main on Dec 22, and SGLang [#61173](https://github.com/sgl-project/sglang/pull/61173) ([`a1ac3315b6`](https://github.com/sgl-project/sglang/commit/a1ac3315b61791b9b472976ce21ad1e46a11d1c4)) moved the pin past it, to \u2026",
