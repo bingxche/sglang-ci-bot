@@ -463,11 +463,15 @@
   {
    "at": "2026-12-25T15:44:38Z",
    "done": "R11256 \u2192 R10593 (One incident: the two GLM-5.1 FP4 DP8EP8 1P1D legs (with and without MTP) ran side by side on the two pit2 runners, which share one home directory. The MTP leg's launch failed at 09:03 while copying into that home, its `Pack logs` hung, and its runner dropped at 09:13:40, 25 s before di-02 dropped the other leg; no log of either survived.)"
+  },
+  {
+   "at": "2026-12-25T17:40:10Z",
+   "done": "R11258 \u2192 R10533 (Same root error and cause: both servers die at startup on `AttributeError: 'DFlashGroupedConv' object has no attribute 'fused'`, from the read [#60271](https://github.com/sgl-project/sglang/pull/60271) left at `dflash.py:1106`. One is SGLang's Muse Spark MXFP4 nightly, the other sgl-amd-mono's Kimi-K3.1 DFlash2 server on the first image with that PR; \u2026)"
   }
  ],
  "day": {
   "ask": [
-   "**Approve and merge [#61380](https://github.com/sgl-project/sglang/pull/61380)** before Nightly Test (AMD) at about 16:06 UTC Dec 26. It fixes the Muse Spark MXFP4 startup crash on MI35X, and both Muse Spark tests passed on its branch; it missed today's run, which started without it.",
+   "**Approve and merge [#61380](https://github.com/sgl-project/sglang/pull/61380)** before Nightly Benchmark (AMD)'s AgentX run at about 14:00 UTC Dec 26 and Nightly Test (AMD) at 16:06 UTC. It fixes the DFlash startup crash that stops the Muse Spark MXFP4 nightly tests (failed again at 17:29 UTC) and sgl-amd-mono's Kimi-K3.1 server; the AgentX run's 11 Muse Spark points and 1 Kimi-K3.1 point serve the same kind of draft. sgl-amd-mono's weekly run at 05:17 UTC Dec 26 will still use image 20261225, so re-run its `kimi_k31` job on the first image built after the merge.",
    "**Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles`; in radixark/miles pin `tml-renderers==0.4.2` and import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names`; then rebuild the MI35X Miles image by hand** (Release Docker Images Nightly Miles ROCm10 (AMD), `variant=rocm10-mi35x`) before the Miles ROCm 10 nightly at about 22:09 UTC. Together they fix the Miles Qwen3.5 weight sync, the Inkling-Small timeouts and the DeepSeek-V4 `fp8_cast_bf16.py` failures; no PR is open for any of them.",
    "**Fix the stub in the Quark MXFP4 MoE unit test** (`test_quark_w4a4_mxfp4_moe.py`): install the `aiter.fhmoe_contract` stub only when aiter is missing, or give it `fhmoe_reduce_output_nbytes` too. Since [#61346](https://github.com/sgl-project/sglang/pull/61346) moved the file to MI35X, `base-b-test-1-gpu-small-amd-mi35x (rocm10)` fails in PR Test (AMD) on main.",
    "**Review and merge [#61506](https://github.com/sgl-project/sglang/pull/61506), [#61507](https://github.com/sgl-project/sglang/pull/61507) and [#61544](https://github.com/sgl-project/sglang/pull/61544)**, the fixes for the USP masked-varlen routing, Wan FP8 fused-QKV and Z-Image QK-norm fusion tests, and **gate the Wan2.2 QK-norm+RoPE scatter ([#60909](https://github.com/sgl-project/sglang/pull/60909)) and MOSS-Image ([#60902](https://github.com/sgl-project/sglang/pull/60902)) tests on `current_platform.is_cuda()`**. Until all are in, `multimodal-gen-test-1-gpu-amd (rocm10)` shards fail in every PR Test (AMD).",
@@ -477,32 +481,32 @@
    "**Mark [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) ready and add `run-ci`.** It re-pins the Kimi-K3 drift check, the only drift pin left failing in sgl-amd-mono's nightly now that [sgl-project/sgl-amd-mono#397](https://github.com/sgl-project/sgl-amd-mono/pull/397) merged.",
    "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** so the Miles MI30X image builds again, then run the MI30X image build and the MI30X Miles nightly by hand."
   ],
-  "better": "The MI355X disagg nightly finished with 3 failed legs, against 14 on Dec 24, and all 12 of its four-node legs passed.",
+  "better": "Nothing since 16:40 UTC. Earlier today the MI355X disagg nightly finished with 3 failed legs, against 14 on Dec 24.",
   "more": [
    "**PR Test (AMD) on main** fails only on test-side problems: five CUDA-only diffusion unit test files in the `multimodal-gen-test-1-gpu-amd (rocm10)` shards, and the Quark MXFP4 MoE test in `base-b-test-1-gpu-small-amd-mi35x (rocm10)`. Server tests pass, and fixes are open for three of the diffusion files.",
    "**Miles ROCm 10 nightly** (about 22:09 UTC): `[FACT]` image `miles-rocm10-mi35x-20261225` (pushed 11:18 UTC) has none of the fixes for the Qwen3.5 weight sync, the DeepSeek-V4 remap or the Inkling `tml-renderers` pin, so tonight's run is expected to fail the same way unless the image is rebuilt after they land.",
-   "**Miles MI30X image** has failed to build every night since Dec 4 because aiter removed `check_and_set_ninja_worker`. `[FACT]` Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208`, and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) has waited for review since Dec 8."
+   "**Miles MI30X image** has failed to build every night since Dec 4 because aiter removed `check_and_set_ninja_worker`. `[FACT]` Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 17:45 UTC), and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) has waited for review since Dec 8."
   ],
-  "new": "Nothing new since 15:44 UTC.",
+  "new": "sgl-amd-mono's Kimi-K3.1 DFlash2 server can't start on image 20261225, for the same reason as the Muse Spark MXFP4 nightly: [#60271](https://github.com/sgl-project/sglang/pull/60271) removed `DFlashGroupedConv.fused` and left one read of it. It is shown under that problem now.",
   "since_last": [
-   "`[FACT]` [Nightly Test (AMD MI355X Disagg), Dec 25 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51722112707) ended at 16:21 UTC: 32 of 35 legs passed, all 12 four-node legs among them. Its 3 failures (14 on Dec 24) are the Kimi-K2.6 FP8 1P1D leg's 1-hour limit and the two GLM-5.1 FP4 DP8EP8 1P1D legs lost at 09:13\u201309:14 UTC. Of those two, the MTP leg's launch failed at 09:03, by its timing while copying its checkout into the runners' shared home, about 10 minutes before GitHub declared both runners lost.",
-   "`[FACT]` [#61380](https://github.com/sgl-project/sglang/pull/61380) was still unapproved when [Nightly Test (AMD), Dec 25 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51811875767) started on [`29b0d26f62`](https://github.com/sgl-project/sglang/commit/29b0d26f62815a5d2e51cdc7ac3a78ddc9c7db8c), so its Muse Spark MXFP4 tests are expected to fail again; the run is still going.",
-   "`[FACT]` [PR Test (AMD), Dec 25 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51790005422) ended at 15:39 UTC with the same 4 failed jobs: `multimodal-gen-test-1-gpu-amd (rocm10)` [0](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026317) \u00b7 [1](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026251) \u00b7 [3](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026298) and [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109027363).",
-   "`[FACT]` [Nightly Benchmark (AMD), Dec 24 14:10](https://github.com/sgl-project/sglang/actions/runs/51601642744) ended at 15:50 UTC: 42 of 47 points passed, none failed, 5 cancelled; the [Dec 25 14:05 run](https://github.com/sgl-project/sglang/actions/runs/51796856233) is now running. Nothing moved on the other asks (checked 16:40 UTC): [#61506](https://github.com/sgl-project/sglang/pull/61506), [#61507](https://github.com/sgl-project/sglang/pull/61507), [#61544](https://github.com/sgl-project/sglang/pull/61544) and [#56005](https://github.com/sgl-project/sglang/pull/56005) have no approval, \u2026"
+   "`[FACT]` sgl-amd-mono's Kimi-K3.1 DFlash2 server fails `server-startup` on SGLang image `v1.0.1-rocm10-mi35x-20261225` with `'DFlashGroupedConv' object has no attribute 'fused'`, the Muse Spark nightly's crash: in [`test (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326353#step:4:126) of [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384)'s PR test at 17:15 UTC, and in a dispatch from [sgl-project/sgl-amd-mono#336](https://github.com/sgl-project/sgl-amd-mono/pull/336)'s branch, which passes on image 20261224. The \u2026",
+   "`[FACT]` In [Nightly Test (AMD), Dec 25 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51811875767), still running, [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51811875767/job/160178540918#step:7:15122) failed both Muse Spark files again at 17:29 UTC on that crash; `nightly-8-gpu-mi35x-kimi-k31-pro (rocm10)`, which serves without a draft, passed.",
+   "Nothing moved on the other asks (checked 17:45 UTC): [#61380](https://github.com/sgl-project/sglang/pull/61380), [#61506](https://github.com/sgl-project/sglang/pull/61506), [#61507](https://github.com/sgl-project/sglang/pull/61507), [#61544](https://github.com/sgl-project/sglang/pull/61544) and [#56005](https://github.com/sgl-project/sglang/pull/56005) have no approval, and [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) is still a draft."
   ],
   "status": "RED",
   "workflows": {
    "nightly-amd-mi355x-disagg.yml": "Dec 25: ended 16:21 UTC with 32 of 35 legs passed, all 12 four-node legs among them. Failed: the Kimi-K2.6 FP8 1P1D leg's 1-hour limit, and both GLM-5.1 FP4 DP8EP8 1P1D legs, lost when the two pit2 runners dropped at 09:13\u201309:14 UTC",
-   "nightly-benchmark-amd.yml": "Dec 24 14:10 (AgentX day) ended 15:50 UTC: no point failed, but 5 were cancelled after 24 h without one of the 4 perf-bench runners, because the points ahead of them waited 1 to 2.6 h for Slurm nodes. The Dec 25 14:05 run is now running",
+   "nightly-benchmark-amd.yml": "Dec 24 14:10 (AgentX day) ended 15:50 UTC: no point failed, but 5 were cancelled after 24 h without one of the 4 perf-bench runners. The Dec 25 14:05 run (fixed-length points) is running. Dec 26's AgentX Muse Spark and Kimi-K3.1 points need [#61380](https://github.com/sgl-project/sglang/pull/61380) \u2026",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "No MI30X Miles image is newer than Dec 8, so all 5 jobs have stopped at the image lookup every night since Dec 15",
    "nightly-test-amd-miles-rocm10.yml": "All 5 jobs red on image 20261224: Qwen3.5 weight sync, DeepSeek-V4 remap, Inkling `tml-renderers`, Kimi-K3 LL communicator, DSv4.1 indexer, and one external-engine hang. Image 20261225 has none of the fixes",
-   "nightly-test-amd.yml": "Muse Spark MXFP4 servers can't start since Dec 24; the fix, [#61380](https://github.com/sgl-project/sglang/pull/61380), passes on its branch but was not approved before the Dec 25 16:06 run, which is still going. Also failing Dec 24: a Dumper HTTP port race",
+   "nightly-test-amd.yml": "Muse Spark MXFP4 servers can't start since Dec 24 (`DFlashGroupedConv.fused`); the Dec 25 16:06 run, still going, failed them again at 17:29 UTC because [#61380](https://github.com/sgl-project/sglang/pull/61380) is not merged. Also failing Dec 24: a Dumper HTTP port race",
    "pr-test-amd.yml": "Dec 24 13:08 to Dec 25 13:08: `multimodal-gen-test-1-gpu-amd (rocm10)` shards fail only on five CUDA-only diffusion unit test files, and since Dec 25 13:08 `base-b-test-1-gpu-small-amd-mi35x (rocm10)` fails on the Quark MXFP4 MoE test that [#61346](https://github.com/sgl-project/sglang/pull/61346) \u2026",
    "release-docker-amd-miles-rocm10-nightly.yml": "Dec 25: the MI35X image built at 11:18 UTC, still without the `sglang-miles` and Miles fixes; the MI30X build failed again, as every night since Dec 4",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 25 (image 20261224): only `nightly (common)` fails, on three drift pins. The two DeepSeek-V4 re-pins merged at 10:36 UTC ([sgl-project/sgl-amd-mono#397](https://github.com/sgl-project/sgl-amd-mono/pull/397)); the Kimi-K3 re-pin is still a draft"
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 25 (image 20261224): only `nightly (common)` fails, on drift pins; the Kimi-K3 re-pin is still a draft. Saturday's weekly run (05:17 UTC Dec 26) adds `kimi_k31`, which is expected to hit the DFlash startup crash on image 20261225",
+   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "Since image 20261225, `test (kimi_k31)` fails `server-startup` on SGLang's `DFlashGroupedConv.fused` crash in any PR that runs it, whatever the PR changes"
   }
  },
- "day_at": "2026-12-25T16:29:00Z",
+ "day_at": "2026-12-25T17:28:49Z",
  "failures": {
   "ids": []
  },
@@ -518,11 +522,11 @@
   "R11247:159920281997",
   "R11250:160088282474",
   "R11257:160109027363",
+  "R10533:159557525895",
+  "R10533:160195326353",
   "R10593:159891140180",
   "R10593:159891140070",
-  "R10258:159557524906",
   "R10369:159739082382",
-  "R10533:159557525895",
   "R603:159738645780",
   "R603:159738645727",
   "R603:159738645492",
@@ -562,7 +566,6 @@
   "R10126": "continuing",
   "R10132": "continuing",
   "R10250": "continuing",
-  "R10258": "back",
   "R10369": "back",
   "R10533": "back",
   "R10593": "back",
@@ -586,7 +589,7 @@
   "R603": "continuing",
   "R629": "continuing"
  },
- "notes_at": "2026-12-25T16:29:00Z",
+ "notes_at": "2026-12-25T17:28:49Z",
  "problems": {
   "R10126": {
    "at": "2026-12-25T03:30:03Z",
@@ -1204,13 +1207,15 @@
    "triage": "On a `rocm720` MI300 runner, print the ten outputs. If both sides repeat 'machine learning' to the limit, give the test a prompt whose continuation is less certain (as the frequency test's is) or assert on the penalised logits directly. No open PR touches this test (searched 03:00 UTC Dec 20)."
   },
   "R10533": {
-   "at": "2026-12-25T05:28:49Z",
+   "at": "2026-12-25T17:28:49Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895#step:7:16750",
+    "https://github.com/sgl-project/sglang/actions/runs/51811875767/job/160178540918#step:7:15122",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326353#step:4:126",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51804246902/job/160154383890#step:4:137",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51810424032/job/160173999447#step:4:137",
     "https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35",
-    "https://github.com/sgl-project/sglang/blob/6512f42f98969fc425e662618e0898a4554a1ac6/python/sglang/srt/models/dflash.py#L1106",
+    "https://github.com/sgl-project/sglang/blob/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab/python/sglang/srt/models/dflash.py#L1106",
     "https://github.com/sgl-project/sglang/actions/runs/51721493681/job/159889005572#step:7:46671",
-    "https://github.com/sgl-project/sglang/actions/runs/51721493681/job/159889005572#step:8:47736",
     "https://github.com/sgl-project/sglang/pull/61380"
    ],
    "fix": {
@@ -1218,20 +1223,21 @@
     "number": 61380,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Open since 03:18 UTC Dec 25 and waiting for an approval; main ([`7bf16bdd3a`](https://github.com/sgl-project/sglang/commit/7bf16bdd3aa2478d8ec866c230beba1bb689f2d7)) still has the read. On its branch the MI35X Muse Spark job passes, and on NVIDIA the DFlash servers start again ([B300](https://github.com/sgl-project/sglang/actions/runs/51721546647), \u2026",
+   "fix_note": "Open since 03:18 UTC Dec 25 with `run-ci`; one review requested, no approval, merge blocked, and main ([`fea781baba`](https://github.com/sgl-project/sglang/commit/fea781baba5030d0d1cbceba9c60fec2e3037d35)) still has the read (checked 17:45 UTC). SGLang's nightlies install the checkout and pick it up at once; sgl-amd-mono runs the SGLang built into the image (20261225 was pushed at 12:33 UTC), so \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None found. Only one scheduled job has failed so far; the branch run of the fix is the only A/B.",
-    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)), merged at 15:06 UTC Dec 24, deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` ([`dflash.py:1106`](https://github.com/sgl-project/sglang/blob/6512f42f98969fc425e662618e0898a4554a1ac6/python/sglang/srt/models/dflash.py#L1106)), which [raises `AttributeError`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895#step:7:16750) on the draft's first forward. It is the only commit touching `dflash.py` among the 125 between the passing and failing runs, and reading `muse_gfx95_like` there instead ([#61380](https://github.com/sgl-project/sglang/pull/61380)) makes both tests pass again on MI35X."
+    "disconfirming": "None against the cause. [#61380](https://github.com/sgl-project/sglang/pull/61380) has not been run with a Kimi-K3.1 server; its description lists Kimi-K3.1 among the affected drafts. The sgl-amd-mono logs show only the error line, so that it comes from `dflash.py:1106` rests on that being the only read of the attribute left in SGLang.",
+    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)), merged at 15:06 UTC Dec 24, deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` ([`dflash.py:1106`](https://github.com/sgl-project/sglang/blob/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab/python/sglang/srt/models/dflash.py#L1106)), so every DFlash draft with grouped convolutions raises on its first forward. Image 20261225's SGLang ([`d9a2c23665`](https://github.com/sgl-project/sglang/commit/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab)) has it and image 20261224's ([`17c0bb6bf2`](https://github.com/sgl-project/sglang/commit/17c0bb6bf20966ef7836ec3cd9b8ff99db687c9b)) does not, and with [#61380](https://github.com/sgl-project/sglang/pull/61380) the Muse Spark job passes on MI35X."
    },
    "jobs": [
-    159557525895
+    159557525895,
+    160195326353
    ],
-   "status": "`[FACT]` In [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895) of [Nightly Test (AMD), Dec 24 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51621296329), every server launch of both tests died on all 8 ranks at the DFlash draft's CUDA-graph capture; both passed in [Nightly Test (AMD), Dec 23 16:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51377383386). `[FACT]` The same job, run by hand on the branch of [#61380](https://github.com/sgl-project/sglang/pull/61380) at 04:03 UTC Dec 25, passed both: [GSM8K 0.975](https://github.com/sgl-project/sglang/actions/runs/51721493681/job/159889005572#step:7:46671) (threshold 0.92) and [MMMU 0.769](https://github.com/sgl-project/sglang/actions/runs/51721493681/job/159889005572#step:8:47736) (threshold 0.70). The Dec 5\u20136 failures were on the ROCm 7.2.0 images.",
+   "status": "`[FACT]` Second night in a row: in [Nightly Test (AMD), Dec 25 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51811875767), [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51811875767/job/160178540918#step:7:15122) failed both files at 17:29 UTC with the same `dflash.py:1106` traceback; the draft-free `nightly-8-gpu-mi35x-kimi-k31-pro (rocm10)` passed. `[FACT]` sgl-amd-mono's TP8 Kimi-K3.1 DFlash2 server fails `server-startup` the same way on image 20261225: in [`test (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326353#step:4:126) of a PR test and in [`nightly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51804246902/job/160154383890#step:4:137) of a branch dispatch; that branch [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51810424032/job/160173999447#step:4:137) on image 20261224.",
    "suspect": {
     "cluster": "R10533",
     "confidence": "HIGH",
-    "evidence": "The PR deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` (`python/sglang/srt/models/dflash.py:1106`). The Muse Spark MXFP4 server on MI35X now dies on all 8 ranks at the DFlash draft's CUDA graph capture with `AttributeError: 'DFlashGroupedConv' object has no attribute 'fused'`; with #61380 reading `muse_gfx95_like` instead, b",
+    "evidence": "The PR deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` (`python/sglang/srt/models/dflash.py:1106`). Every DFlash server whose draft has grouped convolutions now dies at startup with `AttributeError: 'DFlashGroupedConv' object has no attribute 'fused'`: the Muse Spark MXFP4 nightly on MI35X (Dec 24 and 25) and sgl-amd-mono's ",
     "first_fail_sha": "6512f42f98969fc425e662618e0898a4554a1ac6",
     "fix_pr": null,
     "last_pass_sha": "8fbe512ff2a2a995d7c9b01970ae3e7604d32ae5",
@@ -1240,8 +1246,8 @@
     "repo": "sgl-project/sglang",
     "sha": "2bc4165345a5121b111bfa72816f3b17b6970b35"
    },
-   "title": "Muse Spark MXFP4 server can't start on MI35X: its DFlash draft reads `DFlashGroupedConv.fused`, which a Dec 24 refactor removed",
-   "triage": "Approve and merge [#61380](https://github.com/sgl-project/sglang/pull/61380) before the next Nightly Test (AMD), due about 16:06 UTC Dec 25, and check that its `nightly-8-gpu-mi35x-muse-spark (rocm10)` passes. The B300 speed gate is a separate NVIDIA question."
+   "title": "DFlash drafts with grouped convolutions can't start since a Dec 24 refactor removed `DFlashGroupedConv.fused`: Muse Spark MXFP4 nightly on MI35X, Kimi-K3.1 in sgl-amd-mono",
+   "triage": "Approve and merge [#61380](https://github.com/sgl-project/sglang/pull/61380) before Nightly Benchmark (AMD)'s AgentX run at about 14:00 UTC Dec 26, whose 11 Muse Spark points and 1 Kimi-K3.1 point serve DFlash drafts, and Nightly Test (AMD) at 16:06 UTC. sgl-amd-mono's Saturday weekly run (05:17 UTC Dec 26) will still take image 20261225 and fail `kimi_k31`: re-run that job on the first image with the fix. Until then a `test (kimi_k31)` failure says nothing about the sgl-amd-mono PR under test."
   },
   "R10557": {
    "at": "2026-12-23T17:28:12Z",
@@ -3037,6 +3043,42 @@
    "title": "Quark MXFP4 MoE unit test fails on MI35X since it left the CPU suite: its stub of `aiter.fhmoe_contract` breaks the real aiter import",
    "triage": "In `test_quark_w4a4_mxfp4_moe.py`, install the `aiter.fhmoe_contract` stub only when `importlib.util.find_spec('aiter')` is None, or give it `fhmoe_reduce_output_nbytes` too; then re-run [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109027363). Moving the file back to `base-a-test-cpu` would also clear the job, but drops the MI35X coverage [#61346](https://github.com/sgl-project/sglang/pull/61346) wanted."
   },
+  "R11258": {
+   "at": "2026-12-25T17:28:49Z",
+   "evidence": [
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326353#step:4:126",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51804246902/job/160154383890#step:4:137",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51810424032/job/160173999447#step:4:137",
+    "https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35",
+    "https://github.com/sgl-project/sglang/pull/61380"
+   ],
+   "fix": {
+    "number": 61380,
+    "repo": "sgl-project/sglang"
+   },
+   "fix_note": "Open since 03:18 UTC Dec 25, no approval (checked 17:45 UTC). sgl-amd-mono runs the SGLang built into the image, so `kimi_k31` keeps failing until the first image built after the merge; the weekly run at 05:17 UTC Dec 26 will still use image 20261225.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The log shows only the error line, not the traceback; that it comes from `dflash.py:1106` rests on that being SGLang's only read of the attribute and on the Muse Spark nightly's traceback. [#61380](https://github.com/sgl-project/sglang/pull/61380) has not been run with this server.",
+    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)) removed `DFlashGroupedConv.fused` but left the read in `DFlashDecoderLayer.forward` ([`dflash.py:1106`](https://github.com/sgl-project/sglang/blob/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab/python/sglang/srt/models/dflash.py#L1106)). Image 20261225's SGLang ([`d9a2c23665`](https://github.com/sgl-project/sglang/commit/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab)) has it and image 20261224's ([`17c0bb6bf2`](https://github.com/sgl-project/sglang/commit/17c0bb6bf20966ef7836ec3cd9b8ff99db687c9b)) does not; the same sgl-amd-mono branch fails on the first and passes on the second."
+   },
+   "jobs": [],
+   "status": "`[FACT]` In [`test (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326353#step:4:126) of [sgl-amd-mono PR Test (AMD), Dec 25 16:39, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812), the TP8 server with the `Kimi-K3.1-DFlash2` draft exited during startup after 24 min, so no other check ran. [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384) changes only `common/precompile.py` and the Qwen3.8-Flash-Next package. The same error stopped a [dispatch from sgl-project/sgl-amd-mono#336's branch](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51804246902/job/160154383890#step:4:137) on image 20261225, and that branch [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51810424032/job/160173999447#step:4:137) on image 20261224.",
+   "suspect": {
+    "cluster": "R11258",
+    "confidence": "HIGH",
+    "evidence": "sgl-amd-mono's Kimi-K3.1 server with a DFlash2 draft fails to start with `AttributeError: 'DFlashGroupedConv' object has no attribute 'fused'` on the SGLang image of Dec 25, which has this PR, and passes on the image of Dec 24, which does not. The PR removed `DFlashGroupedConv.fused` but kept the read at `dflash.py:1106`; #61380 fixes it.",
+    "first_fail_sha": "d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab",
+    "fix_pr": null,
+    "last_pass_sha": "17c0bb6bf20966ef7836ec3cd9b8ff99db687c9b",
+    "pr": 60271,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "2bc4165345a5121b111bfa72816f3b17b6970b35"
+   },
+   "title": "sgl-amd-mono Kimi-K3.1 DFlash2 server can't start on SGLang image 20261225: `DFlashGroupedConv.fused` was removed upstream, as in the Muse Spark nightly",
+   "triage": "Judge [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384) on its other checks. Once [#61380](https://github.com/sgl-project/sglang/pull/61380) is in an image, re-run `test (kimi_k31)` and the weekly run's `kimi_k31` job."
+  },
   "R12": {
    "at": "2026-12-20T04:53:21Z",
    "evidence": [
@@ -3775,33 +3817,11 @@
    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_inkling_small_6layer_ci.py",
    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_inkling_small_6layer_lora_ci.py"
   ],
-  "R10258": [
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperE2E.test_step_and_non_intrusive_hooks",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_all_ranks_consistent[sglang]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_all_ranks_consistent[standalone]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_clear_optional[sglang]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_clear_optional[standalone]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_enable_toggle[sglang]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_enable_toggle[standalone]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_multi_field[sglang]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_multi_field[standalone]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_field[sglang]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_field[standalone]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_method[sglang]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_method[standalone]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_wrong_type[sglang]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_wrong_type[standalone]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_get_state[sglang]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_get_state[standalone]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_reset[sglang]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_reset[standalone]",
-   "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestZmqPortIsolation.test_concurrent_instances_no_port_conflict"
-  ],
   "R10369": [
    "sgl-project/sglang::tests/e2e/ft/test_trainer_with_failure__kill_train__dp4_cp2__fake_rollout__moe_5layer.py"
   ],
   "R10533": [
+   "sgl-project/sgl-amd-mono::job:test (kimi_k31)::check server-startup::TP8: the server did not start: AttributeError: 'DFlashGroupedConv' object has no attribute 'fused' #pr384",
    "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_muse_spark_mxfp4_eval_mi35x.py::TestMuseSparkMXFP4EvalMI35x.test_muse_spark_mxfp4_gsm8k_accuracy",
    "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_muse_spark_mxfp4_mmmu_eval_mi35x.py::TestMuseSparkMXFP4MMMUEvalMI35x.test_muse_spark_mxfp4_mmmu_accuracy"
   ],
