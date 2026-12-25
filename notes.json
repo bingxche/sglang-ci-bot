@@ -467,42 +467,42 @@
  ],
  "day": {
   "ask": [
-   "**Approve and merge [#61380](https://github.com/sgl-project/sglang/pull/61380)** before Nightly Test (AMD) at about 16:06 UTC Dec 25. It fixes the Muse Spark MXFP4 startup crash on MI35X, and both Muse Spark tests passed on its branch; it still had no approval at 15:35 UTC.",
+   "**Approve and merge [#61380](https://github.com/sgl-project/sglang/pull/61380)** before Nightly Test (AMD) at about 16:06 UTC Dec 26. It fixes the Muse Spark MXFP4 startup crash on MI35X, and both Muse Spark tests passed on its branch; it missed today's run, which started without it.",
    "**Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles`; in radixark/miles pin `tml-renderers==0.4.2` and import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names`; then rebuild the MI35X Miles image by hand** (Release Docker Images Nightly Miles ROCm10 (AMD), `variant=rocm10-mi35x`) before the Miles ROCm 10 nightly at about 22:09 UTC. Together they fix the Miles Qwen3.5 weight sync, the Inkling-Small timeouts and the DeepSeek-V4 `fp8_cast_bf16.py` failures; no PR is open for any of them.",
    "**Fix the stub in the Quark MXFP4 MoE unit test** (`test_quark_w4a4_mxfp4_moe.py`): install the `aiter.fhmoe_contract` stub only when aiter is missing, or give it `fhmoe_reduce_output_nbytes` too. Since [#61346](https://github.com/sgl-project/sglang/pull/61346) moved the file to MI35X, `base-b-test-1-gpu-small-amd-mi35x (rocm10)` fails in PR Test (AMD) on main.",
    "**Review and merge [#61506](https://github.com/sgl-project/sglang/pull/61506), [#61507](https://github.com/sgl-project/sglang/pull/61507) and [#61544](https://github.com/sgl-project/sglang/pull/61544)**, the fixes for the USP masked-varlen routing, Wan FP8 fused-QKV and Z-Image QK-norm fusion tests, and **gate the Wan2.2 QK-norm+RoPE scatter ([#60909](https://github.com/sgl-project/sglang/pull/60909)) and MOSS-Image ([#60902](https://github.com/sgl-project/sglang/pull/60902)) tests on `current_platform.is_cuda()`**. Until all are in, `multimodal-gen-test-1-gpu-amd (rocm10)` shards fail in every PR Test (AMD).",
    "**Post `/approve-ci` on the newest head of [#56005](https://github.com/sgl-project/sglang/pull/56005), then review and merge it.** It fixes the MI355X disagg Kimi-K2.6 FP8 1P1D leg, which runs past its 1-hour limit every night.",
-   "**Ask the pit2 admins what stalled at 09:03\u201309:14 UTC Dec 25**: both MI355X disagg GLM-5.1 FP4 DP8EP8 legs were lost when the two runners, which share one home directory, dropped within 25 s. Both runners' `_diag` logs still cover that time.",
+   "**Ask the pit2 admins what the MI355X disagg runners' shared NFS home logged at 09:00\u201309:14 UTC Dec 25.** The GLM-5.1 FP4 DP8EP8 MTP leg failed at 09:03, by its timing while copying its checkout into that home, and both runners were declared lost about 10 minutes later. On Dec 24 that home returned `Disk quota exceeded` while the preflight printed no quota, so the preflight cannot rule a quota out.",
    "**Ask the MI35X Slurm cluster owners what held its nodes on Dec 24\u201325**, before the next AgentX run of Nightly Benchmark (AMD) at 14:00 UTC Dec 26: points waited up to 2.6 h for a node while holding one of only 4 runners, and 5 points were cancelled.",
    "**Mark [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) ready and add `run-ci`.** It re-pins the Kimi-K3 drift check, the only drift pin left failing in sgl-amd-mono's nightly now that [sgl-project/sgl-amd-mono#397](https://github.com/sgl-project/sgl-amd-mono/pull/397) merged.",
    "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** so the Miles MI30X image builds again, then run the MI30X image build and the MI30X Miles nightly by hand."
   ],
-  "better": "Nothing since 14:54 UTC. The MI355X disagg four-node legs that ran after the 09:14 UTC runner drop have all passed (10 of 10 finished).",
+  "better": "The MI355X disagg nightly finished with 3 failed legs, against 14 on Dec 24, and all 12 of its four-node legs passed.",
   "more": [
-   "**PR Test (AMD) on main** fails only on test-side problems: five CUDA-only diffusion unit test files in the `multimodal-gen-test-1-gpu-amd (rocm10)` shards, and now the Quark MXFP4 MoE test in `base-b-test-1-gpu-small-amd-mi35x (rocm10)`. Server tests pass, and fixes are open for three of the diffusion files.",
+   "**PR Test (AMD) on main** fails only on test-side problems: five CUDA-only diffusion unit test files in the `multimodal-gen-test-1-gpu-amd (rocm10)` shards, and the Quark MXFP4 MoE test in `base-b-test-1-gpu-small-amd-mi35x (rocm10)`. Server tests pass, and fixes are open for three of the diffusion files.",
    "**Miles ROCm 10 nightly** (about 22:09 UTC): `[FACT]` image `miles-rocm10-mi35x-20261225` (pushed 11:18 UTC) has none of the fixes for the Qwen3.5 weight sync, the DeepSeek-V4 remap or the Inkling `tml-renderers` pin, so tonight's run is expected to fail the same way unless the image is rebuilt after they land.",
-   "**Miles MI30X image** has failed to build 22 nights in a row because aiter removed `check_and_set_ninja_worker`. `[FACT]` Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208`, and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) has waited for review since Dec 8."
+   "**Miles MI30X image** has failed to build every night since Dec 4 because aiter removed `check_and_set_ninja_worker`. `[FACT]` Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208`, and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) has waited for review since Dec 8."
   ],
-  "new": "The **Quark MXFP4 MoE unit test fails on MI35X** in PR Test (AMD) on main since [#61346](https://github.com/sgl-project/sglang/pull/61346) moved it off the CPU suite; the fix belongs in the test's aiter stub. The MI355X disagg GLM-5.1 FP4 DP8EP8 MTP leg's failure is folded into the 09:14 UTC pit2 runner drop.",
+  "new": "Nothing new since 15:44 UTC.",
   "since_last": [
-   "`[FACT]` New in [PR Test (AMD), Dec 25 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51790005422): [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109027363#step:6:9402) fails one case of the Quark MXFP4 MoE unit test, which [#61346](https://github.com/sgl-project/sglang/pull/61346) moved off the CPU suite at 07:10 UTC. On MI35X the test's stub of `aiter.fhmoe_contract` breaks the real aiter import. It is the job's only failing file (164 of 165 passed).",
-   "`[FACT]` The same run failed the MOSS-Image CUDA fusion tests again, this time in [`multimodal-gen-test-1-gpu-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026298#step:11:4066): the third main run in a row, and still no fix PR.",
-   "`[FACT]` The GLM-5.1 FP4 DP8EP8 MTP leg of [Nightly Test (AMD MI355X Disagg), Dec 25 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51722112707) now has an entry of its own: its launch failed at 09:03 while staging the checkout, and `Pack logs` hung until its runner dropped at 09:13:40. It is folded into the pit2 runner drop that took its sibling leg 25 s later. All 10 four-node legs that finished since 09:35 passed.",
-   "`[FACT]` Nothing moved on the other asks (checked 15:35 UTC): [#61380](https://github.com/sgl-project/sglang/pull/61380) still has no approval, 30 minutes before Nightly Test (AMD); [#61506](https://github.com/sgl-project/sglang/pull/61506), [#61507](https://github.com/sgl-project/sglang/pull/61507) and [#61544](https://github.com/sgl-project/sglang/pull/61544) have no approval; `sglang-miles` is still at [`9ac3a64545`](https://github.com/sgl-project/sglang/commit/9ac3a64545c4061822c68b4c6fd29dd35c3f8c6a)."
+   "`[FACT]` [Nightly Test (AMD MI355X Disagg), Dec 25 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51722112707) ended at 16:21 UTC: 32 of 35 legs passed, all 12 four-node legs among them. Its 3 failures (14 on Dec 24) are the Kimi-K2.6 FP8 1P1D leg's 1-hour limit and the two GLM-5.1 FP4 DP8EP8 1P1D legs lost at 09:13\u201309:14 UTC. Of those two, the MTP leg's launch failed at 09:03, by its timing while copying its checkout into the runners' shared home, about 10 minutes before GitHub declared both runners lost.",
+   "`[FACT]` [#61380](https://github.com/sgl-project/sglang/pull/61380) was still unapproved when [Nightly Test (AMD), Dec 25 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51811875767) started on [`29b0d26f62`](https://github.com/sgl-project/sglang/commit/29b0d26f62815a5d2e51cdc7ac3a78ddc9c7db8c), so its Muse Spark MXFP4 tests are expected to fail again; the run is still going.",
+   "`[FACT]` [PR Test (AMD), Dec 25 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51790005422) ended at 15:39 UTC with the same 4 failed jobs: `multimodal-gen-test-1-gpu-amd (rocm10)` [0](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026317) \u00b7 [1](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026251) \u00b7 [3](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026298) and [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109027363).",
+   "`[FACT]` [Nightly Benchmark (AMD), Dec 24 14:10](https://github.com/sgl-project/sglang/actions/runs/51601642744) ended at 15:50 UTC: 42 of 47 points passed, none failed, 5 cancelled; the [Dec 25 14:05 run](https://github.com/sgl-project/sglang/actions/runs/51796856233) is now running. Nothing moved on the other asks (checked 16:40 UTC): [#61506](https://github.com/sgl-project/sglang/pull/61506), [#61507](https://github.com/sgl-project/sglang/pull/61507), [#61544](https://github.com/sgl-project/sglang/pull/61544) and [#56005](https://github.com/sgl-project/sglang/pull/56005) have no approval, \u2026"
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 25: the Kimi-K2.6 FP8 1P1D leg hit its 1-hour limit, and both GLM-5.1 FP4 DP8EP8 legs were lost when the two pit2 runners dropped at 09:13\u201309:14 UTC; the 10 four-node legs that finished since all passed",
-   "nightly-benchmark-amd.yml": "Dec 24 14:10 (AgentX day): no point failed, but 5 were cancelled after 24 h without one of the 4 perf-bench runners, because the points ahead of them waited 1 to 2.6 h for Slurm nodes. The Dec 25 14:05 run waits for the same runners",
+   "nightly-amd-mi355x-disagg.yml": "Dec 25: ended 16:21 UTC with 32 of 35 legs passed, all 12 four-node legs among them. Failed: the Kimi-K2.6 FP8 1P1D leg's 1-hour limit, and both GLM-5.1 FP4 DP8EP8 1P1D legs, lost when the two pit2 runners dropped at 09:13\u201309:14 UTC",
+   "nightly-benchmark-amd.yml": "Dec 24 14:10 (AgentX day) ended 15:50 UTC: no point failed, but 5 were cancelled after 24 h without one of the 4 perf-bench runners, because the points ahead of them waited 1 to 2.6 h for Slurm nodes. The Dec 25 14:05 run is now running",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "No MI30X Miles image is newer than Dec 8, so all 5 jobs have stopped at the image lookup every night since Dec 15",
    "nightly-test-amd-miles-rocm10.yml": "All 5 jobs red on image 20261224: Qwen3.5 weight sync, DeepSeek-V4 remap, Inkling `tml-renderers`, Kimi-K3 LL communicator, DSv4.1 indexer, and one external-engine hang. Image 20261225 has none of the fixes",
-   "nightly-test-amd.yml": "Muse Spark servers can't start since Dec 24; the fix, [#61380](https://github.com/sgl-project/sglang/pull/61380), passes on its branch and still awaits approval before the 16:06 UTC run. Also failing: a Dumper HTTP port race",
+   "nightly-test-amd.yml": "Muse Spark MXFP4 servers can't start since Dec 24; the fix, [#61380](https://github.com/sgl-project/sglang/pull/61380), passes on its branch but was not approved before the Dec 25 16:06 run, which is still going. Also failing Dec 24: a Dumper HTTP port race",
    "pr-test-amd.yml": "Dec 24 13:08 to Dec 25 13:08: `multimodal-gen-test-1-gpu-amd (rocm10)` shards fail only on five CUDA-only diffusion unit test files, and since Dec 25 13:08 `base-b-test-1-gpu-small-amd-mi35x (rocm10)` fails on the Quark MXFP4 MoE test that [#61346](https://github.com/sgl-project/sglang/pull/61346) \u2026",
-   "release-docker-amd-miles-rocm10-nightly.yml": "Dec 25: the MI35X image built at 11:18 UTC, still without the `sglang-miles` and Miles fixes; the MI30X build failed for the 22nd night in a row",
+   "release-docker-amd-miles-rocm10-nightly.yml": "Dec 25: the MI35X image built at 11:18 UTC, still without the `sglang-miles` and Miles fixes; the MI30X build failed again, as every night since Dec 4",
    "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 25 (image 20261224): only `nightly (common)` fails, on three drift pins. The two DeepSeek-V4 re-pins merged at 10:36 UTC ([sgl-project/sgl-amd-mono#397](https://github.com/sgl-project/sgl-amd-mono/pull/397)); the Kimi-K3 re-pin is still a draft"
   }
  },
- "day_at": "2026-12-25T15:29:14Z",
+ "day_at": "2026-12-25T16:29:00Z",
  "failures": {
   "ids": []
  },
@@ -518,6 +518,8 @@
   "R11247:159920281997",
   "R11250:160088282474",
   "R11257:160109027363",
+  "R10593:159891140180",
+  "R10593:159891140070",
   "R10258:159557524906",
   "R10369:159739082382",
   "R10533:159557525895",
@@ -534,15 +536,12 @@
   "R272:159739082083",
   "R272:159817236577",
   "R272:160109026251",
-  "R11159:159435344407",
-  "R11159:159575823103",
-  "R11159:160009588810",
   "R10250:159739082083",
   "R10250:159739082729",
   "R480:159817236577",
   "R480:160109026251",
-  "R10603:159471995665",
-  "R10603:159586646693",
+  "R11159:159575823103",
+  "R11159:160009588810",
   "R11187:159739082083",
   "R11187:159739082729",
   "R11234:159817236604",
@@ -556,6 +555,7 @@
   "R503:159739082486",
   "R10132:159739082618",
   "R629:159891139945",
+  "R10603:159586646693",
   "R11173:159920281997"
  ],
  "kinds": {
@@ -586,50 +586,8 @@
   "R603": "continuing",
   "R629": "continuing"
  },
- "notes_at": "2026-12-25T15:29:14Z",
+ "notes_at": "2026-12-25T16:29:00Z",
  "problems": {
-  "R10009": {
-   "at": "2026-12-18T21:25:06Z",
-   "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/50312095571/job/155192706890#step:4:2423",
-    "https://github.com/sgl-project/sglang/actions/runs/50312095571/job/155192706853#step:4:2583",
-    "https://github.com/SemiAnalysisAI/InferenceX/blob/32da29d820e322e142c192a939f5c26b949e2888/inferencex-e2e/benchmarks/single_node/srt-slurm-recipes/glm5.2/sglang/mi355x-fp4-mtp/agentic.yaml#L52-L66",
-    "https://github.com/sgl-project/sglang/commit/23288252ab850724d1e71d5379763367a474ece4",
-    "https://github.com/sgl-project/sglang/actions/runs/48565362824",
-    "https://github.com/sgl-project/sglang/pull/58969",
-    "https://github.com/sgl-project/sglang/commit/e588da5fd37927266d0427c63491d06218a6dd4a"
-   ],
-   "fix": {
-    "linked": "changes `test_glm52_mxfp4_agentx_mi35x.py`",
-    "number": 58969,
-    "repo": "sgl-project/sglang"
-   },
-   "fix_note": "Merged Dec 18 20:53 UTC as [`e588da5fd3`](https://github.com/sgl-project/sglang/commit/e588da5fd37927266d0427c63491d06218a6dd4a). The GLM-5.2 test now passes `KV_OFFLOAD_DRAM_SIZE=766GB` to the client for dram points whose recipe leaves it out. Nightly Benchmark (AMD) takes the harness from its checkout, so the next run on main gets the fix without a new image; today's 14:09 run checked out the \u2026",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "That the size check is new in the client at `32da29d820` rests on the passes at the old pin on Dec 10, not on a diff of the two InferenceX commits. [#56812](https://github.com/sgl-project/sglang/pull/56812), merged a minute after [#57025](https://github.com/sgl-project/sglang/pull/57025), also changed `agentx_common.py`, but only rewrites server options SGLang 1.0 removed.",
-    "text": "[#57025](https://github.com/sgl-project/sglang/pull/57025) ([`23288252`](https://github.com/sgl-project/sglang/commit/23288252ab850724d1e71d5379763367a474ece4)) moved the AgentX harness's `INFERENCEX_COMMIT` ([`agentx_common.py:46`](https://github.com/sgl-project/sglang/blob/5a035f770d05384acb2df7b29459a6479859d50f/python/sglang/test/agentx_common.py#L46)) from InferenceX `4538f1bc97` to `32da29d820`, whose AgentX client requires `KV_OFFLOAD_DRAM_SIZE` for every `KV_OFFLOADING=dram` point. `[FACT]` The GLM-5.2 recipe at that commit sets `KV_OFFLOADING: dram` for the TP4 HiCache variants and never the size ([`agentic.yaml`](https://github.com/SemiAnalysisAI/InferenceX/blob/32da29d820e322e142c192a939f5c26b949e2888/inferencex-e2e/benchmarks/single_node/srt-slurm-recipes/glm5.2/sglang/mi355x-fp4-mtp/agentic.yaml#L52-L66)), so the client exits before sending traffic. Not an SGLang serving fault: the server starts and answers."
-   },
-   "jobs": [
-    155192706853,
-    155192706890
-   ],
-   "status": "`[FACT]` In [Nightly Benchmark (AMD), Dec 18 14:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/50312095571) on main [`5a035f770`](https://github.com/sgl-project/sglang/commit/5a035f770d05384acb2df7b29459a6479859d50f), both TP4 HiCache points failed the same way: [`glm52-mxfp4-agentx-mi35x tp4-c16`](https://github.com/sgl-project/sglang/actions/runs/50312095571/job/155192706853#step:4:2583) at 15:40 and [`glm52-mxfp4-agentx-mi35x tp4-c4`](https://github.com/sgl-project/sglang/actions/runs/50312095571/job/155192706890#step:4:2423) at 15:48 UTC. Each server answered `/health_generate` with 200, then the InferenceX client exited at once with `KV_OFFLOAD_DRAM_SIZE is required when KV_OFFLOADING=dram`. The GLM-5.2 TP8 and DCP4 points passed. Both TP4 HiCache points passed on [Dec 10](https://github.com/sgl-project/sglang/actions/runs/48565362824) and have failed on every GLM-5.2 run since (Dec 12, 14, 16, 18).",
-   "suspect": {
-    "cluster": "R10009",
-    "confidence": "HIGH",
-    "evidence": "The GLM-5.2 TP4 HiCache AgentX points `tp4-c4` and `tp4-c16` passed on Dec 10 and have failed on every GLM-5.2 run since Dec 12: the server starts, then InferenceX's AgentX client at this PR's new pin `32da29d820` exits with `KV_OFFLOAD_DRAM_SIZE is required when KV_OFFLOADING=dram`, because the GLM-5.2 recipe at that commit sets `KV_OFFLOADING: dram` for these variants without the size.",
-    "first_fail_sha": "9759145300115c5da65c24d0e8b9f43afbf5c413",
-    "fix_pr": null,
-    "last_pass_sha": "25f59b577c202b76e054c1ca46e83c2e35ec5b3d",
-    "pr": 57025,
-    "related_prs": [],
-    "repo": "sgl-project/sglang",
-    "sha": "23288252ab850724d1e71d5379763367a474ece4"
-   },
-   "title": "GLM-5.2 AgentX TP4 HiCache points (`tp4-c4`, `tp4-c16`): the pinned InferenceX client refuses to start without `KV_OFFLOAD_DRAM_SIZE`",
-   "triage": "When today's Nightly Benchmark (AMD) run has finished, dispatch it on main with `glm52_mxfp4_point: tp4-c4`, then `tp4-c16`. Check that the job logs `KV_OFFLOAD_DRAM_SIZE=766GB: from the test` and that the point passes, before the Dec 20 scheduled run."
-  },
   "R10126": {
    "at": "2026-12-25T03:30:03Z",
    "evidence": [
@@ -1327,26 +1285,28 @@
    "triage": "Nothing left to do. A crash on this attribute now only means image 20261222 or older, or a checkout from before 18:01 UTC Dec 22: re-run on a newer one."
   },
   "R10593": {
-   "at": "2026-12-25T09:28:09Z",
+   "at": "2026-12-25T16:29:00Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140070",
     "https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140180",
-    "https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140098#step:4:23",
-    "https://github.com/sgl-project/sglang/actions/runs/47747356785/job/146392242884",
+    "https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140070",
+    "https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891141420#step:5:299",
+    "https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159177344538",
+    "https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159177347617#step:4:23",
     "https://github.com/sgl-project/sglang/actions/runs/47747356785/job/146392242931"
    ],
-   "fix_note": "No fix PR: no open PR deals with the runners dropping (searched `pit2`, `mi355x runner`, `nightly-disagg`, 09:35 UTC Dec 25). [#58701](https://github.com/sgl-project/sglang/pull/58701) only shrinks each leg's checkout copy in the shared home.",
+   "fix_note": "No fix PR (searched `pit2`, `mi355x disagg`, `runner quota`, `nightly-disagg`, 16:40 UTC Dec 25). [#58701](https://github.com/sgl-project/sglang/pull/58701), open since Dec 16 without an approving review, stages each leg's checkout without `.git`, from 2.1\u20132.6 GB to 227 MB; that would help only if the quota is the cause, which is not established.",
    "hypothesis": {
     "confidence": "LOW",
-    "disconfirming": "The preflight at 08:30 UTC found no quota and about 1.6 TiB free in that home ([log](https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140098#step:4:23)); no log shows a quota or I/O error; and di-01 took a new leg one second after losing its old one, which fits a restart of the runner process better than a storage outage. That both lost legs are the GLM-5.1 DP8EP8 pair may \u2026",
-    "text": "The pit2 runners' shared host or storage, not SGLang: both runner installations live in one home directory, and they lost GitHub within 25 s of each other while running different legs. On [Dec 7](https://github.com/sgl-project/sglang/actions/runs/47747356785) both GLM-5.1 FP4 DP8EP8 legs lost their runners in the same second (09:35) and no leg started for six hours. It may be the same storage trouble as Dec 24's 14 failed or lost legs on these runners (the pit2 shared-home quota problem), but no log survived to show it."
+    "disconfirming": "No Dec 25 log shows a quota or I/O error, and where the MTP leg's launch failed is read from timing only. The two legs overlapped by 10\u201327 min on every night from Dec 8 to Dec 23 and passed, and their packed logs (about 600 KiB) are no bigger than other legs', so nothing explains why this pair was hit on both Dec 7 and Dec 25. di-01 took its next leg one second after it was declared lost, and \u2026",
+    "text": "The pit2 runners' shared NFS home, not SGLang: by its timing, the MTP leg's launch failed while copying its 2+ GB checkout into that home, and GitHub declared both runners lost 10\u201311 minutes later, which fits both going silent at about 09:03\u201309:04. The home's quota is the likeliest trigger: on Dec 24 the runners hit [`Disk quota exceeded` on `_diag`](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159177344538) amid 10 lost runners, while the same preflight printed [`Disk quotas ...: none`](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159177347617#step:4:23) and 1.7 TiB free, so today's `none` does not rule it out. On [Dec 7](https://github.com/sgl-project/sglang/actions/runs/47747356785/job/146392242931) both legs were lost in the same second, 14 min after the MTP leg started."
    },
    "jobs": [
+    159891140180,
     159891140070
    ],
-   "status": "`[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 25 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51722112707) the leg lost `pit2-sglang-mi355x-di-02` at 09:14:05, 19 minutes into its benchmark, and GitHub kept no log. Its MTP sibling [`nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-dp8ep8-mtp, glm51-fp4-mi355x-dp8ep8-mtp-sglang, amd/GLM-5....`](https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140180) lost `pit2-sglang-mi355x-di-01` 25 s earlier: its launch step had failed at 09:03 after 3 min 11 s (staging the checkout alone took 3.5\u20134.8 min in today's passing legs), and `Pack logs` then ran 10 minutes. di-01 took its next leg one second later (passed at 09:35), and di-02 a four-node leg at 09:35. The leg passed every night from Dec 8 to Dec 24, in 24\u201331 minutes.",
-   "title": "MI355X disagg GLM-5.1 FP4 DP8EP8 1P1D leg lost its runner when both pit2 runners dropped within 25 s (09:14 UTC Dec 25, as on Dec 7)",
-   "triage": "Ask the pit2 admins what the runners' host logged at 09:03\u201309:14 UTC Dec 25 (runner-service restarts, NFS stalls, quota hits), and read both runners' `_diag/Runner_*.log` for those minutes; the preflight keeps a week of them. After the scheduled run ends, run the workflow by hand with `configs=glm51-fp4-1k1k-1p1d-dp8ep8,glm51-fp4-1k1k-1p1d-dp8ep8-mtp`."
+   "status": "`[FACT]` On `pit2-sglang-mi355x-di-01`, the launch of [`nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-dp8ep8-mtp, glm51-fp4-mi355x-dp8ep8-mtp-sglang, amd/GLM-5....`](https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140180) failed at 09:03:07, 3 min 11 s in, sooner than the checkout copy into the shared home took in any leg today ([3.6\u20134.9 min](https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891141420#step:5:299)). di-01 was declared lost at 09:13:40, and di-02, 19 min into [`nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-dp8ep8, glm51-fp4-mi355x-dp8ep8-sglang, amd/GLM-5.1-MXFP4,...`](https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140070), at 09:14:05; neither leg left a log. Both runners' next legs [removed the lost legs' scratch](https://github.com/sgl-project/sglang/actions/runs/51722112707/job/160025387942#step:4:25) and passed, as did all 12 four-node legs.",
+   "title": "MI355X disagg GLM-5.1 FP4 DP8EP8 1P1D legs (base and MTP) were lost when both pit2 runners dropped at 09:13\u201309:14 UTC Dec 25, as on Dec 7",
+   "triage": "Ask the pit2 admins what the NFS home of the runners' account logged at 09:00\u201309:14 UTC Dec 25 (quota hits, server stalls), and read both runners' `_diag/Runner_*.log` and `Worker_*.log` for those minutes; the preflight keeps seven days of them. The run has ended, so run the workflow by hand with `configs=glm51-fp4-1k1k-1p1d-dp8ep8,glm51-fp4-1k1k-1p1d-dp8ep8-mtp`: a repeat while both copy at once would point at the home."
   },
   "R10603": {
    "at": "2026-12-24T18:28:48Z",
@@ -3039,26 +2999,6 @@
    "title": "Nightly Benchmark (AMD): 5 AgentX points (4 Muse Spark, 1 Qwen3.5 MXFP4) waited 24 h for one of the 4 perf-bench runners and were cancelled",
    "triage": "Ask the MI35X Slurm cluster owners what held the nodes on Dec 24\u201325: Slurm jobs 465884 to 467637 waited 1 to 2.6 h. Settle this before the next AgentX run at 14:00 UTC Dec 26, which has the same 47 points. To fill the missing curves, run the workflow by hand with `muse_spark_point` and `qwen35_mxfp4_point` once the runners are free; it takes one point per curve per run."
   },
-  "R11256": {
-   "at": "2026-12-25T15:29:14Z",
-   "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140180",
-    "https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140072#step:5:291",
-    "https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140072#step:5:452",
-    "https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891141420#step:4:25",
-    "https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140070"
-   ],
-   "fix_note": "No fix PR: nothing open deals with the pit2 runners dropping or their home stalling (searched `pit2`, `nightly-disagg`, `launch_mi355x`; 15:35 UTC Dec 25). [#58701](https://github.com/sgl-project/sglang/pull/58701), open since Dec 16, only makes the staged checkout smaller.",
-   "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "No log survived, so the launch error itself is unknown; it may have failed in a check before the copy. The 09:15 preflight found no quota and about 1.6 TiB free, di-01 took a new leg one second after dropping, and all 10 four-node legs that finished since 09:35 passed. No launcher or workflow change since [#58905](https://github.com/sgl-project/sglang/pull/58905) (Dec 22).",
-    "text": "The pit2 runners' shared home stalling, not SGLang: the launch failed inside the minutes it spends copying the checkout into that home, `Pack logs` only lists and tars a few log files there yet ran 10 minutes, and both runners, installed in the same home, dropped within 25 s (di-02 lost the other GLM-5.1 FP4 DP8EP8 leg at 09:14:05). So it is one incident with that leg's runner loss, and is regrouped with it."
-   },
-   "jobs": [],
-   "status": "`[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 25 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51722112707), the launch step of [`nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-dp8ep8-mtp, glm51-fp4-mi355x-dp8ep8-mtp-sglang, amd/GLM-5....`](https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140180) on `pit2-sglang-mi355x-di-01` failed at 09:03:07 after 3 min 11 s; in the GLM-5.1 MTP 1P1D leg at 08:36, [staging](https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140072#step:5:291) to [`sbatch`](https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891140072#step:5:452) took 4.5 min. `Pack logs` (0\u20131 s in the run's 31 finished legs) never ended; the runner dropped at 09:13:40 and GitHub kept no log. At 09:15 the next leg on di-01 found no Slurm job left and [removed this leg's scratch](https://github.com/sgl-project/sglang/actions/runs/51722112707/job/159891141420#step:4:25). It passed Dec 20\u201323.",
-   "title": "MI355X disagg GLM-5.1 FP4 DP8EP8 MTP 1P1D leg: launch failed while staging the checkout, then `Pack logs` hung until its pit2 runner dropped (09:03\u201309:13 UTC Dec 25)",
-   "triage": "Ask the pit2 admins what the storage behind the runners' shared home and the runners' host logged at 09:00\u201309:15 UTC Dec 25, and read di-01's `_diag/Runner_*.log` and `Worker_*.log` for this job. When the scheduled run ends (two four-node legs were still running or queued at 15:35 UTC), run the workflow by hand with `configs=glm51-fp4-1k1k-1p1d-dp8ep8,glm51-fp4-1k1k-1p1d-dp8ep8-mtp`."
-  },
   "R11257": {
    "at": "2026-12-25T15:29:14Z",
    "evidence": [
@@ -3866,7 +3806,8 @@
    "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_muse_spark_mxfp4_mmmu_eval_mi35x.py::TestMuseSparkMXFP4MMMUEvalMI35x.test_muse_spark_mxfp4_mmmu_accuracy"
   ],
   "R10593": [
-   "sgl-project/sglang::job:nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-dp8ep8, glm51-fp4-mi355x-dp8ep8-sglang, amd/GLM-5.1-MXFP4, ...)::runner-lost"
+   "sgl-project/sglang::job:nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-dp8ep8, glm51-fp4-mi355x-dp8ep8-sglang, amd/GLM-5.1-MXFP4, ...)::runner-lost",
+   "sgl-project/sglang::job:nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-dp8ep8-mtp, glm51-fp4-mi355x-dp8ep8-mtp-sglang, amd/GLM-5....)::step Launch MI355X benchmark"
   ],
   "R10603": [
    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens",
