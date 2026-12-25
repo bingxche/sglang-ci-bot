@@ -1,5 +1,5 @@
 {
- "at": "2026-12-25T18:42:21Z",
+ "at": "2026-12-25T19:40:06Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -128,7 +128,7 @@
    "triage": "Compare the `optimizer_hashes` of cells 0\u20132 for rollouts 1\u20132 under `target/phase_b/events` in `/node_public/dumps/261224-222948-ncb2/` to see which cell's Adam state moved in the discarded attempt, and ask the Miles fault-tolerance owners whether an aborted gradient all-reduce can leave `exp_avg` updated on some cells. No fix PR in radixark/miles (searched `ChecksumMismatchIssue`, `optimizer_hashes`, `DISCARDED_SHOULD_RETRY`, `kill_train`). Nothing to do on the SGLang side."
   },
   "R10533": {
-   "fix": "\u2705 [#61380](https://github.com/sgl-project/sglang/pull/61380) (open; names `test_muse_spark_mxfp4_eval_mi35x.py`) \u2014 Open since 03:18 UTC Dec 25 with `run-ci`; a second reviewer was requested at 17:47 UTC, no approval yet, merge blocked, and main ([`fea781baba`](https://github.com/sgl-project/sglang/commit/fea781baba5030d0d1cbceba9c60fec2e3037d35)) still has the read (checked 18:30 UTC). SGLang's nightlies install the checkout and pick the fix up at once; sgl-amd-mono runs the SGLang inside the image, which the \u2026",
+   "fix": "\u2705 [#61380](https://github.com/sgl-project/sglang/pull/61380) (merged; names `test_muse_spark_mxfp4_eval_mi35x.py`) \u2014 Open since 03:18 UTC Dec 25 with `run-ci`; a second reviewer was requested at 17:47 UTC, no approval yet, merge blocked, and main ([`fea781baba`](https://github.com/sgl-project/sglang/commit/fea781baba5030d0d1cbceba9c60fec2e3037d35)) still has the read (checked 18:30 UTC). SGLang's nightlies install the checkout and pick the fix up at once; sgl-amd-mono runs the SGLang inside the image, which the \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. [#61380](https://github.com/sgl-project/sglang/pull/61380) has not been run with a Kimi-K3.1 server (its description lists Kimi-K3.1 among the affected drafts), and the sgl-amd-mono logs show only the error line, so tying them to `dflash.py:1106` rests on it being the only read of the attribute left in SGLang.",
@@ -184,6 +184,31 @@
    "title": "MI355X disagg GLM-5.1 FP4 DP8EP8 1P1D legs (base and MTP) were lost when both pit2 runners dropped at 09:13\u201309:14 UTC Dec 25, as on Dec 7",
    "triage": "Ask the pit2 admins what the NFS home of the runners' account logged at 09:00\u201309:14 UTC Dec 25 (quota hits, server stalls), and read both runners' `_diag/Runner_*.log` and `Worker_*.log` for those minutes; the preflight keeps seven days of them. The run has ended, so run the workflow by hand with `configs=glm51-fp4-1k1k-1p1d-dp8ep8,glm51-fp4-1k1k-1p1d-dp8ep8-mtp`: a repeat while both copy at once would point at the home."
   },
+  "R10603": {
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Open since Dec 4, with no review and no commit since (checked 19:25 UTC Dec 25). Its only CI run, on Dec 4, passed both fault tests but stopped on the MTP file's numerics check, which is a separate problem. GitHub reports it mergeable.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The fix branch has only one run, on image 20261203. The MTP file's fault test lacks the three variables too, yet it passes: RCCL's 600 s collective timeout takes its ranks down ([Dec 19 weekly run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50448130182/job/155659897277#step:4:22090)). The log does not show why SGLang's `--watchdog-timeout 600` fails to stop the non-MTP server; no \u2026",
+    "text": "A test-side problem: the test has failed in every run since the model entered sgl-amd-mono's CI. It starts its server with only `SGLANG_AMD_MONO_FAULT_INJECT` set ([line 182](https://github.com/sgl-project/sgl-amd-mono/blob/c18ee6f4529b8647601a45ac9165c2c08e24e7e0/test/e2e/test_qwen35_a17b_fp8_server.py#L182)). So after the deliberate fault, each rank writes its VRAM to a core file instead of aborting, and the server outlives the test's 600 s wait. The Qwen3.8-Flash-Next and GLM-5.3 fault tests set three variables that turn these dumps off. With the same three variables, [both Qwen3.5 fault tests passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/47251772327/job/144917037952#step:4:1649) on the fix branch on Dec 4."
+   },
+   "jobs": [
+    160195326352
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens #pr266",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens #pr292",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens #pr341",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens #pr383",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens #pr384"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-25T19:28:42Z",
+   "status": "failing since Dec 6 11:33 (19 days); today 1 job in 1 run. `[FACT]` Failed again at 18:51 UTC, in [`test (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326352) of [sgl-amd-mono PR Test (AMD), Dec 25 16:39, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812). This was the job's first run on image 20261225 and its fifth failure in five runs since Dec 24. The PR under test, [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384), changes how Qwen3.8-Flash-Next compiles its launches. All 4 ranks took the injected fault at 18:30 ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326352#step:4:639)), and each fell back to a [file-based GPU core dump](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326352#step:4:652). At SIGTERM at 18:50, the server was still [draining both requests](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326352#step:4:660).",
+   "suspect": null,
+   "title": "sgl-amd-mono Qwen3.5-397B-A17B FP8 fault test fails in every run: each rank writes a GPU core dump instead of exiting, so the server keeps running",
+   "triage": "Merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), ideally before sgl-amd-mono's weekly run at 05:17 UTC Dec 26. That run's `weekly (qwen35_a17b_fp8)` job failed this case on [Dec 19](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50448130182/job/155659897277#step:4:191). The PR carries `run-ci`, so its `test (qwen35_a17b_fp8)` job can be re-run on image 20261225 first if a current run is wanted. Until it merges, this failure says nothing about the sgl-amd-mono PR under test."
+  },
   "R11159": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#386](https://github.com/sgl-project/sgl-amd-mono/pull/386) (merged) \u2014 Merged at 10:37 UTC Dec 25 as [`2a8f4aa241`](https://github.com/sgl-project/sgl-amd-mono/commit/2a8f4aa24154c4671cc8dd40cf64dcfe4ffee716): `server-speed` now also fails a median ITL loss over 3% when TPOT shares it, and lets Qwen3.8-Flash-Next's concurrency-1 TPOT lose up to 20% with a warning (`tpot_loss` in `scripts/ci/models.py`). Runs that started before it, like the 08:39 run of \u2026",
    "hypothesis": {
@@ -192,7 +217,6 @@
     "text": "Noise in the check, not the PRs: each concurrency-1 point is the median TPOT of only 10 requests, and with MTP it follows how many draft tokens those requests happen to accept. Median ITL, which follows the step time, did not move in the three newest failures (1.32 ms on both sides on Dec 24, [1.12 \u2192 1.11 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51756748681/job/160009588810#step:4:19785) on Dec 25), and base main's own passes differ by up to 16%. Under the rule of [sgl-project/sgl-amd-mono#386](https://github.com/sgl-project/sgl-amd-mono/pull/386), the Dec 25 run would have warned, not failed."
    },
    "jobs": [
-    159575823103,
     160009588810
    ],
    "keys": [
@@ -204,7 +228,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-25T11:29:07Z",
-   "status": "failing since Dec 23 06:38 (2 days); today 2 jobs in 2 runs (PR tests of [sgl-project/sgl-amd-mono#167](https://github.com/sgl-project/sgl-amd-mono/pull/167), [sgl-project/sgl-amd-mono#272](https://github.com/sgl-project/sgl-amd-mono/pull/272), [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341), [sgl-project/sgl-amd-mono#348](https://github.com/sgl-project/sgl-amd-mono/pull/348), [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384)). `[FACT]` The sixth failure came in [sgl-amd-mono PR Test (AMD), Dec 25 08:39, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51756748681) of [sgl-project/sgl-amd-mono#272](https://github.com/sgl-project/sgl-amd-mono/pull/272), started before the fix merged: `test (qwen38_flash_next)` failed concurrency 1 alone, median TPOT [1.28 \u2192 1.50 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51756748681/job/160009588810#step:4:20837), while median ITL went [1.12](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51756748681/job/160009588810#step:4:18549) \u2192 [1.11 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51756748681/job/160009588810#step:4:19785) and accept length 3.26 \u2192 3.07; concurrency 2 was 5% faster, and the job's server, kernel and accuracy checks passed. Five earlier PR runs failed the same point on Dec 23\u201324.",
+   "status": "failing since Dec 23 06:38 (2 days); today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#167](https://github.com/sgl-project/sgl-amd-mono/pull/167), [sgl-project/sgl-amd-mono#272](https://github.com/sgl-project/sgl-amd-mono/pull/272), [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341), [sgl-project/sgl-amd-mono#348](https://github.com/sgl-project/sgl-amd-mono/pull/348), [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384)). `[FACT]` The sixth failure came in [sgl-amd-mono PR Test (AMD), Dec 25 08:39, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51756748681) of [sgl-project/sgl-amd-mono#272](https://github.com/sgl-project/sgl-amd-mono/pull/272), started before the fix merged: `test (qwen38_flash_next)` failed concurrency 1 alone, median TPOT [1.28 \u2192 1.50 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51756748681/job/160009588810#step:4:20837), while median ITL went [1.12](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51756748681/job/160009588810#step:4:18549) \u2192 [1.11 ms](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51756748681/job/160009588810#step:4:19785) and accept length 3.26 \u2192 3.07; concurrency 2 was 5% faster, and the job's server, kernel and accuracy checks passed. Five earlier PR runs failed the same point on Dec 23\u201324.",
    "suspect": null,
    "title": "sgl-amd-mono Qwen3.8-Flash-Next speed check: the concurrency-1 median TPOT of 10 requests swings past the old 5% bound (six PR runs, Dec 23\u201325); the check allows 20% there since Dec 25",
    "triage": "Re-run `test (qwen38_flash_next)` of [sgl-project/sgl-amd-mono#272](https://github.com/sgl-project/sgl-amd-mono/pull/272) (its run predates the fix) and, since that PR changes this model's QSA top-k, compare its concurrency-1 and -2 accept length with main's again; a repeated drop of about 0.1 would point at the selection rather than noise. A failure at this point in a run started after 10:37 UTC Dec 25 means ITL moved or TPOT lost over 20%, and is worth a look."
