@@ -471,45 +471,44 @@
  ],
  "day": {
   "ask": [
-   "**Review and merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) before 05:17 UTC Dec 26, once its `test (deepseek_v4)` job passes.** It re-pins `try_mhc_fused_post_pre_boundary`, which sgl-amd-mono main fails on image 20261225, so the weekly run's DeepSeek-V4 drift pins can pass. Then move SGLang's sgl-amd-mono pin to a commit that includes it. The pin is `454c36b` today, and the open bump [#61473](https://github.com/sgl-project/sglang/pull/61473) pins `7240cdb3`. With the move, the copy baked into the image also passes the Kimi-K3 and DeepSeek-V4 drift pins.",
-   "**Check that the ROCm 10 image built at about 09:05 UTC Dec 26 carries [#61380](https://github.com/sgl-project/sglang/pull/61380) ([`56d167d328`](https://github.com/sgl-project/sglang/commit/56d167d3280ccde6d8c9b80dddcee9ee6decb913)), then re-run sgl-amd-mono's `kimi_k31` job on it.** The weekly run at 05:17 UTC still uses image 20261225 and will hit the DFlash crash. Two runs will show whether the fix holds: Nightly Benchmark (AMD)'s AgentX run (about 14:00 UTC Dec 26, with 11 Muse Spark points and 1 Kimi-K3.1 point) and Nightly Test (AMD)'s Muse Spark job (16:06 UTC).",
-   "**Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles`. In radixark/miles, pin `tml-renderers==0.4.2` and import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names`. Then rebuild the MI35X Miles image by hand** (Release Docker Images Nightly Miles ROCm10 (AMD), `variant=rocm10-mi35x`), before the Miles ROCm 10 nightly at about 22:09 UTC. Together these fix the Miles Qwen3.5 weight sync, the Inkling-Small timeouts and the DeepSeek-V4 `fp8_cast_bf16.py` failures. No PR is open for any of them.",
-   "**Fix the stub in the Quark MXFP4 MoE unit test** (`test_quark_w4a4_mxfp4_moe.py`): install the `aiter.fhmoe_contract` stub only when aiter is missing, or give the stub `fhmoe_reduce_output_nbytes` too. [#61346](https://github.com/sgl-project/sglang/pull/61346) moved the file to MI35X, and since then `base-b-test-1-gpu-small-amd-mi35x (rocm10)` fails in PR Test (AMD) on main.",
-   "**Review and merge [#61595](https://github.com/sgl-project/sglang/pull/61595) and [#61507](https://github.com/sgl-project/sglang/pull/61507).** #61595 passed PR Test (AMD) at 19:23 UTC. Together they fix the five unit test files that fail `multimodal-gen-test-1-gpu-amd (rocm10)` shards in every PR Test (AMD): MOSS-Image, Wan2.2 QK-norm+RoPE scatter, USP masked-varlen routing, Z-Image QK-norm fusion and Wan FP8 fused-QKV. [#61506](https://github.com/sgl-project/sglang/pull/61506) and [#61544](https://github.com/sgl-project/sglang/pull/61544) fix two of the same files another way, so only one PR of each pair is needed.",
-   "**Merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), ideally before the weekly run at 05:17 UTC Dec 26.** This test-only change turns the crash dumps off in the Qwen3.5-397B-A17B FP8 fault tests. Without it, the fault test fails `test (qwen35_a17b_fp8)` in every sgl-amd-mono PR that runs it (five runs since Dec 24), and it failed the weekly run of Dec 19.",
+   "**Review and merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) before 05:17 UTC Dec 26.** It re-pins the DeepSeek-V4 drift pin `try_mhc_fused_post_pre_boundary` and [passed its PR test on image 20261225](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51830237498). Then move SGLang's sgl-amd-mono pin to a commit that includes it. The pin is [`454c36b`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab) today; the open bump [#61473](https://github.com/sgl-project/sglang/pull/61473) pins [`7240cdb3`](https://github.com/sgl-project/sgl-amd-mono/commit/7240cdb377e3b77aa074fe2671398bc9b8242746).",
+   "**Check that the ROCm 10 image built at about 09:05 UTC Dec 26 carries [#61380](https://github.com/sgl-project/sglang/pull/61380) ([`56d167d328`](https://github.com/sgl-project/sglang/commit/56d167d3280ccde6d8c9b80dddcee9ee6decb913)), then re-run sgl-amd-mono's `test (kimi_k31)` on it** to clear the DFlash startup crash. Two runs will confirm the fix: Nightly Benchmark (AMD)'s AgentX run (about 14:00 UTC) and Nightly Test (AMD)'s `nightly-8-gpu-mi35x-muse-spark (rocm10)` (16:06 UTC).",
+   "**Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles`. In radixark/miles, pin `tml-renderers==0.4.2` and import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names`. Then rebuild the MI35X Miles image by hand** (`variant=rocm10-mi35x`). Together these fix the Miles Qwen3.5 weight sync, the Inkling-Small timeouts and the DeepSeek-V4 `fp8_cast_bf16.py` failures. No PR is open for any of them.",
+   "**Fix the stub in the Quark MXFP4 MoE unit test** (`test_quark_w4a4_mxfp4_moe.py`). Either install the `aiter.fhmoe_contract` stub only when aiter is missing, or give it `fhmoe_reduce_output_nbytes` too. [#61346](https://github.com/sgl-project/sglang/pull/61346) moved the file to MI35X, and since then it has failed `base-b-test-1-gpu-small-amd-mi35x (rocm10)` in PR Test (AMD) on main.",
+   "**Review and merge [#61595](https://github.com/sgl-project/sglang/pull/61595) and [#61507](https://github.com/sgl-project/sglang/pull/61507).** Together they fix the five CUDA-only diffusion unit test files that fail the `multimodal-gen-test-1-gpu-amd (rocm10)` shards in every PR Test (AMD). [#61506](https://github.com/sgl-project/sglang/pull/61506) and [#61544](https://github.com/sgl-project/sglang/pull/61544) fix two of those files another way, so each pair needs only one.",
+   "**Merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) before 05:17 UTC Dec 26 if you can.** This test-only change turns the crash dumps off in the Qwen3.5-397B-A17B FP8 fault tests. Without it, the fault test fails `test (qwen35_a17b_fp8)` in every sgl-amd-mono PR that runs it.",
    "**Post `/approve-ci` on the newest head of [#56005](https://github.com/sgl-project/sglang/pull/56005), then review and merge it.** It fixes the MI355X disagg Kimi-K2.6 FP8 1P1D leg, which runs past its 1-hour limit every night.",
-   "**Ask the pit2 admins what the MI355X disagg runners' shared NFS home logged at 09:00\u201309:14 UTC Dec 25.** The GLM-5.1 FP4 DP8EP8 MTP leg failed at 09:03; by its timing, it was copying its checkout into that home. Both runners were declared lost about 10 minutes later.",
-   "**Ask the MI35X Slurm cluster owners what held their nodes on Dec 24\u201325**, before the next AgentX run of Nightly Benchmark (AMD) at 14:00 UTC Dec 26. Points waited up to 2.6 h for a node while holding one of only 4 runners, and 5 points were cancelled.",
-   "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** so the Miles MI30X image builds again. Then run the MI30X image build and the MI30X Miles nightly by hand."
+   "**Ask the pit2 admins what the MI355X disagg runners' shared NFS home logged at 09:00\u201309:14 UTC Dec 25.** Both GLM-5.1 FP4 DP8EP8 1P1D legs were lost with their runners in that window.",
+   "**Ask the MI35X Slurm cluster owners what held their nodes on Dec 24\u201325**, before Nightly Benchmark (AMD)'s next AgentX run at 14:00 UTC Dec 26. Points waited up to 2.6 h for a node while holding one of only 4 runners, and 5 AgentX points were cancelled.",
+   "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** so the Miles MI30X image builds again; it has failed every night since Dec 4. Then run the MI30X image build and the MI30X Miles nightly by hand."
   ],
-  "better": "The DFlash startup crash is fixed on main ([#61380](https://github.com/sgl-project/sglang/pull/61380)) and waits only for the next image. The `try_mhc_fused_post_pre_boundary` re-pin passes on its own in [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400), and [#61595](https://github.com/sgl-project/sglang/pull/61595) passed PR Test (AMD); both wait for review.",
+  "better": "Nightly Benchmark (AMD) passed all 6 jobs of its Dec 25 run. The DFlash startup crash is fixed on main ([#61380](https://github.com/sgl-project/sglang/pull/61380)) and waits only for the next image. The `try_mhc_fused_post_pre_boundary` re-pin passed its PR test. Failed MI355X disagg legs dropped from 14 to 3, and failed Nightly Test (AMD) jobs from 2 to 1.",
   "more": [
-   "**PR Test (AMD) on main** fails only on test-side problems. The `multimodal-gen-test-1-gpu-amd (rocm10)` shards fail on five CUDA-only diffusion unit test files, all with open fixes. `base-b-test-1-gpu-small-amd-mi35x (rocm10)` fails because the Quark MXFP4 MoE test stubs out `aiter.fhmoe_contract`; that has no fix PR (searched at 19:25 UTC). Server tests pass.",
-   "**Miles ROCm 10 nightly** (about 22:09 UTC): image `miles-rocm10-mi35x-20261225` has none of the fixes for the Qwen3.5 weight sync, the DeepSeek-V4 remap or the Inkling `tml-renderers` pin. `[FACT]` Neither `sglang-miles` (last commit 23:04 UTC Dec 24) nor Miles main (last commit 01:25 UTC Dec 25) has changed since (checked 19:25 UTC). Tonight's run is expected to fail the same way.",
-   "**Miles MI30X image** has failed to build every night since Dec 4, because aiter removed `check_and_set_ninja_worker`. `[FACT]` Docker Hub's newest MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 19:25 UTC). The fix, [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), has waited for review since Dec 8."
+   "**PR Test (AMD) on main** fails only on test-side problems. Five CUDA-only diffusion unit test files fail the `multimodal-gen-test-1-gpu-amd (rocm10)` shards, and all have open fixes. The Quark MXFP4 MoE stub fails `base-b-test-1-gpu-small-amd-mi35x (rocm10)`, and no fix PR is open (searched at 21:33 UTC). Server tests pass.",
+   "**Miles ROCm 10 nightly** (about 22:09 UTC tonight) runs on image `miles-rocm10-mi35x-20261225`. That image has none of the fixes for the Qwen3.5 weight sync, the DeepSeek-V4 remap or the Inkling `tml-renderers` pin, so expect the same failures. `[FACT]` Docker Hub's newest Miles MI30X tag is still `miles-rocm10-mi30x-20261208` (checked 21:33 UTC), so the MI30X Miles nightly will stop at its image lookup again.",
+   "**sgl-amd-mono weekly run** (05:17 UTC Dec 26) takes image 20261225, which was built before [#61380](https://github.com/sgl-project/sglang/pull/61380). Expect `kimi_k31` to fail on the DFlash crash. The `try_mhc_fused_post_pre_boundary` pin will fail unless [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) merges first, and the Qwen3.5-397B-A17B FP8 fault test unless [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) does."
   ],
-  "new": "No new problem since 18:42 UTC. The only new failure is the sgl-amd-mono Qwen3.5-397B-A17B FP8 fault test, which is continuing. It is a test-side problem: it has failed in every run of its job, and a fix is open.",
+  "new": "No new problem since 18:42 UTC. Six problems are new today. Only one is on sglang main: the Quark MXFP4 MoE unit test's stub breaks aiter on MI35X, and no fix PR is open. Two are sgl-amd-mono test checks on PR runs: the GLM-5.2 MXFP4 dense-attention bound and the Qwen3.8-Flash-Next GSM8K check. The others are the sgl-amd-mono DeepSeek-V4 drift pins (two re-pinned, the third waits on a PR), one Miles external-engine hang, and Nightly Benchmark AgentX points cancelled for lack of a runner.",
   "since_last": [
-   "`[FACT]` [#61380](https://github.com/sgl-project/sglang/pull/61380) merged at 18:45 UTC as [`56d167d328`](https://github.com/sgl-project/sglang/commit/56d167d3280ccde6d8c9b80dddcee9ee6decb913), so the fix for the DFlash startup crash is on main. The ROCm 10 image built at about 09:05 UTC Dec 26 should be the first to carry it. sgl-amd-mono's weekly run at 05:17 UTC Dec 26 still uses image 20261225.",
-   "`[FACT]` [Nightly Test (AMD), Dec 25 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51811875767) finished at 18:51 UTC. [`nightly-8-gpu-mi35x-deepseek-v4-pro (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51811875767/job/160178541114) passed, so 45 of 46 jobs passed. The only failure was `nightly-8-gpu-mi35x-muse-spark (rocm10)`, on the DFlash crash: the run tested [`29b0d26f62`](https://github.com/sgl-project/sglang/commit/29b0d26f62815a5d2e51cdc7ac3a78ddc9c7db8c), from before the fix.",
-   "`[FACT]` [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400), opened at 18:36 UTC, carries only the `try_mhc_fused_post_pre_boundary` re-pin. Its PR test was started by hand and runs on image 20261225. There, main [`5f8bc14a6c`](https://github.com/sgl-project/sgl-amd-mono/commit/5f8bc14a6ce4ffcb1d24adbabf7afe45cb58cb6c) [fails the pin](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51830237498/job/160237270810#step:4:685) and the PR \u2026",
-   "`[FACT]` [#61595](https://github.com/sgl-project/sglang/pull/61595)'s [PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/51819602108) passed at 19:23 UTC, all four `multimodal-gen-test-1-gpu-amd (rocm10)` shards included. The PR has no approval yet.",
-   "`[FACT]` The sgl-amd-mono Qwen3.5-397B-A17B FP8 fault test failed again at 18:51 UTC, in the [first `test (qwen35_a17b_fp8)` run on image 20261225](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326352). Its test-only fix, [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), has waited for review since Dec 4."
+   "`[FACT]` [Nightly Benchmark (AMD), Dec 25 14:05](https://github.com/sgl-project/sglang/actions/runs/51796856233) finished at 21:05 UTC with all 6 fixed-length jobs passed (Qwen3.5 MXFP4 and FP8, MiniMax-M3 MXFP4 and MXFP8, DeepSeek-V4-Pro 1k1k/8k1k and 70k300), on [`de1b14f361`](https://github.com/sgl-project/sglang/commit/de1b14f361557916285f0a147c5b05032f0b6b0a). Its AgentX jobs do not run on this day.",
+   "`[FACT]` No monitored workflow has had a new failure since 18:51 UTC, when the sgl-amd-mono Qwen3.5-397B-A17B FP8 fault test failed.",
+   "`[FACT]` The first PR test of [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400), on image 20261225, [passed both jobs at 19:36 UTC](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51830237498). Base main [fails `try_mhc_fused_post_pre_boundary`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51830237498/job/160237270810#step:4:685), and the PR head [passes it](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51830237498/job/160237270810#step:4:10987). [A re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51843366312) \u2026",
+   "`[FACT]` As of 21:33 UTC, nothing has changed on `sglang-miles` (head [`9ac3a64545`](https://github.com/sgl-project/sglang/commit/9ac3a64545c4061822c68b4c6fd29dd35c3f8c6a), 23:04 UTC Dec 24) or Miles main ([`693d7cb74c`](https://github.com/radixark/miles/commit/693d7cb74c022d1805981407df33bc5cef7fc663), 01:25 UTC Dec 25). None of the fix PRs in today's ask has been approved or merged."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 25: 32 of 35 legs passed, all 12 four-node legs among them. Three legs failed: the Kimi-K2.6 FP8 1P1D leg hit its 1-hour limit, and both GLM-5.1 FP4 DP8EP8 1P1D legs were lost when the two pit2 runners dropped at 09:13\u201309:14 UTC",
-   "nightly-benchmark-amd.yml": "Dec 24 14:10 (AgentX day): no point failed, but 5 points were cancelled after 24 h without one of the 4 perf-bench runners. Dec 25 14:05 (fixed-length points, no DFlash draft) is still running",
-   "nightly-test-amd-miles-rocm10-mi30x.yml": "No MI30X Miles image is newer than Dec 8, so all 5 jobs have stopped at the image lookup every night since Dec 15",
-   "nightly-test-amd-miles-rocm10.yml": "All 5 jobs failed on image 20261224, on the Qwen3.5 weight sync, the DeepSeek-V4 remap, the Inkling `tml-renderers` pin, the Kimi-K3 LL communicator, the DSv4.1 indexer and one external-engine hang. Image 20261225 has none of the fixes",
+   "nightly-amd-mi355x-disagg.yml": "Dec 25: 3 legs failed, down from 14. The Kimi-K2.6 FP8 1P1D leg hit its 1-hour limit, and both GLM-5.1 FP4 DP8EP8 1P1D legs were lost when the two pit2 runners dropped at 09:13\u201309:14 UTC",
+   "nightly-benchmark-amd.yml": "Dec 25 14:05 (fixed-length day): all 6 jobs passed, finishing at 21:05 UTC. Dec 24 14:10 (AgentX day): no point failed, but 5 points were cancelled after waiting 24 h for one of the 4 perf-bench runners",
+   "nightly-test-amd-miles-rocm10-mi30x.yml": "No Miles MI30X image is newer than Dec 8, so all 5 jobs have stopped at the image lookup every night since Dec 15",
+   "nightly-test-amd-miles-rocm10.yml": "Dec 24 22:09: all 5 jobs failed on image 20261224. Tonight's run takes image 20261225, which has none of the fixes",
    "nightly-test-amd.yml": "Dec 25 16:06: 45 of 46 jobs passed. Only `nightly-8-gpu-mi35x-muse-spark (rocm10)` failed, on the DFlash startup crash that [#61380](https://github.com/sgl-project/sglang/pull/61380) fixed on main at 18:45 UTC",
-   "pr-test-amd.yml": "The `multimodal-gen-test-1-gpu-amd (rocm10)` shards fail only on five CUDA-only diffusion unit test files, all with open fixes ([#61595](https://github.com/sgl-project/sglang/pull/61595) passed its PR Test (AMD) at 19:23 UTC). Since Dec 25 13:08, `base-b-test-1-gpu-small-amd-mi35x (rocm10)` also \u2026",
+   "pr-test-amd.yml": "Fails only on test-side problems: five CUDA-only diffusion unit test files in the `multimodal-gen-test-1-gpu-amd (rocm10)` shards (fixes open) and, since Dec 25 13:08, the Quark MXFP4 MoE stub in `base-b-test-1-gpu-small-amd-mi35x (rocm10)` (no fix PR)",
    "release-docker-amd-miles-rocm10-nightly.yml": "Dec 25: the MI35X image built at 11:18 UTC, still without the `sglang-miles` and Miles fixes. The MI30X build failed again, as it has every night since Dec 4",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 25 (image 20261224): only `nightly (common)` failed, on drift pins that main has re-pinned since. The weekly run (05:17 UTC Dec 26, image 20261225) is expected to fail three jobs: `kimi_k31` on the DFlash crash, the `try_mhc_fused_post_pre_boundary` pin unless \u2026",
-   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "Any PR that runs `test (kimi_k31)` fails its `server-startup` on SGLang's DFlash crash until an image carries [#61380](https://github.com/sgl-project/sglang/pull/61380). Any PR that runs `test (qwen35_a17b_fp8)` fails its fault test until \u2026"
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 25 (image 20261224): `nightly (common)` failed on DeepSeek-V4 and Kimi-K3 drift pins that main has re-pinned since. The weekly run (05:17 UTC Dec 26, image 20261225) is expected to fail `kimi_k31` on the DFlash crash, and `try_mhc_fused_post_pre_boundary` unless \u2026",
+   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "PRs that run `test (kimi_k31)` fail `server-startup` on SGLang's DFlash crash until an image carries [#61380](https://github.com/sgl-project/sglang/pull/61380). PRs that run `test (qwen35_a17b_fp8)` fail its fault test until \u2026"
   }
  },
- "day_at": "2026-12-25T19:28:42Z",
+ "day_at": "2026-12-25T21:28:56Z",
  "failures": {
   "ids": []
  },
@@ -525,9 +524,6 @@
   "R11247:159920281997",
   "R11250:160088282474",
   "R11257:160109027363",
-  "R10533:159557525895",
-  "R10533:160195326353",
-  "R10533:160178540918",
   "R10593:159891140180",
   "R10593:159891140070",
   "R10369:159739082382",
@@ -548,6 +544,8 @@
   "R10250:159739082729",
   "R480:159817236577",
   "R480:160109026251",
+  "R10533:160195326353",
+  "R10533:160178540918",
   "R11187:159739082083",
   "R11187:159739082729",
   "R11234:159817236604",
@@ -570,7 +568,7 @@
   "R10132": "continuing",
   "R10250": "continuing",
   "R10369": "back",
-  "R10533": "back",
+  "R10533": "continuing",
   "R10593": "back",
   "R10603": "continuing",
   "R11159": "continuing",
@@ -592,7 +590,7 @@
   "R603": "continuing",
   "R629": "continuing"
  },
- "notes_at": "2026-12-25T19:28:42Z",
+ "notes_at": "2026-12-25T21:28:56Z",
  "problems": {
   "R10126": {
    "at": "2026-12-25T03:30:03Z",
@@ -2894,23 +2892,23 @@
    "triage": "Re-run [`test-miles-mi35x (nightly-stage-c-4-gpu-mi350, part 2/2)`](https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083) once the run ends, or watch the Dec 25 nightly: a pass points to a one-off. In radixark/miles, have the test also print the tail of `/tmp/miles_external_engine_*.log` when training fails, so a repeat shows why the engine stopped."
   },
   "R11247": {
-   "at": "2026-12-25T18:28:28Z",
+   "at": "2026-12-25T21:28:56Z",
    "evidence": [
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:11095",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:11118",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160191729665#step:4:632",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160191729665#step:4:694",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160191729665#step:4:4297",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51830237498/job/160237270810#step:4:685",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51830237498/job/160237270810#step:4:10987",
     "https://github.com/sgl-project/sglang/commit/97300d7eb03c686742fb4ad3d61a77271ded72db",
     "https://github.com/sgl-project/sglang/commit/decc9bee1246bf561f4c26e9e989d0a507ea4774",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/397"
+    "https://github.com/sgl-project/sgl-amd-mono/pull/397",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/400"
    ],
    "fix": {
     "linked": "changes `test_deepseek_v4_draft_drift.py` and 1 more of its files",
     "number": 397,
     "repo": "sgl-project/sgl-amd-mono"
    },
-   "fix_note": "Merged at 10:36 UTC Dec 25 as [`0afc7c84e9`](https://github.com/sgl-project/sgl-amd-mono/commit/0afc7c84e91962dae7e13e166bd8e723d8ccb729); it also follows [#60271](https://github.com/sgl-project/sglang/pull/60271) and [#58234](https://github.com/sgl-project/sglang/pull/58234). It does not cover [#48094](https://github.com/sgl-project/sglang/pull/48094): the one-line re-pin of \u2026",
+   "fix_note": "Merged at 10:36 UTC Dec 25 as [`0afc7c84e9`](https://github.com/sgl-project/sgl-amd-mono/commit/0afc7c84e91962dae7e13e166bd8e723d8ccb729). It re-pins `hc_pre` and `post` and also follows [#60271](https://github.com/sgl-project/sglang/pull/60271) and [#58234](https://github.com/sgl-project/sglang/pull/58234). The third pin, moved by [#48094](https://github.com/sgl-project/sglang/pull/48094), is \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against either cause. That the stand-ins need no change is read from the diffs only; [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) reads [#48094](https://github.com/sgl-project/sglang/pull/48094) the same way (the new norm folds in only on gfx1250).",
@@ -2919,7 +2917,7 @@
    "jobs": [
     159920281997
    ],
-   "status": "`[FACT]` Both pins came with [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) on Dec 24 and failed in their first nightly, on image 20261224 ([`post`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:11095), [`hc_pre`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:11118)). `[FACT]` With [sgl-project/sgl-amd-mono#397](https://github.com/sgl-project/sgl-amd-mono/pull/397) merged, main passes both on image 20261225 ([`post`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160191729665#step:4:632), [`hc_pre`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160191729665#step:4:694)) in a PR test, but fails another pin of `test_deepseek_v4_forward_drift.py`: [`try_mhc_fused_post_pre_boundary`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160191729665#step:4:4297).",
+   "status": "`[FACT]` Both pins came with [sgl-project/sgl-amd-mono#341](https://github.com/sgl-project/sgl-amd-mono/pull/341) and failed in their first nightly, on image 20261224 ([`post`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:11095), [`hc_pre`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:11118)). [sgl-project/sgl-amd-mono#397](https://github.com/sgl-project/sgl-amd-mono/pull/397) re-pinned both. On image 20261225 a third pin, `try_mhc_fused_post_pre_boundary`, changed. In the PR test of [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400), main [fails it](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51830237498/job/160237270810#step:4:685) and the PR head [passes it](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51830237498/job/160237270810#step:4:10987).",
    "suspect": {
     "cluster": "R11247",
     "confidence": "HIGH",
@@ -2932,8 +2930,8 @@
     "repo": "sgl-project/sglang",
     "sha": "97300d7eb03c686742fb4ad3d61a77271ded72db"
    },
-   "title": "sgl-amd-mono DeepSeek-V4 drift pins: an Intel CPU-kernel PR moved `hc_pre` and `post` in image 20261224 (re-pinned Dec 25); image 20261225 moves a third",
-   "triage": "Split the `try_mhc_fused_post_pre_boundary` re-pin out of [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) and merge it before sgl-amd-mono's weekly run at 05:17 UTC Dec 26, which takes image 20261225; otherwise expect `nightly (common)` to fail that pin there. Then check that `hc_pre` and `post` pass in that run."
+   "title": "sgl-amd-mono DeepSeek-V4 drift pins: an Intel CPU-kernel PR moved `hc_pre` and `post` in image 20261224 (re-pinned Dec 25); a third pin, moved in image 20261225, is re-pinned in an open PR",
+   "triage": "Review and merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) before sgl-amd-mono's weekly run at 05:17 UTC Dec 26. That run takes image 20261225, so without the PR expect `nightly (common)` to fail `try_mhc_fused_post_pre_boundary`. Then check that all three pins pass in that run."
   },
   "R11250": {
    "at": "2026-12-25T14:29:34Z",
