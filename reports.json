@@ -1,5 +1,5 @@
 {
- "at": "2026-12-25T16:40:25Z",
+ "at": "2026-12-25T17:40:10Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -107,46 +107,6 @@
    "title": "Miles Inkling-Small 6-layer tests (full and LoRA) time out: their rollout servers exit at startup because the Miles ROCm image pins `tml-renderers` 0.1.0, which lacks `H200kBaseChatTokenizer`",
    "triage": "In Miles' `docker/Dockerfile.rocm`, pin `tml-renderers==0.4.2`, the version the v1.0.1 `sglang-miles` requires. Rebuild `rocm10-mi35x` by hand and re-run `test-miles-mi35x (nightly-stage-c-4-gpu-mi350)` [part 1/2](https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082729) and [part 2/2](https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083). Separately, the tests could fail as soon as their rollout server exits, instead of retrying for 30\u201337 minutes."
   },
-  "R10258": {
-   "fix": "\u274c none found (No fix PR (searched 17:35 UTC for `dumper`, `find_available_port`, `run_distributed_test`, `ephemeral port`). [#57849](https://github.com/sgl-project/sglang/pull/57849), which code found, merged Dec 15 and fixes group grafting under Torch 2.15, not this. Draft [#47974](https://github.com/sgl-project/sglang/pull/47974) (open since Nov 2, no review) keeps ports distinct only for this file's grafter \u2026)",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "The log does not show which socket held 40186, so another process in the container is not ruled out, and the runner's ephemeral range is inferred from rank 1's port, not printed. It does not explain the Dec 19 ROCm 7.2.4 failures, where every server started but after the 30 s wait. The one change to these files in the window, [#60271](https://github.com/sgl-project/sglang/pull/60271) \u2026",
-    "text": "A port race in the test, not a dumper defect. The fixture takes its HTTP port from `find_available_port(40000)` ([`test_dumper.py:1668`](https://github.com/sgl-project/sglang/blob/6512f42f98969fc425e662618e0898a4554a1ac6/test/registered/debug_utils/test_dumper.py#L1668)), a random port in 40100\u201341000, checked but not held; rank 0 [binds it](https://github.com/sgl-project/sglang/blob/6512f42f98969fc425e662618e0898a4554a1ac6/python/sglang/srt/debug_utils/dumper.py#L1399-L1401) only after both ranks have spawned, joined the process group and swapped ZMQ addresses. That range lies in Linux's default ephemeral range (32768\u201360999), where the ranks' own sockets took ports in that window: ZMQ servers on [35121 and 36757](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557524906#step:7:89), rank 1's TCPStore client on [40392](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557524906#step:7:98). On Dec 20 the same pattern hit the master port."
-   },
-   "jobs": [
-    159557524906
-   ],
-   "keys": [
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperE2E.test_step_and_non_intrusive_hooks",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_all_ranks_consistent[sglang]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_all_ranks_consistent[standalone]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_clear_optional[sglang]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_clear_optional[standalone]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_enable_toggle[sglang]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_enable_toggle[standalone]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_multi_field[sglang]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_configure_multi_field[standalone]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_field[sglang]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_field[standalone]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_method[sglang]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_unknown_method[standalone]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_wrong_type[sglang]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_error_wrong_type[standalone]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_get_state[sglang]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_get_state[standalone]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_reset[sglang]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestDumperHttp.test_reset[standalone]",
-    "sgl-project/sglang::test/registered/debug_utils/test_dumper.py::TestZmqPortIsolation.test_concurrent_instances_no_port_conflict"
-   ],
-   "kind": "back",
-   "noted_at": "2026-12-24T17:29:03Z",
-   "status": "back after 4 days (last seen Dec 20 19:00); today 1 job in 1 run. `[FACT]` In [`nightly-accuracy-2-gpu (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557524906#step:7:632) of [Nightly Test (AMD), Dec 24 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51621296329), on main [`6512f42f98`](https://github.com/sgl-project/sglang/commit/6512f42f98969fc425e662618e0898a4554a1ac6), the 9 `TestDumperHttp` cases [errored at setup](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557524906#step:7:650) of their `standalone` fixture (240 passed): rank 0's `HTTPServer` could not bind port 40186 (`[Errno 98] Address already in use`), so the test's 30 s wait ran out. The `sglang` half of the class and `TestZmqPortIsolation` passed, and the file ended after 823 s without hanging. The job passed the Dec 21\u201323 nightlies.",
-   "suspect": null,
-   "title": "Dumper HTTP tests (`test_dumper.py`) fail when a port the test picks but does not hold is taken before the dumper binds it: the HTTP port on Dec 24, the master port on Dec 20",
-   "triage": "Pick the HTTP ports of `TestDumperHttp` and `TestZmqPortIsolation`, and `run_distributed_test`'s master port, with `get_free_port_below_ephemeral()` ([`network.py:245`](https://github.com/sgl-project/sglang/blob/6512f42f98969fc425e662618e0898a4554a1ac6/python/sglang/srt/utils/network.py#L245-L260)), which the repo already has for a port a child process binds only later, keeping the three concurrent instances' ports distinct. Also move `init_process_group` inside the worker's `try` and join with a timeout (the Dec 20 hang). No re-run needed: watch `nightly-accuracy-2-gpu (rocm10)` in the next nightlies."
-  },
   "R10369": {
    "fix": "\u274c none found",
    "hypothesis": {
@@ -168,26 +128,28 @@
    "triage": "Compare the `optimizer_hashes` of cells 0\u20132 for rollouts 1\u20132 under `target/phase_b/events` in `/node_public/dumps/261224-222948-ncb2/` to see which cell's Adam state moved in the discarded attempt, and ask the Miles fault-tolerance owners whether an aborted gradient all-reduce can leave `exp_avg` updated on some cells. No fix PR in radixark/miles (searched `ChecksumMismatchIssue`, `optimizer_hashes`, `DISCARDED_SHOULD_RETRY`, `kill_train`). Nothing to do on the SGLang side."
   },
   "R10533": {
-   "fix": "\u2705 [#61380](https://github.com/sgl-project/sglang/pull/61380) (open; names `test_muse_spark_mxfp4_eval_mi35x.py`) \u2014 Open since 03:18 UTC Dec 25 and waiting for an approval; main ([`7bf16bdd3a`](https://github.com/sgl-project/sglang/commit/7bf16bdd3aa2478d8ec866c230beba1bb689f2d7)) still has the read. On its branch the MI35X Muse Spark job passes, and on NVIDIA the DFlash servers start again ([B300](https://github.com/sgl-project/sglang/actions/runs/51721546647), \u2026",
+   "fix": "\u2705 [#61380](https://github.com/sgl-project/sglang/pull/61380) (open; names `test_muse_spark_mxfp4_eval_mi35x.py`) \u2014 Open since 03:18 UTC Dec 25 with `run-ci`; one review requested, no approval, merge blocked, and main ([`fea781baba`](https://github.com/sgl-project/sglang/commit/fea781baba5030d0d1cbceba9c60fec2e3037d35)) still has the read (checked 17:45 UTC). SGLang's nightlies install the checkout and pick it up at once; sgl-amd-mono runs the SGLang built into the image (20261225 was pushed at 12:33 UTC), so \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None found. Only one scheduled job has failed so far; the branch run of the fix is the only A/B.",
-    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)), merged at 15:06 UTC Dec 24, deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` ([`dflash.py:1106`](https://github.com/sgl-project/sglang/blob/6512f42f98969fc425e662618e0898a4554a1ac6/python/sglang/srt/models/dflash.py#L1106)), which [raises `AttributeError`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895#step:7:16750) on the draft's first forward. It is the only commit touching `dflash.py` among the 125 between the passing and failing runs, and reading `muse_gfx95_like` there instead ([#61380](https://github.com/sgl-project/sglang/pull/61380)) makes both tests pass again on MI35X."
+    "disconfirming": "None against the cause. [#61380](https://github.com/sgl-project/sglang/pull/61380) has not been run with a Kimi-K3.1 server; its description lists Kimi-K3.1 among the affected drafts. The sgl-amd-mono logs show only the error line, so that it comes from `dflash.py:1106` rests on that being the only read of the attribute left in SGLang.",
+    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)), merged at 15:06 UTC Dec 24, deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` ([`dflash.py:1106`](https://github.com/sgl-project/sglang/blob/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab/python/sglang/srt/models/dflash.py#L1106)), so every DFlash draft with grouped convolutions raises on its first forward. Image 20261225's SGLang ([`d9a2c23665`](https://github.com/sgl-project/sglang/commit/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab)) has it and image 20261224's ([`17c0bb6bf2`](https://github.com/sgl-project/sglang/commit/17c0bb6bf20966ef7836ec3cd9b8ff99db687c9b)) does not, and with [#61380](https://github.com/sgl-project/sglang/pull/61380) the Muse Spark job passes on MI35X."
    },
    "jobs": [
-    159557525895
+    159557525895,
+    160195326353
    ],
    "keys": [
+    "sgl-project/sgl-amd-mono::job:test (kimi_k31)::check server-startup::TP8: the server did not start: AttributeError: 'DFlashGroupedConv' object has no attribute 'fused' #pr384",
     "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_muse_spark_mxfp4_eval_mi35x.py::TestMuseSparkMXFP4EvalMI35x.test_muse_spark_mxfp4_gsm8k_accuracy",
     "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_muse_spark_mxfp4_mmmu_eval_mi35x.py::TestMuseSparkMXFP4MMMUEvalMI35x.test_muse_spark_mxfp4_mmmu_accuracy"
    ],
    "kind": "back",
-   "noted_at": "2026-12-25T05:28:49Z",
-   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895) of [Nightly Test (AMD), Dec 24 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51621296329), every server launch of both tests died on all 8 ranks at the DFlash draft's CUDA-graph capture; both passed in [Nightly Test (AMD), Dec 23 16:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51377383386). `[FACT]` The same job, run by hand on the branch of [#61380](https://github.com/sgl-project/sglang/pull/61380) at 04:03 UTC Dec 25, passed both: [GSM8K 0.975](https://github.com/sgl-project/sglang/actions/runs/51721493681/job/159889005572#step:7:46671) (threshold 0.92) and [MMMU 0.769](https://github.com/sgl-project/sglang/actions/runs/51721493681/job/159889005572#step:8:47736) (threshold 0.70). The Dec 5\u20136 failures were on the ROCm 7.2.0 images.",
+   "noted_at": "2026-12-25T17:28:49Z",
+   "status": "back after more than two weeks; today 2 jobs in 2 runs of 2 workflows. `[FACT]` Second night in a row: in [Nightly Test (AMD), Dec 25 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51811875767), [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51811875767/job/160178540918#step:7:15122) failed both files at 17:29 UTC with the same `dflash.py:1106` traceback; the draft-free `nightly-8-gpu-mi35x-kimi-k31-pro (rocm10)` passed. `[FACT]` sgl-amd-mono's TP8 Kimi-K3.1 DFlash2 server fails `server-startup` the same way on image 20261225: in [`test (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326353#step:4:126) of a PR test and in [`nightly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51804246902/job/160154383890#step:4:137) of a branch dispatch; that branch [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51810424032/job/160173999447#step:4:137) on image 20261224.",
    "suspect": {
     "cluster": "R10533",
     "confidence": "HIGH",
-    "evidence": "The PR deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` (`python/sglang/srt/models/dflash.py:1106`). The Muse Spark MXFP4 server on MI35X now dies on all 8 ranks at the DFlash draft's CUDA graph capture with `AttributeError: 'DFlashGroupedConv' object has no attribute 'fused'`; with #61380 reading `muse_gfx95_like` instead, b",
+    "evidence": "The PR deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` (`python/sglang/srt/models/dflash.py:1106`). Every DFlash server whose draft has grouped convolutions now dies at startup with `AttributeError: 'DFlashGroupedConv' object has no attribute 'fused'`: the Muse Spark MXFP4 nightly on MI35X (Dec 24 and 25) and sgl-amd-mono's ",
     "first_fail_sha": "6512f42f98969fc425e662618e0898a4554a1ac6",
     "fix_pr": null,
     "last_pass_sha": "8fbe512ff2a2a995d7c9b01970ae3e7604d32ae5",
@@ -196,8 +158,8 @@
     "repo": "sgl-project/sglang",
     "sha": "2bc4165345a5121b111bfa72816f3b17b6970b35"
    },
-   "title": "Muse Spark MXFP4 server can't start on MI35X: its DFlash draft reads `DFlashGroupedConv.fused`, which a Dec 24 refactor removed",
-   "triage": "Approve and merge [#61380](https://github.com/sgl-project/sglang/pull/61380) before the next Nightly Test (AMD), due about 16:06 UTC Dec 25, and check that its `nightly-8-gpu-mi35x-muse-spark (rocm10)` passes. The B300 speed gate is a separate NVIDIA question."
+   "title": "DFlash drafts with grouped convolutions can't start since a Dec 24 refactor removed `DFlashGroupedConv.fused`: Muse Spark MXFP4 nightly on MI35X, Kimi-K3.1 in sgl-amd-mono",
+   "triage": "Approve and merge [#61380](https://github.com/sgl-project/sglang/pull/61380) before Nightly Benchmark (AMD)'s AgentX run at about 14:00 UTC Dec 26, whose 11 Muse Spark points and 1 Kimi-K3.1 point serve DFlash drafts, and Nightly Test (AMD) at 16:06 UTC. sgl-amd-mono's Saturday weekly run (05:17 UTC Dec 26) will still take image 20261225 and fail `kimi_k31`: re-run that job on the first image with the fix. Until then a `test (kimi_k31)` failure says nothing about the sgl-amd-mono PR under test."
   },
   "R10593": {
    "fix": "\u274c none found (No fix PR (searched `pit2`, `mi355x disagg`, `runner quota`, `nightly-disagg`, 16:40 UTC Dec 25). [#58701](https://github.com/sgl-project/sglang/pull/58701), open since Dec 16 without an approving review, stages each leg's checkout without `.git`, from 2.1\u20132.6 GB to 227 MB; that would help only if the quota is the cause, which is not established.)",
@@ -374,7 +336,7 @@
    "triage": "Gate both tests on `current_platform.is_cuda()` (as `test_flux3_image_dit.py` does) instead of `torch.cuda.is_available()`, or on ROCm assert only that the guards return False and the model falls back; then re-run the `multimodal-gen-test-1-gpu-amd (rocm10)` shard that holds the file."
   },
   "R11235": {
-   "fix": "\u274c none found (No fix PR: no open PR touches `test_wan_dit_rope_kernels.py` or `rmsnorm_interleaved_rope` (searched 14:35 UTC Dec 25).)",
+   "fix": "\u26a0\ufe0f possible: [#61595](https://github.com/sgl-project/sglang/pull/61595) (open; it names or changes a failing test file; no agent named it) \u2014 No fix PR: no open PR touches `test_wan_dit_rope_kernels.py` or `rmsnorm_interleaved_rope` (searched 14:35 UTC Dec 25).",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None found. The import predates the PR; the PR added the test and the kernel's per-head mode, so what fails is the test's ROCm gating, not the kernel. The test is new, so no ROCm run ever passed it.",
