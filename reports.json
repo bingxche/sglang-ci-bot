@@ -1,5 +1,5 @@
 {
- "at": "2026-12-25T01:41:00Z",
+ "at": "2026-12-25T02:36:18Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -112,28 +112,6 @@
    "suspect": null,
    "title": "Dumper HTTP tests (`test_dumper.py`) fail when a port the test picks but does not hold is taken before the dumper binds it: the HTTP port on Dec 24, the master port on Dec 20",
    "triage": "Pick the HTTP ports of `TestDumperHttp` and `TestZmqPortIsolation`, and `run_distributed_test`'s master port, with `get_free_port_below_ephemeral()` ([`network.py:245`](https://github.com/sgl-project/sglang/blob/6512f42f98969fc425e662618e0898a4554a1ac6/python/sglang/srt/utils/network.py#L245-L260)), which the repo already has for a port a child process binds only later, keeping the three concurrent instances' ports distinct. Also move `init_process_group` inside the worker's `try` and join with a timeout (the Dec 20 hang). No re-run needed: watch `nightly-accuracy-2-gpu (rocm10)` in the next nightlies."
-  },
-  "R10294": {
-   "fix": "\u2705 [#61028](https://github.com/sgl-project/sglang/pull/61028) (merged; names `test_rocm_ulysses_head_group_pipeline_gate.py`) \u2014 Approved at 02:01 UTC Dec 24, not merged. Its PR Test (AMD) is red only on the overlay import ('LTX-2.3, SANA-WM streaming and JoyAI-Echo diffusion servers can't start on main'), in the same four shards as main.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "Not reproduced outside CI with the real files; the A/B is one run of the fix branch, where the shard layout also differs from main's.",
-    "text": "A test-isolation bug, not a regression: `envs` resolves `SGLANG_DIFFUSION_ULYSSES_PIPELINE_GROUPS` from the environment on access, and the gate tests set only the variable. `test_minimax_h3_subblock_pipeline.py` ([line 34](https://github.com/sgl-project/sglang/blob/0573dd8fba25ddcea18e87dcf510fa53c9e097b1/python/sglang/multimodal_gen/test/unit/test_minimax_h3_subblock_pipeline.py#L34)) and `test_flashinfer_cute_dsl_backend.py` `monkeypatch.setattr` that name on `envs`, and teardown writes the value it read, -1, back as a real module attribute that hides the variable, so the gate sees -1 and declines. On a branch whose tests patch `os.environ` instead, the gate cases ran after `test_minimax_h3_subblock_pipeline.py` in one process and [passed on the first attempt](https://github.com/sgl-project/sglang/actions/runs/51476499439/job/159078655573#step:11:3836)."
-   },
-   "jobs": [
-    159089446638
-   ],
-   "keys": [
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_rocm_ulysses_head_group_pipeline_gate.py::TestRocmUlyssesHeadGroupPipelineGate.test_applies_with_explicit_groups",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_rocm_ulysses_head_group_pipeline_gate.py::TestRocmUlyssesHeadGroupPipelineGate.test_attend_wrapper_adds_and_drops_the_batch_dim",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_ulysses_peer_devices.py::test_minimax_h3_declares_it_for_pipelined_dense_attention"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-24T03:27:00Z",
-   "status": "failing since Dec 3 15:25 (21 days); today 1 job in 1 run. `[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:11:7624) of [PR Test (AMD), Dec 24 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51479794512), `test_applies_with_explicit_groups` and `test_attend_wrapper_adds_and_drops_the_batch_dim` failed in the first unit pass and [passed on the retry](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:11:7669), as on Dec 23; the job is red only because `sana_wm_ti2v` can't import the moved overlay module. That shard ran [`test_minimax_h3_subblock_pipeline.py`](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:11:3159) before the gate file but not `test_flashinfer_cute_dsl_backend.py`, so the first file alone is enough.",
-   "suspect": null,
-   "title": "Ulysses head-group gate unit tests fail in the diffusion unit pass once an earlier test has pinned `SGLANG_DIFFUSION_ULYSSES_PIPELINE_GROUPS` on `envs`; they pass on the retry",
-   "triage": "Merge [#61028](https://github.com/sgl-project/sglang/pull/61028); afterwards both gate cases should pass on the first attempt in whichever `multimodal-gen-test-1-gpu-amd (rocm10)` shard holds them. Until then a failure of only these two cases needs no re-run, since the retry recovers it."
   },
   "R10369": {
    "fix": "\u274c none found",
@@ -316,9 +294,7 @@
     "text": "[#59729](https://github.com/sgl-project/sglang/pull/59729) ([`edefd0033b`](https://github.com/sgl-project/sglang/commit/edefd0033bdd875ef2fd323084f435936147baee)) moved `runtime/utils/model_overlay.py` to `runtime/loader/weights/overlay.py` and left nothing at the old path, but the pinned LTX-2.3, JoyAI-Echo and SANA-WM streaming overlays run their own `_overlay/materialize.py`, which imports the old module. The cases passed on main [`31290385b6`](https://github.com/sgl-project/sglang/commit/31290385b618978407e15314042cbe9cf40af727), tested just before it, and with the old path restored as an alias, [#60998's PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/51433873886) passed all four affected shards, the [three LTX-2.3 cases](https://github.com/sgl-project/sglang/actions/runs/51433873886/job/158934317044#step:10:6637) included."
    },
    "jobs": [
-    159089446533,
     159089446574,
-    159089446638,
     159089446679
    ],
    "keys": [
@@ -330,7 +306,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-24T12:28:05Z",
-   "status": "failing since Dec 23 02:04 (1 day); today 4 jobs in 1 run. `[FACT]` The fix [#60998](https://github.com/sgl-project/sglang/pull/60998) merged at 12:18 UTC Dec 24 as [`004fd26502`](https://github.com/sgl-project/sglang/commit/004fd26502bb059a7efee58642baa11839ecbb55), restoring `runtime/utils/model_overlay.py` as an alias. Before it, all four affected shards failed on the import in [PR Test (AMD), Dec 24 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51479794512): `multimodal-gen-test-2-gpu-amd (rocm10)` [0](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446533#step:10:5944) \u00b7 [1](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446574#step:10:3121) and `multimodal-gen-test-1-gpu-amd (rocm10)` [1](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:10:1869) \u00b7 [2](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446679#step:10:2593). The next PR Test (AMD) on main is the first run with the fix.",
+   "status": "failing since Dec 23 02:04 (2 days); today 2 jobs in 1 run. `[FACT]` The fix [#60998](https://github.com/sgl-project/sglang/pull/60998) merged at 12:18 UTC Dec 24 as [`004fd26502`](https://github.com/sgl-project/sglang/commit/004fd26502bb059a7efee58642baa11839ecbb55), restoring `runtime/utils/model_overlay.py` as an alias. Before it, all four affected shards failed on the import in [PR Test (AMD), Dec 24 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51479794512): `multimodal-gen-test-2-gpu-amd (rocm10)` [0](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446533#step:10:5944) \u00b7 [1](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446574#step:10:3121) and `multimodal-gen-test-1-gpu-amd (rocm10)` [1](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446638#step:10:1869) \u00b7 [2](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446679#step:10:2593). The next PR Test (AMD) on main is the first run with the fix.",
    "suspect": {
     "cluster": "R11155",
     "confidence": "HIGH",
@@ -1125,26 +1101,27 @@
    "triage": "Re-run `test (qwen35_a17b_fp8)` of [sgl-project/sgl-amd-mono#383](https://github.com/sgl-project/sgl-amd-mono/pull/383). In `slurm_job.sh`, keep the LongBench prompts across jobs (e.g. `XDG_CACHE_HOME` under the node's `/cache`, or fetch LongBench-v2 in the token-holding cache fill) or pass `HF_TOKEN` to model jobs, so they stop calling the Hub anonymously."
   },
   "R11234": {
-   "fix": "\u274c none found (No fix PR: no open PR touches `test_moss_image.py` or skips these tests on ROCm (searched 14:29 UTC).)",
+   "fix": "\u274c none found (No fix PR: no open PR touches `test_moss_image.py` or skips these tests on ROCm (searched 02:29 UTC Dec 25). [#56322](https://github.com/sgl-project/sglang/pull/56322) enables other MOSS RMSNorm fusions on ROCm and does not touch these guards or tests.)",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. Not reproduced by hand; the line-1430 failure is read from the code (`moss_image.py` tries each fusion only when its `can_use_moss_*` guard is true), not traced. The tests are new: the run before, on [`0573dd8fba`](https://github.com/sgl-project/sglang/commit/0573dd8fba25ddcea18e87dcf510fa53c9e097b1), did not have them, so no ROCm run ever passed them.",
-    "text": "[#60902](https://github.com/sgl-project/sglang/pull/60902) ([`69a4b2e2b8`](https://github.com/sgl-project/sglang/commit/69a4b2e2b806a66dbf82d739a0e9550af4d3319a)) added both tests under `skipif(not torch.cuda.is_available())`, which never skips on ROCm, while the guards it added in [`moss_image_fusions_jit.py`](https://github.com/sgl-project/sglang/blob/85f2e2f5552ac1785e808153ae9009f10fe47f7c/python/sglang/kernels/ops/diffusion/norm/moss_image_fusions_jit.py#L36-L43) start with `is_cuda()`. So on MI300 the model never tries the fused kernels, and the tests' 'can use' and 'verified' asserts fail."
+    "text": "[#60902](https://github.com/sgl-project/sglang/pull/60902) ([`69a4b2e2b8`](https://github.com/sgl-project/sglang/commit/69a4b2e2b806a66dbf82d739a0e9550af4d3319a)) added both tests under `skipif(not torch.cuda.is_available())`, which never skips on ROCm, while the guards it added in [`moss_image_fusions_jit.py`](https://github.com/sgl-project/sglang/blob/ec5c3a6349dcde1b375371cfff27ae729f1444e7/python/sglang/kernels/ops/diffusion/norm/moss_image_fusions_jit.py#L36-L43) start with `is_cuda()`. So on MI300 the model never tries the fused kernels, and the tests' 'can use' and 'verified' asserts fail."
    },
    "jobs": [
-    159458256287
+    159458256287,
+    159817236604
    ],
    "keys": [
     "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_moss_image.py::test_cuda_dim3072_model_fusions_paired_cfg_hooks_and_mismatch_fallback",
     "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_moss_image.py::test_cuda_moss_fusions_bit_exact_and_unsupported_fallback"
    ],
    "kind": "new",
-   "noted_at": "2026-12-24T14:29:23Z",
-   "status": "first seen Dec 24 13:41 UTC; today 1 job in 1 run. `[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51591612505/job/159458256287#step:11:4111) of [PR Test (AMD), Dec 24 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51591612505), on [`85f2e2f555`](https://github.com/sgl-project/sglang/commit/85f2e2f5552ac1785e808153ae9009f10fe47f7c), `test_cuda_moss_fusions_bit_exact_and_unsupported_fallback` fails at `test_moss_image.py:1321` (`can_defer_moss_gated_residual` returns False) and `test_cuda_dim3072_model_fusions_paired_cfg_hooks_and_mismatch_fallback` at [line 1430](https://github.com/sgl-project/sglang/actions/runs/51591612505/job/159458256287#step:11:4116) (the fusion gates never verified; its output check just before passed), on the first pass and the retry. Every other test of the shard passed.",
+   "noted_at": "2026-12-25T02:29:24Z",
+   "status": "first seen Dec 24 13:41 UTC; today 2 jobs in 2 runs. `[FACT]` Failed again in [PR Test (AMD), Dec 25 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51699464410), on [`ec5c3a6349`](https://github.com/sgl-project/sglang/commit/ec5c3a6349dcde1b375371cfff27ae729f1444e7): in [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236604#step:11:4111), `test_cuda_moss_fusions_bit_exact_and_unsupported_fallback` fails at `test_moss_image.py:1321` (`can_defer_moss_gated_residual` returns False) and `test_cuda_dim3072_model_fusions_paired_cfg_hooks_and_mismatch_fallback` at [line 1430](https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236604#step:11:4116) (gates never verified), on both attempts, as on Dec 24 13:08; the shard's other 2195 unit tests passed. Both tests still use `skipif(not torch.cuda.is_available())` on main at [`acb5ecb230`](https://github.com/sgl-project/sglang/commit/acb5ecb2307f320ce7ff39b4683a40b540855957).",
    "suspect": {
     "cluster": "R11234",
     "confidence": "HIGH",
-    "evidence": "The two tests this PR added to `test_moss_image.py` skip only when `torch.cuda.is_available()` is false, so they run on ROCm, where the PR's `can_defer_moss_gated_residual` and `can_use_moss_*` guards return False (`is_cuda()`); they fail at lines 1321 and 1430 in PR Test (AMD) on main.",
+    "evidence": "The two tests this PR added to `test_moss_image.py` skip only when `torch.cuda.is_available()` is false, so they run on ROCm, where the PR's `can_defer_moss_gated_residual` and `can_use_moss_*` guards return False (`is_cuda()`); they fail at lines 1321 and 1430 in PR Test (AMD) on main, in the Dec 24 13:08 and Dec 25 01:09 runs.",
     "first_fail_sha": "85f2e2f5552ac1785e808153ae9009f10fe47f7c",
     "fix_pr": null,
     "last_pass_sha": null,
@@ -1154,17 +1131,18 @@
     "sha": "69a4b2e2b806a66dbf82d739a0e9550af4d3319a"
    },
    "title": "MOSS-Image CUDA fusion unit tests run on ROCm and fail: they skip only without a GPU, but the fused kernels they check are CUDA-only",
-   "triage": "Gate both tests on `current_platform.is_cuda()` (as `test_flux3_image_dit.py` does) instead of `torch.cuda.is_available()`, or on ROCm assert only that the guards return False and the model falls back; then re-run [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51591612505/job/159458256287)."
+   "triage": "Gate both tests on `current_platform.is_cuda()` (as `test_flux3_image_dit.py` does) instead of `torch.cuda.is_available()`, or on ROCm assert only that the guards return False and the model falls back; then re-run [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236604)."
   },
   "R11235": {
-   "fix": "\u274c none found (No fix PR: no open PR touches `test_wan_dit_rope_kernels.py` (searched 14:29 UTC).)",
+   "fix": "\u274c none found (No fix PR: no open PR touches `test_wan_dit_rope_kernels.py` (searched 02:29 UTC Dec 25).)",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None found. The import predates the PR; the PR added the test and the kernel's per-head mode, so the test's ROCm gating, not the kernel, is what fails.",
-    "text": "[#60909](https://github.com/sgl-project/sglang/pull/60909) ([`8448019c09`](https://github.com/sgl-project/sglang/commit/8448019c09c896c2eb57638d0fc9c4bb498339e6)) added [`test_wan_dit_rope_kernels.py`](https://github.com/sgl-project/sglang/blob/85f2e2f5552ac1785e808153ae9009f10fe47f7c/python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py#L237-L243); this test skips only when `torch.cuda.is_available()` is false, never on ROCm, and then imports the CuTe-DSL kernel, whose module [starts with](https://github.com/sgl-project/sglang/blob/85f2e2f5552ac1785e808153ae9009f10fe47f7c/python/sglang/kernels/ops/diffusion/rope/rmsnorm_interleaved_rope_cutedsl.py#L11) `import cuda.bindings.driver` (CUDA Python, absent from the ROCm image)."
+    "disconfirming": "None found. The import predates the PR; the PR added the test and the kernel's per-head mode, so the test's ROCm gating, not the kernel, is what fails. The test is new, so no ROCm run ever passed it.",
+    "text": "[#60909](https://github.com/sgl-project/sglang/pull/60909) ([`8448019c09`](https://github.com/sgl-project/sglang/commit/8448019c09c896c2eb57638d0fc9c4bb498339e6)) added [`test_wan_dit_rope_kernels.py`](https://github.com/sgl-project/sglang/blob/ec5c3a6349dcde1b375371cfff27ae729f1444e7/python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py#L237-L243); this test skips only when `torch.cuda.is_available()` is false, never on ROCm, and then imports the CuTe-DSL kernel, whose module [starts with](https://github.com/sgl-project/sglang/blob/ec5c3a6349dcde1b375371cfff27ae729f1444e7/python/sglang/kernels/ops/diffusion/rope/rmsnorm_interleaved_rope_cutedsl.py#L11) `import cuda.bindings.driver` (CUDA Python, absent from the ROCm image)."
    },
    "jobs": [
-    159458256337
+    159458256337,
+    159817236738
    ],
    "keys": [
     "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py::test_rmsnorm_interleaved_rope_into_head_blocks_bit_exact_cuda[group_sizes0]",
@@ -1173,12 +1151,12 @@
     "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py::test_rmsnorm_interleaved_rope_into_head_blocks_bit_exact_cuda[group_sizes3]"
    ],
    "kind": "new",
-   "noted_at": "2026-12-24T14:29:23Z",
-   "status": "first seen Dec 24 14:22 UTC; today 1 job in 1 run. `[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/51591612505/job/159458256337#step:11:1779139) of [PR Test (AMD), Dec 24 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51591612505), on [`85f2e2f555`](https://github.com/sgl-project/sglang/commit/85f2e2f5552ac1785e808153ae9009f10fe47f7c), all four cases of `test_rmsnorm_interleaved_rope_into_head_blocks_bit_exact_cuda` fail at their import of `sglang.kernels.ops.diffusion` (`test_wan_dit_rope_kernels.py:240`), when `rmsnorm_interleaved_rope_cutedsl.py:11` runs `import cuda.bindings.driver`, on the first pass and the retry. The file's other 8 tests and the shard's server tests passed.",
+   "noted_at": "2026-12-25T02:29:24Z",
+   "status": "first seen Dec 24 14:22 UTC; today 2 jobs in 2 runs. `[FACT]` Failed again in [PR Test (AMD), Dec 25 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51699464410), on [`ec5c3a6349`](https://github.com/sgl-project/sglang/commit/ec5c3a6349dcde1b375371cfff27ae729f1444e7): in [`multimodal-gen-test-1-gpu-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236738#step:11:1645519), all four cases of `test_rmsnorm_interleaved_rope_into_head_blocks_bit_exact_cuda` fail at their import (`test_wan_dit_rope_kernels.py:240`) when `rmsnorm_interleaved_rope_cutedsl.py:11` runs `import cuda.bindings.driver`, on the first pass and the retry, as on Dec 24 13:08; the shard's [other 3004 unit tests](https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236738#step:11:1645637) and its server tests passed. The test and the import are unchanged on main at [`acb5ecb230`](https://github.com/sgl-project/sglang/commit/acb5ecb2307f320ce7ff39b4683a40b540855957).",
    "suspect": {
     "cluster": "R11235",
     "confidence": "HIGH",
-    "evidence": "`test_rmsnorm_interleaved_rope_into_head_blocks_bit_exact_cuda`, added by this PR, skips only when `torch.cuda.is_available()` is false, so it runs on ROCm and fails importing the CuTe-DSL kernel module (`import cuda.bindings.driver`: `No module named 'cuda'`) in PR Test (AMD) on main.",
+    "evidence": "`test_rmsnorm_interleaved_rope_into_head_blocks_bit_exact_cuda`, added by this PR, skips only when `torch.cuda.is_available()` is false, so it runs on ROCm and fails importing the CuTe-DSL kernel module (`import cuda.bindings.driver`: `No module named 'cuda'`) in PR Test (AMD) on main, in the Dec 24 13:08 and Dec 25 01:09 runs.",
     "first_fail_sha": "85f2e2f5552ac1785e808153ae9009f10fe47f7c",
     "fix_pr": null,
     "last_pass_sha": null,
@@ -1188,7 +1166,7 @@
     "sha": "8448019c09c896c2eb57638d0fc9c4bb498339e6"
    },
    "title": "Wan2.2 per-head QK-norm+RoPE scatter unit test runs on ROCm and fails to import its CUDA-only CuTe-DSL kernel (`No module named 'cuda'`)",
-   "triage": "Skip the test unless `current_platform.is_cuda()` (or `torch.version.hip is None`), then re-run [`multimodal-gen-test-1-gpu-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/51591612505/job/159458256337)."
+   "triage": "Skip the test unless `current_platform.is_cuda()` (or `torch.version.hip is None`), then re-run [`multimodal-gen-test-1-gpu-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236738)."
   },
   "R11237": {
    "fix": "\u274c none found (No fix PR: no open PR touches `test_usp_masked_varlen_backends.py` (searched 15:29 UTC).)",
@@ -1289,67 +1267,6 @@
    "suspect": null,
    "title": "Miles Qwen2.5-0.5B external-rollout test: one of its two external SGLang engines stopped answering mid-rollout, so the next weight update could not connect",
    "triage": "Re-run [`test-miles-mi35x (nightly-stage-c-4-gpu-mi350, part 2/2)`](https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083) once the run ends, or watch the Dec 25 nightly: a pass points to a one-off. In radixark/miles, have the test also print the tail of `/tmp/miles_external_engine_*.log` when training fails, so a repeat shows why the engine stopped."
-  },
-  "R207": {
-   "fix": "\u274c none found (No fix PR for this cause: no open PR mentions `libtinfo`, `torch.conf` or `ld.so.conf` (searched 02:35 UTC Dec 24). [#60998](https://github.com/sgl-project/sglang/pull/60998), which code found, fixes only today's ROCm 10 rows (the overlay import).)",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "That line has been there since [#14626](https://github.com/sgl-project/sglang/pull/14626) (Jan 29), so what started the failures on Dec 3 (a torch wheel or base-image change) is not identified. None of today's rows exercise this cause.",
-    "text": "[`docker/rocm.Dockerfile:1114`](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/docker/rocm.Dockerfile#L1114) writes torch's `lib` directory to `/etc/ld.so.conf.d/torch.conf` and runs `ldconfig`, so every program in the container resolves `libtinfo.so.6` to torch's copy when the wheel ships one. The ROCm 7.2.4 image's `torch 2.11.0+rocm7.2` ships one without `_nc_safe_fopen`, so ffmpeg, which links the system `libncursesw.so.6`, stops at load time with a [`symbol lookup error`](https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926603878#step:11:5746)."
-   },
-   "jobs": [
-    159089446533
-   ],
-   "keys": [
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[ltx_2_3_two_stage_ti2v_2gpus]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_media.py::test_reference_pcm_limit_rejects_longer_clip_and_preserves_shorter_one",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[audio_codec]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[av_drift]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[frame_count]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[frame_rate]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[matroska]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[mono]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[pixel_format]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[sample_rate]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[silent]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[size]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[subtitle_stream]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[valid]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[video_codec]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_falls_back_to_ffprobe_without_pyav",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[audio_codec]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[av_drift]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[frame_count]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[frame_rate]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[matroska]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[missing]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[mono]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[pixel_format]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[sample_rate]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[silent]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[size]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[subtitle_stream]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[truncated]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[valid]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[video_codec]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_validation_spawns_no_process",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_ffmpeg[10-False]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_ffmpeg[10-True]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_ffmpeg[100-False]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_ffmpeg[100-True]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_request_preset_reaches_the_encoder[slow-cpu]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_request_preset_reaches_the_encoder[slow-cuda]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_request_preset_reaches_the_encoder[ultrafast-cpu]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_request_preset_reaches_the_encoder[ultrafast-cuda]",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_saved_video_carries_the_configured_preset",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_saved_video_decodes_to_every_frame"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-24T02:28:12Z",
-   "status": "failing since Dec 5 05:28 (19 days); today 1 job in 1 run. `[FACT]` Counted back only by its generic error: both of today's rows are `ltx_2_3_two_stage_ti2v_2gpus` in `multimodal-gen-test-2-gpu-amd (rocm10, 0)` of [PR Test (AMD), Dec 23 13:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51340097075) ([log](https://github.com/sgl-project/sglang/actions/runs/51340097075/job/158609055717#step:10:3113)) and [PR Test (AMD), Dec 24 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51479794512) ([log](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446533#step:10:3152)). On ROCm 10 that case dies on the overlay `ModuleNotFoundError` of the problem 'LTX-2.3, SANA-WM streaming and JoyAI-Echo diffusion servers can't start on main', not on ffmpeg. No ROCm 7.2.4 diffusion shard has run since the [AMD AITER Scout, Dec 19 20:08](https://github.com/sgl-project/sglang/actions/runs/50533942212), so the ffmpeg failure was last seen Dec 20.",
-   "suspect": null,
-   "title": "ffmpeg and ffprobe can't load on the ROCm 7.2.4 images (torch's `libtinfo.so.6` shadows the system one), failing the MiniMax-H3 media, video-encode and 2-GPU T2VA diffusion tests",
-   "triage": "In the newest ROCm 7.2.4 image, `rocm/sgl-dev:v1.0.1-rocm724-mi30x-20261223`, confirm with `ldd $(which ffmpeg) | grep tinfo`. Then, on a branch, build an image that keeps torch's `lib` out of `ld.so.conf.d` (for instance `LD_LIBRARY_PATH` only where MORI needs it), or drop torch's `libtinfo.so.6`, and re-run `multimodal-gen-test-1-gpu-amd (rocm724)` shards 1 and 3 and both `multimodal-gen-test-2-gpu-amd (rocm724)` shards. Today's ROCm 10 rows need nothing here; they go away with [#60998](https://github.com/sgl-project/sglang/pull/60998) or [#60755](https://github.com/sgl-project/sglang/pull/60755)."
   },
   "R272": {
    "fix": "\u274c none found (No fix PR for the encoder mismatch. [radixark/miles#5315](https://github.com/radixark/miles/pull/5315), which code links by the Miles parity test's name, fixed that test's `KeyError: 'log_probs'` on Dec 10, not this mismatch nor today's `remap_weight_name_to_dpsk_hf_format` failure.)",
@@ -1471,27 +1388,6 @@
    },
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
    "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x`, followed by the MI30X Miles nightly. As a stopgap, the same build with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` makes an image from the fix branch (Miles as of early December). Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
-  },
-  "R667": {
-   "fix": "\u2705 [#60577](https://github.com/sgl-project/sglang/pull/60577) (merged; changes `test_runtime_utils_regressions.py`) \u2014 Merged at 12:19 UTC Dec 24 ([`ee08a3c52a`](https://github.com/sgl-project/sglang/commit/ee08a3c52a29ae934b92ae6b59fd2275e4abfbfc)). Its one GPU run had the file in shard 1, where main passed too, so the next main run with the file in shard 0 is the real check.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "The child's state was never captured in CI, so which lock blocks it is unknown, and why only the ROCm 10 image hangs is unexplained. The fix's one GPU run (Dec 22) had the file in shard 1, where main passed it too, so it proves little.",
-    "text": "A fork deadlock when imageio-ffmpeg starts ffmpeg, not a change in the test: the pinned imageio-ffmpeg 0.5.1 passes `preexec_fn=os.setpgrp`, so CPython forks and runs Python in the child before `exec`, and a lock another thread holds at fork time stays held there. In the one hang caught with faulthandler (Dec 20), `ControlClipDecode`'s thread [waits in `subprocess.py:1908`](https://github.com/sgl-project/sglang/actions/runs/50639278142/job/156255754884#step:11:4595), called from `imageio_ffmpeg/_io.py:268`, and imageio-ffmpeg's [own source](https://github.com/imageio/imageio-ffmpeg/blob/v0.5.1/imageio_ffmpeg/_utils.py#L88-L96) blames 'a strange hang on fork()' on this `preexec_fn`."
-   },
-   "jobs": [
-    159089446667
-   ],
-   "keys": [
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_runtime_utils_regressions.py",
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_runtime_utils_regressions.py::test_ffmpeg_budget_applies_to_materialized_frames"
-   ],
-   "kind": "back",
-   "noted_at": "2026-12-24T12:28:05Z",
-   "status": "back after 4 days (last seen Dec 20 14:33); today 1 job in 1 run. `[FACT]` The fix [#60577](https://github.com/sgl-project/sglang/pull/60577) merged at 12:19 UTC Dec 24 as [`ee08a3c52a`](https://github.com/sgl-project/sglang/commit/ee08a3c52a29ae934b92ae6b59fd2275e4abfbfc): `multimodal_gen/__init__.py` now sets `IMAGEIO_FFMPEG_NO_PREVENT_SIGINT=1`, so ffmpeg starts without Python running in the forked child. Before it, the test hung [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51479794512/job/159089446667#step:11:3734) of [PR Test (AMD), Dec 24 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51479794512) until the 30-minute limit, as in [#60998](https://github.com/sgl-project/sglang/pull/60998)'s run on Dec 23. The next PR Test (AMD) on main is the first run with the fix.",
-   "suspect": null,
-   "title": "Diffusion unit test `test_ffmpeg_budget_applies_to_materialized_frames` hangs on ROCm 10: ffmpeg's forked child never reaches `exec`, and the shard hits its 30-minute limit",
-   "triage": "Check `multimodal-gen-test-1-gpu-amd (rocm10, 0)` in the next PR Test (AMD) on main, ideally in two runs: a pass past `test_ffmpeg_budget_applies_to_materialized_frames` confirms the fix. If it still hangs, [#59430](https://github.com/sgl-project/sglang/pull/59430) (open) would turn the hang into a stack dump after 600 s."
   },
   "R706": {
    "fix": "\u2705 [#61173](https://github.com/sgl-project/sglang/pull/61173) (merged) \u2014 SGLang [#61173](https://github.com/sgl-project/sglang/pull/61173) ([`a1ac3315b6`](https://github.com/sgl-project/sglang/commit/a1ac3315b61791b9b472976ce21ad1e46a11d1c4)) moved the pin from [`37ea81e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) to \u2026",
