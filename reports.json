@@ -1,5 +1,5 @@
 {
- "at": "2026-12-25T04:31:21Z",
+ "at": "2026-12-25T05:38:41Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -168,11 +168,11 @@
    "triage": "Compare the `optimizer_hashes` of cells 0\u20132 for rollouts 1\u20132 under `target/phase_b/events` in `/node_public/dumps/261224-222948-ncb2/` to see which cell's Adam state moved in the discarded attempt, and ask the Miles fault-tolerance owners whether an aborted gradient all-reduce can leave `exp_avg` updated on some cells. No fix PR in radixark/miles (searched `ChecksumMismatchIssue`, `optimizer_hashes`, `DISCARDED_SHOULD_RETRY`, `kill_train`). Nothing to do on the SGLang side."
   },
   "R10533": {
-   "fix": "\u2705 [#61380](https://github.com/sgl-project/sglang/pull/61380) (open; names `test_muse_spark_mxfp4_eval_mi35x.py`) \u2014 Opened at 03:18 UTC Dec 25 and awaiting review and merge. It reads `muse_gfx95_like` at `dflash.py:1106`, which is the value the removed attribute had with the switch at its default. Its description lists five NVIDIA DFlash tests in PR Test Base that fail the same way. Code found [#59186](https://github.com/sgl-project/sglang/pull/59186) because it edits `test_muse_spark_mxfp4_eval_mi35x.py`, but \u2026",
+   "fix": "\u2705 [#61380](https://github.com/sgl-project/sglang/pull/61380) (open; names `test_muse_spark_mxfp4_eval_mi35x.py`) \u2014 Open since 03:18 UTC Dec 25 and waiting for an approval; main ([`7bf16bdd3a`](https://github.com/sgl-project/sglang/commit/7bf16bdd3aa2478d8ec866c230beba1bb689f2d7)) still has the read. On its branch the MI35X Muse Spark job passes, and on NVIDIA the DFlash servers start again ([B300](https://github.com/sgl-project/sglang/actions/runs/51721546647), \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None found. Only one job has failed so far, and no run with the attribute restored has been tried.",
-    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)), merged at 15:06 UTC Dec 24, deleted `self.fused = muse_gfx95_like and envs.SGLANG_ROCM_MUSE_DFLASH_FUSED_CONV.get()` from `DFlashGroupedConv.__init__`. It kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` ([`dflash.py:1106`](https://github.com/sgl-project/sglang/blob/6512f42f98969fc425e662618e0898a4554a1ac6/python/sglang/srt/models/dflash.py#L1106)), which [raises `AttributeError`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895#step:7:16750) on the draft's first forward. `[FACT]` It is the only commit touching `dflash.py` among the 125 between the passing and failing runs, and main ([`be7b084c2d`](https://github.com/sgl-project/sglang/commit/be7b084c2d4c67c6a760e46ae222b9e787ce8d10)) still has the read."
+    "disconfirming": "None found. Only one scheduled job has failed so far; the branch run of the fix is the only A/B.",
+    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)), merged at 15:06 UTC Dec 24, deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` ([`dflash.py:1106`](https://github.com/sgl-project/sglang/blob/6512f42f98969fc425e662618e0898a4554a1ac6/python/sglang/srt/models/dflash.py#L1106)), which [raises `AttributeError`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895#step:7:16750) on the draft's first forward. It is the only commit touching `dflash.py` among the 125 between the passing and failing runs, and reading `muse_gfx95_like` there instead ([#61380](https://github.com/sgl-project/sglang/pull/61380)) makes both tests pass again on MI35X."
    },
    "jobs": [
     159557525895
@@ -182,12 +182,12 @@
     "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_muse_spark_mxfp4_mmmu_eval_mi35x.py::TestMuseSparkMXFP4MMMUEvalMI35x.test_muse_spark_mxfp4_mmmu_accuracy"
    ],
    "kind": "back",
-   "noted_at": "2026-12-25T03:30:03Z",
-   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895), all four server launches of each step (offline and online, each retried once) died on all 8 ranks. They died while capturing the DFlash draft's CUDA graph, right after the target's own graphs were captured. Exit code -9 is the launcher killing the process tree after the scheduler's exception, not an out-of-memory kill. The GSM8K and MMMU tests both passed in [Nightly Test (AMD), Dec 23 16:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51377383386). Their earlier failures, on Dec 5\u20136, were on the ROCm 7.2.0 images.",
+   "noted_at": "2026-12-25T05:28:49Z",
+   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51621296329/job/159557525895) of [Nightly Test (AMD), Dec 24 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51621296329), every server launch of both tests died on all 8 ranks at the DFlash draft's CUDA-graph capture; both passed in [Nightly Test (AMD), Dec 23 16:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51377383386). `[FACT]` The same job, run by hand on the branch of [#61380](https://github.com/sgl-project/sglang/pull/61380) at 04:03 UTC Dec 25, passed both: [GSM8K 0.975](https://github.com/sgl-project/sglang/actions/runs/51721493681/job/159889005572#step:7:46671) (threshold 0.92) and [MMMU 0.769](https://github.com/sgl-project/sglang/actions/runs/51721493681/job/159889005572#step:8:47736) (threshold 0.70). The Dec 5\u20136 failures were on the ROCm 7.2.0 images.",
    "suspect": {
     "cluster": "R10533",
     "confidence": "HIGH",
-    "evidence": "The PR deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` (`python/sglang/srt/models/dflash.py:1106`). The Muse Spark MXFP4 server on MI35X now dies on all 8 ranks at the DFlash draft's CUDA graph capture with `AttributeError: 'DFlashGroupedConv' object has no attribute 'fused'`.",
+    "evidence": "The PR deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` (`python/sglang/srt/models/dflash.py:1106`). The Muse Spark MXFP4 server on MI35X now dies on all 8 ranks at the DFlash draft's CUDA graph capture with `AttributeError: 'DFlashGroupedConv' object has no attribute 'fused'`; with #61380 reading `muse_gfx95_like` instead, b",
     "first_fail_sha": "6512f42f98969fc425e662618e0898a4554a1ac6",
     "fix_pr": null,
     "last_pass_sha": "8fbe512ff2a2a995d7c9b01970ae3e7604d32ae5",
@@ -197,7 +197,7 @@
     "sha": "2bc4165345a5121b111bfa72816f3b17b6970b35"
    },
    "title": "Muse Spark MXFP4 server can't start on MI35X: its DFlash draft reads `DFlashGroupedConv.fused`, which a Dec 24 refactor removed",
-   "triage": "Review and merge [#61380](https://github.com/sgl-project/sglang/pull/61380). Then run `nightly-8-gpu-mi35x-muse-spark (rocm10)` by hand, or check the next Nightly Test (AMD), due about 16:06 UTC Dec 25."
+   "triage": "Approve and merge [#61380](https://github.com/sgl-project/sglang/pull/61380) before the next Nightly Test (AMD), due about 16:06 UTC Dec 25, and check that its `nightly-8-gpu-mi35x-muse-spark (rocm10)` passes. The B300 speed gate is a separate NVIDIA question."
   },
   "R10603": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Open since Dec 4, with no review and no commit since (checked 18:25 UTC Dec 24); GitHub still reports it mergeable without conflicts, but its only CI run is from Dec 4. [sgl-project/sgl-amd-mono#383](https://github.com/sgl-project/sgl-amd-mono/pull/383) and [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) edit the same file but not the fault test's launch.",
@@ -235,10 +235,6 @@
     "text": "Storage and the runner hosts, not SGLang: the two pit2 runners share one NFS home with a per-user quota, and four legs stopped when the runner's own `_diag` log writes failed with `Disk quota exceeded`. A runner that can't write its logs stops answering GitHub, which then marks its leg lost; `launch_mi355x.sh` copies each leg's whole checkout, `.git` included, into that home ([lines 273\u2013288](https://github.com/sgl-project/sglang/blob/4edb338a578fa566b04f42652ce2d0c1c733e48d/scripts/ci/slurm/launch_mi355x.sh#L273-L288))."
    },
    "jobs": [
-    159177344538,
-    159177344597,
-    159177344630,
-    159177344911,
     159177347262,
     159177347287,
     159177347298,
@@ -279,46 +275,12 @@
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16, dsv4flash-fp8-mi355x-ep16-sglang, sgl-project/De...)::runner-lost",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16, dsv4pro-fp4-mi355x-ep16-sglang, deepseek-ai/DeepSe...)::step Launch MI355X benchmark"
    ],
-   "kind": "back",
+   "kind": "continuing",
    "noted_at": "2026-12-24T18:28:48Z",
-   "status": "back after 2 days (last seen Dec 22 08:12); today 14 jobs in 1 run. `[FACT]` [Nightly Test (AMD MI355X Disagg), Dec 24 04:08](https://github.com/sgl-project/sglang/actions/runs/51506452533) finished at 14:43 with 14 of 35 legs lost, all on `pit2-sglang-mi355x-di-01` and `-di-02`: 11 of 23 two-node legs and 3 of 12 four-node legs. Four stopped on `Disk quota exceeded` in the runners' own `_diag` logs (05:00\u201308:18 UTC), the last [`nightly-mi355x-2n (dsv4flash-fp4-1k1k-1p1d-mooncake, dsv4flash-fp4-mi355x-mooncake-sglang, deepse...`](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159177349014) on di-01; ten lost their runner, the last two at [11:32](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159305234293) (di-02) and [12:05](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159305234237) (di-01). The five legs after 12:05 all passed.",
+   "status": "failing since Dec 2 04:09 (23 days); today 10 jobs in 1 run. `[FACT]` [Nightly Test (AMD MI355X Disagg), Dec 24 04:08](https://github.com/sgl-project/sglang/actions/runs/51506452533) finished at 14:43 with 14 of 35 legs lost, all on `pit2-sglang-mi355x-di-01` and `-di-02`: 11 of 23 two-node legs and 3 of 12 four-node legs. Four stopped on `Disk quota exceeded` in the runners' own `_diag` logs (05:00\u201308:18 UTC), the last [`nightly-mi355x-2n (dsv4flash-fp4-1k1k-1p1d-mooncake, dsv4flash-fp4-mi355x-mooncake-sglang, deepse...`](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159177349014) on di-01; ten lost their runner, the last two at [11:32](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159305234293) (di-02) and [12:05](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159305234237) (di-01). The five legs after 12:05 all passed.",
    "suspect": null,
    "title": "MI355X disagg legs fail or lose their runner on the two pit2 runners, whose shared home ran out of quota (14 legs on Dec 24, 05:00\u201312:05 UTC)",
    "triage": "Ask the pit2 admins what used the runners' home quota around 05:00, 06:57 and 08:18 UTC Dec 24, whether the limit counts files too, and what the hosts logged when di-02 and di-01 dropped (legs ended 11:32 and 12:05). Answer the Dec 21 review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it. Run the workflow by hand with `configs=dsv4pro-fp4-1k1k-1p1d,dsv4flash-fp4-1k1k-1p1d,dsv4flash-fp8-1k1k-1p1d-mtp,dsv4flash-fp8-1k1k-1p1d-dp8ep8,dsv4pro-fp4-1k1k-1p1d-dp8ep8,dsv4pro-fp4-1k1k-1p1d-dp8ep8-mtp,glm51-fp4-1k1k-1p1d,kimik26-fp8-1k1k-1p1d-mtp,glm51-fp4-1k1k-1p1d-dp8ep8-mtp,dsv4flash-fp4-1k1k-1p1d-mooncake,dsv4flash-fp8-1k1k-2p1d-ep16,dsv4flash-fp4-1k1k-2p1d-ep16-mtp,dsv4pro-fp4-1k1k-2p1d-ep16` (the 14th, `kimik26-fp8-1k1k-1p1d`, runs past its 1-hour limit every night)."
-  },
-  "R11124": {
-   "fix": "\u2705 [#61173](https://github.com/sgl-project/sglang/pull/61173) (merged) \u2014 [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356) fixed it on sgl-amd-mono main on Dec 22, and SGLang [#61173](https://github.com/sgl-project/sglang/pull/61173) ([`a1ac3315b6`](https://github.com/sgl-project/sglang/commit/a1ac3315b61791b9b472976ce21ad1e46a11d1c4)) moved the pin past it, to \u2026",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "none found",
-    "text": "[#53199](https://github.com/sgl-project/sglang/pull/53199) ([`0353a669f6`](https://github.com/sgl-project/sglang/commit/0353a669f65f62d5d4373d0130c4037f936da4f8)) renamed `kernels/plugin_kernels/nvidia/spec.py` to `megakernel/spec.py` on Dec 17. Up to sgl-amd-mono [`b7d3f9d5ce`](https://github.com/sgl-project/sgl-amd-mono/commit/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c), [`deepseek_v41/draft_sampler.py`](https://github.com/sgl-project/sgl-amd-mono/blob/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c/sgl_amd_mono/deepseek_v41/draft_sampler.py#L18-L19) keyed its `SGLANG_READS` by the old path, and SGLang's pin still does. It lists `draft_sampler` and `graph_variants` only for the contract test, and both are still in the moved file, so serving works and only the contract check breaks."
-   },
-   "jobs": [
-    159211126621
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/draft_sampler.py]",
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/draft_sampler.py] #pr266",
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/draft_sampler.py] @image-baked-mono-unit-tests",
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/draft_sampler.py] @unit-tests-base #pr266"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-24T07:28:37Z",
-   "status": "failing since Dec 19 19:09 (5 days); today 1 job in 1 run. `[FACT]` In the [sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404), the case failed again only on the image's copy [`37ea81e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:6738)); main [`254b3e2`](https://github.com/sgl-project/sgl-amd-mono/commit/254b3e24fffe6794311fb0e86bb5d0451f5ee239) passed it. [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204)'s Nov 26 branch failed it too.",
-   "suspect": {
-    "cluster": "R11124",
-    "confidence": "HIGH",
-    "evidence": "sgl-amd-mono's `deepseek_v41/draft_sampler.py` keys the SGLang names it reads by `kernels/plugin_kernels/nvidia/spec.py`. This PR renamed that file to `megakernel/spec.py`, so the contract test finds no such file. Serving is unaffected. [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356) fixed it on sgl-amd-mono main, and SGLang's pin moved past it in [#61173](http",
-    "first_fail_sha": "99092dd9cb88c3b6bb8dc288ea2e31ce6e0ee6d3",
-    "fix_pr": null,
-    "last_pass_sha": "f2b45e51cf413321d498f14301a479941dbb7fa6",
-    "pr": 53199,
-    "related_prs": [],
-    "repo": "sgl-project/sglang",
-    "sha": "0353a669f65f62d5d4373d0130c4037f936da4f8"
-   },
-   "title": "sgl-amd-mono's DeepSeek-V4.1 draft-sampler contract case names `kernels/plugin_kernels/nvidia/spec.py`, which SGLang renamed on Dec 17; passes on sgl-amd-mono main, fails in SGLang's pinned copy",
-   "triage": "Check the case on the baked copy in the Dec 25 sgl-amd-mono Nightly, or run it by hand on image 20261224. Close [#60844](https://github.com/sgl-project/sglang/pull/60844). Any sgl-amd-mono PR passes the case once it merges main."
   },
   "R11159": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#386](https://github.com/sgl-project/sgl-amd-mono/pull/386) (open) \u2014 Open since 12:39 UTC Dec 24, no review yet (checked 19:25 UTC). It gates on median ITL (3%, if TPOT shares the loss) and raises Qwen3.8-Flash-Next's concurrency-1 TPOT bound to 20%; under it the 16:21 job would have passed (concurrency 1: ITL unchanged, TPOT 9.3% worse; concurrency 8: TPOT 3.6% worse). The CI runs `main`'s scripts, so it helps only once merged.",
@@ -354,7 +316,6 @@
    },
    "jobs": [
     159211126560,
-    159211126621,
     159233879378,
     159239494832
    ],
@@ -370,7 +331,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-24T07:28:37Z",
-   "status": "failing since Dec 23 07:42 (1 day); today 4 jobs in 3 runs of 2 workflows. `[FACT]` The [sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404) failed again on image 20261223, at [TP4 startup](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126560#step:4:127) and in the contract case, on main and on the image's copy. [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) merged at 06:37 UTC as [`454c36b`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab), and SGLang [#61173](https://github.com/sgl-project/sglang/pull/61173) ([`a1ac3315b6`](https://github.com/sgl-project/sglang/commit/a1ac3315b61791b9b472976ce21ad1e46a11d1c4)) pinned it at 07:03. [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204), last merged with main at 06:19, [failed the case again](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078/job/159239494832#step:4:10357) at 07:06.",
+   "status": "failing since Dec 23 07:42 (1 day); today 3 jobs in 3 runs of 2 workflows. `[FACT]` The [sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404) failed again on image 20261223, at [TP4 startup](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126560#step:4:127) and in the contract case, on main and on the image's copy. [sgl-project/sgl-amd-mono#364](https://github.com/sgl-project/sgl-amd-mono/pull/364) merged at 06:37 UTC as [`454c36b`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab), and SGLang [#61173](https://github.com/sgl-project/sglang/pull/61173) ([`a1ac3315b6`](https://github.com/sgl-project/sglang/commit/a1ac3315b61791b9b472976ce21ad1e46a11d1c4)) pinned it at 07:03. [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204), last merged with main at 06:19, [failed the case again](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078/job/159239494832#step:4:10357) at 07:06.",
    "suspect": {
     "cluster": "R11172",
     "confidence": "HIGH",
@@ -394,7 +355,6 @@
     "text": "[#48371](https://github.com/sgl-project/sglang/pull/48371) ([`84b7d99705`](https://github.com/sgl-project/sglang/commit/84b7d99705f2bbd2108db0a59645484fae0e0c14)) changed the DP-attention idle skip in `KimiK3DecoderLayer._attend` so that it also returns when `forward_batch._original_forward_mode` is IDLE. sgl-amd-mono deliberately pins that source by digest ([`test_kimi_k3_forward_drift.py:56-59`](https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/test/unit/test_kimi_k3_forward_drift.py#L56-L59)). The PR lies between [`ce02f5d0b6`](https://github.com/sgl-project/sglang/commit/ce02f5d0b64dac5766847a537df5bef2680aeedf) (image 20261221, passed) and [`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3) (image 20261222, failed)."
    },
    "jobs": [
-    159211126621,
     159233879378,
     159239494832
    ],
@@ -408,7 +368,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-24T07:28:37Z",
-   "status": "failing since Dec 23 07:20 (1 day); today 3 jobs in 3 runs of 2 workflows. `[FACT]` Fails wherever sgl-amd-mono runs on images from Dec 22: on main and the image's copy in the [sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404) ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:13649)), and at 07:06 UTC on both trees of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) after it merged main ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078/job/159239494832#step:4:10384)). The re-pin [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) is still a draft (checked 07:30 UTC), so SGLang's new pin [`454c36b`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab) ([#61173](https://github.com/sgl-project/sglang/pull/61173)) lacks it.",
+   "status": "failing since Dec 23 07:20 (1 day); today 2 jobs in 2 runs. `[FACT]` Fails wherever sgl-amd-mono runs on images from Dec 22: on main and the image's copy in the [sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404) ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:13649)), and at 07:06 UTC on both trees of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) after it merged main ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078/job/159239494832#step:4:10384)). The re-pin [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) is still a draft (checked 07:30 UTC), so SGLang's new pin [`454c36b`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab) ([#61173](https://github.com/sgl-project/sglang/pull/61173)) lacks it.",
    "suspect": {
     "cluster": "R11173",
     "confidence": "HIGH",
@@ -532,7 +492,8 @@
     159233879378
    ],
    "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/draft_sampler.py] #pr204"
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/draft_sampler.py] #pr204",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/draft_sampler.py] @unit-tests-base #pr204"
    ],
    "kind": "new",
    "noted_at": "2026-12-24T06:28:13Z",
@@ -552,7 +513,8 @@
     159233879378
    ],
    "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_run_self_attn] #pr204"
+    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_run_self_attn] #pr204",
+    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_run_self_attn] @unit-tests-base #pr204"
    ],
    "kind": "new",
    "noted_at": "2026-12-24T06:28:13Z",
@@ -572,7 +534,8 @@
     159233879378
    ],
    "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/minimax_m3/gfx950/runner.py] #pr204"
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/minimax_m3/gfx950/runner.py] #pr204",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/minimax_m3/gfx950/runner.py] @unit-tests-base #pr204"
    ],
    "kind": "new",
    "noted_at": "2026-12-24T06:28:13Z",
@@ -580,26 +543,6 @@
    "suspect": null,
    "title": "sgl-amd-mono contract test on a month-old PR branch: 7 plugin files read SGLang names that moved after Nov 26; sgl-amd-mono main followed each",
    "triage": "Judge [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) on the queued run of [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f04), which has main merged in. These 7 cases should pass there. In the harness, calling the base 'the PR's base `129e6e5` (Nov 26)' instead of 'main' would show at once that a red `test (common)` comes from a stale branch."
-  },
-  "R11193": {
-   "fix": "\u274c none found",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found.",
-    "text": "A branch four weeks behind sgl-amd-mono main, not the PR's change. The base [`129e6e5e58`](https://github.com/sgl-project/sgl-amd-mono/commit/129e6e5e58) fails it as the PR's tree does, and main has had no MiniMax-M3 package since [sgl-project/sgl-amd-mono#260](https://github.com/sgl-project/sgl-amd-mono/pull/260) (Dec 4); one of the cases of 'sgl-amd-mono contract test on a month-old PR branch'."
-   },
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/minimax_m3/spec.py] @unit-tests-base #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-24T06:28:13Z",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204))",
-   "suspect": null,
-   "title": "sgl-amd-mono contract test on a month-old PR branch: `minimax_m3/spec.py` reads `minimax_sparse_backend.py`, which SGLang no longer has",
-   "triage": "Judge [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) on the queued run of [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f04), which has main merged in."
   },
   "R11194": {
    "fix": "\u274c none found (No fix PR needed: [sgl-project/sgl-amd-mono#288](https://github.com/sgl-project/sgl-amd-mono/pull/288) has been on main since Dec 8, and main was merged into the branch at 06:19 UTC.)",
@@ -628,26 +571,6 @@
    "title": "sgl-amd-mono GLM-5.3 draft step-table tests on a month-old PR branch: Triton 3.9's interpreter rejects the scalar seed-row mask that main fixed on Dec 8",
    "triage": "Nothing to change in [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204); the queued run of [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f04) should pass these cases. Any other branch from before Dec 8 fails them the same way on a Triton 3.9 image; merging main fixes it."
   },
-  "R11195": {
-   "fix": "\u274c none found",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found.",
-    "text": "A branch four weeks behind sgl-amd-mono main, not the PR's change. The base [`129e6e5e58`](https://github.com/sgl-project/sgl-amd-mono/commit/129e6e5e58) fails it with the same digests, and main re-pinned it in [sgl-project/sgl-amd-mono#327](https://github.com/sgl-project/sgl-amd-mono/pull/327) and [sgl-project/sgl-amd-mono#334](https://github.com/sgl-project/sgl-amd-mono/pull/334) (Dec 14) and passes on the same image ([sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:13650)); one of the cases of 'sgl-amd-mono Kimi-K3 drift checks on a month-old PR branch'."
-   },
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_run_self_attn] @unit-tests-base #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-24T06:28:13Z",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204))",
-   "suspect": null,
-   "title": "sgl-amd-mono Kimi-K3 drift checks on a month-old PR branch: `KimiK3DecoderLayer._run_self_attn` changed after Nov 26",
-   "triage": "Judge [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) on the queued run of [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f04), which has main merged in."
-  },
   "R11196": {
    "fix": "\u274c none found",
    "hypothesis": {
@@ -659,33 +582,14 @@
     159233879378
    ],
    "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53/draft.py] #pr204"
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53/draft.py] #pr204",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53/draft.py] @unit-tests-base #pr204"
    ],
    "kind": "new",
    "noted_at": "2026-12-24T06:28:13Z",
    "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204))",
    "suspect": null,
    "title": "sgl-amd-mono contract test on a month-old PR branch: `glm53/draft.py` reads `SamplingBatchInfo.is_all_greedy`, which SGLang moved",
-   "triage": "Judge [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) on the queued run of [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f04), which has main merged in."
-  },
-  "R11198": {
-   "fix": "\u274c none found",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found.",
-    "text": "A branch four weeks behind sgl-amd-mono main, not the PR's change. The PR's tree and its base [`129e6e5e58`](https://github.com/sgl-project/sgl-amd-mono/commit/129e6e5e58) fail it the same way, and main followed SGLang in [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356) (Dec 22) and passes on the same image ([sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:13650)); the same failure as 'sgl-amd-mono's DeepSeek-V4.1 draft-sampler contract case names `kernels/plugin_kernels/nvidia/spec.py`, which SGLang renamed on Dec 17'."
-   },
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/draft_sampler.py] @unit-tests-base #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-24T06:28:13Z",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204))",
-   "suspect": null,
-   "title": "sgl-amd-mono contract test on a month-old PR branch (base copy): `deepseek_v41/draft_sampler.py` names `plugin_kernels/nvidia/spec.py`, which SGLang renamed on Dec 17",
    "triage": "Judge [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) on the queued run of [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f04), which has main merged in."
   },
   "R11199": {
@@ -699,7 +603,8 @@
     159233879378
    ],
    "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] #pr204"
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] #pr204",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] @unit-tests-base #pr204"
    ],
    "kind": "new",
    "noted_at": "2026-12-24T06:28:13Z",
@@ -719,6 +624,7 @@
     159233879378
    ],
    "keys": [
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/glue/inject.py] #pr204",
     "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/glue/inject.py] @unit-tests-base #pr204"
    ],
    "kind": "new",
@@ -726,26 +632,6 @@
    "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204))",
    "suspect": null,
    "title": "sgl-amd-mono contract test on a month-old PR branch: `deepseek_v41/glue/inject.py` reads `project_target_hidden`, which SGLang no longer has",
-   "triage": "Judge [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) on the queued run of [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f04), which has main merged in."
-  },
-  "R11202": {
-   "fix": "\u274c none found",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found.",
-    "text": "A branch four weeks behind sgl-amd-mono main, not the PR's change. The PR's tree and its base [`129e6e5e58`](https://github.com/sgl-project/sgl-amd-mono/commit/129e6e5e58) fail it the same way, and main passes it on the same image ([sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:13650)); the same failure as 'GLM-5.3-Flash with the sgl-amd-mono monokernels can't start on SGLang's pinned copy or on PR branches from before Dec 19'."
-   },
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] @unit-tests-base #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-24T06:28:13Z",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204))",
-   "suspect": null,
-   "title": "sgl-amd-mono contract test on a month-old PR branch: `glm53_flash/spec.py` (base copy) reads `_track_mamba_state_decode` and `accept_lens_pool`",
    "triage": "Judge [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) on the queued run of [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f04), which has main merged in."
   },
   "R11203": {
@@ -759,6 +645,7 @@
     159233879378
    ],
    "keys": [
+    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-forward] #pr204",
     "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-forward] @unit-tests-base #pr204"
    ],
    "kind": "new",
@@ -767,26 +654,6 @@
    "suspect": null,
    "title": "sgl-amd-mono Kimi-K3 drift checks on a month-old PR branch: `KimiK3DecoderLayer.forward` changed after Nov 26",
    "triage": "Judge [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) on the queued run of [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f04), which has main merged in."
-  },
-  "R11204": {
-   "fix": "\u274c none found",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found. The PR changes only two Qwen3.8-Flash-Next files, and its base fails the case identically.",
-    "text": "[#54827](https://github.com/sgl-project/sglang/pull/54827) ([`da36edc74a`](https://github.com/sgl-project/sglang/commit/da36edc74a58cfa5f78662e3cd2d7ec9f9f8919a)), [#57134](https://github.com/sgl-project/sglang/pull/57134) ([`cf9ca4a8ac`](https://github.com/sgl-project/sglang/commit/cf9ca4a8ac0a179aa029004cbdf7c46700c8ff2c)) and [#54663](https://github.com/sgl-project/sglang/pull/54663) ([`d4aac9d9d2`](https://github.com/sgl-project/sglang/commit/d4aac9d9d2ffb5d01ef2714e90a20ba571493460)) each edited the DWDP hooks in `KimiK3DecoderLayer.forward` (Dec 9\u201313). Hashed as the test does, that took it from `373da46f0dd3bf07`, the branch's pin, through `512c32231c5017bf` and `60a3c30a1f35be57` to `e35e8f7cc99c5b6a` on image 20261223. Main re-pinned it in [sgl-project/sgl-amd-mono#327](https://github.com/sgl-project/sgl-amd-mono/pull/327) and [sgl-project/sgl-amd-mono#334](https://github.com/sgl-project/sgl-amd-mono/pull/334) on Dec 14."
-   },
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k31_forward_drift.py::test_the_served_forward_has_not_drifted[KimiK3DecoderLayer-forward] #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-24T06:28:13Z",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204)). `[FACT]` Fails on [the PR's tree](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51523815164/job/159233879378#step:4:3590) and on its Nov 26 base `129e6e5` ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51523815164/job/159233879378#step:4:1381)), like 21 more of the 23 failed cases in [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51523815164/job/159233879378#step:4:4542); sgl-amd-mono main `254b3e2` passed it on the same image in its [Dec 24 Nightly](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:13650). The PR merged sgl-amd-mono main at 06:19 UTC ([`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f042982cf82583b5e19e8748eae454cab)) and its [re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) is queued.",
-   "suspect": null,
-   "title": "Kimi-K3.1 drift check on a Nov 26 sgl-amd-mono PR branch: `KimiK3DecoderLayer.forward` changed three times upstream in December; main re-pinned it on Dec 14",
-   "triage": "Nothing to change in SGLang or in the PR's own code: check that this case passes in the queued [re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) on the merged branch [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f042982cf82583b5e19e8748eae454cab); if it still fails, the merge kept the branch's old file and should take main's."
   },
   "R11206": {
    "fix": "\u274c none found (No fix PR needed: sgl-amd-mono main already reads the new names, and the PR merged main at 06:19 UTC.)",
@@ -830,82 +697,6 @@
    "title": "DeepSeek-V4.1 verify-metadata contract on a Nov 26 sgl-amd-mono PR branch: it reads the HIP radix backend's `MAX_SEQ_LEN_FOR_CAPTURE`, renamed `max_kv_len` on Nov 27",
    "triage": "Nothing to change in SGLang or in the PR's own code: check that this case passes in the queued [re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) on the merged branch [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f042982cf82583b5e19e8748eae454cab); if it still fails, the merge kept the branch's old file and should take main's."
   },
-  "R11211": {
-   "fix": "\u274c none found",
-   "hypothesis": null,
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/glue/inject.py] #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204))",
-   "suspect": null,
-   "title": "`test_contract.py` fails",
-   "triage": ""
-  },
-  "R11212": {
-   "fix": "\u274c none found (No fix PR needed: sgl-amd-mono main already reads `SamplingFacts.all_greedy`, and the PR merged main at 06:19 UTC.)",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found. The PR changes no GLM-5.3 file.",
-    "text": "[#53649](https://github.com/sgl-project/sglang/pull/53649) ([`16539bf4e5`](https://github.com/sgl-project/sglang/commit/16539bf4e5587320305d38e06692ac7591d3c935)) removed the `is_all_greedy` field from `SamplingBatchInfo` on Nov 30 and stores it once as `SamplingFacts.all_greedy`. The branch's `glm53/draft.py` lists `is_all_greedy` in `SGLANG_READS` and reads `info.is_all_greedy` when rejection sampling is on ([line 294](https://github.com/sgl-project/sgl-amd-mono/blob/a36c1b20c90e835231a25e9a30d6319d0adc7f06/sgl_amd_mono/glm53/draft.py#L294)); main reads `facts.all_greedy`, keeping the old name as a fallback, since [sgl-project/sgl-amd-mono#228](https://github.com/sgl-project/sgl-amd-mono/pull/228) (Dec 1)."
-   },
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53/draft.py] @unit-tests-base #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-24T06:28:13Z",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204)). `[FACT]` Fails on the PR's Nov 26 base `129e6e5` ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51523815164/job/159233879378#step:4:920)) and on the PR's tree ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51523815164/job/159233879378#step:4:3129)); sgl-amd-mono main `254b3e2` passed the case on the same image in its [Dec 24 Nightly](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:13650). The PR merged sgl-amd-mono main at 06:19 UTC ([`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f042982cf82583b5e19e8748eae454cab)) and its [re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) is queued.",
-   "suspect": null,
-   "title": "GLM-5.3 draft contract on a Nov 26 sgl-amd-mono PR branch: it reads `SamplingBatchInfo.is_all_greedy`, which SGLang moved into `SamplingFacts` on Nov 30",
-   "triage": "Nothing to change in SGLang or in the PR's own code: check that this case passes in the queued [re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) on the merged branch [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f042982cf82583b5e19e8748eae454cab); if it still fails, the merge kept the branch's old file and should take main's."
-  },
-  "R11215": {
-   "fix": "\u274c none found (No fix PR needed: sgl-amd-mono main already pins `888cd7741f789536`, and the PR merged main at 06:19 UTC.)",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found. Main's pin comment credits SGLang `a841149815`, an NPU test-fixture commit that does not touch `kimi_k3.py`; the digest changes at [`93939d5534`](https://github.com/sgl-project/sglang/commit/93939d5534df01946af942b3fdbeed96d0061969).",
-    "text": "[#53212](https://github.com/sgl-project/sglang/pull/53212) ([`93939d5534`](https://github.com/sgl-project/sglang/commit/93939d5534df01946af942b3fdbeed96d0061969)) made the multimodal sequence-parallel gather in `KimiK3LinearForCausalLM.forward` also require pipeline world size 1 and non-empty embeds on Nov 27. Hashed as the test does, that moved the method from `5e4cdf27ba334b47`, the branch's pin, to `888cd7741f789536`, the digest on image 20261223; no later commit changed it. sgl-amd-mono main re-pinned it in [sgl-project/sgl-amd-mono#223](https://github.com/sgl-project/sgl-amd-mono/pull/223) on Dec 1, noting that routed steps never take that branch."
-   },
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3LinearForCausalLM-forward] @unit-tests-base #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-24T06:28:13Z",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204)). `[FACT]` Fails on the PR's Nov 26 base `129e6e5` ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51523815164/job/159233879378#step:4:1473)) and on the PR's tree ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51523815164/job/159233879378#step:4:3682)); sgl-amd-mono main `254b3e2` passed the case on the same image in its [Dec 24 Nightly](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:13650). The PR merged sgl-amd-mono main at 06:19 UTC ([`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f042982cf82583b5e19e8748eae454cab)) and its [re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) is queued.",
-   "suspect": null,
-   "title": "Kimi-K3 drift check on a Nov 26 sgl-amd-mono PR branch: `KimiK3LinearForCausalLM.forward` changed on Nov 27; main re-pinned it on Dec 1",
-   "triage": "Nothing to change in SGLang or in the PR's own code: check that this case passes in the queued [re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) on the merged branch [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f042982cf82583b5e19e8748eae454cab); if it still fails, the merge kept the branch's old file and should take main's."
-  },
-  "R11217": {
-   "fix": "\u274c none found (No fix PR needed: sgl-amd-mono main already calls `forward_routed_a8w4`, and the PR merged main at 06:19 UTC.)",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found. The PR changes no Kimi-K3.1 file.",
-    "text": "[#51369](https://github.com/sgl-project/sglang/pull/51369) ([`476de35918`](https://github.com/sgl-project/sglang/commit/476de359188a7ddd092a34dfc0f6bf63f3d5a7ab)) composed Kimi-K3's gfx950 MoE paths into `KimiK3MoEHip` on Nov 30 and renamed `_forward_routed_a8w4` to `forward_routed_a8w4`. The branch's `wide.py` still looks for the old name on the MoE ([line 327](https://github.com/sgl-project/sgl-amd-mono/blob/a36c1b20c90e835231a25e9a30d6319d0adc7f06/sgl_amd_mono/kimi_k31/wide.py#L327)); the call sits behind `hasattr`, so on this SGLang the branch would quietly take its own `_experts` path rather than fail. Main calls it through `moe._hip` since [sgl-project/sgl-amd-mono#234](https://github.com/sgl-project/sgl-amd-mono/pull/234) (Dec 2)."
-   },
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/kimi_k31/wide.py] #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-24T06:28:13Z",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204)). `[FACT]` Fails on the PR's tree ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51523815164/job/159233879378#step:4:3177)) and on its Nov 26 base `129e6e5` ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51523815164/job/159233879378#step:4:968)); sgl-amd-mono main `254b3e2` passed the case on the same image in its [Dec 24 Nightly](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:13650). The PR merged sgl-amd-mono main at 06:19 UTC ([`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f042982cf82583b5e19e8748eae454cab)) and its [re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) is queued.",
-   "suspect": null,
-   "title": "Kimi-K3.1 wide-launch contract on a Nov 26 sgl-amd-mono PR branch: it reads `KimiK3MoE._forward_routed_a8w4`, renamed `forward_routed_a8w4` on Nov 30",
-   "triage": "Nothing to change in SGLang or in the PR's own code: check that this case passes in the queued [re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) on the merged branch [`70c95a5f04`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f042982cf82583b5e19e8748eae454cab); if it still fails, the merge kept the branch's old file and should take main's."
-  },
   "R11219": {
    "fix": "\u274c none found (not needed: [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) merged main at 06:19 UTC ([`70c95a5`](https://github.com/sgl-project/sgl-amd-mono/commit/70c95a5f042982cf82583b5e19e8748eae454cab)). The merged tree has no `minimax_m3` package, and a [new PR Test (AMD)](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) is queued.)",
    "hypothesis": {
@@ -917,7 +708,8 @@
     159233879378
    ],
    "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/minimax_m3/spec.py] #pr204"
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/minimax_m3/spec.py] #pr204",
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/minimax_m3/spec.py] @unit-tests-base #pr204"
    ],
    "kind": "new",
    "noted_at": "2026-12-24T06:28:13Z",
@@ -925,22 +717,6 @@
    "suspect": null,
    "title": "MiniMax-M3 contract cases of a Nov 26 sgl-amd-mono PR branch read `minimax_sparse_backend.py`, a file SGLang split into a package on Nov 27",
    "triage": "Check the queued run of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204); these cases should be gone. Only three failures should remain: the two cases that fail on main as well (`deepseek_v41/spec.py` and Kimi-K3 `_attend`) and the PR's own `test_a_draft_runners_captures_skip_the_capture_check`."
-  },
-  "R11220": {
-   "fix": "\u274c none found",
-   "hypothesis": null,
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/minimax_m3/gfx950/runner.py] @unit-tests-base #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204))",
-   "suspect": null,
-   "title": "`test_contract.py` fails",
-   "triage": ""
   },
   "R11221": {
    "fix": "\u274c none found (not needed: the branch merged main, which has both re-pins, at 06:19 UTC, and [its new run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51525532078) is queued.)",
@@ -953,6 +729,7 @@
     159233879378
    ],
    "keys": [
+    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k31_forward_drift.py::test_the_served_forward_has_not_drifted[KimiK3DecoderLayer-forward] #pr204",
     "sgl-project/sgl-amd-mono::test/unit/test_kimi_k31_forward_drift.py::test_the_served_forward_has_not_drifted[KimiK3DecoderLayer-forward] @unit-tests-base #pr204"
    ],
    "kind": "new",
@@ -973,7 +750,8 @@
     159233879378
    ],
    "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3LinearForCausalLM-forward] #pr204"
+    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3LinearForCausalLM-forward] #pr204",
+    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3LinearForCausalLM-forward] @unit-tests-base #pr204"
    ],
    "kind": "new",
    "noted_at": "2026-12-24T06:28:13Z",
@@ -993,6 +771,7 @@
     159233879378
    ],
    "keys": [
+    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/kimi_k31/wide.py] #pr204",
     "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/kimi_k31/wide.py] @unit-tests-base #pr204"
    ],
    "kind": "new",
@@ -1001,22 +780,6 @@
    "suspect": null,
    "title": "Kimi-K3.1 wide-launch contract case of a Nov 26 sgl-amd-mono PR branch reads `KimiK3MoE._forward_routed_a8w4`, which SGLang renamed on Nov 30",
    "triage": "Check the queued run of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204); this case should pass."
-  },
-  "R11224": {
-   "fix": "\u274c none found",
-   "hypothesis": null,
-   "jobs": [
-    159233879378
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-forward] #pr204"
-   ],
-   "kind": "new",
-   "noted_at": "",
-   "status": "first seen Dec 24 06:15 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204))",
-   "suspect": null,
-   "title": "`test_kimi_k3_forward_drift.py` fails",
-   "triage": ""
   },
   "R11225": {
    "fix": "\u274c none found (No fix PR: the change belongs in [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204) itself.)",
@@ -1325,7 +1088,7 @@
    ],
    "kind": "back",
    "noted_at": "2026-12-25T03:30:03Z",
-   "status": "back after 4 days (last seen Dec 20 05:27); today 2 jobs in 2 runs. `[FACT]` None of the three failed in the last 24 h: PR Test (AMD) ran ROCm 10 only, and the AITER Scout has not run since Dec 19. They last failed on Dec 20 in [PR Test (AMD), Dec 20 04:07, rocm720](https://github.com/sgl-project/sglang/actions/runs/50579130023). Today's rows are two Z-Image cases with another cause, and they are split out now. [#60898](https://github.com/sgl-project/sglang/pull/60898) ([`a9ecc4713f`](https://github.com/sgl-project/sglang/commit/a9ecc4713f3c53f54c11fdde27d744358f096a89)) added them on Dec 24, and they fail on both passes of [`multimodal-gen-test-1-gpu-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236577#step:11:4288) since Dec 24 13:08. The class skips only without a GPU, but `_can_defer_block_boundary` starts with `_is_cuda`, and the bit-exact reference rounds cos/sin to BF16 because ROCm has no FlashInfer.",
+   "status": "back after 5 days (last seen Dec 20 05:27); today 2 jobs in 2 runs. `[FACT]` None of the three failed in the last 24 h: PR Test (AMD) ran ROCm 10 only, and the AITER Scout has not run since Dec 19. They last failed on Dec 20 in [PR Test (AMD), Dec 20 04:07, rocm720](https://github.com/sgl-project/sglang/actions/runs/50579130023). Today's rows are two Z-Image cases with another cause, and they are split out now. [#60898](https://github.com/sgl-project/sglang/pull/60898) ([`a9ecc4713f`](https://github.com/sgl-project/sglang/commit/a9ecc4713f3c53f54c11fdde27d744358f096a89)) added them on Dec 24, and they fail on both passes of [`multimodal-gen-test-1-gpu-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236577#step:11:4288) since Dec 24 13:08. The class skips only without a GPU, but `_can_defer_block_boundary` starts with `_is_cuda`, and the bit-exact reference rounds cos/sin to BF16 because ROCm has no FlashInfer.",
    "suspect": null,
    "title": "Three bit-exact tests fail only on the ROCm 7.2 images: KDA chain verify, k3-a8w4 sort, Wan VAE math attention",
    "triage": "Decide whether these bitwise checks must hold on ROCm 7.2. The VAE test's explicit path is only switched on for gfx1250 ([`rocm.py`](https://github.com/sgl-project/sglang/blob/4719299cab15377652c12d62253484f5166aa4e0/python/sglang/multimodal_gen/runtime/platforms/rocm.py#L278-L283)), which the ROCm 7.2 images do not build for, so skipping it there loses nothing. For the two kernel tests, either skip on Triton older than 3.9 and say why, or run `test_fused_kda_conv_recurrent_verify.py` on the `rocm724-mi35x` image with Triton 3.9 swapped in to confirm the toolchain is the cause."
@@ -1391,57 +1154,6 @@
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
    "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x`, followed by the MI30X Miles nightly. As a stopgap, the same build with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` makes an image from the fix branch (Miles as of early December). Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
   },
-  "R706": {
-   "fix": "\u2705 [#61173](https://github.com/sgl-project/sglang/pull/61173) (merged) \u2014 SGLang [#61173](https://github.com/sgl-project/sglang/pull/61173) ([`a1ac3315b6`](https://github.com/sgl-project/sglang/commit/a1ac3315b61791b9b472976ce21ad1e46a11d1c4)) moved the pin from [`37ea81e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) to \u2026",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None against the rename. From Dec 14, the contract case failed on another name, `accept_lens_pool` in `kda_backend.py`, which [#57182](https://github.com/sgl-project/sglang/pull/57182) removed, so not all of the problem's failures come from this change.",
-    "text": "[#50991](https://github.com/sgl-project/sglang/pull/50991) ([`f36848b6e7`](https://github.com/sgl-project/sglang/commit/f36848b6e75436b7360b580b3cbab7027c94e837)) renamed `_track_mamba_state_decode` to `track_mamba_state_decode` in `hybrid_linear_attn_backend.py` on Dec 16 and left no alias; main still has none. sgl-amd-mono's `glm53_flash/spec.py` reads and calls the old name, both in SGLang's pin [`37ea81e84e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) ([line 653](https://github.com/sgl-project/sgl-amd-mono/blob/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a/sgl_amd_mono/glm53_flash/spec.py#L653)) and on branches based before [`b7d3f9d5ce`](https://github.com/sgl-project/sgl-amd-mono/commit/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c), which switched to the new name. So the contract case fails, and a GLM-5.3-Flash server with the monokernels raises `AttributeError` at startup."
-   },
-   "jobs": [
-    159211126621
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::job:nightly (glm53_flash)::check image-baked-mono-server-startup::the server did not start: AttributeError: 'KDAAttnBackend' object has no attribute '_track_mamba_state_decode'. Did you mean: 'track_mamba_state_decode'? @image-baked-mono-server-startup",
-    "sgl-project/sgl-amd-mono::job:nightly (glm53_flash)::check server-accuracy",
-    "sgl-project/sgl-amd-mono::job:nightly (glm53_flash)::check server-speed",
-    "sgl-project/sgl-amd-mono::job:nightly (glm53_flash)::check server-startup::TP4: the server did not start: AttributeError: 'KDAAttnBackend' object has no attribute '_track_mamba_state_decode'. Did you mean: 'track_mamba_state_decode'?",
-    "sgl-project/sgl-amd-mono::job:test (glm53_flash)::check server-startup::TP4: the server did not start: AttributeError: 'KDAAttnBackend' object has no attribute '_track_mamba_state_decode'. Did you mean: 'track_mamba_state_decode'? #pr266",
-    "sgl-project/sgl-amd-mono::job:test (glm53_flash)::check server-startup::TP4: the server did not start: AttributeError: 'KDAAttnBackend' object has no attribute '_track_mamba_state_decode'. Did you mean: 'track_mamba_state_decode'? #pr292",
-    "sgl-project/sgl-amd-mono::job:test (glm53_flash)::check server-startup::TP4: the server did not start: AttributeError: 'KDAAttnBackend' object has no attribute '_track_mamba_state_decode'. Did you mean: 'track_mamba_state_decode'? #pr341",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelBf16State.test_each_covered_layer_within_its_numerics",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelCheck.test_each_covered_layer_within_its_numerics",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelDecode.test_covered_steps_match_prefill",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelDecode.test_gsm8k_past_the_largest_width",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelFault.test_a_stalled_rank_stops_the_server_without_tokens",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelHiddenStates.test_returned_hidden_states_give_the_sampled_tokens",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_on_the_kernels #pr292",
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/deepseek_v41/glue/accept.py] @image-baked-mono-unit-tests",
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py]",
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] #pr266",
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] #pr341",
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] @image-baked-mono-unit-tests",
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] @unit-tests-base #pr266",
-    "sgl-project/sgl-amd-mono::test/unit/test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/glm53_flash/spec.py] @unit-tests-base #pr341"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-24T07:28:37Z",
-   "status": "failing since Dec 14 10:36 (10 days); today 1 job in 1 run. `[FACT]` In the [sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404), only the image's copy [`37ea81e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a) failed the `glm53_flash/spec.py` contract case ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:6741)); main [`254b3e2`](https://github.com/sgl-project/sgl-amd-mono/commit/254b3e24fffe6794311fb0e86bb5d0451f5ee239) passed it. At 06:15 UTC, [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204)'s Nov 26 branch failed the case on `_track_mamba_state_decode` and on the older `accept_lens_pool`.",
-   "suspect": {
-    "cluster": "R706",
-    "confidence": "HIGH",
-    "evidence": "sgl-amd-mono's GLM-5.3-Flash spec calls `linear_attn_backend._track_mamba_state_decode(...)` and lists it in `SGLANG_READS`. This PR renamed the method to `track_mamba_state_decode` and left no alias. So the plugin's contract case fails on every image that bakes SGLang's old pin [`37ea81e84e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a), and GLM-5.3",
-    "first_fail_sha": "cb4f3ce0d99c1fca3fde51c94d8bb0168df92566",
-    "fix_pr": null,
-    "last_pass_sha": null,
-    "pr": 50991,
-    "related_prs": [],
-    "repo": "sgl-project/sglang",
-    "sha": "f36848b6e75436b7360b580b3cbab7027c94e837"
-   },
-   "title": "GLM-5.3-Flash with the sgl-amd-mono monokernels can't start on SGLang's pinned copy or on PR branches from before Dec 19: they call `_track_mamba_state_decode`, which SGLang renamed on Dec 16",
-   "triage": "Check the `glm53_flash/spec.py` contract case on the baked copy in the Dec 25 sgl-amd-mono Nightly, or run it by hand on image 20261224. Close [#60844](https://github.com/sgl-project/sglang/pull/60844). In any sgl-amd-mono PR, a `_track_mamba_state_decode` failure only means the PR's base predates [`b7d3f9d5ce`](https://github.com/sgl-project/sgl-amd-mono/commit/b7d3f9d5ce9b154ac44763a46eb6fd08990c297c): merge main."
-  },
   "R713": {
    "fix": "\u2705 [#61173](https://github.com/sgl-project/sglang/pull/61173) (merged) \u2014 [sgl-project/sgl-amd-mono#356](https://github.com/sgl-project/sgl-amd-mono/pull/356) removed the call on sgl-amd-mono main on Dec 22, and SGLang [#61173](https://github.com/sgl-project/sglang/pull/61173) ([`a1ac3315b6`](https://github.com/sgl-project/sglang/commit/a1ac3315b61791b9b472976ce21ad1e46a11d1c4)) moved the pin from \u2026",
    "hypothesis": {
@@ -1450,8 +1162,7 @@
     "text": "[#54707](https://github.com/sgl-project/sglang/pull/54707) ([`e755585db6`](https://github.com/sgl-project/sglang/commit/e755585db6e20c852d3263e6f372395413180ef1)) replaced `DeepseekV4ForCausalLMDSpark.project_target_hidden` with `_project_main_hidden` and `_commit_kv_input` on Dec 21 and left no alias. The sgl-amd-mono copy that SGLang pins, and branches based on it or older, still call the old method ([`inject.py:195`](https://github.com/sgl-project/sgl-amd-mono/blob/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a/sgl_amd_mono/deepseek_v41/glue/inject.py#L195)). The benchmark points passed at [`a879a02165`](https://github.com/sgl-project/sglang/commit/a879a021659c207322927dc82c505f5f8d6e9274) (Dec 20) and failed at [`186e8e9be1`](https://github.com/sgl-project/sglang/commit/186e8e9be16de4c6fd688aca8757379681169e46). The PR landed between them, and the error names the method it removed."
    },
    "jobs": [
-    159211126560,
-    159211126621
+    159211126560
    ],
    "keys": [
     "sgl-project/sgl-amd-mono::job:nightly (deepseek_v41)::check image-baked-mono-server-startup::the server did not start: AttributeError: 'DeepseekV4ForCausalLMDSpark' object has no attribute 'project_target_hidden'. Did you mean: '_project_main_hidden'? @image-baked-mono-server-startup",
@@ -1472,7 +1183,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-24T07:28:37Z",
-   "status": "failing since Dec 2 14:13 (22 days); today 2 jobs in 1 run. `[FACT]` In the [sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404), the [image-baked server](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126560#step:4:82) died on `project_target_hidden` again (copy [`37ea81e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a)). The copy also failed the [`glue/inject.py` contract case](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:6739), which main [`254b3e2`](https://github.com/sgl-project/sgl-amd-mono/commit/254b3e24fffe6794311fb0e86bb5d0451f5ee239) passed. The nightly's `server-accuracy` rows are not this crash: that check runs on main, installed at [05:27](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126560#step:4:83), whose servers die on `topk_transform_paged` (the check prints no error).",
+   "status": "failing since Dec 2 14:13 (22 days); today 1 job in 1 run. `[FACT]` In the [sgl-amd-mono Nightly (AMD), Dec 24 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404), the [image-baked server](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126560#step:4:82) died on `project_target_hidden` again (copy [`37ea81e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a)). The copy also failed the [`glue/inject.py` contract case](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126621#step:4:6739), which main [`254b3e2`](https://github.com/sgl-project/sgl-amd-mono/commit/254b3e24fffe6794311fb0e86bb5d0451f5ee239) passed. The nightly's `server-accuracy` rows are not this crash: that check runs on main, installed at [05:27](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51516826404/job/159211126560#step:4:83), whose servers die on `topk_transform_paged` (the check prints no error).",
    "suspect": {
     "cluster": "R713",
     "confidence": "HIGH",
