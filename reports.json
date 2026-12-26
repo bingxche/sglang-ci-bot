@@ -1,7 +1,29 @@
 {
- "at": "2026-12-26T16:30:38Z",
+ "at": "2026-12-26T17:38:29Z",
  "notice": "",
  "problems": {
+  "R10009": {
+   "fix": "\u274c none found (No PR addresses it (searched `qwen38 agentx`, `too many resources requested`, `hipErrorLaunchOutOfResources`, `chunk_fwd_kernel_o` and `Qwen3.8-Flash-Next hicache`, 17:35 UTC Dec 26). Code found [#58969](https://github.com/sgl-project/sglang/pull/58969), but it fixed the GLM-5.2 points' `KV_OFFLOAD_DRAM_SIZE` error on Dec 18, not this crash.)",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "One pass and one failure cannot tell a regression from a point that runs too close to the memory limit: the Dec 25 run already had only 0.18 GiB free. The point's PR warned that `tp1-c48` and `tp1-c80` may fail on some nights, but for the KV-pool-full abort of [#60276](https://github.com/sgl-project/sglang/issues/60276), which is a different error (here KV use was 19%). Memory alone does not \u2026",
+    "text": "Not tied to a change yet. The server used up the GPU's memory, and a kernel launch then failed for lack of it. It runs with `--mem-fraction-static 0.88`, which `SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION` keeps as is. HIP and SGLang both report the device full at the crash: SGLang logged 0.80 GiB free at 15:46 and [0.00 GiB from 16:50](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18930). The PR's passing run on Dec 25 [kept 0.18 GiB free](https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:6303). What took the last 0.8 GiB is not known. Between the two runs are 186 SGLang commits (main from Dec 24 09:22 to Dec 26 14:05) and image 20261226, which brings a new aiter pin and FlyDSL 0.6.0."
+   },
+   "jobs": [
+    160647545119
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/amd/perf/mi35x/test_glm52_mxfp4_agentx_mi35x.py::TestGLM52MXFP4AgentXMI35x.test_agentx_point",
+    "sgl-project/sglang::test/registered/amd/perf/mi35x/test_muse_spark_agentx_mi35x.py::TestMuseSparkAgentXMI35x.test_agentx_point",
+    "sgl-project/sglang::test/registered/amd/perf/mi35x/test_qwen38_flash_next_agentx_mi35x.py::TestQwen38FlashNextAgentXMI35x.test_agentx_point"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-26T17:28:54Z",
+   "status": "failing since Dec 2 20:35 (23 days); today 1 job in 1 run. `[FACT]` This was the point's first scheduled night; [#61239](https://github.com/sgl-project/sglang/pull/61239) added it at 14:05 UTC. In [`qwen38-flash-next-agentx-mi35x tp1-c80`](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19749), HIP aborted the queue with `HSA_STATUS_ERROR_OUT_OF_RESOURCES ... Available Free mem : 0 MB`. The scheduler then died on [`Triton Error [HIP]: Code: 701, too many resources requested for launch`](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19761) in `chunk_fwd_kernel_o` (Triton GDN prefill, run as a break of the breakable prefill graph), 2.5 minutes into the measured hour. [20 of 80 requests failed](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19980), over the 10% limit. KV use was only 19%. Warmup took [4,234 s](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18855) against [794 s on Dec 25](https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:8766), with 13 scheduler pauses of 1\u20136 minutes. `qwen38-flash-next-agentx-mi35x tp1-c12` passed; `qwen38-flash-next-agentx-mi35x tp1-c48` is still running.",
+   "suspect": null,
+   "title": "Qwen3.8-Flash-Next AgentX point `tp1-c80` (in the nightly since Dec 26): the server runs out of GPU memory mid-benchmark and a GDN prefill kernel can't launch",
+   "triage": "Dispatch Nightly Benchmark (AMD) with `qwen38_flash_next_point=tp1-c80` twice on the same image: once from main, once from the branch head [`507d98de97`](https://github.com/sgl-project/sglang/commit/507d98de97df01bb51c77a625b31c531eb37358c), which passed on Dec 25. If only main runs out of memory or stalls, bisect `44e8d20cc9..02dc91bd69`. Start with the Mamba checkpoint default change [#58280](https://github.com/sgl-project/sglang/pull/58280) ([`c05a797730`](https://github.com/sgl-project/sglang/commit/c05a797730205961c3becaf05358ccc6f7606906)): its new `hybrid_cache_checkpoint_policy=both` is the only cache-related difference in today's server arguments. If both runs fail, try a `--mem-fraction-static` below 0.88 for this point, and check whether `qwen38-flash-next-agentx-mi35x tp1-c48` crashes the same way when it finishes."
+  },
   "R10126": {
    "fix": "\u2705 [#56410](https://github.com/sgl-project/sglang/pull/56410) (merged; names `test_qwen3_5_0.8B_ckpt.py`) \u2014 Merged on main Dec 16 as [`d470851ee7`](https://github.com/sgl-project/sglang/commit/d470851ee754346973536b9ce58a489baf59714a), but not on `sglang-miles`, which the Miles image builds; no `[sglang-miles]` cherry-pick is open (searched open PRs for `sglang-miles` with `qwen3_5`, `MXFP4` and `GDN`, 01:30 UTC Dec 26). It waits for that cherry-pick and the next Miles image build, at about 11:05 UTC.",
    "hypothesis": {
@@ -181,8 +203,6 @@
     "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)) deleted `self.fused` from `DFlashGroupedConv.__init__` but kept `if self.mlp_conv.fused:` in `DFlashDecoderLayer.forward` ([`dflash.py:1106`](https://github.com/sgl-project/sglang/blob/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab/python/sglang/srt/models/dflash.py#L1106)), so every DFlash draft with grouped convolutions raises on its first forward. It is the only `dflash.py` commit between the nightly's last pass ([`8fbe512ff2`](https://github.com/sgl-project/sglang/commit/8fbe512ff2a2a995d7c9b01970ae3e7604d32ae5)) and first failure ([`6512f42f98`](https://github.com/sgl-project/sglang/commit/6512f42f98969fc425e662618e0898a4554a1ac6)), and between the SGLang of images 20261224 and 20261225; with [#61380](https://github.com/sgl-project/sglang/pull/61380) the Muse Spark nightly passes."
    },
    "jobs": [
-    160178540918,
-    160195326353,
     160335596893,
     160467606190
    ],
@@ -201,7 +221,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-26T09:31:38Z",
-   "status": "failing since Dec 6 07:07 (20 days); today 4 jobs in 4 runs of 3 workflows. `[FACT]` sgl-amd-mono's weekly run hit it too: it serves the SGLang [baked into image 20261225](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:77), [`d9a2c23665`](https://github.com/sgl-project/sglang/commit/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab), which lacks the fix. In [`weekly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:135) of [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875), every Kimi-K3.1-Pro server (image-baked and PR sgl-amd-mono; start-up, tests, accuracy, speed) died at startup on [`dflash.py:1106`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:1178), so the three `test_kimi_k31_server.py` cases errored at setup; kernel tests and kernel speed passed. SGLang's own `nightly-8-gpu-mi35x-muse-spark (rocm724)` passed at 06:05 UTC with the fix.",
+   "status": "failing since Dec 6 07:07 (20 days); today 2 jobs in 2 runs of 2 workflows. `[FACT]` sgl-amd-mono's weekly run hit it too: it serves the SGLang [baked into image 20261225](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:77), [`d9a2c23665`](https://github.com/sgl-project/sglang/commit/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab), which lacks the fix. In [`weekly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:135) of [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875), every Kimi-K3.1-Pro server (image-baked and PR sgl-amd-mono; start-up, tests, accuracy, speed) died at startup on [`dflash.py:1106`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:1178), so the three `test_kimi_k31_server.py` cases errored at setup; kernel tests and kernel speed passed. SGLang's own `nightly-8-gpu-mi35x-muse-spark (rocm724)` passed at 06:05 UTC with the fix.",
    "suspect": {
     "cluster": "R10533",
     "confidence": "HIGH",
