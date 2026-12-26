@@ -475,39 +475,40 @@
  ],
  "day": {
   "ask": [
-   "**Fix the Miles ROCm 10 image before its build at about 11:05 UTC Dec 26**: cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` (Qwen3.5 BF16 weight sync, 7 files), make Miles import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (DeepSeek-V4 tests, 3 files), and pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling tests, 2 files). No PR is open for any of the three (checked 03:35 UTC).",
    "**Merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) before 05:17 UTC Dec 26**: without it, sgl-amd-mono's weekly nightly on image 20261225 fails the DeepSeek-V4 fused mHC boundary drift pin.",
-   "**Merge [#61595](https://github.com/sgl-project/sglang/pull/61595)**: its PR Test (AMD) passed every multimodal-gen shard, and it clears the Wan2.2 per-head RoPE test (four main runs in a row) and the MOSS-Image tests, and skips the USP masked-varlen and Z-Image QK-norm tests on ROCm. To keep those two running on MI300 instead, merge [#61506](https://github.com/sgl-project/sglang/pull/61506) and [#61544](https://github.com/sgl-project/sglang/pull/61544) for them. [#61507](https://github.com/sgl-project/sglang/pull/61507) fixes the Wan FP8 fused-QKV test's first-pass failure.",
+   "**Fix the Miles ROCm 10 image before its build at about 11:05 UTC Dec 26**: cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` (Qwen3.5 BF16 weight sync, 7 files), make Miles import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (DeepSeek-V4 tests, 3 files), and pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling tests, 2 files). No PR is open for any of the three (checked 04:35 UTC).",
+   "**Merge [#61595](https://github.com/sgl-project/sglang/pull/61595)**: its PR Test (AMD) passed every multimodal-gen shard; it clears the MOSS-Image CUDA fusion and Wan2.2 per-head RoPE tests (four main runs in a row each) and skips the USP masked-varlen and Z-Image QK-norm tests on ROCm. To keep those two running on MI300 instead, merge [#61506](https://github.com/sgl-project/sglang/pull/61506) and [#61544](https://github.com/sgl-project/sglang/pull/61544) for them. [#61507](https://github.com/sgl-project/sglang/pull/61507) fixes the Wan FP8 fused-QKV test's first-pass failure.",
    "**Fix the Quark MXFP4 MoE unit test's `aiter.fhmoe_contract` stub** (no PR yet): since [#61346](https://github.com/sgl-project/sglang/pull/61346) it fails [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382238803) in every run; install the stub only when aiter is not installed.",
    "**Raise `test_triton_sparse_mla_hip.py`'s `est_time`** (35 s registered, 10\u201311 min on MI300): it keeps `base-a-jit-kernel-unit-test-amd (rocm10, 2)` at 28\u201330 min against its 30-minute limit, and the shard timed out on Dec 26.",
-   "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: it fixes the Miles MI30X image build, failing since Dec 4, so no MI30X Miles test has run since Dec 14."
+   "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: it fixes the Miles MI30X image build, failing since Dec 4, so no MI30X Miles test has run since Dec 14.",
+   "**Make the custom all-reduce expandable-segments test skip on ROCm 7.2** (no PR yet): the test [#49339](https://github.com/sgl-project/sglang/pull/49339) added fails [`base-a-sgl-kernel-unit-test-2-gpu-amd (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444849966) in every weekend ROCm 7.2 run since Dec 5, because those torch builds ignore `expandable_segments:True`."
   ],
   "better": "Nightly Test (AMD MI355X Disagg) fell from 14 failed legs to 3, and Nightly Test (AMD) to one failed job, the Muse Spark DFlash startup that [#61380](https://github.com/sgl-project/sglang/pull/61380) fixed on main at 18:45 UTC Dec 25. sgl-amd-mono main re-pinned its Kimi-K3 drift check ([sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357)) and changed the Qwen3.8-Flash-Next speed check ([sgl-project/sgl-amd-mono#386](https://github.com/sgl-project/sgl-amd-mono/pull/386)).",
   "more": [
    "sgl-amd-mono's `test (kimi_k31)` fails `server-startup` in every PR test on image 20261225, which lacks [#61380](https://github.com/sgl-project/sglang/pull/61380); until image 20261226 (built from main at about 09:05 UTC Dec 26) that failure says nothing about the PR under test.",
-   "No ROCm 7.2 run on main in the last 24 h: PR Test (AMD) ran only ROCm 10 and the AITER Scout has not run since Dec 19, so the ROCm 7.2 problems have no fresh data.",
+   "PR Test (AMD) tests ROCm 7.2 on main only on weekends (rocm724 on Saturdays, rocm720 on Sundays, at about 04:10 UTC), so the ROCm 7.2 problems (Qwen3.5 encoder, bit-exact tests, expandable-segments all-reduce) get fresh data only from today's and tomorrow's runs.",
    "sgl-amd-mono's Qwen3.5-397B-A17B FP8 fault test fails in every run; its fix [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) has been open without review since Dec 4."
   ],
   "new": "The Quark MXFP4 MoE unit test fails on MI35X since [#61346](https://github.com/sgl-project/sglang/pull/61346) moved it off the CPU suite (no fix PR). PR Test (AMD)'s JIT kernel shard 2 hit its 30-minute limit: `test_triton_sparse_mla_hip.py` takes 10\u201311 min against a 35 s estimate. sgl-amd-mono's DeepSeek-V4 drift pins moved with SGLang (third pin re-pinned in open [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400)). Five AgentX benchmark points were cancelled after 24 h without a runner. An sgl-amd-mono GSM8K check failed on a PR re-run, probably variance. Back again: MI355X disagg GLM-5.1 legs lost both pit2 runners, and the Miles NVMe optimizer test failed.",
   "since_last": [
-   "[PR Test (AMD), Dec 26 01:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51875425047) now has 38 jobs passed and 4 failed; [`multimodal-gen-test-1-gpu-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237665) was queued for 2 h 16 min and only started at 03:25 UTC. The two jobs that finished since 02:39 failed on known problems: [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382238803) on the Quark MXFP4 MoE unit test (second run in a row), and \u2026",
-   "[#61595](https://github.com/sgl-project/sglang/pull/61595)'s own [PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/51819602108) passed all four `multimodal-gen-test-1-gpu-amd (rocm10)` shards: besides the Wan2.2 RoPE and MOSS-Image tests it also skips the USP masked-varlen and Z-Image tests on ROCm, so it alone would clear the multimodal-gen failures of main's last two runs.",
-   "Found an open fix for the Qwen3.5 encoder mismatch on ROCm 7.2: [#50942](https://github.com/sgl-project/sglang/pull/50942) runs the masked SDPA under the math backend there, but has not moved since Nov 18 (Lint failed, review comment unanswered).",
-   "Nothing moved on today's other asks: [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) are still open, and no Miles or `sglang-miles` PR fixes the Miles image (checked 03:35 UTC)."
+   "[PR Test (AMD), Dec 26 01:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51875425047) finished at 03:50 UTC with 5 failed jobs, all on known problems: its last shard, [`multimodal-gen-test-1-gpu-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237665), failed the two MOSS-Image CUDA fusion tests on both passes, the fourth run on main in a row.",
+   "The weekend ROCm 7.2 run, [PR Test (AMD), Dec 26 04:11, rocm724](https://github.com/sgl-project/sglang/actions/runs/51894929318), started on image `v1.0.1-rocm724-mi30x-20261225`: the first ROCm 7.2 run on main since Dec 20. So far one job failed, [`base-a-sgl-kernel-unit-test-2-gpu-amd (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444849966), on the custom all-reduce expandable-segments test, as in every ROCm 7.2 run since Dec 5; 31 jobs are still running or queued.",
+   "[Nightly Test (AMD MI355X Disagg), Dec 26 04:07](https://github.com/sgl-project/sglang/actions/runs/51894606992) is still running.",
+   "No ask moved: [#61595](https://github.com/sgl-project/sglang/pull/61595), [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) are still open without approval, and no `[sglang-miles]` or Miles PR fixes the Miles image (checked 04:35 UTC)."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "2 GLM-5.1 legs lost both pit2 runners; the Kimi-K2.6 leg ran past its 1-hour limit",
+   "nightly-amd-mi355x-disagg.yml": "Dec 25 run: 2 GLM-5.1 legs lost both pit2 runners; the Kimi-K2.6 leg ran past its 1-hour limit. Dec 26 run still running",
    "nightly-benchmark-amd.yml": "Dec 24 run: 5 AgentX points cancelled waiting for a runner",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "no MI30X Miles image since Dec 8: all 5 jobs stop at the image lookup",
    "nightly-test-amd-miles-rocm10.yml": "all 5 jobs failed on 16 files, all known Miles image problems",
    "nightly-test-amd.yml": "Muse Spark DFlash startup; fixed on main 18:45 UTC Dec 25",
-   "pr-test-amd.yml": "Dec 26 01:08 run (one shard still running): the Quark MXFP4 MoE test, the CUDA-only diffusion unit tests, and JIT kernel shard 2's 30-minute limit; Dec 25 runs: the CUDA-only diffusion unit tests and the Quark test",
+   "pr-test-amd.yml": "Dec 25 13:08 and Dec 26 01:08 runs: the CUDA-only diffusion unit tests, the Quark MXFP4 MoE test and (Dec 26) JIT kernel shard 2's 30-minute limit; Dec 26 04:11 ROCm 7.2 run, still running: the custom all-reduce expandable-segments test so far",
    "release-docker-amd-miles-rocm10-nightly.yml": "MI30X build fails in the aiter JIT prebuild (since Dec 4); MI35X image published",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "drift pins moved with SGLang; re-pinned Dec 25"
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "drift pins moved with SGLang; re-pinned Dec 25, third pin in open sgl-project/sgl-amd-mono#400"
   }
  },
- "day_at": "2026-12-26T03:29:51Z",
+ "day_at": "2026-12-26T04:28:49Z",
  "failures": {
   "ids": []
  },
@@ -548,6 +549,8 @@
   "R480:160382237576",
   "R11187:160317582046",
   "R11187:160317581613",
+  "R11234:160109026298",
+  "R11234:160382237665",
   "R11235:160109026317",
   "R11235:160382237603",
   "R11237:160109026251",
@@ -556,11 +559,11 @@
   "R11240:160382237576",
   "R503:160317581870",
   "R10132:160317581890",
+  "R622:160444849966",
   "R629:159891139945",
   "R10603:160195326352",
   "R11159:160009588810",
-  "R11173:159920281997",
-  "R11234:160109026298"
+  "R11173:159920281997"
  ],
  "kinds": {
   "R10126": "continuing",
@@ -585,10 +588,11 @@
   "R480": "continuing",
   "R503": "continuing",
   "R603": "continuing",
+  "R622": "continuing",
   "R629": "continuing",
   "R718": "back"
  },
- "notes_at": "2026-12-26T03:29:51Z",
+ "notes_at": "2026-12-26T04:28:49Z",
  "problems": {
   "R10126": {
    "at": "2026-12-26T01:30:05Z",
@@ -2642,13 +2646,14 @@
    "triage": "Re-run `test (qwen35_a17b_fp8)` of [sgl-project/sgl-amd-mono#383](https://github.com/sgl-project/sgl-amd-mono/pull/383). In `slurm_job.sh`, keep the LongBench prompts across jobs (e.g. `XDG_CACHE_HOME` under the node's `/cache`, or fetch LongBench-v2 in the token-holding cache fill) or pass `HF_TOKEN` to model jobs, so they stop calling the Hub anonymously."
   },
   "R11234": {
-   "at": "2026-12-25T18:28:28Z",
+   "at": "2026-12-26T04:28:49Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026298#step:11:4066",
-    "https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026298#step:11:4071",
-    "https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236604#step:11:4111",
+    "https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237665#step:11:4066",
+    "https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237665#step:11:4174",
+    "https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237665#step:11:4164",
+    "https://github.com/sgl-project/sglang/actions/runs/51819602108/job/160203392620#step:11:2498",
     "https://github.com/sgl-project/sglang/commit/69a4b2e2b806a66dbf82d739a0e9550af4d3319a",
-    "https://github.com/sgl-project/sglang/blob/ec5c3a6349dcde1b375371cfff27ae729f1444e7/python/sglang/kernels/ops/diffusion/norm/moss_image_fusions_jit.py#L36-L43",
+    "https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/python/sglang/kernels/ops/diffusion/norm/moss_image_fusions_jit.py#L36-L43",
     "https://github.com/sgl-project/sglang/pull/61595"
    ],
    "fix": {
@@ -2656,31 +2661,31 @@
     "number": 61595,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Open since 17:09 UTC Dec 25 with `run-ci`, no review yet; its PR Test (AMD) has been queued since then (checked 18:30 UTC). It gates both tests on `torch.cuda.is_available() and current_platform.is_cuda()` and leaves `test_layerwise_offload_preserves_requests_and_streams` running on ROCm.",
+   "fix_note": "Open since 17:09 UTC Dec 25 with `run-ci`; its PR Test (AMD) passed all four `multimodal-gen-test-1-gpu-amd (rocm10)` shards with both tests [skipped](https://github.com/sgl-project/sglang/actions/runs/51819602108/job/160203392620#step:11:2498), but only the review bot has commented and the merge is blocked on review (checked 04:30 UTC Dec 26). It gates them on `torch.cuda.is_available() and \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. Not reproduced by hand; the line-1430 failure is read from the code, not traced. The tests are new, so no ROCm run ever passed them.",
-    "text": "[#60902](https://github.com/sgl-project/sglang/pull/60902) ([`69a4b2e2b8`](https://github.com/sgl-project/sglang/commit/69a4b2e2b806a66dbf82d739a0e9550af4d3319a)) added both tests under `skipif(not torch.cuda.is_available())`, which never skips on ROCm, while the guards it added in [`moss_image_fusions_jit.py`](https://github.com/sgl-project/sglang/blob/ec5c3a6349dcde1b375371cfff27ae729f1444e7/python/sglang/kernels/ops/diffusion/norm/moss_image_fusions_jit.py#L36-L43) start with `is_cuda()`. So on MI300 the model never tries the fused kernels, and the tests' 'can use' and 'verified' asserts fail."
+    "text": "[#60902](https://github.com/sgl-project/sglang/pull/60902) ([`69a4b2e2b8`](https://github.com/sgl-project/sglang/commit/69a4b2e2b806a66dbf82d739a0e9550af4d3319a)) added both tests under `skipif(not torch.cuda.is_available())`, which never skips on ROCm, while the guards it added in [`moss_image_fusions_jit.py`](https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/python/sglang/kernels/ops/diffusion/norm/moss_image_fusions_jit.py#L36-L43) start with `is_cuda()`. So on MI300 `can_defer_moss_gated_residual` returns False and the tests' 'can use' and 'verified' asserts fail. `[FACT]` The file passed on main at [`0573dd8fba`](https://github.com/sgl-project/sglang/commit/0573dd8fba25ddcea18e87dcf510fa53c9e097b1) (Dec 24 01:09), and the two tests first exist at [`85f2e2f555`](https://github.com/sgl-project/sglang/commit/85f2e2f5552ac1785e808153ae9009f10fe47f7c), the first failing run."
    },
    "jobs": [
-    159817236604,
-    160109026298
+    160109026298,
+    160382237665
    ],
-   "status": "`[FACT]` Third scheduled PR Test (AMD) on main in a row: [PR Test (AMD), Dec 25 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51790005422), on [`86ca62022d`](https://github.com/sgl-project/sglang/commit/86ca62022dfe0b55b18ed1f34799f9863d2c6686), failed both tests in [`multimodal-gen-test-1-gpu-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026298#step:11:4066) (shard 0 at 01:09), at [lines 1321 and 1430](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026298#step:11:4071) as before, on both attempts; the shard's other 2169 unit tests passed. Main at [`fea781baba`](https://github.com/sgl-project/sglang/commit/fea781baba5030d0d1cbceba9c60fec2e3037d35) (17:01 UTC) still gates both on `torch.cuda.is_available()`.",
+   "status": "`[FACT]` Fourth scheduled PR Test (AMD) on main in a row: in [PR Test (AMD), Dec 26 01:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51875425047) on [`eb5e1dfe32`](https://github.com/sgl-project/sglang/commit/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3), [`multimodal-gen-test-1-gpu-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237665#step:11:4066) started only at 03:25 UTC, then failed both tests at lines 1321 and 1430 on the first pass and [on the retry](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237665#step:11:4174); the shard's [other 2,169 unit tests passed](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237665#step:11:4164). Main at [`d946116600`](https://github.com/sgl-project/sglang/commit/d946116600cc6d727c2f3f5729eba48e7c7cc2da) (04:16 UTC Dec 26) still gates both on `torch.cuda.is_available()`.",
    "suspect": {
     "cluster": "R11234",
     "confidence": "HIGH",
-    "evidence": "The two tests this PR added to `test_moss_image.py` skip only when `torch.cuda.is_available()` is false, so they run on ROCm, where the PR's `can_defer_moss_gated_residual` and `can_use_moss_*` guards return False (`is_cuda()`). They fail at lines 1321 and 1430 in every scheduled PR Test (AMD) on main since it merged: Dec 24 13:08, Dec 25 01:09 and Dec 25 13:08.",
+    "evidence": "The two tests this PR added to `test_moss_image.py` skip only when `torch.cuda.is_available()` is false, so they run on ROCm, where the PR's `can_defer_moss_gated_residual` and `can_use_moss_*` guards return False (`is_cuda()`). They fail at lines 1321 and 1430, on the first pass and the retry, in all four scheduled PR Test (AMD) runs on main since it merged (Dec 24 13:08 to Dec 26 01:08).",
     "first_fail_sha": "85f2e2f5552ac1785e808153ae9009f10fe47f7c",
     "fix_pr": null,
-    "last_pass_sha": null,
+    "last_pass_sha": "0573dd8fba25ddcea18e87dcf510fa53c9e097b1",
     "pr": 60902,
     "related_prs": [],
     "repo": "sgl-project/sglang",
     "sha": "69a4b2e2b806a66dbf82d739a0e9550af4d3319a"
    },
    "title": "MOSS-Image CUDA fusion unit tests run on ROCm and fail: they skip only without a GPU, but the fused kernels they check are CUDA-only",
-   "triage": "Review and merge [#61595](https://github.com/sgl-project/sglang/pull/61595) once its PR Test (AMD) passes the `multimodal-gen-test-1-gpu-amd (rocm10)` shards, then check `test_moss_image.py` in the next PR Test (AMD) on main."
+   "triage": "Review and merge [#61595](https://github.com/sgl-project/sglang/pull/61595), then check `test_moss_image.py` in `multimodal-gen-test-1-gpu-amd (rocm10)` of the next PR Test (AMD) on main, at about 13:08 UTC Dec 26. Until it merges, expect the same two failures in every run, the ROCm 7.2 run of Dec 26 04:11 likely included."
   },
   "R11235": {
    "at": "2026-12-26T02:28:56Z",
@@ -3233,26 +3238,39 @@
    "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged. Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x`, followed by the MI30X Miles nightly. As a stopgap, the same build with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` makes an image from the fix branch (Miles as of early December). Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
   },
   "R622": {
-   "at": "2026-12-20T04:53:21Z",
+   "at": "2026-12-26T04:28:49Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/50579130023/job/156068203140",
-    "https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926603561#step:5:601",
-    "https://github.com/sgl-project/sglang/actions/runs/50533942212/job/155926603617",
-    "https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/test/registered/kernels/ops/communication/test_amd_custom_allreduce_expandable_segments.py#L53-L56"
+    "https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444849966#step:5:592",
+    "https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444849966#step:5:604",
+    "https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237569#step:5:88",
+    "https://github.com/sgl-project/sglang/pull/49339",
+    "https://github.com/sgl-project/sglang/commit/85130539044a488bb66fdc515bd49cc86f5613b3",
+    "https://github.com/sgl-project/sglang/blob/f0c5bd848a4d478e26a03e722cd53e1e25e71918/test/registered/kernels/ops/communication/test_amd_custom_allreduce_expandable_segments.py#L53-L56"
    ],
+   "fix_note": "No fix PR: no open PR changes this test (searched `expandable_segments`, `test_amd_custom_allreduce_expandable_segments` and `custom allreduce expandable`, 04:30 UTC Dec 26). The open custom all-reduce PRs [#52977](https://github.com/sgl-project/sglang/pull/52977), [#59997](https://github.com/sgl-project/sglang/pull/59997), [#43676](https://github.com/sgl-project/sglang/pull/43676) and \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "none found",
-    "text": "The test has never passed on ROCm 7.2. The ROCm 7.2 torch builds (`2.9.1+rocm7.2.0`, `2.11.0+rocm7.2`) ignore `expandable_segments:True` (`HIPAllocatorConfig.h:40`), so the test's precondition at [line 56](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/test/registered/kernels/ops/communication/test_amd_custom_allreduce_expandable_segments.py#L53-L56) never holds there, while the ROCm 10 torch supports it. This is a platform gap the test does not skip, not a regression in the all-reduce."
+    "disconfirming": "None against the cause. The file stopped after `test_deterministic`, so that the other two cases fail the same way is inferred. The test never passed on ROCm 7.2: its first ROCm 7.2 run on main, [Dec 5 04:11, rocm724](https://github.com/sgl-project/sglang/actions/runs/47477299675), two days after the merge, already failed.",
+    "text": "[#49339](https://github.com/sgl-project/sglang/pull/49339) ([`8513053904`](https://github.com/sgl-project/sglang/commit/85130539044a488bb66fdc515bd49cc86f5613b3)) added this test, which skips only with fewer than 2 GPUs and first asserts that `expandable_segments:True` took effect ([lines 53\u201356](https://github.com/sgl-project/sglang/blob/f0c5bd848a4d478e26a03e722cd53e1e25e71918/test/registered/kernels/ops/communication/test_amd_custom_allreduce_expandable_segments.py#L53-L56)). The ROCm 7.2 torch builds (`2.9.1+rocm7.2.0`, `2.11.0+rocm7.2`) ignore that setting (`HIPAllocatorConfig.h:40`), so the precondition never holds there, while ROCm 10's torch supports it. The all-reduce is not at fault: without expandable segments the allocator hands out none of the VMM memory the PR guards against."
    },
    "jobs": [
-    155926603584,
-    155926603561,
-    156068203140
+    160444849966
    ],
-   "status": "`[FACT]` On main in [`base-a-sgl-kernel-unit-test-2-gpu-amd (rocm720)`](https://github.com/sgl-project/sglang/actions/runs/50579130023/job/156068203140) of [PR Test (AMD), Dec 20 04:07, rocm720](https://github.com/sgl-project/sglang/actions/runs/50579130023), torch `2.9.1+rocm7.2.0` warned `expandable_segments not supported on this platform` on both ranks, and each rank failed `assert expandable_segments()` on every retry. The AITER Scout's rocm724 leg (torch `2.11.0+rocm7.2`) failed the same way; ROCm 10 (torch `2.11.0+rocm10.0.0`) passes.",
-   "title": "Custom all-reduce expandable-segments test fails on ROCm 7.2: its torch builds don't support expandable segments",
-   "triage": "Make the test skip instead of fail when `custom_all_reduce._allocator_settings()['expandable_segments']` is still false after setting it, so the ROCm 7.2 legs report a skip. No open PR changes this test (searched 05:00 UTC Dec 20)."
+   "status": "`[FACT]` Failed again in [PR Test (AMD), Dec 26 04:11, rocm724](https://github.com/sgl-project/sglang/actions/runs/51894929318) (still running), the first ROCm 7.2 run on main since Dec 20, on [`f0c5bd848a`](https://github.com/sgl-project/sglang/commit/f0c5bd848a4d478e26a03e722cd53e1e25e71918) and image `v1.0.1-rocm724-mi30x-20261225` (torch `2.11.0+rocm7.2`). In [`base-a-sgl-kernel-unit-test-2-gpu-amd (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444849966#step:5:592) both ranks warned `expandable_segments not supported on this platform` and failed [`assert expandable_segments()` at line 56](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444849966#step:5:604) on both tries; the job's other file passed. On ROCm 10 the same job [passed all 3 cases](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237569#step:5:88) at 01:28 UTC. The job has failed in all seven weekend ROCm 7.2 runs since Dec 5.",
+   "suspect": {
+    "cluster": "R622",
+    "confidence": "HIGH",
+    "evidence": "This PR added `test_amd_custom_allreduce_expandable_segments.py` to the 2-GPU AMD kernel suite. Its workers set `expandable_segments:True` and then `assert expandable_segments()`, but the ROCm 7.2 torch builds warn `expandable_segments not supported on this platform` and leave it off, so both ranks fail at line 56 in every ROCm 7.2 run on main since Dec 5, while ROCm 10 passes. A skip when the set",
+    "first_fail_sha": "fd42f76c3dddea5387e58e8045846c8fd6304980",
+    "fix_pr": null,
+    "last_pass_sha": null,
+    "pr": 49339,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "85130539044a488bb66fdc515bd49cc86f5613b3"
+   },
+   "title": "Custom all-reduce expandable-segments test fails in every ROCm 7.2 run: the ROCm 7.2 torch builds ignore `expandable_segments:True`",
+   "triage": "In `test_amd_custom_allreduce_expandable_segments.py`, skip instead of failing when the setting does not take effect: for example, have `_worker` exit with a dedicated code when `expandable_segments()` is false right after setting it, and turn that code into `self.skipTest` in `_run_workers`. Then check `base-a-sgl-kernel-unit-test-2-gpu-amd (rocm720)` in the next weekend ROCm 7.2 run, expected at about 04:10 UTC Dec 27."
   },
   "R623": {
    "at": "2026-12-20T06:30:22Z",
@@ -3846,6 +3864,9 @@
    "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-4-gpu-mi350, part 2/2)::step Resolve newest miles ROCm 10 MI30X image",
    "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-8-gpu-mi350, part 1/2)::step Resolve newest miles ROCm 10 MI30X image",
    "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-8-gpu-mi350, part 2/2)::step Resolve newest miles ROCm 10 MI30X image"
+  ],
+  "R622": [
+   "sgl-project/sglang::test/registered/kernels/ops/communication/test_amd_custom_allreduce_expandable_segments.py::TestCustomAllreduceExpandableSegments.test_deterministic"
   ],
   "R629": [
    "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::step Launch MI355X benchmark"
