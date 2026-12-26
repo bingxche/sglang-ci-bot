@@ -475,23 +475,22 @@
  ],
  "day": {
   "ask": [
-   "**Fix the Miles ROCm 10 image before its build at about 11:05 UTC Dec 26**: cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` (Qwen3.5 BF16 weight sync, 7 files), make Miles import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (DeepSeek-V4 tests, 3 files), and pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling tests, 2 files). No PR is open for any of the three (checked 01:30 UTC).",
+   "**Fix the Miles ROCm 10 image before its build at about 11:05 UTC Dec 26**: cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` (Qwen3.5 BF16 weight sync, 7 files), make Miles import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (DeepSeek-V4 tests, 3 files), and pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling tests, 2 files). No PR is open for any of the three (checked 02:35 UTC).",
    "**Merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) before 05:17 UTC Dec 26**: without it, sgl-amd-mono's weekly nightly on image 20261225 fails the DeepSeek-V4 fused mHC boundary drift pin.",
-   "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: it fixes the Miles MI30X image build, failing since Dec 4, so no MI30X Miles test has run since Dec 14.",
-   "**Review and merge [#61506](https://github.com/sgl-project/sglang/pull/61506), [#61595](https://github.com/sgl-project/sglang/pull/61595), [#61544](https://github.com/sgl-project/sglang/pull/61544) and [#61507](https://github.com/sgl-project/sglang/pull/61507)**: they clear the CUDA-only diffusion unit tests and the flaky Wan FP8 QKV check from PR Test (AMD) `multimodal-gen-test-1-gpu-amd (rocm10)`. The Quark MXFP4 MoE unit test in `base-b-test-1-gpu-small-amd-mi35x (rocm10)` still needs a fix PR.",
-   "**Check the Miles Kimi-K3 4-layer tests' LL communicator under the memory saver**: start a TP8 Kimi-K3 4-layer server with `--enable-memory-saver` from image `miles-rocm10-mi35x-20261225`; if it aborts on `hipIpcGetMemHandle`, build the communicator outside the memory saver's region. The two tests time out for an hour every night."
+   "**Merge [#61595](https://github.com/sgl-project/sglang/pull/61595)**: its PR Test (AMD) is green, and it clears the Wan2.2 per-head RoPE unit test (four main runs in a row) and the MOSS-Image tests from `multimodal-gen-test-1-gpu-amd (rocm10)`. Review [#61506](https://github.com/sgl-project/sglang/pull/61506), [#61544](https://github.com/sgl-project/sglang/pull/61544) and [#61507](https://github.com/sgl-project/sglang/pull/61507) for the USP masked-varlen, Z-Image and flaky Wan FP8 QKV tests. The Quark MXFP4 MoE unit test in `base-b-test-1-gpu-small-amd-mi35x (rocm10)` still needs a fix PR.",
+   "**Raise the JIT kernel suite's `est_time` for `test_triton_sparse_mla_hip.py`** (35 s registered, 10\u201311 min on MI300): it keeps PR Test (AMD)'s `base-a-jit-kernel-unit-test-amd (rocm10, 2)` at 28\u201330 min against its 30-minute limit, and the shard timed out on Dec 26.",
+   "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: it fixes the Miles MI30X image build, failing since Dec 4, so no MI30X Miles test has run since Dec 14."
   ],
-  "better": "Nightly Test (AMD MI355X Disagg) fell from 14 failed legs to 3, and Nightly Test (AMD) to one failed job, the Muse Spark DFlash startup that [#61380](https://github.com/sgl-project/sglang/pull/61380) fixed on main at 18:45 UTC Dec 25. sgl-amd-mono main re-pinned its Kimi-K3 drift check ([sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357)) and relaxed the Qwen3.8-Flash-Next speed check ([sgl-project/sgl-amd-mono#386](https://github.com/sgl-project/sgl-amd-mono/pull/386)). The Miles Qwen2.5-0.5B external-rollout test, which failed on Dec 24, did not fail on Dec \u2026",
+  "better": "Nightly Test (AMD MI355X Disagg) fell from 14 failed legs to 3, and Nightly Test (AMD) to one failed job, the Muse Spark DFlash startup that [#61380](https://github.com/sgl-project/sglang/pull/61380) fixed on main at 18:45 UTC Dec 25. sgl-amd-mono main re-pinned its Kimi-K3 drift check ([sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357)) and relaxed the Qwen3.8-Flash-Next speed check ([sgl-project/sgl-amd-mono#386](https://github.com/sgl-project/sgl-amd-mono/pull/386)). [#61595](https://github.com/sgl-project/sglang/pull/61595), the fix for the Wan2.2 RoPE \u2026",
   "more": [
    "sgl-amd-mono's `test (kimi_k31)` fails `server-startup` in every PR test on image 20261225, which lacks [#61380](https://github.com/sgl-project/sglang/pull/61380); until image 20261226 (built from main at about 09:05 UTC Dec 26) that failure says nothing about the PR under test.",
    "No ROCm 7.2 run on main in the last 24 h: PR Test (AMD) ran only ROCm 10 and the AITER Scout has not run since Dec 19, so the ROCm 7.2 problems have no fresh data.",
    "sgl-amd-mono's Qwen3.5-397B-A17B FP8 fault test fails in every run; its fix [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) has been open without review since Dec 4."
   ],
-  "new": "The Quark MXFP4 MoE unit test fails on MI35X since [#61346](https://github.com/sgl-project/sglang/pull/61346) moved it off the CPU suite (no fix PR yet). sgl-amd-mono's DeepSeek-V4 drift pins moved with SGLang: two were re-pinned in [sgl-project/sgl-amd-mono#397](https://github.com/sgl-project/sgl-amd-mono/pull/397), the third is in open [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400). Five AgentX benchmark points were cancelled after 24 h without a perf-bench runner. An sgl-amd-mono Qwen3.8-Flash-Next GSM8K check failed on a re-run of a PR test, probably run-to-run variance. Back again: the MI355X disagg GLM-5.1 FP4 DP8EP8 1P1D legs lost both pit2 runners, as on Dec 7, and the Miles NVMe optimizer page-cache test failed after two passing nights.",
+  "new": "The Quark MXFP4 MoE unit test fails on MI35X since [#61346](https://github.com/sgl-project/sglang/pull/61346) moved it off the CPU suite (no fix PR yet). PR Test (AMD)'s JIT kernel unit-test shard 2 ran past its 30-minute limit: `test_triton_sparse_mla_hip.py` takes 10\u201311 min against a 35 s estimate. sgl-amd-mono's DeepSeek-V4 drift pins moved with SGLang: two were re-pinned in [sgl-project/sgl-amd-mono#397](https://github.com/sgl-project/sgl-amd-mono/pull/397), the third is in open [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400). Five AgentX benchmark points were cancelled after 24 h without a perf-bench runner. An sgl-amd-mono Qwen3.8-Flash-Next GSM8K check failed on a re-run of a PR test, probably run-to-run variance. Back again: the MI355X disagg GLM-5.1 FP4 DP8EP8 1P1D legs lost both pit2 runners, as on Dec 7, and the Miles NVMe optimizer \u2026",
   "since_last": [
-   "[Nightly Test Miles (AMD ROCm 10), Dec 25 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51855348098) finished at 00:54 UTC with all 5 jobs failed on 16 files, every one on a known problem: Qwen3.5 BF16 weight sync (7 files), DeepSeek-V4 name lookup (3), Inkling `tml-renderers` pin (2), Kimi-K3 LL communicator under the memory saver (2), the DSv4.1 tied top-k case (1), and the NVMe optimizer page-cache test (1), which had passed on Dec 23 and 24. The four Kimi-K3 and Inkling files sat out their timeouts, about 2 h 8 min of runner time, against rollout engines that had died \u2026",
-   "[PR Test (AMD), Dec 26 01:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51875425047) is still running (8 jobs running, 29 queued at 01:30 UTC); nothing is concluded from it yet.",
-   "No fix PR has opened for the three Miles image problems since 00:40 UTC; the next Miles image build is at about 11:05 UTC Dec 26."
+   "[PR Test (AMD), Dec 26 01:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51875425047) has 37 jobs passed and 2 failed, with 5 still running or queued (02:35 UTC). The Wan2.2 per-head RoPE unit test failed for the fourth run in a row, and, new, [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237631) hit its 30-minute step limit with no failed test. `base-b-test-1-gpu-small-amd-mi35x (rocm10)`, which runs the Quark MXFP4 MoE test, and three `multimodal-gen-test-1-gpu-amd (rocm10)` shards have not finished.",
+   "Nothing has moved on today's asks since 01:49 UTC: [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) are still open, and no PR to `sglang-miles` carries [#56410](https://github.com/sgl-project/sglang/pull/56410) (checked 02:35 UTC)."
   ],
   "status": "RED",
   "workflows": {
@@ -500,12 +499,12 @@
    "nightly-test-amd-miles-rocm10-mi30x.yml": "no MI30X Miles image since Dec 8: all 5 jobs stop at the image lookup",
    "nightly-test-amd-miles-rocm10.yml": "Dec 25 run: all 5 jobs failed on 16 files, all known Miles image problems; 4 files sat out their timeouts (about 2 h)",
    "nightly-test-amd.yml": "Muse Spark DFlash startup; fixed on main 18:45 UTC Dec 25",
-   "pr-test-amd.yml": "Dec 25 runs: CUDA-only diffusion unit tests run on ROCm, and the Quark MXFP4 MoE unit test; the Dec 26 01:08 run is still running",
+   "pr-test-amd.yml": "Dec 25 runs: CUDA-only diffusion unit tests run on ROCm, and the Quark MXFP4 MoE unit test; Dec 26 01:08 run (still going): the Wan2.2 RoPE test again, and JIT kernel shard 2 hit its 30-minute limit",
    "release-docker-amd-miles-rocm10-nightly.yml": "MI30X build fails in the aiter JIT prebuild (since Dec 4); MI35X image published",
    "sgl-project/sgl-amd-mono/nightly-amd.yml": "drift pins moved with SGLang; re-pinned Dec 25"
   }
  },
- "day_at": "2026-12-26T01:30:05Z",
+ "day_at": "2026-12-26T02:28:56Z",
  "failures": {
   "ids": []
  },
@@ -519,6 +518,7 @@
   "R11247:159920281997",
   "R11250:160088282474",
   "R11257:160109027363",
+  "R11260:160382237631",
   "R10593:159891140180",
   "R10593:159891140070",
   "R718:160317581870",
@@ -549,10 +549,8 @@
   "R480:160109026251",
   "R10132:159739082618",
   "R10132:160317581890",
-  "R11234:159817236604",
-  "R11234:160109026298",
-  "R11235:159817236738",
   "R11235:160109026317",
+  "R11235:160382237603",
   "R11237:159817236577",
   "R11237:160109026251",
   "R11240:159817236577",
@@ -561,7 +559,8 @@
   "R629:159891139945",
   "R10603:160195326352",
   "R11159:160009588810",
-  "R11173:159920281997"
+  "R11173:159920281997",
+  "R11234:160109026298"
  ],
  "kinds": {
   "R10126": "continuing",
@@ -581,6 +580,7 @@
   "R11250": "new",
   "R11251": "new",
   "R11257": "new",
+  "R11260": "new",
   "R272": "continuing",
   "R480": "continuing",
   "R503": "continuing",
@@ -588,7 +588,7 @@
   "R629": "continuing",
   "R718": "back"
  },
- "notes_at": "2026-12-26T01:30:05Z",
+ "notes_at": "2026-12-26T02:28:56Z",
  "problems": {
   "R10126": {
    "at": "2026-12-26T01:30:05Z",
@@ -2720,13 +2720,14 @@
    "triage": "Review and merge [#61595](https://github.com/sgl-project/sglang/pull/61595) once its PR Test (AMD) passes the `multimodal-gen-test-1-gpu-amd (rocm10)` shards, then check `test_moss_image.py` in the next PR Test (AMD) on main."
   },
   "R11235": {
-   "at": "2026-12-25T18:28:28Z",
+   "at": "2026-12-26T02:28:56Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026317#step:11:1707799",
-    "https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026317#step:11:1707928",
+    "https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237603#step:11:1699818",
+    "https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237603#step:11:1699900",
     "https://github.com/sgl-project/sglang/commit/8448019c09c896c2eb57638d0fc9c4bb498339e6",
-    "https://github.com/sgl-project/sglang/blob/ec5c3a6349dcde1b375371cfff27ae729f1444e7/python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py#L237-L243",
-    "https://github.com/sgl-project/sglang/blob/ec5c3a6349dcde1b375371cfff27ae729f1444e7/python/sglang/kernels/ops/diffusion/rope/rmsnorm_interleaved_rope_cutedsl.py#L11",
+    "https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py#L237-L243",
+    "https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/python/sglang/kernels/ops/diffusion/rope/rmsnorm_interleaved_rope_cutedsl.py#L11",
+    "https://github.com/sgl-project/sglang/actions/runs/51819602108/job/160203392609#step:11:1601305",
     "https://github.com/sgl-project/sglang/pull/61595"
    ],
    "fix": {
@@ -2734,21 +2735,21 @@
     "number": 61595,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Open since 17:09 UTC Dec 25 with `run-ci`, no review yet; its PR Test (AMD) has been queued since then (checked 18:30 UTC). It skips the test unless `current_platform.is_cuda()`, as production `wanvideo.py` already gates the kernel.",
+   "fix_note": "Open since 17:09 UTC Dec 25 with `run-ci`; its PR Test (AMD) passed at 19:23 UTC with the four cases skipped, but only the review bot has commented and the merge is blocked on review (checked 02:35 UTC Dec 26). It skips the test unless `current_platform.is_cuda()`, as production `wanvideo.py` already gates the kernel, and guards the MOSS-Image, USP masked-varlen and Z-Image tests the same way.",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None found. The import predates the PR; the PR added the test and the kernel's per-head mode, so what fails is the test's ROCm gating, not the kernel. The test is new, so no ROCm run ever passed it.",
-    "text": "[#60909](https://github.com/sgl-project/sglang/pull/60909) ([`8448019c09`](https://github.com/sgl-project/sglang/commit/8448019c09c896c2eb57638d0fc9c4bb498339e6)) added [`test_wan_dit_rope_kernels.py`](https://github.com/sgl-project/sglang/blob/ec5c3a6349dcde1b375371cfff27ae729f1444e7/python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py#L237-L243)'s per-head test. It skips only when `torch.cuda.is_available()` is false, never on ROCm, and then imports the CuTe-DSL kernel, whose module [starts with](https://github.com/sgl-project/sglang/blob/ec5c3a6349dcde1b375371cfff27ae729f1444e7/python/sglang/kernels/ops/diffusion/rope/rmsnorm_interleaved_rope_cutedsl.py#L11) `import cuda.bindings.driver`. That is CUDA Python, which the ROCm image does not have."
+    "text": "[#60909](https://github.com/sgl-project/sglang/pull/60909) ([`8448019c09`](https://github.com/sgl-project/sglang/commit/8448019c09c896c2eb57638d0fc9c4bb498339e6)) added [`test_wan_dit_rope_kernels.py`](https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py#L237-L243)'s per-head test. It skips only when `torch.cuda.is_available()` is false, never on ROCm, and then imports the CuTe-DSL kernel, whose module [starts with](https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/python/sglang/kernels/ops/diffusion/rope/rmsnorm_interleaved_rope_cutedsl.py#L11) `import cuda.bindings.driver`. That is CUDA Python, which the ROCm image does not have."
    },
    "jobs": [
-    159817236738,
-    160109026317
+    160109026317,
+    160382237603
    ],
-   "status": "`[FACT]` Failed again in [PR Test (AMD), Dec 25 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51790005422) on [`86ca62022d`](https://github.com/sgl-project/sglang/commit/86ca62022dfe0b55b18ed1f34799f9863d2c6686), the third run in a row. In [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026317#step:11:1707799), all four cases fail at the import on the first pass and on the retry; they are [the shard's only failures](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026317#step:11:1707928). The test and the import are unchanged on main at [`fea781baba`](https://github.com/sgl-project/sglang/commit/fea781baba5030d0d1cbceba9c60fec2e3037d35) (17:01 UTC).",
+   "status": "`[FACT]` Failed again in [PR Test (AMD), Dec 26 01:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51875425047) on [`eb5e1dfe32`](https://github.com/sgl-project/sglang/commit/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3), the fourth PR Test (AMD) run on main in a row: in [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237603#step:11:1699818) all four cases fail at the import, again [on the retry](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237603#step:11:1699900), and the other 2,932 cases pass. The test is still unguarded on main at 02:13 UTC Dec 26. The fix's own [PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/51819602108) passed at 19:23 UTC Dec 25, with the four cases [skipped](https://github.com/sgl-project/sglang/actions/runs/51819602108/job/160203392609#step:11:1601305).",
    "suspect": {
     "cluster": "R11235",
     "confidence": "HIGH",
-    "evidence": "This PR added `test_rmsnorm_interleaved_rope_into_head_blocks_bit_exact_cuda`, which skips only when `torch.cuda.is_available()` is false. So it runs on ROCm and fails importing the CuTe-DSL kernel module: `import cuda.bindings.driver` raises `No module named 'cuda'`. All four cases fail on the first pass and the retry in each of the three PR Test (AMD) runs on main since Dec 24 13:08.",
+    "evidence": "This PR added `test_rmsnorm_interleaved_rope_into_head_blocks_bit_exact_cuda`, which skips only when `torch.cuda.is_available()` is false, so it runs on ROCm and fails importing the CuTe-DSL kernel module (`import cuda.bindings.driver`: `No module named 'cuda'`). All four cases fail on the first pass and the retry in each of the four PR Test (AMD) runs on main since Dec 24 13:08; the kernel needs ",
     "first_fail_sha": "85f2e2f5552ac1785e808153ae9009f10fe47f7c",
     "fix_pr": null,
     "last_pass_sha": null,
@@ -2758,7 +2759,7 @@
     "sha": "8448019c09c896c2eb57638d0fc9c4bb498339e6"
    },
    "title": "Wan2.2 per-head QK-norm+RoPE scatter unit test runs on ROCm and fails to import its CUDA-only CuTe-DSL kernel (`No module named 'cuda'`)",
-   "triage": "Review and merge [#61595](https://github.com/sgl-project/sglang/pull/61595) once its PR Test (AMD) passes, then check `test_wan_dit_rope_kernels.py` in [`multimodal-gen-test-1-gpu-amd (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026317) of the next PR Test (AMD) on main."
+   "triage": "Approve and merge [#61595](https://github.com/sgl-project/sglang/pull/61595); then check `test_wan_dit_rope_kernels.py` in `multimodal-gen-test-1-gpu-amd (rocm10)` of the next PR Test (AMD) on main, at about 13:08 UTC Dec 26."
   },
   "R11237": {
    "at": "2026-12-25T14:29:34Z",
@@ -3001,6 +3002,30 @@
    },
    "title": "Quark MXFP4 MoE unit test fails on MI35X since it left the CPU suite: its stub of `aiter.fhmoe_contract` breaks the real aiter import",
    "triage": "In `test_quark_w4a4_mxfp4_moe.py`, install the `aiter.fhmoe_contract` stub only when `importlib.util.find_spec('aiter')` is None, or give it `fhmoe_reduce_output_nbytes` too; then re-run [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109027363). Moving the file back to `base-a-test-cpu` would also clear the job, but drops the MI35X coverage [#61346](https://github.com/sgl-project/sglang/pull/61346) wanted."
+  },
+  "R11260": {
+   "at": "2026-12-26T02:28:56Z",
+   "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237631#step:5:2364",
+    "https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237631#step:5:11",
+    "https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237631#step:5:478",
+    "https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237631#step:5:451",
+    "https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026267#step:5:478",
+    "https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236551#step:5:477",
+    "https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/test/registered/kernels/ops/attention/test_triton_sparse_mla_hip.py#L36"
+   ],
+   "fix_note": "No open PR corrects the estimate or rebalances the shards (searched `test_triton_sparse_mla_hip`, `base-a-jit-kernel-unit` and `jit-kernel-unit-test-amd`, 02:35 UTC Dec 26).",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "Why the same files ran 7% slower on Dec 26 (runner `linux-mi300-1gpu-sglang-runner-lgqv4`) is not known. The test file has not changed since [`5cabdacefb`](https://github.com/sgl-project/sglang/commit/5cabdacefb787f4f75c397f57a725df1c3527b44) ([#54178](https://github.com/sgl-project/sglang/pull/54178), Dec 13), and which files the partitioner puts in shard 2 shifts with each new registration, so \u2026",
+    "text": "A shard imbalance, not a regression: `run_suite.py` splits the suite over the shards by each file's in-source `est_time`, and [`test_triton_sparse_mla_hip.py`](https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/test/registered/kernels/ops/attention/test_triton_sparse_mla_hip.py#L36) registers 35 s but took [600 s](https://github.com/sgl-project/sglang/actions/runs/51699464410/job/159817236551#step:5:477), [629 s](https://github.com/sgl-project/sglang/actions/runs/51790005422/job/160109026267#step:5:478) and [672 s](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237631#step:5:478), 7 min of it in one case, `test_scaled_kv_prefill_matches_reference[1024-kv_dtype0]`. That keeps shard 2 at 28\u201329 min, so a slower runner tips it over: on Dec 26 the 45 files it shared with Dec 25 13:08 took 1,761 s against 1,640 s."
+   },
+   "jobs": [
+    160382237631
+   ],
+   "status": "`[FACT]` In [PR Test (AMD), Dec 26 01:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51875425047) on [`eb5e1dfe32`](https://github.com/sgl-project/sglang/commit/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3), [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237631#step:5:2364) ran 45 of its 51 files without a failure, then hit the 30-minute step limit 3 s after the last case of `test_model_fast_paths.py` (`test_hidream_rope_dispatch_and_fallback[fp32]`, skipped); that file did not hang (39 s on Dec 25 13:08), and the last 6 files never ran. The same shard's step took 27.6, 27.6, 29.4 and 28.8 min in the four PR Test (AMD) runs on main from Dec 24 01:09 to Dec 25 13:08, while shards 0, 1 and 3 took 10\u201322 min.",
+   "title": "PR Test (AMD) JIT kernel unit-test shard 2 hit its 30-minute step limit with no failed test: `test_triton_sparse_mla_hip.py` is budgeted 35 s but takes 10\u201311 min",
+   "triage": "In `test_triton_sparse_mla_hip.py`, raise the `base-a-jit-kernel-unit` registration's `est_time` from 35 to about 660 s so the partitioner balances the four shards (about 20 min each by today's timings), or trim the 7-minute `[1024-kv_dtype0]` prefill case on MI300. Re-run [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237631) once the run has finished; until the estimate changes, expect the shard to time out again on a slow runner."
   },
   "R12": {
    "at": "2026-12-20T04:53:21Z",
@@ -3818,6 +3843,9 @@
   ],
   "R11257": [
    "sgl-project/sglang::test/registered/unit/layers/quantization/test_quark_w4a4_mxfp4_moe.py::test_deterministic_mode_preshuffles_gate_up_interleaved[change0-True]"
+  ],
+  "R11260": [
+   "sgl-project/sglang::test/registered/kernels/ops/diffusion/test_model_fast_paths.py"
   ],
   "R272": [
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/attention/test_usp_masked_varlen_backends.py::test_sp_tail_pad_routes_to_attn_impl[12]",
