@@ -1,5 +1,5 @@
 {
- "at": "2026-12-26T12:30:13Z",
+ "at": "2026-12-26T13:29:46Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -1054,7 +1054,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-26T07:29:39Z",
-   "status": "failing since Dec 3 13:27 (22 days); today 4 jobs in 3 runs. `[FACT]` All three failed in [PR Test (AMD), Dec 26 04:11, rocm724](https://github.com/sgl-project/sglang/actions/runs/51894929318). In [`base-b-test-1-gpu-small-amd-mi35x (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444851475), the KDA chain verify fails on [`replayssm_rawv`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444851475#step:6:7054) and the k3-a8w4 sort [at `T=128, hot=0`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444851475#step:6:7749). In the last shard to finish, [`multimodal-gen-test-1-gpu-amd (rocm724, 3)`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444850113#step:11:6703), `test_explicit_math_attention_is_bit_exact` fails on both passes under torch [`2.11.0+rocm7.2`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444850113#step:7:356). The two Z-Image QK-norm rows have another cause and are split out.",
+   "status": "failing since Dec 3 13:27 (23 days); today 4 jobs in 3 runs. `[FACT]` All three failed in [PR Test (AMD), Dec 26 04:11, rocm724](https://github.com/sgl-project/sglang/actions/runs/51894929318). In [`base-b-test-1-gpu-small-amd-mi35x (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444851475), the KDA chain verify fails on [`replayssm_rawv`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444851475#step:6:7054) and the k3-a8w4 sort [at `T=128, hot=0`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444851475#step:6:7749). In the last shard to finish, [`multimodal-gen-test-1-gpu-amd (rocm724, 3)`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444850113#step:11:6703), `test_explicit_math_attention_is_bit_exact` fails on both passes under torch [`2.11.0+rocm7.2`](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444850113#step:7:356). The two Z-Image QK-norm rows have another cause and are split out.",
    "suspect": null,
    "title": "Three bit-exact tests fail only on the ROCm 7.2 images: KDA chain verify, k3-a8w4 sort, Wan VAE math attention",
    "triage": "Decide whether these bitwise checks must hold on ROCm 7.2. The VAE test's explicit path is switched on only for gfx1250 ([`rocm.py`](https://github.com/sgl-project/sglang/blob/4719299cab15377652c12d62253484f5166aa4e0/python/sglang/multimodal_gen/runtime/platforms/rocm.py#L278-L283)), and the ROCm 7.2 images do not build for gfx1250, so skipping it there loses nothing. For the two kernel tests, either skip them on Triton older than 3.9 and say why, or confirm the toolchain is the cause: run `test_fused_kda_conv_recurrent_verify.py` on the `rocm724-mi35x` image with Triton 3.9 swapped in."
@@ -1213,7 +1213,7 @@
    "triage": "Get the queued PR Test (AMD) of [#56005](https://github.com/sgl-project/sglang/pull/56005) running (post `/approve-ci` if it waits for approval), then review and merge it; the next 04:08 UTC nightly should then finish all 7 points within the hour. Separately, have the launcher's fallback count a point only when its result has completed requests (a non-zero `median_tpot_ms`), so a point cut off by the limit reads as an incomplete sweep, not a crash. Raising the leg's `TIME_LIMIT` would only hide the slowdown."
   },
   "R644": {
-   "fix": "\u274c none found (No open PR touches this test (searched `test_decode_retraction_backup`, 05:40 UTC Dec 26; the only hit, [#49326](https://github.com/sgl-project/sglang/pull/49326), adds hisparse prefix sharing). [#56864](https://github.com/sgl-project/sglang/pull/56864), which code found, changes SWA transfer spans in disaggregation and does not fix this.)",
+   "fix": "\u26a0\ufe0f possible: [#61802](https://github.com/sgl-project/sglang/pull/61802) (open; it names or changes a failing test file; no agent named it) \u2014 No open PR touches this test (searched `test_decode_retraction_backup`, 05:40 UTC Dec 26; the only hit, [#49326](https://github.com/sgl-project/sglang/pull/49326), adds hisparse prefix sharing). [#56864](https://github.com/sgl-project/sglang/pull/56864), which code found, changes SWA transfer spans in disaggregation and does not fix this.",
    "hypothesis": {
     "confidence": "MEDIUM",
     "disconfirming": "In ROCm 7.2.4 runs, `test_a_compaction_waits_for_both_copy_streams` passes although it builds its engine and fence the same way, so any queue sharing depends on which pool streams a test draws. Why ROCm 10 never hits it was not checked; not reproduced.",
