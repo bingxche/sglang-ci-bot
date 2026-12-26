@@ -492,37 +492,39 @@
  "day": {
   "ask": [
    "**Fix the Miles ROCm 10 image before its build at about 11:05 UTC Dec 26**: cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` (Qwen3.5 BF16 weight sync), make Miles import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (DeepSeek-V4 tests), and pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling tests). No PR is open for any of the three (checked 07:40 UTC).",
-   "**Fix the unit tests broken by Dec 25\u201326 merges**: make the skip of `test_ernie_pe_cudagraph.py` also fire when `torch.version.hip is not None` before the 13:08 UTC ROCm 10 run (no PR, checked 09:45 UTC); review and merge [#61788](https://github.com/sgl-project/sglang/pull/61788) for the Quark MXFP4 MoE test; change line 176 of `test_quark_w4a16_gfx942_opt_flags.py` to `scheme._apply_triton_w4a16(dispatch_output)` (no PR).",
-   "**Re-run sgl-amd-mono's Kimi-K3.1 jobs once image `v1.0.1-rocm10-mi35x-20261226` is on Docker Hub** (usually about 12:30 UTC): image 20261225 lacks the DFlash `fused` fix [#61380](https://github.com/sgl-project/sglang/pull/61380), so the weekly `kimi_k31` job and the `test (kimi_k31)` checks of [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384) and [sgl-project/sgl-amd-mono#326](https://github.com/sgl-project/sgl-amd-mono/pull/326) failed on it.",
-   "**Merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) and [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), then run `weekly (common)` and `weekly (qwen35_a17b_fp8)` again**: the Dec 26 weekly run failed the DeepSeek-V4 fused mHC drift case the first re-pins (at 09:34 UTC, after this snapshot) and the Qwen3.5-397B-A17B FP8 fault test the second fixes.",
+   "**Fix the unit tests broken by Dec 25\u201326 merges**: make the skip of `test_ernie_pe_cudagraph.py` also fire when `torch.version.hip is not None` before the 13:08 UTC ROCm 10 run (no PR, checked 10:30 UTC); review and merge [#61788](https://github.com/sgl-project/sglang/pull/61788) for the Quark MXFP4 MoE test; change line 176 of `test_quark_w4a16_gfx942_opt_flags.py` to `scheme._apply_triton_w4a16(dispatch_output)` (no PR, checked 10:30 UTC).",
+   "**Merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400), then move SGLang's sgl-amd-mono pin past it**: it re-pins the DeepSeek-V4 fused mHC drift case that failed `weekly (common)` at 09:34 UTC. Point [#61816](https://github.com/sgl-project/sglang/pull/61816) (now [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580)) at the commit #400 lands as, so the copy baked into the next image passes both that case and the Kimi-K3 `_attend` drift check; merged as is, it swaps one failure for the other.",
+   "**Re-run sgl-amd-mono's Kimi-K3.1 jobs once image `v1.0.1-rocm10-mi35x-20261226` is on Docker Hub** (404 at 10:30 UTC): image 20261225 lacks the DFlash `fused` fix [#61380](https://github.com/sgl-project/sglang/pull/61380), so `weekly (kimi_k31)` and the `test (kimi_k31)` checks of [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384) and [sgl-project/sgl-amd-mono#326](https://github.com/sgl-project/sgl-amd-mono/pull/326) failed on it.",
+   "**Merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) and run `weekly (qwen35_a17b_fp8)` again**: it fixes the Qwen3.5-397B-A17B FP8 fault test that failed again in the Dec 26 weekly run.",
    "**Merge [#61595](https://github.com/sgl-project/sglang/pull/61595)**: it clears the MOSS-Image, Wan2.2 per-head RoPE, USP masked-varlen routing and Z-Image QK-norm unit tests, which fail in every PR Test (AMD) run on main since Dec 24. To keep the USP and Z-Image checks running on MI300 instead, merge [#61506](https://github.com/sgl-project/sglang/pull/61506) and [#61544](https://github.com/sgl-project/sglang/pull/61544).",
-   "**Make the gfx950 Gluon GDN prefill launch work on Triton 3.7** (no PR): pass `llvm_fn_attrs` only where Triton accepts it, or skip `test_gdn_prefill_gfx950.py` below Triton 3.9, before the ROCm 7.2.0 run at about 04:10 UTC Dec 27.",
+   "**Make the gfx950 Gluon GDN prefill launch work on Triton 3.7** (no PR): pass `llvm_fn_attrs` only where Triton accepts it, or skip `test_gdn_prefill_gfx950.py` below Triton 3.9, before the next ROCm 7.2 run at about 04:10 UTC Dec 27.",
    "**Keep torch's `lib` directory out of `/etc/ld.so.conf.d` in the ROCm 7.2.4 image** (no PR): [`docker/rocm.Dockerfile:1114`](https://github.com/sgl-project/sglang/blob/f0c5bd848a4d478e26a03e722cd53e1e25e71918/docker/rocm.Dockerfile#L1114) makes ffmpeg and ffprobe load torch's `libtinfo.so.6`, which hit 4 of the 13 failed jobs of the ROCm 7.2.4 run (MiniMax-H3 media, output validation, T2VA and ref2va, video encode).",
    "**Get CI running on [#56005](https://github.com/sgl-project/sglang/pull/56005) and review it**: its PR Test (AMD) has been queued since 11:08 UTC Dec 25. It fixes the Kimi-K2.6 FP8 1P1D disagg leg, failing since Dec 5, which ran past its 1-hour Slurm limit again on Dec 25 and 26.",
-   "**Review the ROCm 7.2 test fixes that have waited for weeks**: [#51487](https://github.com/sgl-project/sglang/pull/51487) (HIP batch-copy shim segfault, since Nov 19), [#54081](https://github.com/sgl-project/sglang/pull/54081) (QSA fused KV-prepare on Triton 3.7, since Nov 30) and [#50942](https://github.com/sgl-project/sglang/pull/50942) (Qwen3.5 encoder masked SDPA, since Nov 17; failing checks and a review to answer).",
-   "**Ask the pit2 admins what `pit2-vm-amd-xl-02` logged at 05:25\u201305:38 UTC Dec 26 and 09:00\u201309:14 UTC Dec 25**: both MI355X disagg runners run on that one VM and dropped together on both nights, losing two legs each time."
+   "**Review the ROCm 7.2 test fixes that have waited for weeks**: [#51487](https://github.com/sgl-project/sglang/pull/51487) (HIP batch-copy shim segfault, since Nov 19), [#54081](https://github.com/sgl-project/sglang/pull/54081) (QSA fused KV-prepare on Triton 3.7, since Nov 30) and [#50942](https://github.com/sgl-project/sglang/pull/50942) (Qwen3.5 encoder masked SDPA, since Nov 17; failing checks and a review to answer)."
   ],
-  "better": "Muse Spark MXFP4's GSM8K and MMMU evals passed in [`nightly-8-gpu-mi35x-muse-spark (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/51906906795/job/160482977580), the first nightly on a commit with the DFlash fix [#61380](https://github.com/sgl-project/sglang/pull/61380) ([`56d167d328`](https://github.com/sgl-project/sglang/commit/56d167d3280ccde6d8c9b80dddcee9ee6decb913)); [Nightly Test (AMD), Dec 26 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/51906906795) finished with 45 jobs passed and 1 failed. \u2026",
+  "better": "sgl-amd-mono main passes the Kimi-K3 `_attend` drift check again (re-pinned by [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357)); only the copy baked into the image still fails it. Earlier today, Muse Spark MXFP4's GSM8K and MMMU evals passed in [`nightly-8-gpu-mi35x-muse-spark (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/51906906795/job/160482977580), the first nightly with the DFlash fix [#61380](https://github.com/sgl-project/sglang/pull/61380), and [Nightly Test (AMD), Dec 26 06:05, \u2026",
   "more": [
-   "[Release Docker Images Nightly ROCm 10 (AMD), Dec 26 09:04](https://github.com/sgl-project/sglang/actions/runs/51925682927) builds [`341c186447`](https://github.com/sgl-project/sglang/commit/341c1864472b393efd8f44f3a41711ca3fd63d45), which carries the DFlash fix [#61380](https://github.com/sgl-project/sglang/pull/61380); `rocm/sgl-dev:v1.0.1-rocm10-mi35x-20261226` was not on Docker Hub at 09:40 UTC. sgl-amd-mono's Kimi-K3.1 jobs fail until they run on it.",
-   "PR Test (AMD) runs ROCm 10 at about 13:08 UTC Dec 26: expect the ERNIE PE test to fail there too unless its skip is fixed first. ROCm 7.2.0 follows at about 04:10 UTC Dec 27, with the same ROCm 7.2 problems, the GDN prefill test included.",
-   "The Z-Image BCG TP2 abort on ROCm 7.2: torch on both ROCm 7.2 images reports HIP 7.2.26015, the ROCm 7.2.0 build on which upstream reproduced the watchdog bug, so the ROCm 7.2.4 image's newer `/opt/rocm` does not help."
+   "SGLang's pin bump [#61816](https://github.com/sgl-project/sglang/pull/61816) (open since 08:13 UTC, pins [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580)) clears the baked Kimi-K3 failure, but that commit lacks [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400), so on any image with [#48094](https://github.com/sgl-project/sglang/pull/48094) the baked copy would then fail the DeepSeek-V4 fused mHC case instead.",
+   "[Release Docker Images Nightly ROCm 10 (AMD), Dec 26 09:04](https://github.com/sgl-project/sglang/actions/runs/51925682927) builds [`341c186447`](https://github.com/sgl-project/sglang/commit/341c1864472b393efd8f44f3a41711ca3fd63d45), which carries the DFlash fix [#61380](https://github.com/sgl-project/sglang/pull/61380); sgl-amd-mono's Kimi-K3.1 jobs fail until they run on image 20261226, which the last two days reached Docker Hub at about 12:33 UTC.",
+   "PR Test (AMD) runs ROCm 10 at about 13:08 UTC Dec 26: expect the ERNIE PE test to fail there too unless its skip is fixed first. The next ROCm 7.2 run, at about 04:10 UTC Dec 27, will hit the same ROCm 7.2 problems, the GDN prefill test included."
   ],
-  "new": "Since 08:31 UTC, no failure with a new cause. Earlier today: the ERNIE-Image Ministral-3 PE CUDA-graph unit test, added by [#61628](https://github.com/sgl-project/sglang/pull/61628) at 03:43 UTC Dec 26, runs and fails on MI300 because its skip checks only for compute-capability major 9, which MI300X reports under ROCm; and the VLM MMMU nightly is back, on InternVL2.5-2B's threshold.",
+  "new": "Since 09:44 UTC: sgl-amd-mono's DeepSeek-V4 drift check on `try_mhc_fused_post_pre_boundary`, whose source [#48094](https://github.com/sgl-project/sglang/pull/48094) ([`decc9bee12`](https://github.com/sgl-project/sglang/commit/decc9bee1246bf561f4c26e9e989d0a507ea4774)) changed on Dec 25; it fails on every image from 20261225, and the open [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) accepts the new digest. Earlier today: the ERNIE-Image Ministral-3 PE CUDA-graph unit test, added by [#61628](https://github.com/sgl-project/sglang/pull/61628), fails on MI300 because its skip checks only for compute-capability major 9; and the VLM MMMU nightly is back, on InternVL2.5-2B's threshold.",
   "since_last": [
-   "[Nightly Test (AMD MI355X Disagg), Dec 26 04:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51894606992): [`nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...`](https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160443880365) ran past its 1-hour Slurm limit again; its last point, cut off 17 s after it started, left an all-zero result that crashed the results step with `ZeroDivisionError`. Its MTP leg passed. 20 legs passed and 3 failed; the DeepSeek-V4-Flash FP4 Mooncake leg is still running.",
-   "[sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875): [`weekly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190) failed every server check on DFlash's missing `fused` (image 20261225 predates the fix), and [`weekly (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606202) failed the Qwen3.5 fault test again plus, new, one numerics bound. \u2026",
-   "The three new Kimi-K3.1 rows are filed under the DFlash `fused` problem, and the Kimi-K2.6 `ZeroDivisionError` under the Kimi-K2.6 time-limit problem."
+   "[sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875): [`weekly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230) failed at 09:34 UTC on two source-digest drift checks: on sgl-amd-mono main, the DeepSeek-V4 fused mHC boundary that [#48094](https://github.com/sgl-project/sglang/pull/48094) changed (new); in the copy baked into image 20261225, Kimi-K3 `_attend` again, which main now passes. Its kernel tests passed; 4 jobs are still running.",
+   "[Nightly Test (AMD MI355X Disagg), Dec 26 04:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51894606992): the DeepSeek-V4-Flash FP4 Mooncake leg passed at 09:35 UTC, which ends the 2-node legs with 3 failures as reported. The 11 4-node legs run one at a time since 09:35 UTC, as on Dec 25; the first passed at 10:07 UTC.",
+   "[Release Docker Images Nightly ROCm 10 (AMD), Dec 26 09:04](https://github.com/sgl-project/sglang/actions/runs/51925682927): 2 jobs passed, 2 still running; `rocm/sgl-dev:v1.0.1-rocm10-mi35x-20261226` was not on Docker Hub at 10:30 UTC (404). The [ROCm 7.2.0 image build](https://github.com/sgl-project/sglang/actions/runs/51932425904) started at 10:07 UTC."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 26 run, still running: 20 legs passed; the two DeepSeek-V4-Flash FP8 DP8EP8 legs lost their runners at 05:38 UTC, and the Kimi-K2.6 FP8 1P1D leg ran past its 1-hour Slurm limit and crashed in its results step",
+   "nightly-amd-mi355x-disagg.yml": "Dec 26 run, still running: the 2-node legs are done with 3 failures (the two DeepSeek-V4-Flash FP8 DP8EP8 legs lost their runners at 05:38 UTC; the Kimi-K2.6 FP8 1P1D leg ran past its 1-hour Slurm limit and crashed in its results step); the 11 4-node legs run one at a time since 09:35 UTC, as on \u2026",
    "nightly-test-amd.yml": "Dec 26 06:05 (ROCm 7.2.4): 45 jobs passed; `nightly-accuracy-2-gpu-vlm (rocm724)` failed on InternVL2.5-2B's MMMU threshold",
    "pr-test-amd.yml": "Dec 26 04:11 (ROCm 7.2.4) finished with 13 failed jobs: the CUDA-only diffusion unit tests, ffmpeg on torch's `libtinfo` (4 jobs), the ROCm 7.2 bit-exact and SDPA checks, the Z-Image BCG TP2 watchdog abort and three tests broken by Dec 25\u201326 merges, among others",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 26 05:19, still running: `weekly (kimi_k31)` failed on DFlash's missing `fused` in image 20261225 and `weekly (qwen35_a17b_fp8)` on the fault test and one numerics bound; `weekly (common)` failed at 09:34 UTC, after this snapshot"
+   "release-docker-amd-rocm10.yml": "Dec 26 09:04 builds [`341c186447`](https://github.com/sgl-project/sglang/commit/341c1864472b393efd8f44f3a41711ca3fd63d45) (with the DFlash fix [#61380](https://github.com/sgl-project/sglang/pull/61380)), still running: 2 jobs passed; image 20261226 not on Docker Hub at 10:30 UTC",
+   "release-docker-amd-rocm720-nightly.yml": "Dec 26 10:07 run still running (3 jobs running, 1 queued at 10:28 UTC)",
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 26 05:19, still running: `weekly (kimi_k31)` failed on DFlash's missing `fused` in image 20261225, `weekly (qwen35_a17b_fp8)` on the fault test and one numerics bound, and `weekly (common)` at 09:34 UTC on two drift checks (DeepSeek-V4 fused mHC on main, Kimi-K3 `_attend` in the baked copy); 4 \u2026"
   }
  },
- "day_at": "2026-12-26T09:31:38Z",
+ "day_at": "2026-12-26T10:28:36Z",
  "failures": {
   "ids": []
  },
@@ -541,6 +543,7 @@
   "R11261:160444851475",
   "R11262:160444850873",
   "R11263:160444850113",
+  "R11268:160467606230",
   "R10404:160482977296",
   "R718:160317581870",
   "R603:160060910936",
@@ -601,7 +604,8 @@
   "R629:160443880365",
   "R644:160444850832",
   "R11118:160444851353",
-  "R11159:160009588810"
+  "R11159:160009588810",
+  "R11173:160467606230"
  ],
  "kinds": {
   "R10126": "continuing",
@@ -615,6 +619,7 @@
   "R10912": "continuing",
   "R11118": "continuing",
   "R11159": "continuing",
+  "R11173": "continuing",
   "R11187": "continuing",
   "R11234": "continuing",
   "R11235": "continuing",
@@ -627,6 +632,7 @@
   "R11261": "new",
   "R11262": "new",
   "R11263": "new",
+  "R11268": "new",
   "R207": "continuing",
   "R272": "continuing",
   "R457": "continuing",
@@ -641,7 +647,7 @@
   "R686": "continuing",
   "R718": "back"
  },
- "notes_at": "2026-12-26T09:31:38Z",
+ "notes_at": "2026-12-26T10:28:36Z",
  "problems": {
   "R10126": {
    "at": "2026-12-26T01:30:05Z",
@@ -1578,27 +1584,6 @@
    "title": "Muse Spark DFlash TP4 context-projection test (added Dec 17) fails its one-BF16-ulp check on the ROCm 7.2.0 and 7.2.4 MI35X images; it passes on ROCm 10",
    "triage": "In a `rocm724` MI35X container, run all three cases without stopping at the first failure, count the `[2048]` elements over the bound and print their magnitudes. If all are near zero, give the bound an absolute floor (for instance one ulp of the row's RMS) or use `torch.testing.assert_close` at BF16 tolerances. If not, compare `F.linear` on the two shapes with `TORCH_BLAS_PREFER_HIPBLASLT=0`."
   },
-  "R11120": {
-   "at": "2026-12-19T11:47:29Z",
-   "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/50448130182/job/155659897277#step:4:2098",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/47483206511/job/145558776181#step:4:25658",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/48935916896/job/150509115443#step:4:143",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a/sgl_amd_mono/qwen35_a17b/fp8/spec.py#L77-L93",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/47251772327/job/144917037952#step:4:1651"
-   ],
-   "hypothesis": {
-    "confidence": "MEDIUM",
-    "disconfirming": "Dec 19's 0.059 is 30% above any earlier value, and SGLang moved 620 commits between images 20261211 and 20261218, several in Qwen3.5 and GDN code; not re-run. The check does catch real shifts: it missed on many layers in [sgl-project/sgl-amd-mono#252's PR Test](https://github.com/sgl-project/sgl-amd-mono/actions/runs/47251772327/job/144917037952#step:4:1651) on image 20261203.",
-    "text": "A single outlier against a tight bound, not a regression. Layer 9's 4-row K1 launches run closest to the `k1.proj.rel` bound of 0.05 ([spec](https://github.com/sgl-project/sgl-amd-mono/blob/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a/sgl_amd_mono/qwen35_a17b/fp8/spec.py#L77-L93)): they reached [0.045 in the Dec 5 weekly run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/47483206511/job/145558776181#step:4:25658). The spread of all K1 checks is unchanged (median 0.022, 99th percentile 0.031; Dec 12: 0.023 and 0.033), and no sgl-amd-mono commit between the Dec 12 run ([`db91289`](https://github.com/sgl-project/sgl-amd-mono/commit/db912890942b7dd9584627ff96a71cf84712646b)) and this one ([`37ea81e84e`](https://github.com/sgl-project/sgl-amd-mono/commit/37ea81e84ef81d0044a8e1e010e9babe4d07fe9a)) touches `qwen35_a17b`."
-   },
-   "jobs": [
-    155659897277
-   ],
-   "status": "`[FACT]` In [`weekly (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50448130182/job/155659897277#step:4:2098) of the [sgl-amd-mono Nightly (AMD), Dec 19 05:18, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50448130182), on image 20261218, 1 of 585 K1 checks missed: layer 9 at 4 rows, `k1.proj.rel = 0.0594` (bound 0.05) and `k1.core.cosine = 0.99885` (bound 0.999). Layer 9's other 12 launches stayed at 0.012\u20130.032, and the non-MTP check test passed. The case [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/48935916896/job/150509115443#step:4:143) in the Dec 12 and Dec 5 weekly runs.",
-   "title": "Qwen3.5-397B-A17B FP8 MTP eager numerics check in sgl-amd-mono: one 4-row launch of layer 9 missed its bound (`k1.proj.rel` 0.059 > 0.05)",
-   "triage": "Re-run `weekly (qwen35_a17b_fp8)` by hand, or read the Dec 26 weekly, to see whether layer 9 misses again. If it repeats, log the input of layer 9's 4-row launches and compare the monokernel's FP8 GEMV with aiter's block-scale GEMM on it; if not, consider more headroom for `k1.proj.rel` and `k1.core.cosine` at small row counts."
-  },
   "R11124": {
    "at": "2026-12-24T07:28:37Z",
    "evidence": [
@@ -2088,35 +2073,34 @@
    "triage": "Check the Dec 25 sgl-amd-mono Nightly on image 20261224, or run it by hand once that image is pushed: `nightly (deepseek_v41)` should start and the contract case pass on main and on the baked copy. Close [#60844](https://github.com/sgl-project/sglang/pull/60844), which [#61173](https://github.com/sgl-project/sglang/pull/61173) supersedes. sgl-amd-mono PRs that last merged main before 06:37 UTC Dec 24, such as [sgl-project/sgl-amd-mono#204](https://github.com/sgl-project/sgl-amd-mono/pull/204), must merge it again."
   },
   "R11173": {
-   "at": "2026-12-25T18:28:28Z",
+   "at": "2026-12-26T10:28:36Z",
    "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:11141",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:3406",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160191729665#step:4:4319",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230#step:4:3406",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230#step:4:6917",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230#step:4:10661",
     "https://github.com/sgl-project/sglang/commit/84b7d99705f2bbd2108db0a59645484fae0e0c14",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/test/unit/test_kimi_k3_forward_drift.py#L56-L59",
     "https://github.com/sgl-project/sgl-amd-mono/commit/5f8bc14a6ce4ffcb1d24adbabf7afe45cb58cb6c",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/357"
+    "https://github.com/sgl-project/sglang/pull/61816",
+    "https://github.com/sgl-project/sglang/blob/341c1864472b393efd8f44f3a41711ca3fd63d45/python/pyproject_other.toml#L127"
    ],
    "fix": {
-    "linked": "changes `test_kimi_k3_forward_drift.py`",
-    "number": 357,
-    "repo": "sgl-project/sgl-amd-mono"
+    "number": 61816,
+    "repo": "sgl-project/sglang"
    },
-   "fix_note": "Merged at 18:28 UTC Dec 25 as [`5f8bc14a6c`](https://github.com/sgl-project/sgl-amd-mono/commit/5f8bc14a6ce4ffcb1d24adbabf7afe45cb58cb6c), marked ready and merged in the same minute, without a GPU run of its head; it sets the digest `2502f3af841cdb7a` that the failing check prints. The image's baked copy keeps failing until SGLang's sgl-amd-mono pin (`454c36b` in `python/pyproject_other.toml`) \u2026",
+   "fix_note": "Open since 08:13 UTC Dec 26, opened by the daily pin bot, no review yet and its PR Test (AMD) not run (it waits for `/tag-and-rerun-ci`). It pins [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580), which has [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) (merged 18:28 UTC Dec 25 as \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. The new branch runs only under mlp-sync, which the plugin refuses, so routed steps should never take it; that is how [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) reads the code, and no test checks it.",
     "text": "[#48371](https://github.com/sgl-project/sglang/pull/48371) ([`84b7d99705`](https://github.com/sgl-project/sglang/commit/84b7d99705f2bbd2108db0a59645484fae0e0c14)) changed the DP-attention idle skip in `KimiK3DecoderLayer._attend` so that it also returns when `forward_batch._original_forward_mode` is IDLE. sgl-amd-mono deliberately pins that source by digest ([`test_kimi_k3_forward_drift.py:56-59`](https://github.com/sgl-project/sgl-amd-mono/blob/030b80344badb76113f93c94ad00cd4ed6b5370c/test/unit/test_kimi_k3_forward_drift.py#L56-L59)). The PR lies between [`ce02f5d0b6`](https://github.com/sgl-project/sglang/commit/ce02f5d0b64dac5766847a537df5bef2680aeedf) (image 20261221, passed) and [`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3) (image 20261222, failed)."
    },
    "jobs": [
-    159920281997
+    160467606230
    ],
-   "status": "`[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997) of [sgl-amd-mono Nightly (AMD), Dec 25 05:21, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539), on image 20261224, it failed on main [`7240cdb377`](https://github.com/sgl-project/sgl-amd-mono/commit/7240cdb377e3b77aa074fe2671398bc9b8242746) ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:11141)) and was the only failure of the image's baked copy `454c36b` ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:3406)). `[FACT]` Before the re-pin, main also failed it on image 20261225 at 16:43 UTC, in [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160191729665#step:4:4319) of a PR test.",
+   "status": "`[FACT]` In [`weekly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230) of [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875), on image 20261225, the case passed on sgl-amd-mono main, which has the re-pin ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230#step:4:10661)), and was the only failure of the copy baked into the image, [`454c36b3e3`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab) ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230#step:4:3406)). `[FACT]` SGLang main still pins that commit in `python/pyproject_other.toml`, so image 20261226, building from [`341c186447`](https://github.com/sgl-project/sglang/commit/341c1864472b393efd8f44f3a41711ca3fd63d45), bakes the same copy.",
    "suspect": {
     "cluster": "R11173",
     "confidence": "HIGH",
-    "evidence": "sgl-amd-mono pins `KimiK3DecoderLayer._attend` by source digest. This PR's new idle check on `_original_forward_mode` changed it from `51156f11b0b3b988` to `2502f3af841cdb7a`, so sgl-amd-mono's drift test failed on every SGLang image from 20261222, on its main and on the copy baked into the image. Nothing in the PR needs to change: [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-",
+    "evidence": "sgl-amd-mono pins `KimiK3DecoderLayer._attend` by source digest. This PR's new idle check on `_original_forward_mode` changed it from `51156f11b0b3b988` to `2502f3af841cdb7a`, so sgl-amd-mono's drift test failed on every SGLang image from 20261222, on its main until Dec 25 and still in the copy baked into the image. Nothing in the PR needs to change: [sgl-project/sgl-amd-mono#357](https://github.c",
     "first_fail_sha": "c3ecce18447b5ffe90a7b166bf7c2f420478b0b3",
     "fix_pr": null,
     "last_pass_sha": "ce02f5d0b64dac5766847a537df5bef2680aeedf",
@@ -2125,8 +2109,8 @@
     "repo": "sgl-project/sglang",
     "sha": "84b7d99705f2bbd2108db0a59645484fae0e0c14"
    },
-   "title": "sgl-amd-mono's Kimi-K3 drift check failed on every SGLang image from Dec 22 (`KimiK3DecoderLayer._attend` changed upstream); sgl-amd-mono main re-pinned it at 18:28 UTC Dec 25",
-   "triage": "In sgl-amd-mono's weekly run (05:17 UTC Dec 26, image 20261225), check that `test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend]` passes on main in `nightly (common)`. Then move SGLang's sgl-amd-mono pin to a commit at or after `5f8bc14a6c`, so the copy baked into the image passes too."
+   "title": "sgl-amd-mono's Kimi-K3 drift check fails in the copy baked into SGLang images since Dec 22 (`KimiK3DecoderLayer._attend` changed upstream); sgl-amd-mono main passes since its Dec 25 re-pin",
+   "triage": "Merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) first, then move SGLang's pin to the commit it lands as ([#61816](https://github.com/sgl-project/sglang/pull/61816), or a hand run of `bot-bump-sgl-amd-mono-version.yml`), run its PR Test (AMD) and merge it. The first image built after that should pass `image-baked-mono-unit-tests` in `nightly (common)`."
   },
   "R11176": {
    "at": "2026-12-24T06:28:13Z",
@@ -3114,96 +3098,47 @@
    "title": "ERNIE-Image Ministral-3 PE CUDA-graph unit test (added Dec 26) runs on MI300 and fails: its skip checks only for compute-capability major 9, which MI300X reports under ROCm",
    "triage": "Add `or torch.version.hip is not None` to the `pytestmark` skip in `test_ernie_pe_cudagraph.py`, then re-run `multimodal-gen-test-1-gpu-amd (rocm724, 3)`. Without it, expect the same three failures in the next PR Test (AMD) on main, ROCm 10 at about 13:08 UTC Dec 26, since MI300X reports major 9 there too."
   },
-  "R11264": {
-   "at": "2026-12-26T09:31:38Z",
+  "R11268": {
+   "at": "2026-12-26T10:28:36Z",
    "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:135",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:1178",
-    "https://github.com/sgl-project/sglang/pull/61380"
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230#step:4:11133",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230#step:4:17220",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:7495",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160191729665#step:4:20747",
+    "https://github.com/sgl-project/sglang/commit/decc9bee1246bf561f4c26e9e989d0a507ea4774",
+    "https://github.com/sgl-project/sglang/pull/48094",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/400",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/4315127309c63745fe295e5af031417453bed580/test/unit/test_deepseek_v4_forward_drift.py#L173-L179"
    ],
    "fix": {
-    "number": 61380,
-    "repo": "sgl-project/sglang"
+    "linked": "changes `test_deepseek_v4_forward_drift.py`",
+    "number": 400,
+    "repo": "sgl-project/sgl-amd-mono"
    },
-   "fix_note": "[#61380](https://github.com/sgl-project/sglang/pull/61380) merged at 18:45 UTC Dec 25; it reaches sgl-amd-mono with image `v1.0.1-rocm10-mi35x-20261226`, building since 09:04 UTC Dec 26 and not yet on Docker Hub at 09:40 UTC.",
+   "fix_note": "Open since 18:36 UTC Dec 25 with no review (checked 10:30 UTC Dec 26): it accepts `69220c2577490e3b` next to the old digest, and its [PR test on image 20261225](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51843366312) passed `test (common)`. It waits for a review and merge. SGLang's sgl-amd-mono pin must then move past it: [#61816](https://github.com/sgl-project/sglang/pull/61816) \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "none found",
-    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)) removed `DFlashGroupedConv.fused` but kept its read at `dflash.py:1106`, and image 20261225's SGLang [`d9a2c23665`](https://github.com/sgl-project/sglang/commit/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab) predates the fix [#61380](https://github.com/sgl-project/sglang/pull/61380); this is the DFlash grouped-convolution problem reaching sgl-amd-mono's weekly Kimi-K3.1 job."
+    "disconfirming": "None against the cause. That gfx950 serving is unaffected (the norm is folded in only on gfx1250 with a bf16 weight) rests on [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400)'s own comparison and its MI355X runs, not on a nightly.",
+    "text": "[#48094](https://github.com/sgl-project/sglang/pull/48094) ([`decc9bee12`](https://github.com/sgl-project/sglang/commit/decc9bee1246bf561f4c26e9e989d0a507ea4774)), merged 05:49 UTC Dec 25, passes the next RMSNorm's weight and eps to the Triton boundary in `try_mhc_fused_post_pre_boundary` ([lines 407-408](https://github.com/sgl-project/sglang/blob/decc9bee1246bf561f4c26e9e989d0a507ea4774/python/sglang/srt/models/deepseek_common/amd/deepseek_v4_fused_mhc.py#L407-L408)), which sgl-amd-mono pins by source digest. Recomputed as the test does, the function is `c9312d8f5bfd3ccd` at the PR's parent and `69220c2577490e3b` at the PR, the two values the check prints. Image 20261224 ([`17c0bb6bf2`](https://github.com/sgl-project/sglang/commit/17c0bb6bf20966ef7836ec3cd9b8ff99db687c9b)) predates it; image 20261225 ([`d9a2c23665`](https://github.com/sgl-project/sglang/commit/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab)) has it."
    },
-   "jobs": [],
-   "status": "`[FACT]` In [`weekly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:135) of [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875), the start-up, accuracy and speed servers (monokernels on and off) all exited at startup with `AttributeError: 'DFlashGroupedConv' object has no attribute 'fused'`.",
-   "title": "sgl-amd-mono weekly Kimi-K3.1 start-up, accuracy and speed checks fail: every server dies on DFlash's missing `DFlashGroupedConv.fused` (image 20261225)",
-   "triage": "Once image 20261226 is on Docker Hub, dispatch sgl-amd-mono's Nightly (AMD) with `weekly` and `models=kimi_k31`; expect every server to start."
-  },
-  "R11265": {
-   "at": "2026-12-26T09:31:38Z",
-   "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:1178",
-    "https://github.com/sgl-project/sglang/pull/61380"
+   "jobs": [
+    160467606230
    ],
-   "fix": {
-    "number": 61380,
-    "repo": "sgl-project/sglang"
-   },
-   "fix_note": "[#61380](https://github.com/sgl-project/sglang/pull/61380) merged at 18:45 UTC Dec 25; it reaches sgl-amd-mono with image `v1.0.1-rocm10-mi35x-20261226`, building since 09:04 UTC Dec 26 and not yet on Docker Hub at 09:40 UTC.",
-   "hypothesis": {
+   "status": "`[FACT]` In [`weekly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230) of [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875), on image 20261225, it was the one failure of `unit-tests` on sgl-amd-mono main ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606230#step:4:17220)). It passed in the Dec 25 nightly on image 20261224 ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51731132539/job/159920281997#step:4:7495)), and on image 20261225 already failed in a Dec 25 16:39 PR test of [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384), shown there only as a warning because main failed it too ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160191729665#step:4:20747)).",
+   "suspect": {
+    "cluster": "R11268",
     "confidence": "HIGH",
-    "disconfirming": "none found",
-    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)) removed `DFlashGroupedConv.fused` but kept its read at `dflash.py:1106`, and image 20261225's SGLang [`d9a2c23665`](https://github.com/sgl-project/sglang/commit/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab) predates the fix [#61380](https://github.com/sgl-project/sglang/pull/61380); this is the DFlash grouped-convolution problem reaching sgl-amd-mono's weekly Kimi-K3.1 job."
+    "evidence": "sgl-amd-mono pins `try_mhc_fused_post_pre_boundary` by source digest. This PR's new `norm_weight, norm_eps` arguments to `try_fused_hc_post_pre` changed it from `c9312d8f5bfd3ccd` to `69220c2577490e3b`, so sgl-amd-mono's DeepSeek-V4 drift test fails on SGLang images from 20261225. Nothing in the PR needs to change: [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400",
+    "first_fail_sha": "d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab",
+    "fix_pr": null,
+    "last_pass_sha": "17c0bb6bf20966ef7836ec3cd9b8ff99db687c9b",
+    "pr": 48094,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "decc9bee1246bf561f4c26e9e989d0a507ea4774"
    },
-   "jobs": [],
-   "status": "`[FACT]` The three `test_kimi_k31_server.py` cases of [`weekly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190) in [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875) errored at setup with exit code -9; the server log shows the TP ranks raising at [`dflash.py:1106`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:1178) in the draft's decode CUDA-graph capture.",
-   "title": "sgl-amd-mono Kimi-K3.1 server tests error at setup: the server dies on DFlash's missing `DFlashGroupedConv.fused` (image 20261225)",
-   "triage": "Once image 20261226 is on Docker Hub, dispatch sgl-amd-mono's Nightly (AMD) with `weekly` and `models=kimi_k31`; expect every server to start."
-  },
-  "R11266": {
-   "at": "2026-12-26T09:31:38Z",
-   "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:90",
-    "https://github.com/sgl-project/sglang/pull/61380"
-   ],
-   "fix": {
-    "number": 61380,
-    "repo": "sgl-project/sglang"
-   },
-   "fix_note": "[#61380](https://github.com/sgl-project/sglang/pull/61380) merged at 18:45 UTC Dec 25; it reaches sgl-amd-mono with image `v1.0.1-rocm10-mi35x-20261226`, building since 09:04 UTC Dec 26 and not yet on Docker Hub at 09:40 UTC.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "none found",
-    "text": "[#60271](https://github.com/sgl-project/sglang/pull/60271) ([`2bc4165345`](https://github.com/sgl-project/sglang/commit/2bc4165345a5121b111bfa72816f3b17b6970b35)) removed `DFlashGroupedConv.fused` but kept its read at `dflash.py:1106`, and image 20261225's SGLang [`d9a2c23665`](https://github.com/sgl-project/sglang/commit/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab) predates the fix [#61380](https://github.com/sgl-project/sglang/pull/61380); this is the DFlash grouped-convolution problem reaching sgl-amd-mono's weekly Kimi-K3.1 job."
-   },
-   "jobs": [],
-   "status": "`[FACT]` In [`weekly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:90) of [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875), the server with the sgl-amd-mono baked into image 20261225 ([`454c36b3e3`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab)) failed the same way as the PR's, so the failure is in the image's SGLang, not in sgl-amd-mono.",
-   "title": "sgl-amd-mono Kimi-K3.1 image-baked server start-up fails on DFlash's missing `DFlashGroupedConv.fused` (image 20261225)",
-   "triage": "Once image 20261226 is on Docker Hub, dispatch sgl-amd-mono's Nightly (AMD) with `weekly` and `models=kimi_k31`; expect every server to start."
-  },
-  "R11267": {
-   "at": "2026-12-26T09:31:38Z",
-   "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160443880365#step:5:3012",
-    "https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160443880365#step:5:3274",
-    "https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160443880365#step:7:39",
-    "https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160443880338",
-    "https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75",
-    "https://github.com/sgl-project/sglang/pull/56005",
-    "https://github.com/sgl-project/sglang/pull/51462",
-    "https://github.com/sgl-project/sglang/blob/f0c5bd848a4d478e26a03e722cd53e1e25e71918/scripts/ci/slurm/launch_mi355x.sh#L1917-L1934"
-   ],
-   "fix": {
-    "number": 56005,
-    "repo": "sgl-project/sglang"
-   },
-   "fix_note": "Head [`266485672f`](https://github.com/sgl-project/sglang/commit/266485672f41d6b0be6d00c768b91a337aee5daa) (Dec 25) only merges main into the reviewed [`eb00f61daf`](https://github.com/sgl-project/sglang/commit/eb00f61dafe6b159d1848244a4ab4467ef5bde42); its PR Test (AMD) run has been queued since 11:08 UTC Dec 25 (checked 09:45 UTC Dec 26), and it waits for that run and a review. No PR makes the \u2026",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "That A/B patched the kernel rather than reverting Triton, and 123 other commits also first reached image 20261204, among them the aiter bump [#55085](https://github.com/sgl-project/sglang/pull/55085) ([`59498438b5`](https://github.com/sgl-project/sglang/commit/59498438b5dbc890ae91e04d3ad8a6ac32dd4771)).",
-    "text": "[#48400](https://github.com/sgl-project/sglang/pull/48400) ([`67d808988b`](https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75)) replaced ROCm Triton 3.8 with Triton 3.9 in the MI355X ROCm 10 image from 20261204. Kimi-K2.6's INT4 W4A16 experts run in the Triton `fused_moe_kernel_gptq_awq`, whose packed-weight load Triton 3.9 lays out badly: [#56005](https://github.com/sgl-project/sglang/pull/56005) measured it 3.3\u00d7 slower on gfx950, and in a targeted run of this leg it [raised concurrency-64 output throughput from 334 to 1,378 tok/s](https://github.com/sgl-project/sglang/pull/56005#issuecomment-7857251344) (338 today) and finished all 7 points within the hour. The `ZeroDivisionError` is a side effect: the launcher counts a point once its result file exists, even with no completed request ([`launch_mi355x.sh:1917-1934`](https://github.com/sgl-project/sglang/blob/f0c5bd848a4d478e26a03e722cd53e1e25e71918/scripts/ci/slurm/launch_mi355x.sh#L1917-L1934))."
-   },
-   "jobs": [],
-   "status": "`[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 26 04:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51894606992), [`nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...`](https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160443880365) [hit its 1-hour Slurm limit](https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160443880365#step:5:3012); concurrency 256 had started 17 s before it and wrote an all-zero result, the launcher counted [7 of 7 result files](https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160443880365#step:5:3274), and `process_result.py` [raised `ZeroDivisionError`](https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160443880365#step:7:39) on the zero TPOT. The MTP leg passed in 50 minutes.",
-   "title": "MI355X disagg Kimi-K2.6 FP8 1P1D leg: `process_result.py` divides by the zero TPOT of the concurrency-256 point that the 1-hour Slurm limit cut off",
-   "triage": "Get the queued PR Test (AMD) of [#56005](https://github.com/sgl-project/sglang/pull/56005) running (post `/approve-ci` if it waits for approval), then review and merge it; the next 04:08 UTC nightly should then finish all 7 points within the hour. Separately, have the launcher's fallback count a point only when its result has completed requests (a non-zero `median_tpot_ms`), so a point cut off by the limit reads as an incomplete sweep, not a crash. Raising the leg's `TIME_LIMIT` would only hide the slowdown."
+   "title": "sgl-amd-mono's DeepSeek-V4 drift check fails on SGLang images from Dec 25: SGLang changed the pinned `try_mhc_fused_post_pre_boundary`",
+   "triage": "Review and merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400); then pin SGLang at the commit it lands as (update [#61816](https://github.com/sgl-project/sglang/pull/61816), or run `bot-bump-sgl-amd-mono-version.yml` by hand with that `ref`) before an image bakes [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580). Run `nightly (common)` again once sgl-amd-mono main has #400 and check that `test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4_fused_mhc.py-try_mhc_fused_post_pre_boundary]` passes."
   },
   "R12": {
    "at": "2026-12-20T04:53:21Z",
@@ -4031,6 +3966,14 @@
    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-speed::median TPOT, base \u2192 PR: conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7) (no loss over _% at conc [_, _]) #pr348",
    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-speed::median TPOT, base \u2192 PR: conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7) (no loss over _% at conc [_, _]) #pr384"
   ],
+  "R11173": [
+   "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend]",
+   "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend] #pr204",
+   "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend] #pr266",
+   "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend] @image-baked-mono-unit-tests",
+   "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend] @unit-tests-base #pr204",
+   "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend] @unit-tests-base #pr266"
+  ],
   "R11187": [
    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_deepseek_v4_flash_4layer_cp2_ci.py",
    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_deepseek_v4_flash_4layer_megatron_impl_ci.py"
@@ -4086,6 +4029,9 @@
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_ernie_pe_cudagraph.py::test_ministral3_cuda_graph_generate_and_kv_overwrite",
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_ernie_pe_cudagraph.py::test_ministral3_cuda_graph_step_logits_match_eager",
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_ernie_pe_cudagraph.py::test_pe_wrapper_device_move_invalidates_decoder"
+  ],
+  "R11268": [
+   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4_fused_mhc.py-try_mhc_fused_post_pre_boundary]"
   ],
   "R207": [
    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[ltx_2_3_two_stage_ti2v_2gpus]",
