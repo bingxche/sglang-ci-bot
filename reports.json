@@ -1,5 +1,5 @@
 {
- "at": "2026-12-26T18:29:56Z",
+ "at": "2026-12-26T19:29:42Z",
  "notice": "",
  "problems": {
   "R10009": {
@@ -245,7 +245,6 @@
     "text": "A test-side problem: the fault test has failed in every run since the model entered sgl-amd-mono's CI. It starts its server with only `SGLANG_AMD_MONO_FAULT_INJECT` set ([line 182](https://github.com/sgl-project/sgl-amd-mono/blob/c18ee6f4529b8647601a45ac9165c2c08e24e7e0/test/e2e/test_qwen35_a17b_fp8_server.py#L182)), so after the deliberate fault each rank writes its VRAM to a core file instead of aborting, and the server outlives the 600 s wait. The Qwen3.8-Flash-Next and GLM-5.3 fault tests set three variables that turn these dumps off; with them, [both Qwen3.5 fault tests passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/47251772327/job/144917037952#step:4:1649) on the fix branch on Dec 4."
    },
    "jobs": [
-    160195326352,
     160467606202
    ],
    "keys": [
@@ -259,7 +258,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-26T09:31:38Z",
-   "status": "failing since Dec 6 11:33 (20 days); today 2 jobs in 2 runs of 2 workflows. `[FACT]` Failed again in [`weekly (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606202#step:4:1866) of [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875), image 20261225: the 4 ranks again fell back to file-based GPU core dumps and the server outlived the 600 s wait. New in the same file, `test_each_new_launch_within_its_numerics` failed on one 1-row k1 launch of layer 16 that [measured `k1.proj.rel` 0.062 against its 0.05 bound](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606202#step:4:798); layer 16's other eight k1 checks measured 0.014\u20130.035. `[MEDIUM]` A bound with little margin, not a regression: on [Dec 19](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50448130182/job/155659897277#step:4:2098) this check passed and the MTP file's missed it the same way (layer 9, 0.059); today the MTP file's passed.",
+   "status": "failing since Dec 6 11:33 (20 days); today 1 job in 1 run. `[FACT]` Failed again in [`weekly (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606202#step:4:1866) of [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875), image 20261225: the 4 ranks again fell back to file-based GPU core dumps and the server outlived the 600 s wait. New in the same file, `test_each_new_launch_within_its_numerics` failed on one 1-row k1 launch of layer 16 that [measured `k1.proj.rel` 0.062 against its 0.05 bound](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606202#step:4:798); layer 16's other eight k1 checks measured 0.014\u20130.035. `[MEDIUM]` A bound with little margin, not a regression: on [Dec 19](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50448130182/job/155659897277#step:4:2098) this check passed and the MTP file's missed it the same way (layer 9, 0.059); today the MTP file's passed.",
    "suspect": null,
    "title": "sgl-amd-mono Qwen3.5-397B-A17B FP8 fault test fails in every run (each rank writes a GPU core dump instead of exiting); the weekly run also missed one numerics bound",
    "triage": "Merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252); it carries `run-ci`, so its `test (qwen35_a17b_fp8)` can be re-run on image 20261225 first. For the numerics check, compare `k1.proj.rel` across the weekly runs of both Qwen3.5 files: if single launches keep landing near 0.06 while the rest stay under 0.035, widen that bound or repeat the launch before failing. Until [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) merges, a fault-test failure in this file says nothing about the sgl-amd-mono PR under test."
