@@ -491,38 +491,40 @@
  ],
  "day": {
   "ask": [
-   "**Fix the Miles ROCm 10 images, then rebuild them by hand before the Miles nightlies at about 22:08 UTC**: cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` (Qwen3.5 BF16 weight sync), make Miles import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (DeepSeek-V4 tests), and pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling tests). No PR was open for any of the three at 15:40 UTC. For MI30X, get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed: no MI30X Miles test has run since Dec 14.",
-   "**Merge [#61788](https://github.com/sgl-project/sglang/pull/61788)**: it fixes the Quark MXFP4 MoE unit test, which failed `base-b-test-1-gpu-small-amd-mi35x` in all four PR Test (AMD) runs on main since Dec 25 13:08. It is approved and mergeable, and its own PR Test (AMD) passed the case on MI35X. Close [#61845](https://github.com/sgl-project/sglang/pull/61845), which duplicates it.",
-   "**Review the diffusion unit-test guards before 01:08 UTC Dec 27**: [#61595](https://github.com/sgl-project/sglang/pull/61595) skips the MOSS-Image, Wan2.2 per-head RoPE, USP masked-varlen routing and Z-Image QK-norm tests on ROCm in one merge. [#61506](https://github.com/sgl-project/sglang/pull/61506) and [#61544](https://github.com/sgl-project/sglang/pull/61544) instead keep the USP and Z-Image checks running on MI300. Also merge [#61507](https://github.com/sgl-project/sglang/pull/61507): the Wan FP8 fused-QKV case failed both passes at 15:14 UTC. None of the four PRs has a human review.",
-   "**Fix the unit tests broken by Dec 24\u201326 merges** (no PR at 15:40 UTC). ERNIE-Image PE CUDA-graph test (failing on ROCm 10 and 7.2.4): make the skip in `test_ernie_pe_cudagraph.py` also fire when `torch.version.hip is not None`. gfx942 W4A16 MoE tile-table test: change line 176 of `test_quark_w4a16_gfx942_opt_flags.py` to `scheme._apply_triton_w4a16(dispatch_output)`. gfx950 Gluon GDN prefill on ROCm 7.2: pass `llvm_fn_attrs` only where Triton accepts it, or skip `test_gdn_prefill_gfx950.py` below Triton 3.9.",
-   "**Decide what the gfx942 small-M FP8 block-scale GEMM test compares against** (no PR): since the aiter bump [#61177](https://github.com/sgl-project/sglang/pull/61177), aiter runs M=1 of the 4096\u00d72048 shape on an ASM kernel, so the fused kernel from [#59786](https://github.com/sgl-project/sglang/pull/59786) no longer matches it bit for bit. Compare against aiter's CK path explicitly, or let the fused kernel decline that row, before the ROCm 10 PR Test (AMD) at about 01:08 UTC Dec 27.",
-   "**Merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400), then move SGLang's sgl-amd-mono pin past it**: it re-pins the DeepSeek-V4 fused mHC drift case that failed `weekly (common)`. Point [#61816](https://github.com/sgl-project/sglang/pull/61816) at the commit #400 lands as, so the copy baked into the next image passes both that case and the Kimi-K3 `_attend` drift check.",
-   "**Re-run sgl-amd-mono's Qwen3.8-Flash-Next accuracy check before and after [sgl-project/sgl-amd-mono#171](https://github.com/sgl-project/sgl-amd-mono/pull/171)**: run `weekly (qwen38_flash_next)`'s `server-accuracy` at [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580) and at [`7240cdb377`](https://github.com/sgl-project/sgl-amd-mono/commit/7240cdb377e3b77aa074fe2671398bc9b8242746) on the same image, with GSM8K repeated. If the 10/3 loss comes back only with #171, look at its verify-kernel rewrite; if not, Dec 26 was a false alarm.",
-   "**Re-run two sgl-amd-mono weekly jobs**: the Kimi-K3.1 jobs on image `v1.0.1-rocm10-mi35x-20261226` (on Docker Hub since 12:01 UTC), because image 20261225 lacks the DFlash fix [#61380](https://github.com/sgl-project/sglang/pull/61380); and `weekly (qwen35_a17b_fp8)` after merging [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), which fixes its Qwen3.5-397B-A17B FP8 fault test.",
-   "**Keep torch's `lib` directory out of `/etc/ld.so.conf.d` in the ROCm 7.2.4 image** (no PR): [`docker/rocm.Dockerfile:1114`](https://github.com/sgl-project/sglang/blob/f0c5bd848a4d478e26a03e722cd53e1e25e71918/docker/rocm.Dockerfile#L1114) makes ffmpeg and ffprobe load torch's `libtinfo.so.6`. That broke 4 of the 13 failed jobs of the ROCm 7.2.4 run.",
-   "**Review [#56005](https://github.com/sgl-project/sglang/pull/56005)**: it fixes the Kimi-K2.6 FP8 1P1D disagg leg, failing since Dec 5, which ran past its 1-hour Slurm limit again on Dec 25 and 26. Both tests that failed in its PR Test (AMD) also fail on main."
+   "**Fix the Miles ROCm 10 images, then rebuild them by hand before the Miles nightlies at about 22:08 UTC.** Three changes: cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` (Qwen3.5 BF16 weight sync); make Miles import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (DeepSeek-V4 tests); pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling tests). No PR was open for any of the three at 15:40 UTC. For MI30X, get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed: no MI30X Miles test has run since Dec 14.",
+   "**Merge [#61788](https://github.com/sgl-project/sglang/pull/61788)**: it fixes the Quark MXFP4 MoE unit test, which failed `base-b-test-1-gpu-small-amd-mi35x` in all four PR Test (AMD) runs on main since Dec 25 13:08. It is approved, and its own PR Test (AMD) passed the case on MI35X. Close [#61845](https://github.com/sgl-project/sglang/pull/61845), which duplicates it.",
+   "**Review the diffusion unit-test guards before 01:08 UTC Dec 27.** [#61595](https://github.com/sgl-project/sglang/pull/61595) skips the MOSS-Image, Wan2.2 per-head RoPE, USP masked-varlen routing and Z-Image QK-norm tests on ROCm in one merge. [#61506](https://github.com/sgl-project/sglang/pull/61506) and [#61544](https://github.com/sgl-project/sglang/pull/61544) instead keep the USP and Z-Image checks running on MI300. Also merge [#61507](https://github.com/sgl-project/sglang/pull/61507): the Wan FP8 fused-QKV case failed both passes at 15:14 UTC. None of the four PRs has a human review.",
+   "**Fix the unit tests broken by Dec 24\u201326 merges** (no PR at 15:40 UTC). ERNIE-Image PE CUDA-graph test (fails on ROCm 10 and 7.2.4): make the skip in `test_ernie_pe_cudagraph.py` also fire when `torch.version.hip is not None`. gfx942 W4A16 MoE tile-table test: change line 176 of `test_quark_w4a16_gfx942_opt_flags.py` to `scheme._apply_triton_w4a16(dispatch_output)`. gfx950 Gluon GDN prefill test on ROCm 7.2: pass `llvm_fn_attrs` only where Triton accepts it, or skip `test_gdn_prefill_gfx950.py` below Triton 3.9.",
+   "**Decide what the gfx942 small-M FP8 block-scale GEMM test compares against** (no PR). Since the aiter bump [#61177](https://github.com/sgl-project/sglang/pull/61177), aiter runs M=1 of the 4096\u00d72048 shape on an ASM kernel, so the fused kernel from [#59786](https://github.com/sgl-project/sglang/pull/59786) no longer matches it bit for bit. Before the ROCm 10 PR Test (AMD) at about 01:08 UTC Dec 27, either compare against aiter's CK path explicitly or let the fused kernel decline that row.",
+   "**Merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400), then move SGLang's sgl-amd-mono pin past it.** It re-pins the DeepSeek-V4 fused mHC drift case that failed `weekly (common)`. Point [#61816](https://github.com/sgl-project/sglang/pull/61816) at the commit #400 lands as, so the copy baked into the next image passes both that case and the Kimi-K3 `_attend` drift check.",
+   "**Re-run sgl-amd-mono's Qwen3.8-Flash-Next accuracy check before and after [sgl-project/sgl-amd-mono#171](https://github.com/sgl-project/sgl-amd-mono/pull/171).** Run `weekly (qwen38_flash_next)`'s `server-accuracy` at [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580) and at [`7240cdb377`](https://github.com/sgl-project/sgl-amd-mono/commit/7240cdb377e3b77aa074fe2671398bc9b8242746) on the same image, with GSM8K repeated. If the 10-lost/3-gained result comes back only with #171, look at its verify-kernel rewrite; if not, Dec 26 was a false alarm.",
+   "**Re-run the new Qwen3.8-Flash-Next AgentX point `qwen38-flash-next-agentx-mi35x tp1-c80`, which ran out of GPU memory.** Dispatch Nightly Benchmark (AMD) with `qwen38_flash_next_point=tp1-c80` twice on the same image: once from main, once from [`507d98de97`](https://github.com/sgl-project/sglang/commit/507d98de97df01bb51c77a625b31c531eb37358c), the branch head that passed on Dec 25. If only main fails or stalls, bisect the SGLang commits between them. If both fail, try this point at a `--mem-fraction-static` below 0.88. Read `qwen38-flash-next-agentx-mi35x tp1-c48` first; it is still running on the same HiCache setup.",
+   "**Re-run two sgl-amd-mono weekly jobs.** First, the Kimi-K3.1 jobs on image `v1.0.1-rocm10-mi35x-20261226` (on Docker Hub since 12:01 UTC): image 20261225 lacks the DFlash fix [#61380](https://github.com/sgl-project/sglang/pull/61380). Second, `weekly (qwen35_a17b_fp8)`, after merging [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), which fixes its Qwen3.5-397B-A17B FP8 fault test.",
+   "**Keep torch's `lib` directory out of `/etc/ld.so.conf.d` in the ROCm 7.2.4 image** (no PR). [`docker/rocm.Dockerfile:1114`](https://github.com/sgl-project/sglang/blob/f0c5bd848a4d478e26a03e722cd53e1e25e71918/docker/rocm.Dockerfile#L1114) makes ffmpeg and ffprobe load torch's `libtinfo.so.6`. That broke 4 of the 13 failed jobs of the ROCm 7.2.4 run."
   ],
-  "better": "Nothing cleared since 14:45 UTC. Earlier today: [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626152126), which hit its 30-minute limit at 01:08 UTC, passed in 28.3 minutes; sgl-amd-mono main passes the Kimi-K3 `_attend` drift check again (re-pinned by [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357)); Muse Spark MXFP4's GSM8K and MMMU evals passed with the DFlash fix [#61380](https://github.com/sgl-project/sglang/pull/61380), and sgl-amd-mono's `weekly (muse_spark)` passed.",
+  "better": "Nothing cleared since 16:30 UTC. Earlier today: [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626152126), which hit its 30-minute limit at 01:08 UTC, passed in 28.3 minutes. sgl-amd-mono main passes the Kimi-K3 `_attend` drift check again (re-pinned by [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357)). Muse Spark MXFP4's GSM8K and MMMU evals passed with the DFlash fix [#61380](https://github.com/sgl-project/sglang/pull/61380), and sgl-amd-mono's `weekly (muse_spark)` passed.",
   "more": [
-   "SGLang's pin bump [#61816](https://github.com/sgl-project/sglang/pull/61816) (open since 08:13 UTC) pins [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580), which lacks [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400). If it merges as is, the copy baked into the next image fixes the Kimi-K3 drift failure but fails the DeepSeek-V4 fused mHC case instead.",
-   "Coming up: the two Miles ROCm 10 nightlies at about 22:08 UTC, on images with none of their fixes; PR Test (AMD) on ROCm 10 at about 01:08 UTC Dec 27, where every failure of the 13:07 run will repeat unless its fix merges; ROCm 7.2.0 at about 04:10 UTC.",
-   "[Nightly Benchmark (AMD), Dec 26 14:08](https://github.com/sgl-project/sglang/actions/runs/51958942596): 1 AgentX point passed, 4 are running and 37 are waiting for the perf-bench runners. On Dec 24 five points waited 24 h for a runner and were cancelled."
+   "SGLang's pin bump [#61816](https://github.com/sgl-project/sglang/pull/61816) (open since 08:13 UTC) pins [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580), which lacks [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400). If it merges as is, the copy baked into the next image passes the Kimi-K3 drift check but fails the DeepSeek-V4 fused mHC case instead.",
+   "Coming up: the two Miles ROCm 10 nightlies at about 22:08 UTC, on images that have none of their fixes. PR Test (AMD) on ROCm 10 at about 01:08 UTC Dec 27, where every failure of the 13:07 run will repeat unless its fix merges. ROCm 7.2.0 at about 04:10 UTC.",
+   "Nightly Benchmark (AMD): `qwen38-flash-next-agentx-mi35x tp1-c48` has been running since 15:34 UTC. It uses the same HiCache host-DRAM setup as the failed `qwen38-flash-next-agentx-mi35x tp1-c80`, so its result will help show whether the crash repeats. `qwen38-flash-next-agentx-mi35x tp1-c24` has been running since 16:36 UTC."
   ],
-  "new": "sgl-amd-mono's weekly Qwen3.8-Flash-Next accuracy check: with monokernels on, GSM8K lost 10 questions and gained 3 against off (p=0.046, just under 0.05), while GPQA and AIME26 did better with them on. It is the first scheduled run with the verify-kernel rewrite in [sgl-project/sgl-amd-mono#171](https://github.com/sgl-project/sgl-amd-mono/pull/171). Re-running the check before and after that PR will show whether this is noise or a real loss. Earlier today: the gfx942 small-M FP8 block-scale GEMM test after the aiter bump [#61177](https://github.com/sgl-project/sglang/pull/61177); sgl-amd-mono's DeepSeek-V4 drift check after [#48094](https://github.com/sgl-project/sglang/pull/48094); the ERNIE-Image PE CUDA-graph test from [#61628](https://github.com/sgl-project/sglang/pull/61628); the gfx942 W4A16 MoE tile-table and gfx950 Gluon GDN prefill tests on ROCm 7.2.4; the VLM MMMU nightly, \u2026",
+  "new": "The Qwen3.8-Flash-Next AgentX curve joined the nightly at 14:05 UTC through [#61239](https://github.com/sgl-project/sglang/pull/61239) ([`02dc91bd69`](https://github.com/sgl-project/sglang/commit/02dc91bd6976e178a299283159dce9eea724d549)). Its `qwen38-flash-next-agentx-mi35x tp1-c80` point ran out of GPU memory and its server crashed. The same point passed in the PR's own run on Dec 25 (image 20261225, 0 of 9,245 requests failed). Today its warmup took 4,234 s instead of 794 s, with 13 scheduler pauses of 1\u20136 minutes. Earlier today: sgl-amd-mono's Qwen3.8-Flash-Next GSM8K check, monokernels on vs off (p=0.046); the gfx942 small-M FP8 block-scale GEMM test after the aiter bump [#61177](https://github.com/sgl-project/sglang/pull/61177); sgl-amd-mono's DeepSeek-V4 drift check after [#48094](https://github.com/sgl-project/sglang/pull/48094); the ERNIE-Image PE CUDA-graph test from \u2026",
   "since_last": [
-   "[PR Test (AMD), Dec 26 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51952078348) finished at 15:15 UTC: 37 jobs passed, 6 failed, all on known problems. The three still running at the last update failed on the Wan2.2 per-head RoPE import ([`multimodal-gen-test-1-gpu-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626152222)), the Quark MXFP4 MoE test ([`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626153458)) and the Z-Image QK-norm tests \u2026",
-   "[sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875) finished at 14:58 UTC: 11 jobs passed, 5 failed. `weekly (qwen38_a95b_mxfp4)` passed. [`weekly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606351) failed only its GSM8K comparison of monokernels on vs off (new).",
-   "The Z-Image QK-norm unit tests are now filed apart from the ROCm 7.2 bit-exact tests. They fail on ROCm 10 too, because [#60898](https://github.com/sgl-project/sglang/pull/60898) added them under a skip that fires only when there is no GPU, while the paths they check are CUDA-only. [#61788](https://github.com/sgl-project/sglang/pull/61788), the Quark MXFP4 MoE test fix approved at 11:46 UTC, was still not merged at 15:40 UTC."
+   "[Nightly Benchmark (AMD), Dec 26 14:08](https://github.com/sgl-project/sglang/actions/runs/51958942596): [`qwen38-flash-next-agentx-mi35x tp1-c80`](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119) failed on its first scheduled night. Its server crashed 2.5 minutes into the measured hour: a GPU kernel could not launch because the GPU had 0 MB free. 20 of 80 requests failed, over the 10% limit. Five AgentX points passed, including `qwen38-flash-next-agentx-mi35x tp1-c12` and `glm52-mxfp4-agentx-mi35x tp4-c4`. 4 are running and 32 are waiting.",
+   "[Nightly Test (AMD MI355X Disagg), Dec 26 04:07](https://github.com/sgl-project/sglang/actions/runs/51894606992) finished at 16:06 UTC: 34 jobs passed and the same 3 legs failed as at the last update. Two DeepSeek-V4-Flash FP8 DP8EP8 legs lost their runners, and the Kimi-K2.6 FP8 1P1D leg ran past its Slurm limit.",
+   "[Nightly Test (AMD), Dec 26 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51972670538) is still running: 39 jobs passed, none failed so far, 4 are running and 3 are waiting.",
+   "No fix merged since 16:30 UTC. At 17:35 UTC these were all still open: [#61788](https://github.com/sgl-project/sglang/pull/61788) (Quark MXFP4 MoE test, approved), the diffusion test guards [#61595](https://github.com/sgl-project/sglang/pull/61595), [#61506](https://github.com/sgl-project/sglang/pull/61506), [#61544](https://github.com/sgl-project/sglang/pull/61544) and [#61507](https://github.com/sgl-project/sglang/pull/61507), and [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400)."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 26 run, still running: 3 failed (two DeepSeek-V4-Flash FP8 DP8EP8 legs lost their runners; the Kimi-K2.6 FP8 1P1D leg ran past its Slurm limit); 31 passed, 1 running, 1 waiting",
-   "nightly-benchmark-amd.yml": "Dec 26 14:08 AgentX run: 1 point passed, 4 running, 37 queued",
-   "pr-test-amd.yml": "Dec 26 13:07 (ROCm 10), the first run on image 20261226, finished at 15:15 UTC with 6 failed jobs, all known: the small-M FP8 GEMM, ERNIE PE, USP and MOSS-Image, Wan2.2 RoPE, Z-Image QK-norm (with Wan FP8 fused-QKV) and Quark MXFP4 MoE tests. Dec 26 04:11 (ROCm 7.2.4) had 13 failed jobs",
+   "nightly-amd-mi355x-disagg.yml": "Dec 26 04:07 finished at 16:06 UTC: 34 passed and the same 3 legs failed (two DeepSeek-V4-Flash FP8 DP8EP8 legs lost their runners; the Kimi-K2.6 FP8 1P1D leg ran past its Slurm limit)",
+   "nightly-benchmark-amd.yml": "Dec 26 14:08: 5 AgentX points passed and `qwen38-flash-next-agentx-mi35x tp1-c80` failed (its server ran out of GPU memory); 4 running, 32 waiting",
+   "nightly-test-amd.yml": "Dec 26 16:06 (ROCm 10), still running: 39 passed, none failed, 4 running, 3 waiting",
+   "pr-test-amd.yml": "Dec 26 13:07 (ROCm 10), the first run on image 20261226, finished at 15:15 UTC with 6 failed jobs, all known problems: the small-M FP8 GEMM, ERNIE PE, USP and MOSS-Image, Wan2.2 RoPE, Z-Image QK-norm (with Wan FP8 fused-QKV) and Quark MXFP4 MoE tests. Dec 26 04:11 (ROCm 7.2.4) had 13 failed jobs",
    "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 26 05:19 finished at 14:58 UTC. Failed: `weekly (kimi_k31)` (DFlash's missing `fused` in image 20261225), `weekly (qwen35_a17b_fp8)` (fault test), `weekly (common)` (two drift checks) and `weekly (qwen38_flash_next)` (GSM8K on vs off, p=0.046). `weekly (qwen38_a95b_mxfp4)` passed"
   }
  },
- "day_at": "2026-12-26T15:30:57Z",
+ "day_at": "2026-12-26T17:28:54Z",
  "failures": {
   "ids": []
  },
@@ -561,7 +563,6 @@
   "R480:160444851475",
   "R480:160444850113",
   "R480:160626152182",
-  "R10533:160195326353",
   "R10533:160178540918",
   "R10533:160335596893",
   "R10533:160467606190",
@@ -589,6 +590,7 @@
   "R11240:160626152182",
   "R503:160317581870",
   "R10189:160444850052",
+  "R10009:160647545119",
   "R554:160444850110",
   "R457:160444850116",
   "R686:160444850088",
@@ -602,6 +604,7 @@
   "R11173:160467606230"
  ],
  "kinds": {
+  "R10009": "continuing",
   "R10126": "continuing",
   "R10132": "continuing",
   "R10189": "continuing",
@@ -640,8 +643,33 @@
   "R686": "continuing",
   "R718": "back"
  },
- "notes_at": "2026-12-26T15:30:57Z",
+ "notes_at": "2026-12-26T17:28:54Z",
  "problems": {
+  "R10009": {
+   "at": "2026-12-26T17:28:54Z",
+   "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19749",
+    "https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19761",
+    "https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19980",
+    "https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18930",
+    "https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18855",
+    "https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:6303",
+    "https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:8766",
+    "https://github.com/sgl-project/sglang/pull/61239"
+   ],
+   "fix_note": "No PR addresses it (searched `qwen38 agentx`, `too many resources requested`, `hipErrorLaunchOutOfResources`, `chunk_fwd_kernel_o` and `Qwen3.8-Flash-Next hicache`, 17:35 UTC Dec 26). Code found [#58969](https://github.com/sgl-project/sglang/pull/58969), but it fixed the GLM-5.2 points' `KV_OFFLOAD_DRAM_SIZE` error on Dec 18, not this crash.",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "One pass and one failure cannot tell a regression from a point that runs too close to the memory limit: the Dec 25 run already had only 0.18 GiB free. The point's PR warned that `tp1-c48` and `tp1-c80` may fail on some nights, but for the KV-pool-full abort of [#60276](https://github.com/sgl-project/sglang/issues/60276), which is a different error (here KV use was 19%). Memory alone does not \u2026",
+    "text": "Not tied to a change yet. The server used up the GPU's memory, and a kernel launch then failed for lack of it. It runs with `--mem-fraction-static 0.88`, which `SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION` keeps as is. HIP and SGLang both report the device full at the crash: SGLang logged 0.80 GiB free at 15:46 and [0.00 GiB from 16:50](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18930). The PR's passing run on Dec 25 [kept 0.18 GiB free](https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:6303). What took the last 0.8 GiB is not known. Between the two runs are 186 SGLang commits (main from Dec 24 09:22 to Dec 26 14:05) and image 20261226, which brings a new aiter pin and FlyDSL 0.6.0."
+   },
+   "jobs": [
+    160647545119
+   ],
+   "status": "`[FACT]` This was the point's first scheduled night; [#61239](https://github.com/sgl-project/sglang/pull/61239) added it at 14:05 UTC. In [`qwen38-flash-next-agentx-mi35x tp1-c80`](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19749), HIP aborted the queue with `HSA_STATUS_ERROR_OUT_OF_RESOURCES ... Available Free mem : 0 MB`. The scheduler then died on [`Triton Error [HIP]: Code: 701, too many resources requested for launch`](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19761) in `chunk_fwd_kernel_o` (Triton GDN prefill, run as a break of the breakable prefill graph), 2.5 minutes into the measured hour. [20 of 80 requests failed](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19980), over the 10% limit. KV use was only 19%. Warmup took [4,234 s](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18855) against [794 s on Dec 25](https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:8766), with 13 scheduler pauses of 1\u20136 minutes. `qwen38-flash-next-agentx-mi35x tp1-c12` passed; `qwen38-flash-next-agentx-mi35x tp1-c48` is still running.",
+   "title": "Qwen3.8-Flash-Next AgentX point `tp1-c80` (in the nightly since Dec 26): the server runs out of GPU memory mid-benchmark and a GDN prefill kernel can't launch",
+   "triage": "Dispatch Nightly Benchmark (AMD) with `qwen38_flash_next_point=tp1-c80` twice on the same image: once from main, once from the branch head [`507d98de97`](https://github.com/sgl-project/sglang/commit/507d98de97df01bb51c77a625b31c531eb37358c), which passed on Dec 25. If only main runs out of memory or stalls, bisect `44e8d20cc9..02dc91bd69`. Start with the Mamba checkpoint default change [#58280](https://github.com/sgl-project/sglang/pull/58280) ([`c05a797730`](https://github.com/sgl-project/sglang/commit/c05a797730205961c3becaf05358ccc6f7606906)): its new `hybrid_cache_checkpoint_policy=both` is the only cache-related difference in today's server arguments. If both runs fail, try a `--mem-fraction-static` below 0.88 for this point, and check whether `qwen38-flash-next-agentx-mi35x tp1-c48` crashes the same way when it finishes."
+  },
   "R10126": {
    "at": "2026-12-26T01:30:05Z",
    "evidence": [
@@ -3885,6 +3913,11 @@
   }
  },
  "shapes": {
+  "R10009": [
+   "sgl-project/sglang::test/registered/amd/perf/mi35x/test_glm52_mxfp4_agentx_mi35x.py::TestGLM52MXFP4AgentXMI35x.test_agentx_point",
+   "sgl-project/sglang::test/registered/amd/perf/mi35x/test_muse_spark_agentx_mi35x.py::TestMuseSparkAgentXMI35x.test_agentx_point",
+   "sgl-project/sglang::test/registered/amd/perf/mi35x/test_qwen38_flash_next_agentx_mi35x.py::TestQwen38FlashNextAgentXMI35x.test_agentx_point"
+  ],
   "R10126": [
    "sgl-project/sglang::tests/e2e/ckpt/test_qwen3_5_0.8B_ckpt.py",
    "sgl-project/sglang::tests/e2e/fsdp/r3/test_qwen3_5_35b_a3b_r3.py",
