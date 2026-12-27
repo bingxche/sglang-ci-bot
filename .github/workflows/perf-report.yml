@@ -8,7 +8,9 @@ name: InferenceX Daily Report
 # read-only token, and hands its notes over as an artifact; the report job runs no agent and no
 # code from another repo, on a GitHub-hosted runner with the job's own token, and does every write
 # (R1): the chart images and the last reports' snapshots to this repo's `perf-report` branch, the
-# report to the day's `[InferenceX Daily Report]` issue. The `day` job fixes the report's day once,
+# report to the day's `[InferenceX Daily Report]` issue. The alert job then reads that issue and
+# posts it as a card to the AMD CI alert chat in Teams (scripts/perf_alert.py), once a day, when
+# the PERF_REPORT_TEAMS variable is `post`. The `day` job fixes the report's day once,
 # so both jobs report the same day when the agent, a queue or a re-run crosses midnight UTC.
 
 on:
@@ -191,4 +193,50 @@ jobs:
           name: perf-report
           path: perf-report-out/
           if-no-files-found: ignore
+          retention-days: 14
+
+  # Also after a report job that failed: it fails after posting when the agent or the screenshots
+  # did, and that report is the day's. Not for a dry run (no issue) or a past day's report.
+  alert:
+    needs: [day, report]
+    if: ${{ !cancelled() && needs.day.outputs.live == 'true' && !inputs.dry_run && vars.PERF_REPORT_TEAMS != 'off' }}
+    # Two alert jobs at once could both find the day not sent yet.
+    concurrency:
+      group: perf-report-alert
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write  # the charts' Teams copies on the perf-report branch
+      issues: write  # the comment that says the alert went out
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pillow
+
+      - name: Alert
+        env:
+          PERF_REPORT_TOKEN: ${{ github.token }}
+          PERF_REPORT_TEAMS: ${{ vars.PERF_REPORT_TEAMS || 'dry-run' }}
+          TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
+          BOT_REPO: ${{ github.repository }}
+          REPORT_DATE: ${{ needs.day.outputs.day }}
+        run: python scripts/perf_alert.py --date "$REPORT_DATE" --out perf-alert-out
+
+      - name: Keep the card
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-alert
+          path: perf-alert-out/
+          if-no-files-found: ignore
+          overwrite: true
           retention-days: 14
