@@ -1,5 +1,5 @@
 {
- "at": "2026-12-27T22:35:19Z",
+ "at": "2026-12-27T23:38:00Z",
  "notice": "",
  "problems": {
   "R10038": {
@@ -171,7 +171,7 @@
    "triage": "Skip the test with the model's own check, `_dwd_varlen_attention_available()`, so it runs only where the model can build the head; that follows the model's contract rather than hiding a bug. [#55830](https://github.com/sgl-project/sglang/pull/55830) did a version of this and was closed on Dec 16 as a workaround, so whoever owns MiniMax-H3 should say whether the DWD head is meant to run on ROCm; if it is, change the model's gate and move the ROCm 7.2.0 image to torch 2.11."
   },
   "R10189": {
-   "fix": "\u2705 [#62114](https://github.com/sgl-project/sglang/pull/62114) (open; changes `coordinator.py`) \u2014 Opened 09:05 UTC Dec 27, merge blocked on review (checked 12:05 UTC). It replaces `asyncio.timeout` at `coordinator.py:145` with `asyncio.wait_for` and catches `asyncio.TimeoutError` in the coordinator and worker receive loops, which covers `test_disagg_server.py` and `test_stage_deployment.py`. Its PR Test (AMD) runs ROCm 10, where these tests pass anyway, so the next ROCm 7.2.0 run is the real \u2026",
+   "fix": "\u2705 [#62114](https://github.com/sgl-project/sglang/pull/62114) (merged; changes `coordinator.py`) \u2014 Opened 09:05 UTC Dec 27, merge blocked on review (checked 12:05 UTC). It replaces `asyncio.timeout` at `coordinator.py:145` with `asyncio.wait_for` and catches `asyncio.TimeoutError` in the coordinator and worker receive loops, which covers `test_disagg_server.py` and `test_stage_deployment.py`. Its PR Test (AMD) runs ROCm 10, where these tests pass anyway, so the next ROCm 7.2.0 run is the real \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "That the dead coordinator is why the Flux3 warm-up requests time out (600 s) and why the encoder-pool case fails is inferred, not traced. On Dec 26 a Flux3 first pass also timed out once on Python 3.12 (ROCm 7.2.4), then passed on retry.",
@@ -600,7 +600,6 @@
     "text": "[#60902](https://github.com/sgl-project/sglang/pull/60902) ([`69a4b2e2b8`](https://github.com/sgl-project/sglang/commit/69a4b2e2b806a66dbf82d739a0e9550af4d3319a)) added both tests under `skipif(not torch.cuda.is_available())`, which never skips on ROCm. The guards it added in [`moss_image_fusions_jit.py`](https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/python/sglang/kernels/ops/diffusion/norm/moss_image_fusions_jit.py#L36-L43) start with `is_cuda()`, so on MI300 `can_defer_moss_gated_residual` returns False and the tests' 'can use' and 'verified' asserts fail. `[FACT]` The file passed on main at [`0573dd8fba`](https://github.com/sgl-project/sglang/commit/0573dd8fba25ddcea18e87dcf510fa53c9e097b1); the PR is in [`85f2e2f555`](https://github.com/sgl-project/sglang/commit/85f2e2f5552ac1785e808153ae9009f10fe47f7c), the first failing run."
    },
    "jobs": [
-    160784152355,
     160784152457,
     160893684854,
     160953949583
@@ -611,7 +610,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-27T10:00:57Z",
-   "status": "failing since Dec 24 13:41 (3 days); today 4 jobs in 3 runs of 2 workflows. `[FACT]` The ROCm 7.2.0 leg of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) failed both tests on both passes in [`multimodal-gen-test-1-gpu-amd (rocm720, 1)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152457#step:11:6286) (`can_defer_moss_gated_residual` returns False). It tested a main from before [`d8ee227bdd`](https://github.com/sgl-project/sglang/commit/d8ee227bddec9147f3b52253c59439686012906a). Every failure so far predates the fix: eight PR Test (AMD) runs on main from Dec 24 13:08 to Dec 27 04:08 (ROCm 10, 7.2.0 and 7.2.4) and the Scout. No run on main with the fix had finished at 10:00 UTC.",
+   "status": "failing since Dec 24 13:41 (3 days); today 3 jobs in 3 runs of 2 workflows. `[FACT]` The ROCm 7.2.0 leg of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) failed both tests on both passes in [`multimodal-gen-test-1-gpu-amd (rocm720, 1)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152457#step:11:6286) (`can_defer_moss_gated_residual` returns False). It tested a main from before [`d8ee227bdd`](https://github.com/sgl-project/sglang/commit/d8ee227bddec9147f3b52253c59439686012906a). Every failure so far predates the fix: eight PR Test (AMD) runs on main from Dec 24 13:08 to Dec 27 04:08 (ROCm 10, 7.2.0 and 7.2.4) and the Scout. No run on main with the fix had finished at 10:00 UTC.",
    "suspect": {
     "cluster": "R11234",
     "confidence": "HIGH",
@@ -672,7 +671,6 @@
     "text": "[#61080](https://github.com/sgl-project/sglang/pull/61080) ([`16d5f50112`](https://github.com/sgl-project/sglang/commit/16d5f50112542cc9be750abd1afe1dd35860773b)) added these tests under `requires_cuda`, which skipped only when `torch.cuda.is_available()` is false ([line 36](https://github.com/sgl-project/sglang/blob/8747c81ba9e76911403f2a36b4884d7cbc5e3e94/python/sglang/multimodal_gen/test/unit/attention/test_usp_masked_varlen_backends.py#L36-L38)), so they also ran on MI300. The routes they check are taken only when [`_supports_cuda_varlen_unpad()`](https://github.com/sgl-project/sglang/blob/8747c81ba9e76911403f2a36b4884d7cbc5e3e94/python/sglang/multimodal_gen/runtime/layers/attention/layer.py#L2677-L2688) is true, which requires `torch.version.hip is None`. On ROCm the layer keeps the SDPA path, which neither calls the backend nor zero-fills the masked query rows."
    },
    "jobs": [
-    160784152355,
     160784152394,
     160784152457,
     160893684854,
@@ -692,7 +690,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-27T10:00:57Z",
-   "status": "failing since Dec 24 15:06 (3 days); today 5 jobs in 3 runs of 2 workflows. `[FACT]` The ROCm 7.2.0 leg of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) failed all 12 cases on both passes in [`multimodal-gen-test-1-gpu-amd (rocm720, 1)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152457#step:11:6286) at 09:55 UTC. Like every failure so far, it tested a main from before [`d8ee227bdd`](https://github.com/sgl-project/sglang/commit/d8ee227bddec9147f3b52253c59439686012906a) (a merge of main at 19:00 UTC Dec 26). No run on main with the fix had finished at 10:00 UTC, so the next PR Test (AMD) is the first check. Ten routing cases find `forward_calls == []`; the two `test_sp_tail_pad_routes_to_attn_impl` cases differ only within the padded rows.",
+   "status": "failing since Dec 24 15:06 (3 days); today 4 jobs in 3 runs of 2 workflows. `[FACT]` The ROCm 7.2.0 leg of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) failed all 12 cases on both passes in [`multimodal-gen-test-1-gpu-amd (rocm720, 1)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152457#step:11:6286) at 09:55 UTC. Like every failure so far, it tested a main from before [`d8ee227bdd`](https://github.com/sgl-project/sglang/commit/d8ee227bddec9147f3b52253c59439686012906a) (a merge of main at 19:00 UTC Dec 26). No run on main with the fix had finished at 10:00 UTC, so the next PR Test (AMD) is the first check. Ten routing cases find `forward_calls == []`; the two `test_sp_tail_pad_routes_to_attn_impl` cases differ only within the padded rows.",
    "suspect": {
     "cluster": "R11237",
     "confidence": "HIGH",
@@ -761,7 +759,7 @@
    "triage": "Review [#62120](https://github.com/sgl-project/sglang/pull/62120). After it merges, check `test_gdn_prefill_gfx950.py` in `base-b-test-1-gpu-small-amd-mi35x (rocm720)` and `(rocm724)` of the next AITER Scout."
   },
   "R11262": {
-   "fix": "\u2705 [#62117](https://github.com/sgl-project/sglang/pull/62117) (open; changes `test_quark_w4a16_gfx942_opt_flags.py`) \u2014 Opened 09:06 UTC Dec 27, not a draft, merge blocked on review (checked 10:00 UTC). It drops the extra argument at line 176, so the helper calls `_apply_triton_w4a16(dispatch_output)` like the serving path. One line, test only. Its PR Test (AMD) runs ROCm 10, whose MI300 image has no `triton_kernels`, so the next ROCm 7.2.0 run (or one by hand) is the real check.",
+   "fix": "\u2705 [#62117](https://github.com/sgl-project/sglang/pull/62117) (merged; changes `test_quark_w4a16_gfx942_opt_flags.py`) \u2014 Opened 09:06 UTC Dec 27, not a draft, merge blocked on review (checked 10:00 UTC). It drops the extra argument at line 176, so the helper calls `_apply_triton_w4a16(dispatch_output)` like the serving path. One line, test only. Its PR Test (AMD) runs ROCm 10, whose MI300 image has no `triton_kernels`, so the next ROCm 7.2.0 run (or one by hand) is the real check.",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause: the error names the call. The test stops at its first error, so whether its other 14 cases (the tile-table lookups) pass on gfx942 is still unknown.",
@@ -796,7 +794,7 @@
    "triage": "Review and merge [#62117](https://github.com/sgl-project/sglang/pull/62117). Then see whether the file's other 14 cases (the tile-table lookups) pass in the next ROCm 7.2 run (AITER Scout or weekend PR Test (AMD))."
   },
   "R11263": {
-   "fix": "\u2705 [#62112](https://github.com/sgl-project/sglang/pull/62112) (open; changes `test_ernie_pe_cudagraph.py`) \u2014 Open, not a draft, and unchanged since 12:02 UTC (checked 16:33 UTC). Its [PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/52088786746) passed on ROCm 10. In [`multimodal-gen-test-1-gpu-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52088786746/job/161068627818), the three graph tests were skipped and `test_sample_next_token_greedy_temperature_top_p` \u2026",
+   "fix": "\u2705 [#62112](https://github.com/sgl-project/sglang/pull/62112) (merged; changes `test_ernie_pe_cudagraph.py`) \u2014 Open, not a draft, and unchanged since 12:02 UTC (checked 16:33 UTC). Its [PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/52088786746) passed on ROCm 10. In [`multimodal-gen-test-1-gpu-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52088786746/job/161068627818), the three graph tests were skipped and `test_sample_next_token_greedy_temperature_top_p` \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. The tests fail the same way on ROCm 10, 7.2.0 and 7.2.4, on the pinned aiter and on aiter main. [#62112](https://github.com/sgl-project/sglang/pull/62112) adds only a HIP skip, and its AMD run passes the file. The file did not exist at [`eb5e1dfe32`](https://github.com/sgl-project/sglang/commit/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3) ([PR Test (AMD), Dec 26 01:08, \u2026",
@@ -914,15 +912,14 @@
    },
    "jobs": [
     160784153495,
-    160784153499,
     160784155582
    ],
    "keys": [
     "sgl-project/sglang::test/registered/kernels/ops/quantization/test_fp8_native_amax.py::test_native_fp8_fallback_uses_value_only_reduction"
    ],
-   "kind": "new",
+   "kind": "continuing",
    "noted_at": "2026-12-27T04:03:19Z",
-   "status": "first seen Dec 26 23:00 UTC; today 3 jobs in 1 run. `[FACT]` Now on all three ROCm versions with aiter main [`b9422cbdcb`](https://github.com/ROCm/aiter/commit/b9422cbdcbcd0c4833133422b05ba7e46dd0e921): `base-b-test-1-gpu-small-amd` [rocm10, 5](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784153499#step:5:11898) \u00b7 [rocm724, 5](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784153495#step:5:12706) \u00b7 [rocm720, 5](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784155582#step:5:11893) of the AITER Scout fail with the same `AttributeError` from aiter's `_hip_visible_gpus`. On the pinned aiter [`a889e06685`](https://github.com/ROCm/aiter/commit/a889e06685e7ecb13cb1d57d416f6f2dd1d34652) it [passed](https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626152960#step:5:11956) in [PR Test (AMD), Dec 26 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51952078348).",
+   "status": "failing since Dec 26 23:00 (1 day); today 2 jobs in 1 run. `[FACT]` Now on all three ROCm versions with aiter main [`b9422cbdcb`](https://github.com/ROCm/aiter/commit/b9422cbdcbcd0c4833133422b05ba7e46dd0e921): `base-b-test-1-gpu-small-amd` [rocm10, 5](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784153499#step:5:11898) \u00b7 [rocm724, 5](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784153495#step:5:12706) \u00b7 [rocm720, 5](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784155582#step:5:11893) of the AITER Scout fail with the same `AttributeError` from aiter's `_hip_visible_gpus`. On the pinned aiter [`a889e06685`](https://github.com/ROCm/aiter/commit/a889e06685e7ecb13cb1d57d416f6f2dd1d34652) it [passed](https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626152960#step:5:11956) in [PR Test (AMD), Dec 26 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51952078348).",
    "suspect": null,
    "title": "FP8 native amax fallback test breaks on aiter main: aiter now reads the CU count from `torch.cuda.get_device_properties` at import, which the test mocks without `multi_processor_count`",
    "triage": "In `_CPU_CHECK` of `test_fp8_native_amax.py`, add `multi_processor_count=304` to the `SimpleNamespace` at line 22 (or import aiter before entering the patch), then re-run `base-b-test-1-gpu-small-amd (rocm10, 5)` with aiter main. Land it before the next aiter pin bump, whose PR Test (AMD) would otherwise fail here."
@@ -1118,6 +1115,26 @@
    "title": "MI355X disagg 4-node DeepSeek-V4-Flash FP8 MTP leg was cancelled 15 s after its benchmark had passed, so its results were never collected",
    "triage": "When the run ends (about 14:40 UTC at Dec 26's pace), include `dsv4flash-fp8-1k1k-2p1d-ep16-mtp` in the hand run for the legs lost to the NFS home quota, to get tonight's numbers. If a leg is cancelled this way again, read that runner's `_diag/Runner_*.log` on pit2 around the cancel time for a listener crash or restart."
   },
+  "R11285": {
+   "fix": "\u274c none found (No sgl-amd-mono PR changes the gate (searched `label gate`, `run-ci label` and `job-start hook`, 23:35 UTC Dec 27).)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "None against the cause, but this is the only occurrence. The hook's code was not read: that it goes by the event's labels rests on its message and on the gate's own comment saying so.",
+    "text": "A race in sgl-amd-mono's PR-test gating, not a code or runner fault. The PR opened at 23:20:46 UTC and got `run-ci` at 23:20:51. The gate reads the PR's live labels, so the `opened` run's gate [saw the label](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187329522/job/161378659335#step:2:29) and let the run go on. The workflow's [concurrency group](https://github.com/sgl-project/sgl-amd-mono/blob/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18/.github/workflows/pr-test-amd.yml#L41-L52) and the runners' job-start hook go by the event's own labels instead, and those had none. So the `labeled` run did not cancel the `opened` one, and the hook refused its GPU job."
+   },
+   "jobs": [
+    161378835260
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr405"
+   ],
+   "kind": "new",
+   "noted_at": "2026-12-27T23:29:39Z",
+   "status": "first seen Dec 27 23:21 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405)). `[FACT]` In the run for the `opened` event, [sgl-amd-mono PR Test (AMD), Dec 27 23:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187329522), [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187329522/job/161378835260#step:2:4) stopped in `Set up runner` when the job-start hook refused a PR `without the run-ci label`. The run then left a \u274c comment and a failed `AMD PR test` status on the PR. The run for the `labeled` event, [sgl-amd-mono PR Test (AMD), Dec 27 23:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187337725), tests the same head: its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187337725/job/161378863540#step:4:20817) passed at 23:29 UTC.",
+   "suspect": null,
+   "title": "The first sgl-amd-mono PR-test run of the Kimi-K3 re-pin PR was refused by the AMD runner: `run-ci` was added 5 s after the PR opened, too late for the event",
+   "triage": "Nothing to re-run. When `test (kimi_k31)` ends, check that the `labeled` run's report replaces the \u274c comment and failed status on [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405). To stop the race, let the gate of any event except `labeled` stop quietly (run=false, no failure status) when `run-ci` is live but missing from `github.event.pull_request.labels`, since the `labeled` event starts its own run."
+  },
   "R12": {
    "fix": "\u274c none found (No fix PR (searched `test_iquest_q1_learned_sink` and `ltx2_ada_values9`, 05:10 UTC Dec 27). [#59723](https://github.com/sgl-project/sglang/pull/59723), which code found, regrouped the diffusion unit tests (merged Dec 19) and does not touch the compiled cases.)",
    "hypothesis": {
@@ -1220,7 +1237,6 @@
     "text": "Not an sglang bug: the ROCm 7.2 torch builds' masked memory-efficient SDPA kernel returns wrong outputs for some head dims and key lengths, and the native encoder's full-attention layers use it while the test runs the HF reference under SDPA's math backend. The author of the open fix reproduced it on the rocm724 image with a bare `F.scaled_dot_product_attention` call (bf16, head dim 32, length 17: off by 0.28 against MATH; head dims 16/64/80/128/256 clean), and with the masked call under MATH the encoder matches HF. `[FACT]` The padded 17-token cases pass on ROCm 10 and fail on ROCm 7.2.0 and 7.2.4."
    },
    "jobs": [
-    160784152355,
     160784152382,
     160784152394,
     160784152457,
@@ -1249,7 +1265,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-27T10:00:57Z",
-   "status": "failing since Dec 3 06:31 (24 days); today 9 jobs in 4 runs of 3 workflows. `[FACT]` No change. The four padded 17-token cases of `test_native_hybrid_encoder_matches_hf` failed on both passes in the ROCm 7.2.0 leg of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) ([`multimodal-gen-test-1-gpu-amd (rocm720, 0)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152474#step:11:7536)). They also failed in [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417) ([`multimodal-gen-test-1-gpu-amd (rocm720, 0)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949661#step:11:7354)) and in the Scout's ROCm 7.2.4 leg ([`multimodal-gen-test-1-gpu-amd (rocm724, 0)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152382#step:11:8040)). ROCm 10 passes. Four files with other causes are split out: the USP tail-pad routing cases, the Miles DeepSeek-V4 rollout-parity test and two files that do not use the encoder.",
+   "status": "failing since Dec 3 06:31 (24 days); today 8 jobs in 4 runs of 3 workflows. `[FACT]` No change. The four padded 17-token cases of `test_native_hybrid_encoder_matches_hf` failed on both passes in the ROCm 7.2.0 leg of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) ([`multimodal-gen-test-1-gpu-amd (rocm720, 0)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152474#step:11:7536)). They also failed in [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417) ([`multimodal-gen-test-1-gpu-amd (rocm720, 0)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949661#step:11:7354)) and in the Scout's ROCm 7.2.4 leg ([`multimodal-gen-test-1-gpu-amd (rocm724, 0)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152382#step:11:8040)). ROCm 10 passes. Four files with other causes are split out: the USP tail-pad routing cases, the Miles DeepSeek-V4 rollout-parity test and two files that do not use the encoder.",
    "suspect": null,
    "title": "Qwen3.5 native text encoder differs from HF on padded 17-token inputs on the ROCm 7.2 images (masked efficient SDPA kernel); ROCm 10 passes on the same commit",
    "triage": "Get [#50942](https://github.com/sgl-project/sglang/pull/50942) rebased and reviewed, then run its PR Test (AMD) on a ROCm 7.2 lane: the four padded `[*-17]` cases should pass there. Until it lands they fail `multimodal-gen-test-1-gpu-amd` shard 0 in every ROCm 7.2 run (the AITER Scout and the weekend PR Test (AMD) runs)."
@@ -1421,7 +1437,7 @@
    "triage": "Review and merge [#54081](https://github.com/sgl-project/sglang/pull/54081), then check `test_qsa_fused_kv_prepare.py` in the ROCm 7.2.0 and 7.2.4 legs of the next AITER Scout."
   },
   "R480": {
-   "fix": "\u26a0\ufe0f possible: [#57764](https://github.com/sgl-project/sglang/pull/57764) (open; it names or changes a failing test file; no agent named it) \u2014 No open PR fixes the three checks (searched the three test file names and `WanVaeMathAttention`, 14:00 UTC Dec 27). [#61595](https://github.com/sgl-project/sglang/pull/61595), which code found, fixes only the Z-Image QK-norm tests split out of this problem.",
+   "fix": "\u26a0\ufe0f possible: [#62217](https://github.com/sgl-project/sglang/pull/62217) (open; it names or changes a failing test file; no agent named it) \u2014 No open PR fixes the three checks (searched the three test file names and `WanVaeMathAttention`, 14:00 UTC Dec 27). [#61595](https://github.com/sgl-project/sglang/pull/61595), which code found, fixes only the Z-Image QK-norm tests split out of this problem.",
    "hypothesis": {
     "confidence": "MEDIUM",
     "disconfirming": "For none of the three tests was the library that changes the bits isolated, and Triton 3.9 was not tried on a ROCm 7.2 image. The two ROCm 7.2 images also share ROCm 7.2's compiler and HIP runtime, which could explain the kernel tests as well.",
