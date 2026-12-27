@@ -499,13 +499,17 @@
   {
    "at": "2026-12-27T11:19:25Z",
    "done": "R10003, R10004, R10200 \u2192 R10912 (One cause: runner-lost 4-node legs on the same two pit2 runners, which share one NFS home, at 10:16\u201310:49 on Dec 27. They follow the 4-node queue as on Dec 14, when the 2nd to 4th 4-node legs were lost and the `dsv4pro-fp8-1k1k-2p1d-ep16` leg died on `System.IO.IOException: Disk quota exceeded` writing the runner's `_diag/pages` log \u2026)"
+  },
+  {
+   "at": "2026-12-27T12:41:06Z",
+   "done": "R10203, R10204 \u2192 R10912 (Same cause: both are 4-node legs of the Dec 27 04:08 MI355X disagg run lost on the same two pit2 runners in one burst at 12:07\u201312:31 UTC, which ended with the next leg failing on `Disk quota exceeded` while staging the checkout. They have their own IDs only because these legs were lost on earlier days.)"
   }
  ],
  "day": {
   "ask": [
-   "**Before the ROCm 10 PR Test (AMD) at about 13:00 UTC**, review and merge the test-only fixes for failures that hit every AMD run on main: [#62088](https://github.com/sgl-project/sglang/pull/62088) (Inkling2 AITER expert-load stub), [#62119](https://github.com/sgl-project/sglang/pull/62119) (DSpark draft KV-ring stub), [#62112](https://github.com/sgl-project/sglang/pull/62112) (ERNIE-Image PE CUDA-graph tests) and [#61974](https://github.com/sgl-project/sglang/pull/61974) (gfx942 small-M FP8 GEMM test, now out of draft). None had merged at 12:05 UTC.",
-   "**Review this morning's ROCm 7.2 fixes**: [#62116](https://github.com/sgl-project/sglang/pull/62116) (four Python 3.10 `enterContext` tests), [#62114](https://github.com/sgl-project/sglang/pull/62114) (diffusion stage-deployment coordinator on Python 3.10; rebase [#55831](https://github.com/sgl-project/sglang/pull/55831) for the image-download test alongside it), [#62122](https://github.com/sgl-project/sglang/pull/62122) (PD router built for the host's glibc), [#62120](https://github.com/sgl-project/sglang/pull/62120) (Gluon GDN `llvm_fn_attrs` on Triton 3.7), [#62117](https://github.com/sgl-project/sglang/pull/62117) (gfx942 W4A16 tile test) and [#62118](https://github.com/sgl-project/sglang/pull/62118) (expandable-segments test). Their PR Test (AMD) runs ROCm 10, so check them in the next ROCm 7.2.0 run. The alternative is to move the ROCm 7.2.0 image to Python 3.11+, as \u2026",
-   "**Unblock the MI355X disagg nightly**: answer the review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it (NFS home quota; 7 legs lost their runner today). Post `/approve-ci` on [#56005](https://github.com/sgl-project/sglang/pull/56005)'s head and review it (the Kimi-K2.6 FP8 1P1D leg runs out its hour). When today's run ends (about 14:40 UTC at Dec 26's pace), check `du -sh $HOME` on pit2 against the 12.7 GiB limit. Then run the workflow by hand for the lost legs and the cancelled `dsv4flash-fp8-1k1k-2p1d-ep16-mtp` leg.",
+   "**Before the ROCm 10 PR Test (AMD) at about 13:00 UTC**, review and merge the test-only fixes for failures that hit every AMD run on main: [#62088](https://github.com/sgl-project/sglang/pull/62088) (Inkling2 AITER expert-load stub), [#62119](https://github.com/sgl-project/sglang/pull/62119) (DSpark draft KV-ring stub), [#62112](https://github.com/sgl-project/sglang/pull/62112) (ERNIE-Image PE CUDA-graph tests) and [#61974](https://github.com/sgl-project/sglang/pull/61974) (gfx942 small-M FP8 GEMM test). None had merged at 12:35 UTC.",
+   "**Review this morning's ROCm 7.2 fixes**: [#62116](https://github.com/sgl-project/sglang/pull/62116) (four Python 3.10 `enterContext` tests), [#62114](https://github.com/sgl-project/sglang/pull/62114) (diffusion stage-deployment coordinator on Python 3.10; rebase [#55831](https://github.com/sgl-project/sglang/pull/55831) for the image-download test alongside it), [#62122](https://github.com/sgl-project/sglang/pull/62122) (PD router built for the host's glibc), [#62120](https://github.com/sgl-project/sglang/pull/62120) (Gluon GDN `llvm_fn_attrs` on Triton 3.7), [#62117](https://github.com/sgl-project/sglang/pull/62117) (gfx942 W4A16 tile test) and [#62118](https://github.com/sgl-project/sglang/pull/62118) (expandable-segments test). Their PR Test (AMD) runs ROCm 10, so check them in the next ROCm 7.2.0 run.",
+   "**Unblock the MI355X disagg nightly**: answer the review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it (10 legs lost to the NFS home quota today; at 12:27 UTC the `.git` copy it removes failed on `Disk quota exceeded`). Post `/approve-ci` on [#56005](https://github.com/sgl-project/sglang/pull/56005)'s head and review it (the Kimi-K2.6 FP8 1P1D leg runs out its hour). When today's run ends (about 13:30 UTC), see what fills `$HOME` on pit2, then run the workflow by hand for the lost legs and the cancelled `dsv4flash-fp8-1k1k-2p1d-ep16-mtp` leg.",
    "**Re-pin sgl-amd-mono's drift checks**: review and merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) (DeepSeek-V4). Open a PR that re-pins `KimiK3LinearModel.forward` to `a9385e183bdc3ce5` in `test_kimi_k3_forward_drift.py` and `test_kimi_k31_forward_drift.py`, then point [#61816](https://github.com/sgl-project/sglang/pull/61816) at the resulting commit.",
    "**Fix the Miles images, then rebuild them by hand before tonight's 22:08 UTC nightlies**: today's scheduled build failed MI30X again and built MI35X without the fixes. Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` (Qwen3.5 weight sync), pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling-Small tests) and review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (MI30X image build). Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand.",
    "**Get the long-open ROCm 7.2 fixes reviewed**: [#50942](https://github.com/sgl-project/sglang/pull/50942) (Qwen3.5 encoder, open since Nov 17), [#52256](https://github.com/sgl-project/sglang/pull/52256) (Cosmos3 flex attention, since Nov 22) and [#57705](https://github.com/sgl-project/sglang/pull/57705) (Helios UniPC NaN, since Dec 13). Only the review bot has looked at them.",
@@ -514,28 +518,28 @@
   "better": "[#61595](https://github.com/sgl-project/sglang/pull/61595) merged at 06:56 UTC ([`d8ee227bdd`](https://github.com/sgl-project/sglang/commit/d8ee227bddec9147f3b52253c59439686012906a)). It skips the CUDA-only USP masked-varlen routing, MOSS-Image fusion, Wan2.2 per-head QK-norm+RoPE and Z-Image QK-norm tests on ROCm. Every failure of those tests so far is on an older commit; the ROCm 10 PR Test (AMD) at about 13:00 UTC is the first run on main that includes it. The Quark MXFP4 MoE test has not failed since [#61788](https://github.com/sgl-project/sglang/pull/61788) merged.",
   "more": [
    "13 of today's problems fail only on the ROCm 7.2.0 image. Five come from its Python 3.10 (four `enterContext` tests and the diffusion stage-deployment timeouts) and eight from its torch 2.9.1. `python/pyproject.toml` already requires Python 3.11, but AMD CI installs from `pyproject_other.toml`, which still allows 3.10.",
-   "MI355X disagg: 7 legs lost their runner today, four 2-node legs at 04:13\u201304:25 and three 4-node legs at 10:16\u201310:49. This is the crash pattern that [#58701](https://github.com/sgl-project/sglang/pull/58701) traced to the two pit2 runners' shared NFS home quota. That PR has waited since Dec 21 for an answer to its review.",
+   "MI355X disagg: 10 legs lost to the runners' NFS home quota today so far (four 2-node at 04:13\u201304:25, six 4-node at 10:14\u201310:49 and 12:07\u201312:31), against 2 on Dec 26. [#58701](https://github.com/sgl-project/sglang/pull/58701) has waited since Dec 21 for an answer to its review.",
    "SGLang's sgl-amd-mono pin bump [#61816](https://github.com/sgl-project/sglang/pull/61816) still pins [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580), which has neither the DeepSeek-V4 nor the Kimi-K3 re-pin."
   ],
   "new": "Mostly test-only breakages from recent merges, most with a fix PR waiting for review: the DSpark draft KV-ring stub (`[HIGH]` [#58953](https://github.com/sgl-project/sglang/pull/58953), fix [#62119](https://github.com/sgl-project/sglang/pull/62119)), the Inkling2 AITER expert-load stub (`[HIGH]` [#55901](https://github.com/sgl-project/sglang/pull/55901), fix [#62088](https://github.com/sgl-project/sglang/pull/62088)), two more Python 3.10 `enterContext` tests (fix [#62116](https://github.com/sgl-project/sglang/pull/62116)), the gfx942 small-M FP8 GEMM test after the aiter bump (fix [#61974](https://github.com/sgl-project/sglang/pull/61974)), the FP8 native amax test on aiter main, the quick reduce-scatter/all-gather test on MI35X and sgl-amd-mono's Kimi-K3 drift checks (a comment-only change in [#52503](https://github.com/sgl-project/sglang/pull/52503) that sgl-amd-mono must re-pin).",
   "since_last": [
-   "[Release Docker Images Nightly Miles ROCm10 (AMD), Dec 27 11:04](https://github.com/sgl-project/sglang/actions/runs/52098974348) finished. [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/52098974348/job/161095171548#step:6:1640) failed at the aiter prebuild, the 24th scheduled MI30X build in a row. [`publish (rocm10-mi35x)`](https://github.com/sgl-project/sglang/actions/runs/52098974348/job/161095171780#step:6:1245) pushed `miles-rocm10-mi35x-20261227` from `sglang-miles` \u2026",
-   "The ROCm 7.2.0 diffusion unit shard of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) finished at 11:24 UTC with only known failures: the Wan2.2 per-head QK-norm+RoPE import, the Python 3.10 asyncio timeouts and the Helios UniPC NaN. Its last job, `multimodal-gen-test-1-gpu-amd (rocm720, 3)`, is still running.",
-   "No fix PR has merged since the last update (checked 12:05 UTC). [#61974](https://github.com/sgl-project/sglang/pull/61974) (gfx942 small-M FP8 GEMM test) is out of draft. [#62114](https://github.com/sgl-project/sglang/pull/62114) is now named as the fix for the diffusion stage-deployment coordinator on Python 3.10."
+   "[AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) finished at 12:27 UTC with 41 failed jobs of 263, against 34 in the Dec 19 Scout. Its last job, [`multimodal-gen-test-1-gpu-amd (rocm720, 3)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784154430#step:11:3936), failed only on the known MiniMax-H3 DWD refiner test and the two Z-Image QK-norm tests (3 failed, 2,210 passed).",
+   "The MI355X disagg nightly lost three more 4-node legs at 12:07\u201312:31 UTC, 10 today. The third, `nightly-mi355x-4n` [kimik26-mxfp4-1k1k-2p1d-ep16-mtp-mxfp4](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562985#step:5:300), failed on `Disk quota exceeded` while copying the checkout's `.git` into the runners' home: the copy [#58701](https://github.com/sgl-project/sglang/pull/58701) removes.",
+   "No fix PR has merged since the last update (checked 12:35 UTC). [release-docker-amd-rocm10, Dec 27 09:05](https://github.com/sgl-project/sglang/actions/runs/52085498086) finished with all 4 jobs green."
   ],
   "status": "RED",
   "workflows": {
-   "amd-aiter-scout.yml": "ROCm 7.2.0 diffusion jobs failed on known problems; `multimodal-gen-test-1-gpu-amd (rocm720, 3)` still running",
-   "nightly-amd-mi355x-disagg.yml": "Dec 27 04:08 run still running: 7 legs lost their runner (NFS home quota), a 4-node leg was cancelled after its benchmark passed, and the Kimi-K2.6 FP8 1P1D leg ran out its hour; 21 passed, 1 running, 5 queued",
+   "amd-aiter-scout.yml": "Dec 26 20:09 run finished at 12:27 UTC: 41 failed jobs, against 34 on Dec 19. Its last job failed only on the known MiniMax-H3 DWD and Z-Image QK-norm tests",
+   "nightly-amd-mi355x-disagg.yml": "Dec 27 04:08 run still running: 10 legs lost to the runners' NFS home quota (the 12:31 one on `Disk quota exceeded`), a 4-node leg cancelled after its benchmark passed, and the Kimi-K2.6 FP8 1P1D leg ran out its hour; two GLM-5.1 4-node legs left",
    "nightly-benchmark-amd.yml": "Only the Qwen3.8-Flash-Next AgentX `tp1-c80` point failed",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "All 5 jobs stop at the image lookup: no MI30X Miles image since Dec 8",
    "nightly-test-amd-miles-rocm10.yml": "Qwen3.5 weight sync, Inkling-Small and DeepSeek-V4 tests fail on the Miles image; tonight's image has none of the fixes",
-   "nightly-test-amd.yml": "Dec 27 06:12 ROCm 7.2.0 run still running: Grok-1 INT4 at 0.790 and a DeepSeek-V4-Flash GPU memory fault on MI300; 28 jobs passed, 16 queued",
-   "pr-test-amd.yml": "Dec 27 04:08 ROCm 7.2.0 run: 21 jobs failed, all on known problems (its commit predates #61595). Next ROCm 10 run at about 13:00 UTC",
-   "release-docker-amd-miles-rocm10-nightly.yml": "MI30X build failed at the aiter prebuild again (24th in a row). MI35X pushed `miles-rocm10-mi35x-20261227`, still without #56410 and on `tml-renderers==0.1.0`"
+   "nightly-test-amd.yml": "Dec 27 06:12 ROCm 7.2.0 run: Grok-1 INT4 at 0.790 and a DeepSeek-V4-Flash GPU memory fault on MI300; 28 jobs passed, 16 still queued",
+   "pr-test-amd.yml": "Dec 27 04:08 ROCm 7.2.0 run: 21 jobs failed, all on known problems (its commit predates [#61595](https://github.com/sgl-project/sglang/pull/61595)). Next ROCm 10 run at about 13:00 UTC",
+   "release-docker-amd-miles-rocm10-nightly.yml": "Dec 27 11:04: MI30X build failed at the aiter prebuild again (24th in a row). MI35X pushed `miles-rocm10-mi35x-20261227`, still without [#56410](https://github.com/sgl-project/sglang/pull/56410) and on `tml-renderers==0.1.0`"
   }
  },
- "day_at": "2026-12-27T12:01:54Z",
+ "day_at": "2026-12-27T12:29:23Z",
  "failures": {
   "ids": []
  },
@@ -578,6 +582,7 @@
   "R480:160784152420",
   "R480:160953949639",
   "R480:160784152474",
+  "R480:160784154430",
   "R272:160626152240",
   "R272:160784152355",
   "R272:160893684854",
@@ -595,6 +600,8 @@
   "R10912:161054562885",
   "R10912:161054562845",
   "R10912:161054562861",
+  "R10912:161054562960",
+  "R10912:161054562945",
   "R697:160784153110",
   "R697:160784214415",
   "R697:160784214505",
@@ -687,6 +694,8 @@
   "R10191:160784152457",
   "R10183:160953949573",
   "R10183:160784152432",
+  "R10184:160953949639",
+  "R10184:160784154430",
   "R623:160784153816",
   "R623:160784153831",
   "R695:160784152339",
@@ -703,7 +712,6 @@
   "R10009:160647545119",
   "R368:160784033951",
   "R686:160784152464",
-  "R10184:160953949639",
   "R10132:160828816100",
   "R629:160953917717",
   "R694:160953950746",
@@ -773,7 +781,7 @@
   "R697": "continuing",
   "R718": "continuing"
  },
- "notes_at": "2026-12-27T12:01:54Z",
+ "notes_at": "2026-12-27T12:29:23Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -957,28 +965,30 @@
    "triage": "Review and merge [#57705](https://github.com/sgl-project/sglang/pull/57705), then check both subtests in the next ROCm 7.2.0 run. Read the first attempt's failure summary, not just the shard result. The parent test passes even when its subtests fail, so the retry (`--last-failed`) skips them, and the shard can turn green on a retry while these still fail."
   },
   "R10184": {
-   "at": "2026-12-27T08:00:16Z",
+   "at": "2026-12-27T12:29:23Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784154430#step:11:3843",
+    "https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784154430#step:7:307",
     "https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949639#step:11:3859",
-    "https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949639#step:11:3969",
-    "https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949639#step:7:307",
-    "https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/python/sglang/multimodal_gen/runtime/models/dits/minimax_h3.py#L238-L246",
+    "https://github.com/sgl-project/sglang/blob/283b26ca2913e68db7fea39c20ffadd7d571f746/python/sglang/multimodal_gen/test/unit/test_minimax_h3_pi_h3.py#L123-L133",
+    "https://github.com/sgl-project/sglang/blob/283b26ca2913e68db7fea39c20ffadd7d571f746/python/sglang/multimodal_gen/runtime/models/dits/minimax_h3.py#L258-L266",
     "https://github.com/sgl-project/sglang/commit/c3fb73c7f7e55344034141cb5ee216673ae1b504"
    ],
-   "fix_note": "No open PR changes the test's guard (searched `minimax_h3`, `dwd` and `varlen_attn`, 08:00 UTC Dec 27); [#61598](https://github.com/sgl-project/sglang/pull/61598) edits the DWD refiner but not this test.",
+   "fix_note": "No open PR changes the test's guard (searched `test_minimax_h3_pi_h3`, `minimax_h3`, `varlen_attn` and `dwd refiner`, 12:35 UTC Dec 27). [#61598](https://github.com/sgl-project/sglang/pull/61598) edits the DWD refiner and adds a kernel test, not this one; [#55830](https://github.com/sgl-project/sglang/pull/55830), which skipped this test when varlen attention is missing, was closed unmerged on \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "none found",
-    "text": "[#52223](https://github.com/sgl-project/sglang/pull/52223) ([`c3fb73c7f7`](https://github.com/sgl-project/sglang/commit/c3fb73c7f7e55344034141cb5ee216673ae1b504)) added this test guarded only by `torch.cuda.is_available()` ([line 123](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/python/sglang/multimodal_gen/test/unit/test_minimax_h3_pi_h3.py#L123-L131)), which is true on ROCm, while the same PR's [`_dwd_varlen_attention_available()`](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/python/sglang/multimodal_gen/runtime/models/dits/minimax_h3.py#L238-L246) keeps the model from building the DWD head under HIP. The test builds the refiner directly, and its attention imports `torch.nn.attention.varlen` (`minimax_h3_dwd.py:44`), which torch 2.9.1 on the ROCm 7.2.0 image lacks; torch 2.11 has it."
+    "disconfirming": "The test passes on the ROCm 10 and 7.2.4 images (torch 2.11), so torch's varlen attention does run on ROCm there; whether the test's guard or the model's HIP exclusion should change is for the MiniMax-H3 owner to say.",
+    "text": "[#52223](https://github.com/sgl-project/sglang/pull/52223) ([`c3fb73c7f7`](https://github.com/sgl-project/sglang/commit/c3fb73c7f7e55344034141cb5ee216673ae1b504)) added this test guarded only by `torch.cuda.is_available()` ([line 123](https://github.com/sgl-project/sglang/blob/283b26ca2913e68db7fea39c20ffadd7d571f746/python/sglang/multimodal_gen/test/unit/test_minimax_h3_pi_h3.py#L123-L133)), which is true on ROCm, while the model's [`_dwd_varlen_attention_available()`](https://github.com/sgl-project/sglang/blob/283b26ca2913e68db7fea39c20ffadd7d571f746/python/sglang/multimodal_gen/runtime/models/dits/minimax_h3.py#L258-L266) refuses the DWD head under HIP. The test builds the refiner directly, and its attention imports `torch.nn.attention.varlen` (`minimax_h3_dwd.py:44`), which torch 2.9.1 on the ROCm 7.2.0 image lacks; torch 2.11 has it. Main at [`283b26ca29`](https://github.com/sgl-project/sglang/commit/283b26ca2913e68db7fea39c20ffadd7d571f746) still has that guard."
    },
    "jobs": [
-    160953949639
+    160953949639,
+    160784154430
    ],
-   "status": "`[FACT]` Failed on both attempts in [`multimodal-gen-test-1-gpu-amd (rocm720, 3)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949639#step:11:3859) of [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417) at `minimax_h3_dwd.py:44` with `No module named 'torch.nn.attention.varlen'`, on torch [`2.9.1+rocm7.2.0`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949639#step:7:307); it and the two Z-Image QK-norm tests were the shard's only failures (3 failed, 2,210 passed). Only the ROCm 7.2.0 image fails it; the torch 2.11 legs pass. Main at [`a12d15efb3`](https://github.com/sgl-project/sglang/commit/a12d15efb3f92e80dc48ce1a02dfb0acbada4500) still guards it only with `torch.cuda.is_available()`.",
+   "status": "`[FACT]` Now in both runs on the ROCm 7.2.0 image: [`multimodal-gen-test-1-gpu-amd (rocm720, 3)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784154430#step:11:3843) of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) failed it on both passes at 12:27 UTC, as [`multimodal-gen-test-1-gpu-amd (rocm720, 3)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949639#step:11:3859) of [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417) did: `minimax_h3_dwd.py:44` raises `No module named 'torch.nn.attention.varlen'` under torch [`2.9.1+rocm7.2.0`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784154430#step:7:307). In both shards it and the two Z-Image QK-norm tests were the only failures (3 failed, 2,210 passed). The torch 2.11 legs pass it.",
    "suspect": {
     "cluster": "R10184",
     "confidence": "HIGH",
-    "evidence": "`test_dwd_refiner_frame_layout`, which this PR added, builds the DWD pixel refiner whenever `torch.cuda.is_available()`, ROCm included, though the PR's own `_dwd_varlen_attention_available()` keeps the model from building that head under HIP. On the ROCm 7.2.0 image (torch 2.9.1) the refiner's `from torch.nn.attention.varlen import varlen_attn` raises `ModuleNotFoundError`, in PR Test (AMD) and th",
+    "evidence": "`test_dwd_refiner_frame_layout`, which this PR added, builds the DWD pixel refiner whenever `torch.cuda.is_available()`, ROCm included, though the model refuses that head under HIP. On the ROCm 7.2.0 image (torch 2.9.1) the refiner's `from torch.nn.attention.varlen import varlen_attn` raises `ModuleNotFoundError`, in PR Test (AMD) and the AITER Scout.",
     "first_fail_sha": null,
     "fix_pr": null,
     "last_pass_sha": null,
@@ -987,8 +997,8 @@
     "repo": "sgl-project/sglang",
     "sha": "c3fb73c7f7e55344034141cb5ee216673ae1b504"
    },
-   "title": "MiniMax-H3 DWD refiner test runs on ROCm, where the model itself never builds the DWD head; the ROCm 7.2.0 image's torch 2.9.1 lacks `torch.nn.attention.varlen`",
-   "triage": "Skip the test with the model's own check, `_dwd_varlen_attention_available()`, so it runs only where the model can build the head; that follows the model's contract rather than hiding a bug. [#55830](https://github.com/sgl-project/sglang/pull/55830) did this and was closed unmerged on Dec 16 as a workaround, so whoever owns MiniMax-H3 should say whether the DWD head is meant to run on ROCm; if it is, change the gate and move the ROCm 7.2.0 image to torch 2.11."
+   "title": "MiniMax-H3 DWD refiner test runs on ROCm, where the model itself refuses the DWD head; the ROCm 7.2.0 image's torch 2.9.1 lacks `torch.nn.attention.varlen`",
+   "triage": "Skip the test with the model's own check, `_dwd_varlen_attention_available()`, so it runs only where the model can build the head; that follows the model's contract rather than hiding a bug. [#55830](https://github.com/sgl-project/sglang/pull/55830) did a version of this and was closed on Dec 16 as a workaround, so whoever owns MiniMax-H3 should say whether the DWD head is meant to run on ROCm; if it is, change the model's gate and move the ROCm 7.2.0 image to torch 2.11."
   },
   "R10189": {
    "at": "2026-12-27T12:01:54Z",
@@ -1074,6 +1084,50 @@
    "status": "`[FACT]` Same failure in the ROCm 7.2.0 leg of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581). Inductor stops on `NameError('TRITON is not defined')` on both passes in [`multimodal-gen-test-1-gpu-amd (rocm720, 1)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152457#step:11:6286), as in [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417) ([`multimodal-gen-test-1-gpu-amd (rocm720, 1)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949583#step:11:5304)). The ROCm 10 leg (torch 2.11) [passed it](https://github.com/sgl-project/sglang/actions/runs/52036036866/job/160893684854#step:11:1260) in [PR Test (AMD), Dec 27 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52036036866). Main still sets the option unconditionally.",
    "title": "Cosmos3 multiview flex attention fails to compile on the ROCm 7.2.0 image: torch 2.9.1 does not know the `BACKEND` kernel option",
    "triage": "Review and merge [#52256](https://github.com/sgl-project/sglang/pull/52256). Then check `test_cosmos3_multiview.py` in the next ROCm 7.2.0 run of `multimodal-gen-test-1-gpu-amd` (shard 1)."
+  },
+  "R10203": {
+   "at": "2026-12-27T12:29:23Z",
+   "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562960",
+    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562985#step:5:300",
+    "https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160553637953"
+   ],
+   "fix": {
+    "number": 58701,
+    "repo": "sgl-project/sglang"
+   },
+   "fix_note": "[#58701](https://github.com/sgl-project/sglang/pull/58701) stages the checkout without `.git`; open since Dec 16, its Dec 21 review unanswered (checked 12:35 UTC Dec 27).",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "This leg's own log shows no quota error, and its preflight reported no quota.",
+    "text": "Infrastructure, not SGLang: the same NFS home quota losses as the other lost MI355X disagg legs. The leg stopped just before the launcher copies the checkout, `.git` included, into the quota-limited home, and two legs later that copy [failed on `Disk quota exceeded`](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562985#step:5:300)."
+   },
+   "jobs": [],
+   "status": "`[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 27 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52054748096), `nightly-mi355x-4n` [dsv4pro-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562960) on `pit2-sglang-mi355x-di-01` passed checkout and the disk preflight, then its log stops at 12:10:04 as `launch_mi355x.sh` starts; it ended runner-lost at 12:13. The next two 4-node legs failed too, the second on `Disk quota exceeded`. It [passed on Dec 26](https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160553637953).",
+   "title": "MI355X disagg 4-node `dsv4pro-fp4-1k1k-2p1d-ep16-mtp` leg lost its runner on Dec 27 as its launcher started, in a burst of NFS home quota losses",
+   "triage": "Include `dsv4pro-fp4-1k1k-2p1d-ep16-mtp` in the hand run for the lost legs after today's run ends (about 13:30 UTC)."
+  },
+  "R10204": {
+   "at": "2026-12-27T12:29:23Z",
+   "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562945",
+    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562985#step:5:300",
+    "https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160553637895"
+   ],
+   "fix": {
+    "number": 58701,
+    "repo": "sgl-project/sglang"
+   },
+   "fix_note": "[#58701](https://github.com/sgl-project/sglang/pull/58701) stages the checkout without `.git`; open since Dec 16, its Dec 21 review unanswered (checked 12:35 UTC Dec 27).",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "With no log, nothing shows what this job was doing when its runner went away.",
+    "text": "Infrastructure, not SGLang: the same NFS home quota losses as the other lost MI355X disagg legs. Two minutes after this job ended, the next leg on `pit2-sglang-mi355x-di-02` [failed on `Disk quota exceeded`](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562985#step:5:300) copying the checkout into the same home."
+   },
+   "jobs": [],
+   "status": "`[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 27 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52054748096), `nightly-mi355x-4n` [kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562945) ran on `pit2-sglang-mi355x-di-02` from 12:13 to 12:24 and left no log. It came right after the `dsv4pro-fp4-1k1k-2p1d-ep16-mtp` leg was lost, and the next leg, on the same runner, failed on `Disk quota exceeded`. It [passed on Dec 26](https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160553637895).",
+   "title": "MI355X disagg 4-node `kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4` leg lost its runner on Dec 27 without a log, in a burst of NFS home quota losses",
+   "triage": "Include `kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4` in the hand run for the lost legs after today's run ends (about 13:30 UTC)."
   },
   "R10207": {
    "at": "2026-12-24T05:29:06Z",
@@ -1496,26 +1550,26 @@
    "triage": "Get [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) reviewed and merged. Until then, a failure of this file with `exhausted 4 resamples` after the `unavailable` tool result only needs a re-run."
   },
   "R10912": {
-   "at": "2026-12-27T11:07:50Z",
+   "at": "2026-12-27T12:29:23Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562985#step:5:300",
+    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562985#step:4:23",
+    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562960",
+    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562945",
     "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/160953915737",
-    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/160953915741",
     "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562885",
-    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562845",
-    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562861",
-    "https://github.com/sgl-project/sglang/actions/runs/49210643988/job/151541567069",
-    "https://github.com/sgl-project/sglang/actions/runs/52054748096/job/160953915744#step:5:291",
+    "https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160553637953",
     "https://github.com/sgl-project/sglang/pull/58701"
    ],
    "fix": {
     "number": 58701,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Open since Dec 16, from a fork. A maintainer's review of Dec 21 is unanswered, nothing was pushed since, and the merge is blocked (checked 11:10 UTC Dec 27). It stages the checkout without `.git`: 227 MB instead of 2.1\u20132.6 GB per leg. Its description reports both runners crashing in a loop on `Disk quota exceeded` on Dec 15, Oct 28 and Oct 29.",
+   "fix_note": "Open since Dec 16, from a fork. A maintainer's review of Dec 21 is unanswered, nothing was pushed since, and the merge is blocked (checked 12:35 UTC Dec 27). It stages the checkout without `.git` (227 MB instead of 2.1\u20132.6 GB per leg), the very copy that failed at 12:27 UTC.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "The 10:16\u201310:49 losses left no quota message (two left no log at all), so their trigger is inferred: only one 4-node leg runs at a time, and the preflight's 8 MiB write probe passed 2 minutes before the first of them. The preflight prints [`Disk quotas ...: none`](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/160953915744#step:4:23), so it cannot see this limit.",
-    "text": "Infrastructure, not SGLang: the two pit2 runners keep their work trees and `_diag` logs in one NFS home with a per-user quota (about 12.7 GiB, measured in [#58701](https://github.com/sgl-project/sglang/pull/58701)), and each leg's `launch_mi355x.sh` first [copies the whole checkout](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/160953915744#step:5:291), `.git` included (2.1\u20132.6 GB), into `$HOME/.mi355x_ci`. When the home fills, a runner that cannot write its own log crashes, restarts and can crash again. `[FACT]` Today's first two lost legs stopped on `Disk quota exceeded` writing `_diag/pages`, as did the 4-node [`dsv4pro-fp8-1k1k-2p1d-ep16` leg on Dec 14](https://github.com/sgl-project/sglang/actions/runs/49210643988/job/151541567069), in a similar run of 4-node losses."
+    "disconfirming": "Five of today's six lost 4-node legs left no quota message (some no log at all), so their trigger is inferred from the bursts. Legs in between ran normally on the same runners, so the home frees up between bursts; what fills it (staged checkouts left by crashed legs, or the two work trees) was not measured. The preflight sees no quota, so it cannot confirm the limit.",
+    "text": "Infrastructure, not SGLang: the two pit2 runners keep their work trees and `_diag` logs in one NFS home with a per-user quota (about 12.7 GiB, measured in [#58701](https://github.com/sgl-project/sglang/pull/58701)), and each leg's `launch_mi355x.sh` first copies the whole checkout, `.git` included (2.1\u20132.6 GB), into `$HOME/.mi355x_ci`. When the home fills, that copy fails, or a runner that cannot write its own log crashes and restarts. `[FACT]` The first two lost 2-node legs stopped on `Disk quota exceeded` writing `_diag/pages`, and the 12:31 4-node leg on it while copying `.git` pack files."
    },
    "jobs": [
     160953915737,
@@ -1524,11 +1578,13 @@
     160953916013,
     161054562885,
     161054562845,
-    161054562861
+    161054562861,
+    161054562960,
+    161054562945
    ],
-   "status": "`[FACT]` [Nightly Test (AMD MI355X Disagg), Dec 27 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52054748096) `[IN-FLIGHT, partial data]` lost seven legs in two bursts: four 2-node legs at 04:13\u201304:25 (the first pair on `Disk quota exceeded` writing `_diag/pages`), then the 3rd to 5th 4-node legs at 10:16\u201310:49, right after the 2nd was cancelled (on Dec 14 the 2nd to 4th were lost): `nightly-mi355x-4n` [dsv4pro-fp8-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562885) (log stops as the launcher prepares to stage its checkout) \u00b7 [dsv4pro-fp8-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562845) (di-01, no step started) \u00b7 [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562861) (di-02, 20 min in `Checkout code`). All passed on Dec 26. The next leg has run normally since 10:49.",
-   "title": "MI355X disagg legs lose their runner when the two pit2 runners' shared NFS home goes over its quota (`Disk quota exceeded`): 7 legs on Dec 27 (four 2-node, three 4-node), 2 on Dec 26, 2 on Dec 25",
-   "triage": "Answer the review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it. Until then, check `du -sh $HOME` on pit2 against the 12.7 GiB limit, since `quota` shows none. When the run ends (about 14:40 UTC), run the workflow by hand with `configs=dsv4pro-fp8-1k1k-1p1d,dsv4flash-fp8-1k1k-1p1d,dsv4pro-fp4-1k1k-1p1d,dsv4flash-fp4-1k1k-1p1d,dsv4pro-fp8-1k1k-2p1d-ep16,dsv4pro-fp8-1k1k-2p1d-ep16-mtp,dsv4flash-fp4-1k1k-2p1d-ep16,dsv4flash-fp8-1k1k-2p1d-ep16-mtp`."
+   "status": "`[FACT]` [Nightly Test (AMD MI355X Disagg), Dec 27 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52054748096) `[IN-FLIGHT, partial data]` lost four 2-node legs at 04:13\u201304:25, three 4-node legs at 10:14\u201310:49, and three more from 12:07: `nightly-mi355x-4n` [dsv4pro-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562960) (log stops as the launcher starts) \u00b7 [kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562945) (no log) \u00b7 [kimik26-mxfp4-1k1k-2p1d-ep16-mtp-mxfp4](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562985#step:5:300) (12:31, after this snapshot). That one did not crash: its copy of the checkout failed on `.git/objects/pack/\u2026: Disk quota exceeded`, a minute after the preflight printed [`Disk quotas \u2026: none`](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562985#step:4:23). All passed on Dec 26.",
+   "title": "MI355X disagg legs lose their runner, or fail, when the pit2 runners' shared NFS home goes over its quota (`Disk quota exceeded`): 10 legs on Dec 27 so far, 2 on Dec 26, 2 on Dec 25",
+   "triage": "Answer the review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it. Until then, on pit2 run `du -sh $HOME/.mi355x_ci/* $HOME/actions-runners/*/_diag` to see what fills the 12.7 GiB. When the run ends (about 13:30 UTC; two GLM-5.1 4-node legs left), free the home and run the workflow by hand with `configs=dsv4pro-fp8-1k1k-1p1d,dsv4flash-fp8-1k1k-1p1d,dsv4pro-fp4-1k1k-1p1d,dsv4flash-fp4-1k1k-1p1d,dsv4pro-fp8-1k1k-2p1d-ep16,dsv4pro-fp8-1k1k-2p1d-ep16-mtp,dsv4flash-fp4-1k1k-2p1d-ep16,dsv4pro-fp4-1k1k-2p1d-ep16-mtp,kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4,kimik26-mxfp4-1k1k-2p1d-ep16-mtp-mxfp4,dsv4flash-fp8-1k1k-2p1d-ep16-mtp`."
   },
   "R10915": {
    "at": "2026-12-23T02:28:07Z",
@@ -3671,14 +3727,18 @@
    "triage": "Review and merge [#54081](https://github.com/sgl-project/sglang/pull/54081), then check `test_qsa_fused_kv_prepare.py` in the ROCm 7.2.0 and 7.2.4 legs of the next AITER Scout."
   },
   "R480": {
-   "at": "2026-12-27T10:00:57Z",
+   "at": "2026-12-27T12:29:23Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784154430#step:11:3936",
+    "https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949581#step:5:290",
+    "https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152319#step:5:2841",
     "https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152474#step:11:7536",
     "https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953950746#step:6:2198",
     "https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949661#step:11:4809",
-    "https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784153816#step:5:5035"
+    "https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784153816#step:5:5035",
+    "https://github.com/sgl-project/sglang/commit/d8ee227bddec9147f3b52253c59439686012906a"
    ],
-   "fix_note": "No open PR fixes these checks (searched the three test file names, `k3_a8w4` and `WanVaeMathAttention`, 10:00 UTC Dec 27). [#57480](https://github.com/sgl-project/sglang/pull/57480), which code found, speeds up the k3-a8w4 kernel and edits its test but does not change this check.",
+   "fix_note": "No open PR fixes these three checks (searched the three test file names, `k3_a8w4` and `WanVaeMathAttention`, 12:35 UTC Dec 27). [#61595](https://github.com/sgl-project/sglang/pull/61595), which code found, fixes only the Z-Image QK-norm tests split out of this problem.",
    "hypothesis": {
     "confidence": "MEDIUM",
     "disconfirming": "For none of the three tests was the library that changes the bits isolated, and Triton 3.9 was not tried on a ROCm 7.2 image. The two ROCm 7.2 images also share ROCm 7.2's compiler and HIP runtime, which could explain the kernel tests as well.",
@@ -3696,9 +3756,10 @@
     160953950746,
     160784152420,
     160953949639,
-    160784152474
+    160784152474,
+    160784154430
    ],
-   "status": "`[FACT]` No change. The Wan VAE math-attention test failed on both passes in [`multimodal-gen-test-1-gpu-amd (rocm720, 0)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152474#step:11:7536) of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) and in [`multimodal-gen-test-1-gpu-amd (rocm720, 0)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949661#step:11:4809) of [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417). The k3-a8w4 count sort (`T=128, hot=0`) and the KDA chain verify (`replayssm_rawv`) failed in [`base-b-test-1-gpu-small-amd-mi35x (rocm720)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953950746#step:6:2198) and in both ROCm 7.2 legs of the Scout. ROCm 10 passes all three. The Z-Image QK-norm tests (CUDA-only) and the GDN prefill CUDA-graph replay test are split out.",
+   "status": "`[FACT]` No change for the three tests. The AITER Scout's last shard, [`multimodal-gen-test-1-gpu-amd (rocm720, 3)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784154430#step:11:3936), ended at 12:27 UTC with only the MiniMax-H3 DWD and the two Z-Image QK-norm tests failing. Split out: the Z-Image tests, CUDA-only and failing on every ROCm version ([#61595](https://github.com/sgl-project/sglang/pull/61595) skips them on ROCm since 06:56 UTC), and the GDN prefill CUDA-graph replay test, which failed once, in [`base-a-jit-kernel-unit-test-amd (rocm720, 0)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949581#step:5:290) of [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417), and [passed](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152319#step:5:2841) in the Scout's ROCm 7.2.0 leg.",
    "title": "Three bit-exact tests fail only on the ROCm 7.2 images: KDA chain verify, k3-a8w4 sort, Wan VAE math attention",
    "triage": "Decide whether these bitwise checks must hold on ROCm 7.2. The VAE test's explicit path is switched on only for gfx1250, which the ROCm 7.2 images do not build for, so skipping it there loses nothing. For the two kernel tests, either skip them on Triton older than 3.9 and say why, or confirm Triton is the cause by running `test_fused_kda_conv_recurrent_verify.py` on the `rocm724-mi35x` image with Triton 3.9 swapped in."
   },
@@ -4305,8 +4366,10 @@
    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16-mtp, dsv4flash-fp4-mi355x-ep16-mtp-sglang, deepse...)::runner-lost",
    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16, dsv4flash-fp8-mi355x-ep16-sglang, sgl-project/De...)::runner-lost",
    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16, dsv4pro-fp4-mi355x-ep16-sglang, deepseek-ai/DeepSe...)::step Launch MI355X benchmark",
+   "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16-mtp, dsv4pro-fp4-mi355x-ep16-mtp-sglang, deepseek-a...)::runner-lost",
    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16, dsv4pro-fp8-mi355x-ep16-sglang, sgl-project/DeepSe...)::runner-lost",
-   "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::runner-lost"
+   "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::runner-lost",
+   "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...)::runner-lost"
   ],
   "R11031": [
    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_1_gpu.py::TestDiffusionServerOneGpu.test_diffusion_generation[abot_world_iris_offline]",
