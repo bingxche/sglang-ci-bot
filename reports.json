@@ -1,29 +1,7 @@
 {
- "at": "2026-12-27T16:36:45Z",
+ "at": "2026-12-27T17:38:46Z",
  "notice": "",
  "problems": {
-  "R10009": {
-   "fix": "\u274c none found (No PR addresses it (searched `qwen38 agentx`, `too many resources requested`, `hipErrorLaunchOutOfResources`, `chunk_fwd_kernel_o` and `Qwen3.8-Flash-Next hicache`, 17:35 UTC Dec 26). Code found [#58969](https://github.com/sgl-project/sglang/pull/58969), but it fixed the GLM-5.2 points' `KV_OFFLOAD_DRAM_SIZE` error on Dec 18, not this crash.)",
-   "hypothesis": {
-    "confidence": "MEDIUM",
-    "disconfirming": "One pass and one failure cannot tell a regression from a point that runs too close to the memory limit: the Dec 25 run already had only 0.18 GiB free. The point's PR warned that `tp1-c48` and `tp1-c80` may fail on some nights, but for the KV-pool-full abort of [#60276](https://github.com/sgl-project/sglang/issues/60276), which is a different error (here KV use was 19%). Memory alone does not \u2026",
-    "text": "Not tied to a change yet. The server used up the GPU's memory, and a kernel launch then failed for lack of it. It runs with `--mem-fraction-static 0.88`, which `SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION` keeps as is. HIP and SGLang both report the device full at the crash: SGLang logged 0.80 GiB free at 15:46 and [0.00 GiB from 16:50](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18930). The PR's passing run on Dec 25 [kept 0.18 GiB free](https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:6303). What took the last 0.8 GiB is not known. Between the two runs are 186 SGLang commits (main from Dec 24 09:22 to Dec 26 14:05) and image 20261226, which brings a new aiter pin and FlyDSL 0.6.0."
-   },
-   "jobs": [
-    160647545119
-   ],
-   "keys": [
-    "sgl-project/sglang::test/registered/amd/perf/mi35x/test_glm52_mxfp4_agentx_mi35x.py::TestGLM52MXFP4AgentXMI35x.test_agentx_point",
-    "sgl-project/sglang::test/registered/amd/perf/mi35x/test_muse_spark_agentx_mi35x.py::TestMuseSparkAgentXMI35x.test_agentx_point",
-    "sgl-project/sglang::test/registered/amd/perf/mi35x/test_qwen38_flash_next_agentx_mi35x.py::TestQwen38FlashNextAgentXMI35x.test_agentx_point"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-26T17:28:54Z",
-   "status": "failing since Dec 2 20:35 (24 days); today 1 job in 1 run. `[FACT]` This was the point's first scheduled night; [#61239](https://github.com/sgl-project/sglang/pull/61239) added it at 14:05 UTC. In [`qwen38-flash-next-agentx-mi35x tp1-c80`](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19749), HIP aborted the queue with `HSA_STATUS_ERROR_OUT_OF_RESOURCES ... Available Free mem : 0 MB`. The scheduler then died on [`Triton Error [HIP]: Code: 701, too many resources requested for launch`](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19761) in `chunk_fwd_kernel_o` (Triton GDN prefill, run as a break of the breakable prefill graph), 2.5 minutes into the measured hour. [20 of 80 requests failed](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19980), over the 10% limit. KV use was only 19%. Warmup took [4,234 s](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18855) against [794 s on Dec 25](https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:8766), with 13 scheduler pauses of 1\u20136 minutes. `qwen38-flash-next-agentx-mi35x tp1-c12` passed; `qwen38-flash-next-agentx-mi35x tp1-c48` is still running.",
-   "suspect": null,
-   "title": "Qwen3.8-Flash-Next AgentX point `tp1-c80` (in the nightly since Dec 26): the server runs out of GPU memory mid-benchmark and a GDN prefill kernel can't launch",
-   "triage": "Dispatch Nightly Benchmark (AMD) with `qwen38_flash_next_point=tp1-c80` twice on the same image: once from main, once from the branch head [`507d98de97`](https://github.com/sgl-project/sglang/commit/507d98de97df01bb51c77a625b31c531eb37358c), which passed on Dec 25. If only main runs out of memory or stalls, bisect `44e8d20cc9..02dc91bd69`. Start with the Mamba checkpoint default change [#58280](https://github.com/sgl-project/sglang/pull/58280) ([`c05a797730`](https://github.com/sgl-project/sglang/commit/c05a797730205961c3becaf05358ccc6f7606906)): its new `hybrid_cache_checkpoint_policy=both` is the only cache-related difference in today's server arguments. If both runs fail, try a `--mem-fraction-static` below 0.88 for this point, and check whether `qwen38-flash-next-agentx-mi35x tp1-c48` crashes the same way when it finishes."
-  },
   "R10038": {
    "fix": "\u274c none found (No PR (searched `deepseek_v4_flash_fp8_mi30x` and `dsv4 flash mi30x`, 07:15 UTC Dec 27).)",
    "hypothesis": {
@@ -1971,6 +1949,29 @@
    "suspect": null,
    "title": "Miles NVMe optimizer test: after a resume, both bucket files stay in the page cache on some nights (6 of 14 since Dec 13)",
    "triage": "A failure of only this resume check needs no more than a re-run of the job. To fix it: run the file 50 times on an MI355X runner from image `miles-rocm10-mi35x-20261226`; when the resume check fails, poll `resident()` for a second (pages that leave later point to timing, pages that stay to something holding them), then try a second drop per bucket at the end of `load_from`, in radixark/miles."
+  },
+  "R724": {
+   "fix": "\u274c none found (No PR (searched `moriep`, `test_moriep_small`, `nfs prefetch` and `checkpoint prefetch`, 17:34 UTC Dec 27). [#58453](https://github.com/sgl-project/sglang/pull/58453), which code found, is a refactor closed unmerged on Dec 16; it changes neither the time limit nor weight loading.)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "Storage throughput was not measured, so why it was slow (other jobs' cold reads at the same time, the NFS server) is not known. The file is near its limit even on a normal day: whichever of the job's two files runs first pays the cold read, and this morning that file took 2,296 s of its 3,600 s.",
+    "text": "Not a hang or a code regression: the first server read the 641 GiB DeepSeek-V3-0324 checkpoint cold from the runners' shared NFS in 2,789 s, against [1,053 s](https://github.com/sgl-project/sglang/actions/runs/51972670538/job/160690915713#step:7:6410) on Dec 26 16:06 and [1,479 s](https://github.com/sgl-project/sglang/actions/runs/52067320145/job/160993848612#step:7:9748) this morning, leaving too little of its [3,600-s limit](https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/.github/workflows/nightly-test-amd.yml#L1630). The same run's [Kimi-K2.6 job](https://github.com/sgl-project/sglang/actions/runs/52134919145/job/161210123457#step:7:13963), on another runner, read 554 GiB in 1,629 s against [676 s](https://github.com/sgl-project/sglang/actions/runs/51972670538/job/160690916053#step:7:6624) on Dec 26: the shared storage was about 2.5\u00d7 slower for both. No commit between the two runs touched the loader's read path or the test files."
+   },
+   "jobs": [
+    161210123542
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/amd/accuracy/mi30x/test_kimi_k26_eval_amd.py",
+    "sgl-project/sglang::test/registered/amd/accuracy/mi30x/test_kimi_k26_eval_amd.py::TestKimiK26EvalAMD.setUpClass",
+    "sgl-project/sglang::test/registered/amd/test_moriep_small.py",
+    "sgl-project/sglang::test/registered/amd/test_moriep_small.py::TestMTPwithTBONormal.setUpClass"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-27T17:29:48Z",
+   "status": "back after 11 days (last seen Dec 16 04:13); today 1 job in 1 run. `[FACT]` In [`nightly-8-gpu (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52134919145/job/161210123542) of [Nightly Test (AMD), Dec 27 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/52134919145), the file's first server [finished loading weights](https://github.com/sgl-project/sglang/actions/runs/52134919145/job/161210123542#step:7:13938) after 2,789 s; every later server in the job loaded in 34\u201342 s. `TestMTPwithTBONormal` (GSM8K [0.960](https://github.com/sgl-project/sglang/actions/runs/52134919145/job/161210123542#step:7:18701)) and `TestNormal` (0.945) passed, and the file was [killed at 3,600 s](https://github.com/sgl-project/sglang/actions/runs/52134919145/job/161210123542#step:7:23252) while a later class's server was starting; `test_moriep_small_extra.py` then passed in the same job. It is the run's only failure so far. This problem's earlier failures (Dec 5\u201316, with `test_kimi_k26_eval_amd.py`) were not reread.",
+   "suspect": null,
+   "title": "MoRI EP DeepSeek-V3 nightly file (`test_moriep_small.py`) ran out of its 1-hour limit on MI300: its first server spent 46 minutes reading the checkpoint cold from NFS",
+   "triage": "Re-run `nightly-8-gpu (rocm10)` once the 16:06 nightly ends. If cold reads stay this slow, read the DeepSeek-V3-0324 shards once before `run_suite.py` (outside the per-file timer) or raise this job's `--timeout-per-file` to 5,400 s; if it recurs only at 16:06, measure NFS throughput while the MI300 8-GPU jobs start their cold reads together."
   }
  },
  "version": 1
