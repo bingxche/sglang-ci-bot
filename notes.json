@@ -491,46 +491,39 @@
  ],
  "day": {
   "ask": [
-   "**Fix the Miles ROCm 10 images and rebuild them by hand** (no PR at 00:00 UTC Dec 27): cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` (Qwen3.5 BF16 weight sync); make Miles import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (DeepSeek-V4 tests); pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling tests). For MI30X, get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed: the MI30X Miles nightly stopped at its image lookup again tonight, and no MI30X Miles test has run since Dec 14.",
-   "**Mark [#61974](https://github.com/sgl-project/sglang/pull/61974) ready and merge it**: it fixes the gfx942 small-M FP8 block-scale GEMM test, which fails in every leg on aiter [`a889e0668`](https://github.com/ROCm/aiter/commit/a889e06685e7ecb13cb1d57d416f6f2dd1d34652) or newer. It fails next in the 01:08 UTC Dec 27 PR Test (AMD).",
-   "**Check the Quark MXFP4 MoE unit test in the 01:08 UTC Dec 27 PR Test (AMD)**, the first run with [#61788](https://github.com/sgl-project/sglang/pull/61788), then close the duplicate [#61845](https://github.com/sgl-project/sglang/pull/61845).",
-   "**Fix the unit tests broken by Dec 24\u201326 merges and by aiter main** (no PR at 23:58 UTC). ERNIE-Image PE CUDA-graph test: make the skip in `test_ernie_pe_cudagraph.py` also fire when `torch.version.hip is not None`. gfx942 W4A16 MoE tile-table test: change line 176 of `test_quark_w4a16_gfx942_opt_flags.py` to `scheme._apply_triton_w4a16(dispatch_output)`. gfx950 Gluon GDN prefill test: skip `test_gdn_prefill_gfx950.py` below Triton 3.9, or pass `llvm_fn_attrs` only where Triton accepts it. FP8 native amax test: add `multi_processor_count` to the mocked device properties in `test_fp8_native_amax.py` before the aiter pin moves.",
-   "**Review the diffusion unit-test guards**: [#61595](https://github.com/sgl-project/sglang/pull/61595) skips the MOSS-Image, Wan2.2 per-head RoPE, USP masked-varlen routing and Z-Image QK-norm tests on ROCm; [#61506](https://github.com/sgl-project/sglang/pull/61506) and [#61544](https://github.com/sgl-project/sglang/pull/61544) instead keep the USP and Z-Image checks running on MI300; [#61507](https://github.com/sgl-project/sglang/pull/61507) fixes the Wan FP8 fused-QKV case. None of them has a human review.",
-   "**Give the MI35X 1-GPU unit suite room on `linux-mi35x-gpu-1`** (no PR): split `base-b-test-1-gpu-small-amd-mi35x` into partitions or raise its 75-minute `Run test` limit ([`pr-test-amd.yml:702`](https://github.com/sgl-project/sglang/blob/fa4acb859f1f79f4b2e7b807bd302ad08d1f64d5/.github/workflows/pr-test-amd.yml#L700-L703)). Also correct the `est_time` of `test_muse_spark_prefill_fp8_hipblaslt.py` (30 s registered, 320\u2013388 s measured).",
-   "**Make the custom all-reduce expandable-segments test skip where torch ignores `expandable_segments:True`** (no PR): it failed again in both ROCm 7.2 legs of the AITER Scout and will fail the ROCm 7.2.0 PR Test (AMD) at about 04:10 UTC Dec 27.",
-   "**Merge [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400), then point [#61816](https://github.com/sgl-project/sglang/pull/61816) at the commit it lands as**, so the next image passes sgl-amd-mono's DeepSeek-V4 fused mHC drift case and the Kimi-K3 `_attend` drift check.",
-   "**Look at the quick reduce-scatter/all-gather IPC failures** (no PR): rank 0's `hipIpcGetMemHandle` returned invalid argument on both tries in two MI35X 8-GPU legs, and the AOT quick all-reduce test hit the same error on Dec 26 01:08. Check whether the failing export reuses the address of a buffer that was just freed.",
-   "**Re-run the checks that may be noise**: `qwen38-flash-next-agentx-mi35x tp1-c80` (twice on one image, from main and from [`507d98de97`](https://github.com/sgl-project/sglang/commit/507d98de97df01bb51c77a625b31c531eb37358c)), sgl-amd-mono's `weekly (qwen38_flash_next)` `server-accuracy` before and after [sgl-project/sgl-amd-mono#171](https://github.com/sgl-project/sgl-amd-mono/pull/171), and the GLM-5.2 DCP4 HiCache leg `base-c-test-large-8-gpu-amd-mi35x (rocm720, 0)`."
+   "**Review and merge [#61595](https://github.com/sgl-project/sglang/pull/61595)**: it skips the CUDA-only Wan2.2 per-head RoPE, MOSS-Image, Z-Image QK-norm and USP routing tests on ROCm. The first three have failed in every PR Test (AMD) run on main since Dec 24, and the PR's own PR Test (AMD) passed.",
+   "**Skip the ERNIE-Image PE CUDA-graph test on ROCm**: add `or torch.version.hip is not None` to the skip in `test_ernie_pe_cudagraph.py`. There is no PR yet; it has failed on ROCm 10 and 7.2.4 since Dec 26.",
+   "**Mark [#61974](https://github.com/sgl-project/sglang/pull/61974) ready and merge it**: it fixes the gfx942 small-M FP8 block-scale GEMM test, which will otherwise fail again in PR Test (AMD) at about 01:08 UTC Dec 27.",
+   "**Fix the gfx942 W4A16 tile-table test and the gfx950 GDN prefill on ROCm 7.2**: the first needs `scheme._apply_triton_w4a16(dispatch_output)` at line 176; the second must not pass `llvm_fn_attrs` to Triton 3.7. There is no PR for either.",
+   "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**, which fixes the Miles MI30X image build, and [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400), which re-pins sgl-amd-mono's DeepSeek-V4 drift check."
   ],
-  "better": "The Quark MXFP4 MoE unit-test fix [#61788](https://github.com/sgl-project/sglang/pull/61788) merged, and a fix for the gfx942 small-M FP8 GEMM test is open ([#61974](https://github.com/sgl-project/sglang/pull/61974)). sgl-amd-mono's PR tests passed 13 of 13. Earlier today Nightly Test (AMD) on ROCm 10 was fully green.",
+  "better": "[Nightly Test (AMD), Dec 26 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51972670538) passed all 46 jobs, and the fix for the Quark MXFP4 MoE unit test is on main.",
   "more": [
-   "aiter main will break one more test at the next aiter pin bump: aiter [#10286](https://github.com/ROCm/aiter/pull/10286) ([`d61bbd8851`](https://github.com/ROCm/aiter/commit/d61bbd8851dd45913d9d409e05f758ba34604884)) reads the GPU's CU count through `torch.cuda.get_device_properties` at import, and `test_fp8_native_amax.py` mocks that function without the field.",
-   "The MI35X 1-GPU unit suite now needs 71\u201375 min of its 75-minute step on `linux-mi35x-gpu-1`, the path that PR code and the AITER Scout use. Scheduled PR Test (AMD) on main runs it on Spur with 110 minutes, so main does not show it.",
-   "Coming up: PR Test (AMD) on ROCm 10 at about 01:08 UTC Dec 27, the first run with [#61788](https://github.com/sgl-project/sglang/pull/61788); then ROCm 7.2.0 at about 04:10 UTC Dec 27, where the HIP batch-copy, QSA, PD-router and expandable-segments failures will repeat."
+   "Five diffusion unit-test files fail in PR Test (AMD) on main because they skip only when there is no GPU, so they run on ROCm against CUDA-only code. Wan2.2 per-head RoPE, MOSS-Image and USP masked-varlen routing have failed in every run since Dec 24, Z-Image QK-norm in the ROCm 10 runs, and ERNIE-Image PE since Dec 26. [#61595](https://github.com/sgl-project/sglang/pull/61595) guards the first four and has waited for review since Dec 25. The ERNIE-Image test has no PR.",
+   "The weekend ROCm 7.2.4 run, [PR Test (AMD), Dec 26 04:11, rocm724](https://github.com/sgl-project/sglang/actions/runs/51894929318), failed 13 jobs. Besides the tests above, it hit tests that have never passed on the ROCm 7.2 images. Their causes are Triton 3.7 (QSA KV-prepare and GDN prefill; likely also the KDA and k3-a8w4 bit-exact checks), the ROCm 7.2 torch builds (expandable segments, masked SDPA in the Qwen3.5 encoder), and ffmpeg loading torch's `libtinfo.so.6`.",
+   "Miles MI30X: Docker Hub's newest dated `miles-rocm10-mi30x` tag is from Dec 8, so the MI30X Miles nightly stopped at its image lookup for the 12th night. The fix, [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), has waited for review since Dec 8."
   ],
-  "new": "Three new since 21:53 UTC, all from the AITER Scout: the quick reduce-scatter/all-gather test (added Dec 25), whose rank 0 sometimes cannot export its IPC buffer; the MI35X 1-GPU unit suite going over its 75-minute step on the `linux-mi35x-gpu-1` runners; and the FP8 native amax test, whose device-properties mock breaks on aiter main. Back again: the GLM-5.2 DCP4 HiCache cache-hit check (ROCm 7.2.0) and the diffusion 1-GPU server tests (media downloads timed out). Earlier today: the ERNIE-Image PE CUDA-graph test, JIT kernel shard 2's time-out, the gfx950 GDN prefill test on ROCm 7.2.4, the gfx942 W4A16 tile table, the gfx942 small-M FP8 GEMM test and two sgl-amd-mono checks.",
+  "new": "Ten problems first seen on Dec 26; six trace to a change. Three are new tests that cannot pass on AMD as written: ERNIE-Image PE CUDA graph ([#61628](https://github.com/sgl-project/sglang/pull/61628)), gfx942 W4A16 tile table ([#54728](https://github.com/sgl-project/sglang/pull/54728)), and gfx950 GDN prefill on ROCm 7.2's Triton 3.7 ([#56559](https://github.com/sgl-project/sglang/pull/56559)). The other three are the gfx942 small-M FP8 GEMM test after the aiter bump of [#61177](https://github.com/sgl-project/sglang/pull/61177), the FP8 native-amax test on aiter main (aiter [#10286](https://github.com/ROCm/aiter/pull/10286)), and sgl-amd-mono's DeepSeek-V4 drift pin after [#48094](https://github.com/sgl-project/sglang/pull/48094). The remaining four are two step time limits, an intermittent `hipIpcGetMemHandle` error in the quick RS/AG test, and a borderline GSM8K sign test in \u2026",
   "since_last": [
-   "[AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) (aiter main [`b9422cbdcb`](https://github.com/ROCm/aiter/commit/b9422cbdcbcd0c4833133422b05ba7e46dd0e921)) was still running at 23:55 UTC: 167 jobs passed, 22 failed, 77 running or waiting. New failures since 21:53 UTC: the quick reduce-scatter/all-gather test on the MI35X 8-GPU legs, the MI35X 1-GPU suite running out of its 75 minutes, the FP8 native amax test (broken by aiter [#10286](https://github.com/ROCm/aiter/pull/10286)), the GLM-5.2 DCP4 HiCache cache-hit check on ROCm 7.2.0 and two \u2026",
-   "[Nightly Test Miles (AMD ROCm 10 MI30X), Dec 26 22:08](https://github.com/sgl-project/sglang/actions/runs/52015877620) stopped at its image lookup in all five jobs again: Docker Hub's newest `miles-rocm10-mi30x` tag is still `20261208` (checked 00:00 UTC Dec 27). [Nightly Test Miles (AMD ROCm 10), Dec 26 22:08](https://github.com/sgl-project/sglang/actions/runs/52015917066) was still running (2 jobs running, 3 waiting).",
-   "[#61788](https://github.com/sgl-project/sglang/pull/61788), the fix for the Quark MXFP4 MoE unit test, merged at 23:33 UTC ([`b0ddf6608f`](https://github.com/sgl-project/sglang/commit/b0ddf6608fa344e564f93575eac0479f3645febf)). [#61974](https://github.com/sgl-project/sglang/pull/61974) (draft, 23:36 UTC) fixes the gfx942 small-M FP8 GEMM test.",
-   "[Nightly Benchmark (AMD), Dec 26 14:08](https://github.com/sgl-project/sglang/actions/runs/51958942596) is still running: 22 points passed, `qwen38-flash-next-agentx-mi35x tp1-c80` is still the only failure, 4 are running and 17 waiting."
+   "[#61788](https://github.com/sgl-project/sglang/pull/61788) merged 23:33 UTC Dec 26 as [`b0ddf6608f`](https://github.com/sgl-project/sglang/commit/b0ddf6608fa344e564f93575eac0479f3645febf): it fixes the Quark MXFP4 MoE unit test on MI35X. PR Test (AMD) at about 01:08 UTC Dec 27 is the first run on main with it.",
+   "[AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) (aiter main [`b9422cbdcb`](https://github.com/ROCm/aiter/commit/b9422cbdcbcd0c4833133422b05ba7e46dd0e921)) is still running, with 59 jobs queued at 00:46 UTC `[IN-FLIGHT, partial data]`. Of its failures so far, only the FP8 native-amax test is known to break on aiter main while passing on the pinned aiter. The Wan2.2 per-head RoPE test failed there at 00:30 UTC exactly as it does on the pinned aiter.",
+   "Draft [#61974](https://github.com/sgl-project/sglang/pull/61974) (opened 23:36 UTC Dec 26) would fix the gfx942 small-M FP8 GEMM test that broke with the Dec 26 aiter bump. It is not marked ready yet."
   ],
   "status": "RED",
   "workflows": {
-   "amd-aiter-scout.yml": "Dec 26 20:09 (aiter main [`b9422cbdcb`](https://github.com/ROCm/aiter/commit/b9422cbdcbcd0c4833133422b05ba7e46dd0e921)), still running at 23:55 UTC: 22 failed jobs, all filed. New: quick RS/AG IPC failure on MI35X 8-GPU, the MI35X 1-GPU suite's 75-minute limit, FP8 native amax (aiter \u2026",
-   "nightly-benchmark-amd.yml": "Dec 26 14:08 still running at 00:00 UTC Dec 27: 22 passed, only `qwen38-flash-next-agentx-mi35x tp1-c80` failed (GPU memory); 4 running, 17 waiting",
-   "nightly-test-amd-miles-rocm10-mi30x.yml": "Dec 26 22:08: all five jobs stopped at the image lookup again; no MI30X Miles image since Dec 8",
-   "nightly-test-amd-miles-rocm10.yml": "Dec 26 22:08 still running at 00:00 UTC Dec 27 (2 jobs running, 3 waiting); Dec 25 22:09 failed all 5 jobs",
-   "pr-test-amd.yml": "Dec 26 13:07 (ROCm 10): 6 failed jobs, all known problems. Next: ROCm 10 at about 01:08 UTC Dec 27, the first run with the Quark MXFP4 MoE fix",
-   "release-docker-amd-miles-rocm10-nightly.yml": "Dec 26 11:04: `publish (rocm10-mi30x)` failed again in the aiter JIT prebuild (23rd night); the MI35X image was pushed"
+   "amd-aiter-scout.yml": "Still running on aiter main (59 jobs queued at 00:46 UTC); 22 jobs failed so far",
+   "nightly-test-amd-miles-rocm10-mi30x.yml": "No Miles MI30X image newer than Dec 8 on Docker Hub: all 5 jobs stop at the image lookup (12th night)",
+   "nightly-test-amd.yml": "Dec 26 ROCm 10 run all green; the ROCm 7.2.4 run failed only the InternVL2.5-2B MMMU bar",
+   "pr-test-amd.yml": "The weekend ROCm 7.2.4 run failed 13 jobs; the two ROCm 10 runs failed 5 and 6, mostly the CUDA-only diffusion unit tests",
+   "release-docker-amd-miles-rocm10-nightly.yml": "`publish (rocm10-mi30x)` fails in the aiter JIT prebuild (23rd build in a row); the MI35X image was published"
   }
  },
- "day_at": "2026-12-26T23:52:54Z",
+ "day_at": "2026-12-27T00:46:24Z",
  "failures": {
   "ids": []
  },
  "inputs": [
-  "2026-12-26",
+  "2026-12-27",
   "R11269:160626152166",
   "R11269:160784152267",
   "R11269:160784152398",
@@ -553,12 +546,6 @@
   "R10404:160482977296",
   "R718:160317581870",
   "R11031:160784152446",
-  "R272:160317582046",
-  "R272:160382237576",
-  "R272:160444850109",
-  "R272:160444850113",
-  "R272:160626152240",
-  "R272:160784152355",
   "R480:160382237576",
   "R480:160444851475",
   "R480:160444850113",
@@ -577,10 +564,11 @@
   "R11257:160784153789",
   "R11257:160784153816",
   "R11257:160784153831",
-  "R10126:160317581990",
-  "R10126:160317582046",
-  "R10126:160317581890",
-  "R10126:160317581870",
+  "R272:160382237576",
+  "R272:160444850109",
+  "R272:160444850113",
+  "R272:160626152240",
+  "R272:160784152355",
   "R207:160444850052",
   "R207:160444850109",
   "R207:160444850070",
@@ -589,6 +577,10 @@
   "R11234:160444850086",
   "R11234:160626152240",
   "R11234:160784152355",
+  "R11235:160382237603",
+  "R11235:160444850109",
+  "R11235:160626152222",
+  "R11235:160784152574",
   "R11237:160382237576",
   "R11237:160444850109",
   "R11237:160626152240",
@@ -611,26 +603,19 @@
   "R11118:160444851353",
   "R11118:160784153846",
   "R11118:160784153901",
-  "R11235:160382237603",
-  "R11235:160444850109",
-  "R11235:160626152222",
   "R10912:160443878317",
   "R10912:160443878279",
   "R12:160784152398",
   "R12:160784152319",
-  "R10250:160317582046",
-  "R10250:160317581613",
-  "R11187:160317582046",
-  "R11187:160317581613",
   "R11240:160382237576",
   "R11240:160626152182",
   "R503:160317581870",
+  "R10126:160317581870",
   "R10189:160444850052",
   "R10009:160647545119",
   "R368:160784033951",
   "R686:160444850088",
   "R10344:160784153846",
-  "R10132:160317581890",
   "R10385:160444850070",
   "R629:160443880365",
   "R695:160784152339",
@@ -645,9 +630,7 @@
  "kinds": {
   "R10009": "continuing",
   "R10126": "continuing",
-  "R10132": "continuing",
   "R10189": "continuing",
-  "R10250": "continuing",
   "R10344": "continuing",
   "R10345": "back",
   "R10385": "continuing",
@@ -660,7 +643,6 @@
   "R11126": "continuing",
   "R11128": "continuing",
   "R11173": "continuing",
-  "R11187": "continuing",
   "R11234": "continuing",
   "R11235": "continuing",
   "R11237": "continuing",
@@ -695,7 +677,7 @@
   "R697": "continuing",
   "R718": "back"
  },
- "notes_at": "2026-12-26T23:52:54Z",
+ "notes_at": "2026-12-27T00:46:24Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -2710,13 +2692,15 @@
    "triage": "Review and merge [#61595](https://github.com/sgl-project/sglang/pull/61595), then check `test_moss_image.py` in `multimodal-gen-test-1-gpu-amd (rocm10)` of the next PR Test (AMD) on main, at about 01:08 UTC Dec 27. Until it merges, expect the same two failures in every run."
   },
   "R11235": {
-   "at": "2026-12-26T15:30:57Z",
+   "at": "2026-12-27T00:46:24Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152574#step:11:1531941",
+    "https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152574#step:11:1532086",
     "https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626152222#step:11:1718460",
-    "https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626152222#step:11:1718596",
-    "https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444850109#step:11:1822242",
     "https://github.com/sgl-project/sglang/commit/8448019c09c896c2eb57638d0fc9c4bb498339e6",
-    "https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/python/sglang/kernels/ops/diffusion/rope/rmsnorm_interleaved_rope_cutedsl.py#L11",
+    "https://github.com/sgl-project/sglang/blob/516f22d182dc6613efe934c4b558fd1a9176f5e6/python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py#L237-L243",
+    "https://github.com/sgl-project/sglang/blob/516f22d182dc6613efe934c4b558fd1a9176f5e6/python/sglang/kernels/ops/diffusion/rope/rmsnorm_interleaved_rope_cutedsl.py#L11",
+    "https://github.com/sgl-project/sglang/blob/516f22d182dc6613efe934c4b558fd1a9176f5e6/python/sglang/multimodal_gen/runtime/models/dits/wanvideo.py#L97-L106",
     "https://github.com/sgl-project/sglang/pull/61595"
    ],
    "fix": {
@@ -2724,22 +2708,23 @@
     "number": 61595,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Open since 17:09 UTC Dec 25 with `run-ci`. Its PR Test (AMD) passed with the four cases [skipped](https://github.com/sgl-project/sglang/actions/runs/51819602108/job/160203392609#step:11:1601305), but only the review bot has commented and the merge is blocked on review (checked 15:40 UTC Dec 26). It skips the test unless `current_platform.is_cuda()`, the same gate production `wanvideo.py` uses for \u2026",
+   "fix_note": "Open since 17:09 UTC Dec 25 with `run-ci`, unchanged since 21:33 UTC Dec 25, and blocked on review: only the review bot has commented (checked 00:55 UTC Dec 27). It skips the test unless `current_platform.is_cuda()` is true, and its PR Test (AMD) passed with the four cases [skipped](https://github.com/sgl-project/sglang/actions/runs/51819602108/job/160203392609#step:11:1601305). The same PR also \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None found. The import predates the PR; the PR added the test and the kernel's per-head mode, so the problem is how the test is gated on ROCm, not the kernel. The test is new, so no ROCm run ever passed it.",
-    "text": "[#60909](https://github.com/sgl-project/sglang/pull/60909) ([`8448019c09`](https://github.com/sgl-project/sglang/commit/8448019c09c896c2eb57638d0fc9c4bb498339e6)) added the per-head test in [`test_wan_dit_rope_kernels.py`](https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py#L237-L243). It skips only when `torch.cuda.is_available()` is false, which never happens on ROCm, and then imports the CuTe-DSL kernel, whose module [starts with](https://github.com/sgl-project/sglang/blob/eb5e1dfe32d4a53798f3f066ce9e22d7bae59be3/python/sglang/kernels/ops/diffusion/rope/rmsnorm_interleaved_rope_cutedsl.py#L11) `import cuda.bindings.driver`. That is CUDA Python, which no ROCm image has, so ROCm 10 and 7.2.4 fail alike."
+    "disconfirming": "None against the cause. The file is new: it did not exist at [`0573dd8fba`](https://github.com/sgl-project/sglang/commit/0573dd8fba25ddcea18e87dcf510fa53c9e097b1), the last run before the first failure, so no ROCm run ever passed it. It fails the same way on ROCm 10 and 7.2.4, and on the pinned aiter and aiter main.",
+    "text": "[#60909](https://github.com/sgl-project/sglang/pull/60909) ([`8448019c09`](https://github.com/sgl-project/sglang/commit/8448019c09c896c2eb57638d0fc9c4bb498339e6)) added `test_wan_dit_rope_kernels.py`. Its per-head test [skips only when `torch.cuda.is_available()` is false](https://github.com/sgl-project/sglang/blob/516f22d182dc6613efe934c4b558fd1a9176f5e6/python/sglang/multimodal_gen/test/unit/test_wan_dit_rope_kernels.py#L237-L243), which never happens on ROCm. It then imports the CuTe-DSL kernel, whose module starts with `import cuda.bindings.driver` (CUDA Python), and no ROCm image has that. Serving is not affected: `wanvideo.py` imports the kernel only when `current_platform.is_cuda()` is true."
    },
    "jobs": [
     160382237603,
     160444850109,
-    160626152222
+    160626152222,
+    160784152574
    ],
-   "status": "`[FACT]` It failed again in [PR Test (AMD), Dec 26 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51952078348) on [`a143c7e669`](https://github.com/sgl-project/sglang/commit/a143c7e669ef7af21f267c5a9b646082936bf0a0), the first run on image `v1.0.1-rocm10-mi30x-20261226`. In [`multimodal-gen-test-1-gpu-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626152222#step:11:1718460) all four cases fail at the import, and again [on the retry](https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626152222#step:11:1718596); they are the only failures among the shard's 2,572 cases. That makes six PR Test (AMD) runs on main in a row since Dec 24 13:08, on ROCm 10 and 7.2.4.",
+   "status": "`[FACT]` Also on aiter main: in [`multimodal-gen-test-1-gpu-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152574#step:11:1531941) of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581) (image `v1.0.1-rocm10-mi30x-20261226`), all four cases failed at the import at 00:29 UTC Dec 27, and again [on the retry](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152574#step:11:1532086). They were the shard's only failures (4 failed, 2,568 passed). That makes seven runs on main in a row since Dec 24 13:08: six PR Test (AMD) runs on ROCm 10 and 7.2.4, plus the Scout. Main at [`516f22d182`](https://github.com/sgl-project/sglang/commit/516f22d182dc6613efe934c4b558fd1a9176f5e6) (00:38 UTC Dec 27) still has the old skip.",
    "suspect": {
     "cluster": "R11235",
     "confidence": "HIGH",
-    "evidence": "This PR added `test_rmsnorm_interleaved_rope_into_head_blocks_bit_exact_cuda`, which skips only when `torch.cuda.is_available()` is false. So it runs on ROCm and fails importing the CuTe-DSL kernel module (`import cuda.bindings.driver`: `No module named 'cuda'`). All four cases fail on the first pass and the retry in all six PR Test (AMD) runs on main since Dec 24 13:08, on ROCm 10 and ROCm 7.2.4.",
+    "evidence": "This PR added `test_rmsnorm_interleaved_rope_into_head_blocks_bit_exact_cuda`, which skips only when `torch.cuda.is_available()` is false. On AMD GPUs it therefore runs and fails importing the CuTe-DSL kernel (`import cuda.bindings.driver`: `No module named 'cuda'`). All four cases fail on both passes in every AMD run on main since Dec 24 13:08. [#61595](https://github.com/sgl-project/sglang/pull/",
     "first_fail_sha": "85f2e2f5552ac1785e808153ae9009f10fe47f7c",
     "fix_pr": null,
     "last_pass_sha": null,
@@ -2749,7 +2734,7 @@
     "sha": "8448019c09c896c2eb57638d0fc9c4bb498339e6"
    },
    "title": "Wan2.2 per-head QK-norm+RoPE scatter unit test runs on ROCm and fails to import its CUDA-only CuTe-DSL kernel (`No module named 'cuda'`)",
-   "triage": "Approve and merge [#61595](https://github.com/sgl-project/sglang/pull/61595), then check `test_wan_dit_rope_kernels.py` in `multimodal-gen-test-1-gpu-amd (rocm10)` of the next PR Test (AMD) on main, at about 01:08 UTC Dec 27. Until it merges, expect the same four failures in every run."
+   "triage": "Approve and merge [#61595](https://github.com/sgl-project/sglang/pull/61595), then check `test_wan_dit_rope_kernels.py` in `multimodal-gen-test-1-gpu-amd (rocm10)` of the first PR Test (AMD) on main after the merge. Until then, expect the same four failures in PR Test (AMD) at about 01:08 UTC Dec 27 and in every run after it."
   },
   "R11237": {
    "at": "2026-12-26T23:52:54Z",
@@ -4027,10 +4012,6 @@
    "sgl-project/sglang::tests/e2e/megatron/test_qwen3_5_35B_A3B/test_nospec_r3_bf16_sgl_dpattn1x4_meg_tp1cp1_fullyasync.py",
    "sgl-project/sglang::tests/e2e/megatron/test_qwen3_5_35b_a3b_lora_ci.py"
   ],
-  "R10132": [
-   "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_kimi_k3_4layer_ci.py",
-   "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_kimi_k3_4layer_lora_ci.py"
-  ],
   "R10189": [
    "sgl-project/sglang::python/sglang/multimodal_gen/test/single_test_file/test_disagg_server.py::TestDisaggFlux3Image.test_t2i_and_edit_match_monolithic",
    "sgl-project/sglang::python/sglang/multimodal_gen/test/single_test_file/test_disagg_server.py::TestStageDeploymentFlux3.test_encoder_tensor_return",
@@ -4039,10 +4020,6 @@
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_openai_security.py::test_image_download_has_one_deadline",
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_stage_deployment.py::test_coordinator_continues_after_rejecting_message",
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_stage_deployment.py::test_coordinator_parallel_join_and_cleanup"
-  ],
-  "R10250": [
-   "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_inkling_small_6layer_ci.py",
-   "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_inkling_small_6layer_lora_ci.py"
   ],
   "R10344": [
    "sgl-project/sglang::test/registered/unit/models/test_deepseek_v4_amd_tp4.py"
@@ -4132,10 +4109,6 @@
    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend] @image-baked-mono-unit-tests",
    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend] @unit-tests-base #pr204",
    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend] @unit-tests-base #pr266"
-  ],
-  "R11187": [
-   "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_deepseek_v4_flash_4layer_cp2_ci.py",
-   "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_deepseek_v4_flash_4layer_megatron_impl_ci.py"
   ],
   "R11234": [
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_moss_image.py::test_cuda_dim3072_model_fusions_paired_cfg_hooks_and_mismatch_fallback",
