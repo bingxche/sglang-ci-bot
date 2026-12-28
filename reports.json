@@ -1,5 +1,5 @@
 {
- "at": "2026-12-28T17:37:33Z",
+ "at": "2026-12-28T18:43:25Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -76,6 +76,26 @@
    "title": "Miles Kimi-K3 4-layer tests time out: their TP8 rollout engines abort at load when the Kimi-K3 LL communicator's `hipIpcGetMemHandle` fails under the memory saver",
    "triage": "Start a TP8 Kimi-K3 4-layer server with `--enable-memory-saver` on an MI355X from image `miles-rocm10-mi35x-20261227`. If it aborts the same way, create the LL communicator outside the memory saver's region, or skip it when the memory saver is on. Meanwhile, `--disable-custom-all-reduce` in the two Miles tests makes `_ll_comm` return None ([`moe.py:794`](https://github.com/sgl-project/sglang/blob/9ac3a64545c4061822c68b4c6fd29dd35c3f8c6a/python/sglang/srt/models/kimi_k3_amd/moe.py#L794)) and would save the hour each night."
   },
+  "R10202": {
+   "fix": "\u274c none found",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "At 18:11, two minutes after the loss was reported, the other runner's preflight could still write to the home and its copy ran 4 minutes before failing, so the home was not full then. The runner host may have failed for a reason of its own.",
+    "text": "One of the day's two pit2 faults, and nothing left shows which. The Spur outage made the two legs before it wait out their 180-minute step limit, not lose the runner. The shared home quota does drop runners: the leg that started on the other runner a second later [ran out of quota](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720521#step:5:300) 4 minutes into staging, and the next leg on `di-01` lost its runner too. On Dec 27 the three legs right after this one also failed, one on the quota."
+   },
+   "jobs": [
+    161627720466
+   ],
+   "keys": [
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16, dsv4pro-fp4-mi355x-ep16-sglang, deepseek-ai/DeepSe...)::runner-lost"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-28T18:29:49Z",
+   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` [`nightly-mi355x-4n` dsv4pro-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720466) started on `pit2-sglang-mi355x-di-01` at 16:36 UTC, passed its disk preflight and was in `Launch MI355X benchmark` from 16:38 until GitHub reported the runner lost at 18:09. GitHub kept no log, so whether Spur ever started its job is unknown. On Dec 27 the leg [passed in 48 minutes](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054563004).",
+   "suspect": null,
+   "title": "MI355X disagg 4-node DeepSeek-V4-Pro FP4 2P1D EP16 leg lost its runner after 93 minutes on Dec 28, leaving no log",
+   "triage": "Nothing to re-run beyond the hand run for the 4-node legs once Spur works. When this leg runs next, check in its log whether its Spur job starts, and on pit2 measure the home right after it: on both nights a leg after it failed on the quota."
+  },
   "R10250": {
    "fix": "\u274c none found (No fix PR: no open Miles PR changes the pin (searched radixark/miles for `tml-renderers`, 01:45 UTC Dec 28). The Dec 28 image will fail the same way unless the pin moves before about 11:05 UTC.)",
    "hypothesis": {
@@ -112,11 +132,11 @@
    "triage": "In Miles' `docker/Dockerfile.rocm`, pin `tml-renderers==0.4.2`, the version the v1.0.1 `sglang-miles` requires, before the Dec 28 Miles image build; then check both Inkling files in that night's Miles nightly. Separately, the test could fail as soon as its rollout server exits instead of retrying for 30 minutes."
   },
   "R10447": {
-   "fix": "\u2705 [#62536](https://github.com/sgl-project/sglang/pull/62536) (open; the agent's judgment: it changes none of the files the failing tests or their traceback go through) \u2014 Draft, opened 14:02 UTC Dec 28: it anchors each of the two edits on the argmax call before it (`distributed_argmax` or `torch.argmax`), so each matches once. Its source-patcher unit tests pass; its GPU end-to-end run is still pending (checked 14:35 UTC). It waits to be marked ready, run on PR Test (AMD) and reviewed.",
+   "fix": "\u2705 [#62577](https://github.com/sgl-project/sglang/pull/62577) (merged; names `test_self_e2e_pr_25015.py`) \u2014 Merged 17:44 UTC Dec 28 as [`21648df5a9`](https://github.com/sgl-project/sglang/commit/21648df5a9561fe088d68bcde2e5eafcd05fc198): `pr_fix_toggle.py` now matches the new branch first, with the line after it, so the old edit matches once. The draft [#62536](https://github.com/sgl-project/sglang/pull/62536) was closed unmerged at 18:01. PR Test (AMD) at 01:00 UTC Dec 29 is the first main run with it.",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. One failed job so far; the file is also registered for CUDA's extra-a suite, where the same patch error is expected but was not checked.",
-    "text": "[#42739](https://github.com/sgl-project/sglang/pull/42739) ([`0fc4bb2ce2`](https://github.com/sgl-project/sglang/commit/0fc4bb2ce299970c7e1c01de1a292925d919fd08)), merged 08:54 UTC Dec 28, added a vocab-shard branch to `EagleDraftWorker.draft_forward` whose `topk_p = torch.ones_like(...)` / `forward_batch.positions.add_(1)` pair repeats the local-argmax branch's. The test's debug revert of [#25015](https://github.com/sgl-project/sglang/pull/25015) edits that pair by text ([`pr_fix_toggle.py`](https://github.com/sgl-project/sglang/blob/e605cff872aeba4241884b5c10ac0b914c0dc298/python/sglang/srt/debug_utils/pr_fix_toggle.py#L35-L39)), and the source patcher refuses an ambiguous match, so the server exits before the canary runs. Serving code is unaffected; only the revert config is stale."
+    "text": "[#42739](https://github.com/sgl-project/sglang/pull/42739) ([`0fc4bb2ce2`](https://github.com/sgl-project/sglang/commit/0fc4bb2ce299970c7e1c01de1a292925d919fd08)), merged 08:54 UTC Dec 28, added a vocab-shard branch to `EagleDraftWorker.draft_forward` whose `topk_p = torch.ones_like(...)` / `forward_batch.positions.add_(1)` pair repeats the local-argmax branch's. The test's debug revert of [#25015](https://github.com/sgl-project/sglang/pull/25015) edits that pair by text, and the source patcher refuses an ambiguous match, so the server exits before the canary runs. Serving code is unaffected; only the revert config was stale."
    },
    "jobs": [
     161750842204
@@ -126,12 +146,12 @@
     "sgl-project/sglang::test/registered/kv_canary/test_self_e2e_pr_25015.py::TestEaglePositionsMisalignRegression.setUpClass"
    ],
    "kind": "back",
-   "noted_at": "2026-12-28T14:29:43Z",
-   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [`extra-a-test-1-gpu-small-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52301892912/job/161750842204) of [PR Test (AMD), Dec 28 13:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52301892912), `TestEaglePositionsMatchWithFix` passed. For `TestEaglePositionsMisalignRegression` (`SGLANG_DEBUG_REVERT_PR=25015`) the scheduler died at startup with [`PatchApplicationError: match text found multiple times (2 occurrences)`](https://github.com/sgl-project/sglang/actions/runs/52301892912/job/161750842204#step:5:26095) on both offline launches, and the online retry exited too, hence `exited with code -9`. The file [passed](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420155330) in [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010). This problem's Dec 5 failures, on the ROCm 7.2.0 image, were not reread.",
+   "noted_at": "2026-12-28T18:29:49Z",
+   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [`extra-a-test-1-gpu-small-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52301892912/job/161750842204) of [PR Test (AMD), Dec 28 13:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52301892912), `TestEaglePositionsMatchWithFix` passed. For `TestEaglePositionsMisalignRegression` (`SGLANG_DEBUG_REVERT_PR=25015`) the scheduler died at startup with [`PatchApplicationError: match text found multiple times (2 occurrences)`](https://github.com/sgl-project/sglang/actions/runs/52301892912/job/161750842204#step:5:26095) on both offline launches, and the online retry exited too, hence `exited with code -9`. The file [passed](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420155330) in [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010).",
    "suspect": {
     "cluster": "R10447",
     "confidence": "HIGH",
-    "evidence": "`test_self_e2e_pr_25015.py::TestEaglePositionsMisalignRegression` reverts [#25015](https://github.com/sgl-project/sglang/pull/25015) with text edits to `EagleDraftWorker.draft_forward`. This PR's vocab-shard branch repeats the `topk_p = torch.ones_like(...)` / `forward_batch.positions.add_(1)` pair, so the patcher finds that edit's match twice and the server exits at startup. The PR's code needs n",
+    "evidence": "`test_self_e2e_pr_25015.py::TestEaglePositionsMisalignRegression` reverts [#25015](https://github.com/sgl-project/sglang/pull/25015) with text edits to `EagleDraftWorker.draft_forward`. This PR's vocab-shard branch repeats the `topk_p = torch.ones_like(...)` / `forward_batch.positions.add_(1)` pair, so the patcher found that edit's match twice and the server exited at startup. The PR's code needs ",
     "first_fail_sha": "e605cff872aeba4241884b5c10ac0b914c0dc298",
     "fix_pr": null,
     "last_pass_sha": "728e152fb564520cd82f9963644d70d5a958a635",
@@ -143,7 +163,7 @@
     "sha": "0fc4bb2ce299970c7e1c01de1a292925d919fd08"
    },
    "title": "KV-canary EAGLE positions regression test (`test_self_e2e_pr_25015.py`) can't start its server: the debug revert it applies now matches two places in `EagleDraftWorker.draft_forward`",
-   "triage": "Mark [#62536](https://github.com/sgl-project/sglang/pull/62536) ready and run `extra-a-test-1-gpu-small-amd` (and CUDA's extra-a suite) on it before merging. Until it merges, a failure of only this file with `PatchApplicationError` in its server log needs nothing more."
+   "triage": "Check `extra-a-test-1-gpu-small-amd (rocm10, 3)` in PR Test (AMD) at 01:00 UTC Dec 29, the first main run with the fix; a pass there ends this. If `PatchApplicationError` comes back, compare the patch list in `pr_fix_toggle.py` with `draft_forward` at that run's commit."
   },
   "R10615": {
    "fix": "\u2705 [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) (open) \u2014 Open since Dec 12, not a draft, merge blocked with no review (checked 01:45 UTC Dec 28). On the probe and the two rollbacks after the stray tool message only, a cut on every resample leaves the sample unfinished instead of failing the run, so the runner's unfinished-ratio limit still applies. An older PR for the same failure, [radixark/miles#4993](https://github.com/radixark/miles/pull/4993), is \u2026",
@@ -166,15 +186,17 @@
    "triage": "Review [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) in radixark/miles, and close [radixark/miles#4993](https://github.com/radixark/miles/pull/4993) if it is superseded. Until it merges, a failure of only this file with `exhausted 4 resamples` needs no more than a re-run of the 2-GPU job."
   },
   "R10912": {
-   "fix": "\u2705 [#58701](https://github.com/sgl-project/sglang/pull/58701) (open) \u2014 Open since Dec 16 from a fork; a maintainer's review of Dec 21 is unanswered, nothing was pushed since, and the merge is blocked (checked 10:35 UTC Dec 28). It stages the checkout without `.git` (227 MB instead of 2.1\u20132.6 GB per leg).",
+   "fix": "\u2705 [#58701](https://github.com/sgl-project/sglang/pull/58701) (open) \u2014 Open since Dec 16 from a fork; a maintainer's review of Dec 21 is unanswered, nothing was pushed since, and the merge is blocked (checked 18:30 UTC Dec 28). It stages the checkout without `.git` (227 MB instead of 2.1\u20132.6 GB per leg); it does not clean scratch a lost leg leaves. No other open PR changes the staging or the preflight (searched `mi355x quota`, `mi355x scratch`, \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "Today's two legs left no log, so which write hit the limit first is not known, and what else fills the home was never measured. The preflight prints `Disk quotas \u2026: none`, so the limit rests on #58701's measurement. Today's 4-node failures are another cause (the Spur scheduler controller), not the quota.",
-    "text": "Infrastructure, not SGLang: the two pit2 runners keep their work trees and `_diag` logs in one NFS home with a per-user quota (about 12.7 GiB, measured in [#58701](https://github.com/sgl-project/sglang/pull/58701)), and each leg's `launch_mi355x.sh` first copies the whole checkout, `.git` included (2.1\u20132.6 GB), into `$HOME/.mi355x_ci`. The night's first legs start on both runners at once and double that; when the home fills, the copy fails or a runner that cannot write its own log ends the job. `[FACT]` Today's two legs, on different runners, both hit `Disk quota exceeded` in the same second."
+    "disconfirming": "What fills the home was never measured (the preflight prints `Disk quotas \u2026: none`), and the kimik26 leg left no log, so its loss is tied to the quota by timing only. On Dec 27 the DeepSeek-V4-Pro FP4 leg [passed](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054563004) and removed its scratch, yet the legs after it still failed, one \u2026",
+    "text": "Infrastructure, not SGLang: both pit2 runners keep their work trees and `_diag` logs in one NFS home with a per-user quota (about 12.7 GiB, measured in [#58701](https://github.com/sgl-project/sglang/pull/58701)), and each leg first copies the whole checkout, `.git` included (2.1\u20132.6 GB), into `$HOME/.mi355x_ci`. When the home fills, the copy fails or the runner drops the job. A leg that ends that way skips its clean-up, and the next leg's preflight removes only scratch its own runner left ([`runner_disk_preflight.py:34-56`](https://github.com/sgl-project/sglang/blob/34cf0c427a40f8a41b11bd799537b4306f02529f/scripts/ci/slurm/runner_disk_preflight.py#L34-L56)), so a full home can take down the next leg on the other runner too."
    },
    "jobs": [
     161490173974,
-    161490174063
+    161490174063,
+    161627720521,
+    161627720562
    ],
    "keys": [
     "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp4-1k1k-1p1d, dsv4flash-fp4-mi355x-sglang, deepseek-ai/DeepSeek-V4-...)::runner-lost",
@@ -210,17 +232,18 @@
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16, dsv4flash-fp8-mi355x-ep16-sglang, sgl-project/De...)::runner-lost",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16, dsv4pro-fp4-mi355x-ep16-sglang, deepseek-ai/DeepSe...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16-mtp, dsv4pro-fp4-mi355x-ep16-mtp-sglang, deepseek-a...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16-mtp, dsv4pro-fp4-mi355x-ep16-mtp-sglang, deepseek-a...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16, dsv4pro-fp8-mi355x-ep16-sglang, sgl-project/DeepSe...)::runner-lost",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::runner-lost",
     "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mtp-mxfp4, kimik26-mxfp4-mi355x-ep16-mtp-sglang, ...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...)::runner-lost"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-28T10:29:53Z",
-   "status": "failing since Dec 2 04:09 (26 days); today 2 jobs in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531), the night's first two legs, started together at 04:10 UTC, failed in the same second (04:15:26), one on each runner: `nightly-mi355x-2n` [dsv4flash-fp8-1k1k-1p1d](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161490173974) (`pit2-sglang-mi355x-di-02`) \u00b7 [dsv4pro-fp8-1k1k-1p1d](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161490174063) (`pit2-sglang-mi355x-di-01`). Each job's annotation reports `Disk quota exceeded` writing its runner's `_diag` pages in the shared home, and GitHub kept no log for either. The disk preflight had passed 3 minutes earlier. The 21 later 2-node legs ran and 20 passed. On Dec 27 the quota cost 10 legs.",
+   "noted_at": "2026-12-28T18:29:49Z",
+   "status": "failing since Dec 2 04:09 (26 days); today 4 jobs in 1 run. `[FACT]` Twice in [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531). At 04:15 UTC the first two legs, one per runner, failed in the same second: `nightly-mi355x-2n` [dsv4flash-fp8-1k1k-1p1d](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161490173974) \u00b7 [dsv4pro-fp8-1k1k-1p1d](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161490174063). At 18:15 `nightly-mi355x-4n` [dsv4pro-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720521#step:5:300) hit it 4 minutes into copying its checkout; its runner, unable to write its `_diag` log, ended the job before its clean-up. [kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720562) started on the other runner a second later and lost it within 11 minutes. On Dec 27 the legs after the DeepSeek-V4-Pro FP4 leg failed the same way.",
    "suspect": null,
-   "title": "MI355X disagg legs lose their runner, or fail, when the pit2 runners' shared NFS home goes over its quota (`Disk quota exceeded`): the first 2 legs on Dec 28, 10 legs on Dec 27",
-   "triage": "Answer the review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it before the Dec 29 run (04:00 UTC). Run `du -sh $HOME/.mi355x_ci/* $HOME/actions-runners/*/_diag` on pit2 to see what fills the 12.7 GiB. Once Spur accepts jobs again, add `dsv4flash-fp8-1k1k-1p1d,dsv4pro-fp8-1k1k-1p1d` to the hand run for the 4-node legs."
+   "title": "MI355X disagg legs fail or lose their runner when the pit2 runners' shared NFS home hits its quota (`Disk quota exceeded`): 4 legs on Dec 28, 10 on Dec 27",
+   "triage": "Answer the review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it before the Dec 29 run (04:00 UTC). On pit2, run `du -sh $HOME/.mi355x_ci/* $HOME/actions-runners/*/_work $HOME/actions-runners/*/_diag` right after the DeepSeek-V4-Pro FP4 2P1D EP16 leg, after which a leg failed on the quota on both nights, and delete `.mi355x_ci` dirs left by legs that lost their runner. Consider making the preflight probe as large as one staged checkout, so a short home fails the leg at once."
   },
   "R10915": {
    "fix": "\u2705 [#62458](https://github.com/sgl-project/sglang/pull/62458) (open) \u2014 [#62458](https://github.com/sgl-project/sglang/pull/62458), opened 10:06 UTC Dec 28 and still a draft with no review, raises this file's AMD `est_time` from 35 to 650 s. Its replay of the Dec 28 01:10 file times moves the four shards from 809, 1,210, 1,801 and 1,030 s to 1,496, 812, 1,468 and 1,074 s. It waits to be marked ready and reviewed.",
@@ -505,11 +528,11 @@
    "triage": "Check the Dec 29 nightly on image 20261228. If it fails again, dispatch Nightly (AMD) on main with `models=qwen38_flash_next` and `weekly` ticked, which measures on and off on one image (and rewrites the off reference), to tell a monokernel loss from spread. In sgl-amd-mono, set the model's GSM8K `baseline` from the Dec 26 weekly as [`models.py`](https://github.com/sgl-project/sgl-amd-mono/blob/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18/scripts/ci/models.py#L125-L131) intends (0.9773 \u2212 0.015 = 0.9623), or pair the nightly against more than one off run."
   },
   "R11293": {
-   "fix": "\u274c none found (No PR (searched `spur`, `JobLaunchFailure`, `launch_mi355x` and `mi355x disagg`, 16:40 UTC Dec 28); the fault is on the cluster. [#49956](https://github.com/sgl-project/sglang/pull/49956) (open) expands bracketed node lists in the clean-up, which would not help here: the reap got an empty NodeList. The launcher counts a queued or `PENDING` job as alive and its wait loop has no limit of its own, \u2026)",
+   "fix": "\u274c none found (No PR (searched `spur`, `JobLaunchFailure`, `launch_mi355x`, `spur mi355x` and `mi355x disagg`, 18:30 UTC Dec 28); the fault is on the cluster. [#49956](https://github.com/sgl-project/sglang/pull/49956) (open) expands bracketed node lists in the clean-up, which would not help here: the reap got an empty NodeList.)",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "The logs show neither which side changed nor which nodes jobs 34051 and 34055 were given (their NodeList stayed empty), and the nodes were not inspected. Job 34047's loss at 09:32:58 is linked to the outage only by timing. The launcher asks `scontrol` only about a job missing from `squeue` \u2026",
-    "text": "Infrastructure, not SGLang. From about 09:30 UTC the Spur controller (`spurctld`) [refused every client](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720430#step:5:470) with an auth mismatch (`spurctld must run with [auth] plugin = \"spur\"`), so it was likely restarted with another auth plugin, or the hosts' Spur client changed. From 10:35 it accepted jobs but its node agents [refused the GPUs it allocated](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567). `[MEDIUM]` Job 34047's containers likely still hold them: they were serving at 09:33:45, and its reap [found no nodes](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720475#step:5:896) to clean because the controller returned an empty NodeList. The workflow and `scripts/ci/slurm` have not changed since Dec 22, and the same first leg passed on Dec 27."
+    "disconfirming": "The logs show neither which side changed nor which nodes jobs 34051 and 34055 were given (their NodeList stayed empty), and the nodes were not inspected. Job 34047's loss at 09:32:58 is linked to the outage only by timing.",
+    "text": "Infrastructure, not SGLang. From about 09:30 UTC the Spur controller (`spurctld`) [refused every client](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720430#step:5:470) with an auth mismatch (`spurctld must run with [auth] plugin = \"spur\"`), so it was likely restarted with another auth plugin, or the hosts' Spur client changed. From 10:35 it accepted jobs but its node agents [refused the GPUs it allocated](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567). `[MEDIUM]` Job 34047's containers, serving at 09:33:45 and never reaped because the controller returned [an empty NodeList](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720475#step:5:896), likely still hold them. The workflow and `scripts/ci/slurm` have not changed since Dec 22, and the same first leg passed on Dec 27."
    },
    "jobs": [
     161627720401,
@@ -528,11 +551,11 @@
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::step Launch MI355X benchmark"
    ],
    "kind": "back",
-   "noted_at": "2026-12-28T16:29:47Z",
-   "status": "back after 8 days (last seen Dec 20 10:41); today 6 jobs in 1 run. `[FACT]` In `nightly-mi355x-4n`, [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567)'s Spur job 34051 sat `PENDING` on `JobLaunchFailure` from 10:35 UTC until the step [timed out](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:7898) at 13:30. The next leg, [dsv4flash-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:5:478), did the same: Spur job 34055, submitted at 13:39, [timed out](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:5:7838) at 16:34 without ever getting nodes ([`NodeList='(null)'`](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:10:36)). That is 6 legs today. [dsv4pro-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720466) started at 16:36, and 5 more are queued.",
+   "noted_at": "2026-12-28T18:29:49Z",
+   "status": "back after 8 days (last seen Dec 20 10:41); today 6 jobs in 1 run. `[FACT]` 6 `nightly-mi355x-4n` legs of [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531) failed on it: 4 that ended between 09:42 and 10:28 UTC, then [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567) (Spur job 34051) and [dsv4flash-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:10:36) (34055), which sat `PENDING` without nodes until their 3-hour limits. Whether Spur works again is unknown: the next leg, [dsv4pro-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720466), lost its runner at 18:09 with no log, and the one after failed on the home quota before reaching Spur. [kimik26-mxfp4-1k1k-2p1d-ep16-mtp-mxfp4](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720464) has run since 18:26; 2 GLM-5.1 legs are queued.",
    "suspect": null,
-   "title": "MI355X disagg 4-node legs fail on the pit2 Spur scheduler: its controller refused clients from about 09:30 UTC Dec 28, and since 10:35 it starts no job",
-   "triage": "Ask the pit2 cluster admins to check `pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16` and `pit2-p03-g26` for job 34047's `mi355x_*` containers, and what changed in `spurctld`'s `[auth]` setup at about 09:30 UTC. Unless they confirm Spur starts jobs again, consider cancelling [the run](https://github.com/sgl-project/sglang/actions/runs/52222063531): its 6 remaining legs would last until about 11:00 UTC Dec 29, and the Dec 29 04:00 nightly waits behind it ([`cancel-in-progress: false`](https://github.com/sgl-project/sglang/blob/34cf0c427a40f8a41b11bd799537b4306f02529f/.github/workflows/nightly-amd-mi355x-disagg.yml#L21-L23)). Once fixed, run the workflow by hand with every `2p1d-ep16` config that failed or did not run. In `launch_mi355x.sh`, consider failing a leg whose Spur job has not started after a few minutes."
+   "title": "MI355X disagg 4-node legs fail on the pit2 Spur scheduler: its controller refused clients from about 09:30 UTC Dec 28, and no job it accepted from 10:35 is known to have started",
+   "triage": "Ask the pit2 cluster admins what changed in `spurctld`'s `[auth]` setup at about 09:30 UTC, and to check `pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16` and `pit2-p03-g26` for job 34047's `mi355x_*` containers. If the 3 remaining legs each hang 3 hours, [the run](https://github.com/sgl-project/sglang/actions/runs/52222063531) ends at about 03:40 UTC Dec 29, before the next nightly, so it need not be cancelled for that. Once Spur starts jobs, run the workflow by hand with every `2p1d-ep16` config that failed or did not run; in `launch_mi355x.sh`, consider failing a leg whose Spur job is still `PENDING` after a few minutes."
   },
   "R272": {
    "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17 and unchanged since Nov 18, merge blocked (checked 00:55 UTC Dec 28). It runs the masked SDPA under MATH on ROCm 7.2 for the head dims the efficient kernel gets wrong. It waits for a rebase, an answer to the review bot's comments and a maintainer's review.",
