@@ -1,5 +1,5 @@
 {
- "at": "2026-12-28T16:42:49Z",
+ "at": "2026-12-28T17:37:33Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -516,10 +516,12 @@
     161627720402,
     161627720417,
     161627720430,
-    161627720475
+    161627720475,
+    161627720516
    ],
    "keys": [
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16, dsv4flash-fp4-mi355x-ep16-sglang, deepseek-ai/De...)::step Launch MI355X benchmark",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16-mtp, dsv4flash-fp4-mi355x-ep16-mtp-sglang, deepse...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16, dsv4flash-fp8-mi355x-ep16-sglang, sgl-project/De...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16-mtp, dsv4flash-fp8-mi355x-ep16-mtp-sglang, sgl-pr...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16, dsv4pro-fp8-mi355x-ep16-sglang, sgl-project/DeepSe...)::step Launch MI355X benchmark",
@@ -527,7 +529,7 @@
    ],
    "kind": "back",
    "noted_at": "2026-12-28T16:29:47Z",
-   "status": "back after 8 days (last seen Dec 20 10:41); today 5 jobs in 1 run. `[FACT]` In `nightly-mi355x-4n`, [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567)'s Spur job 34051 sat `PENDING` on `JobLaunchFailure` from 10:35 UTC until the step [timed out](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:7898) at 13:30. The next leg, [dsv4flash-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:5:478), did the same: Spur job 34055, submitted at 13:39, [timed out](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:5:7838) at 16:34 without ever getting nodes ([`NodeList='(null)'`](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:10:36)). That is 6 legs today. [dsv4pro-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720466) started at 16:36, and 5 more are queued.",
+   "status": "back after 8 days (last seen Dec 20 10:41); today 6 jobs in 1 run. `[FACT]` In `nightly-mi355x-4n`, [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567)'s Spur job 34051 sat `PENDING` on `JobLaunchFailure` from 10:35 UTC until the step [timed out](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:7898) at 13:30. The next leg, [dsv4flash-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:5:478), did the same: Spur job 34055, submitted at 13:39, [timed out](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:5:7838) at 16:34 without ever getting nodes ([`NodeList='(null)'`](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:10:36)). That is 6 legs today. [dsv4pro-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720466) started at 16:36, and 5 more are queued.",
    "suspect": null,
    "title": "MI355X disagg 4-node legs fail on the pit2 Spur scheduler: its controller refused clients from about 09:30 UTC Dec 28, and since 10:35 it starts no job",
    "triage": "Ask the pit2 cluster admins to check `pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16` and `pit2-p03-g26` for job 34047's `mi355x_*` containers, and what changed in `spurctld`'s `[auth]` setup at about 09:30 UTC. Unless they confirm Spur starts jobs again, consider cancelling [the run](https://github.com/sgl-project/sglang/actions/runs/52222063531): its 6 remaining legs would last until about 11:00 UTC Dec 29, and the Dec 29 04:00 nightly waits behind it ([`cancel-in-progress: false`](https://github.com/sgl-project/sglang/blob/34cf0c427a40f8a41b11bd799537b4306f02529f/.github/workflows/nightly-amd-mi355x-disagg.yml#L21-L23)). Once fixed, run the workflow by hand with every `2p1d-ep16` config that failed or did not run. In `launch_mi355x.sh`, consider failing a leg whose Spur job has not started after a few minutes."
@@ -704,29 +706,6 @@
    "suspect": null,
    "title": "Miles NVMe optimizer test: after a resume, both bucket files stay in the page cache on some nights (7 of 20 since Dec 8, the last three in a row)",
    "triage": "A failure of only this resume check needs no more than a re-run of the job. To fix it: run the file 50 times on an MI355X runner from image `miles-rocm10-mi35x-20261227`; when the resume check fails, poll `resident()` for a second (pages that leave later point to timing, pages that stay to something holding them), then try a second drop per bucket at the end of `load_from`, in radixark/miles."
-  },
-  "R724": {
-   "fix": "\u274c none found (No PR (searched `moriep`, `test_moriep_small`, `nfs prefetch` and `checkpoint prefetch`, 17:34 UTC Dec 27). [#58453](https://github.com/sgl-project/sglang/pull/58453), which code found, is a refactor closed unmerged on Dec 16; it changes neither the time limit nor weight loading.)",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "Storage throughput was not measured, so why it was slow (other jobs' cold reads at the same time, the NFS server) is not known. The file is near its limit even on a normal day: whichever of the job's two files runs first pays the cold read, and this morning that file took 2,296 s of its 3,600 s.",
-    "text": "Not a hang or a code regression: the first server read the 641 GiB DeepSeek-V3-0324 checkpoint cold from the runners' shared NFS in 2,789 s, against [1,053 s](https://github.com/sgl-project/sglang/actions/runs/51972670538/job/160690915713#step:7:6410) on Dec 26 16:06 and [1,479 s](https://github.com/sgl-project/sglang/actions/runs/52067320145/job/160993848612#step:7:9748) this morning, leaving too little of its [3,600-s limit](https://github.com/sgl-project/sglang/blob/699b344fc796b024ac3a96d2e6a167d23645d96d/.github/workflows/nightly-test-amd.yml#L1630). The same run's [Kimi-K2.6 job](https://github.com/sgl-project/sglang/actions/runs/52134919145/job/161210123457#step:7:13963), on another runner, read 554 GiB in 1,629 s against [676 s](https://github.com/sgl-project/sglang/actions/runs/51972670538/job/160690916053#step:7:6624) on Dec 26: the shared storage was about 2.5\u00d7 slower for both. No commit between the two runs touched the loader's read path or the test files."
-   },
-   "jobs": [
-    161210123542
-   ],
-   "keys": [
-    "sgl-project/sglang::test/registered/amd/accuracy/mi30x/test_kimi_k26_eval_amd.py",
-    "sgl-project/sglang::test/registered/amd/accuracy/mi30x/test_kimi_k26_eval_amd.py::TestKimiK26EvalAMD.setUpClass",
-    "sgl-project/sglang::test/registered/amd/test_moriep_small.py",
-    "sgl-project/sglang::test/registered/amd/test_moriep_small.py::TestMTPwithTBONormal.setUpClass"
-   ],
-   "kind": "back",
-   "noted_at": "2026-12-27T17:29:48Z",
-   "status": "back after 12 days (last seen Dec 16 04:13); today 1 job in 1 run. `[FACT]` In [`nightly-8-gpu (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52134919145/job/161210123542) of [Nightly Test (AMD), Dec 27 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/52134919145), the file's first server [finished loading weights](https://github.com/sgl-project/sglang/actions/runs/52134919145/job/161210123542#step:7:13938) after 2,789 s; every later server in the job loaded in 34\u201342 s. `TestMTPwithTBONormal` (GSM8K [0.960](https://github.com/sgl-project/sglang/actions/runs/52134919145/job/161210123542#step:7:18701)) and `TestNormal` (0.945) passed, and the file was [killed at 3,600 s](https://github.com/sgl-project/sglang/actions/runs/52134919145/job/161210123542#step:7:23252) while a later class's server was starting; `test_moriep_small_extra.py` then passed in the same job. It is the run's only failure so far. This problem's earlier failures (Dec 5\u201316, with `test_kimi_k26_eval_amd.py`) were not reread.",
-   "suspect": null,
-   "title": "MoRI EP DeepSeek-V3 nightly file (`test_moriep_small.py`) ran out of its 1-hour limit on MI300: its first server spent 46 minutes reading the checkpoint cold from NFS",
-   "triage": "Re-run `nightly-8-gpu (rocm10)` once the 16:06 nightly ends. If cold reads stay this slow, read the DeepSeek-V3-0324 shards once before `run_suite.py` (outside the per-file timer) or raise this job's `--timeout-per-file` to 5,400 s; if it recurs only at 16:06, measure NFS throughput while the MI300 8-GPU jobs start their cold reads together."
   }
  },
  "version": 1
