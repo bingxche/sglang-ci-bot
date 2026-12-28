@@ -1,5 +1,5 @@
 {
- "at": "2026-12-28T13:48:22Z",
+ "at": "2026-12-28T14:38:08Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -110,6 +110,40 @@
    },
    "title": "Miles Inkling-Small 6-layer tests (full and LoRA) time out: their rollout servers exit at startup because the Miles ROCm image pins `tml-renderers` 0.1.0, which lacks `H200kBaseChatTokenizer`",
    "triage": "In Miles' `docker/Dockerfile.rocm`, pin `tml-renderers==0.4.2`, the version the v1.0.1 `sglang-miles` requires, before the Dec 28 Miles image build; then check both Inkling files in that night's Miles nightly. Separately, the test could fail as soon as its rollout server exits instead of retrying for 30 minutes."
+  },
+  "R10447": {
+   "fix": "\u2705 [#62536](https://github.com/sgl-project/sglang/pull/62536) (open; the agent's judgment: it changes none of the files the failing tests or their traceback go through) \u2014 Draft, opened 14:02 UTC Dec 28: it anchors each of the two edits on the argmax call before it (`distributed_argmax` or `torch.argmax`), so each matches once. Its source-patcher unit tests pass; its GPU end-to-end run is still pending (checked 14:35 UTC). It waits to be marked ready, run on PR Test (AMD) and reviewed.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "None against the cause. One failed job so far; the file is also registered for CUDA's extra-a suite, where the same patch error is expected but was not checked.",
+    "text": "[#42739](https://github.com/sgl-project/sglang/pull/42739) ([`0fc4bb2ce2`](https://github.com/sgl-project/sglang/commit/0fc4bb2ce299970c7e1c01de1a292925d919fd08)), merged 08:54 UTC Dec 28, added a vocab-shard branch to `EagleDraftWorker.draft_forward` whose `topk_p = torch.ones_like(...)` / `forward_batch.positions.add_(1)` pair repeats the local-argmax branch's. The test's debug revert of [#25015](https://github.com/sgl-project/sglang/pull/25015) edits that pair by text ([`pr_fix_toggle.py`](https://github.com/sgl-project/sglang/blob/e605cff872aeba4241884b5c10ac0b914c0dc298/python/sglang/srt/debug_utils/pr_fix_toggle.py#L35-L39)), and the source patcher refuses an ambiguous match, so the server exits before the canary runs. Serving code is unaffected; only the revert config is stale."
+   },
+   "jobs": [
+    161750842204
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/kv_canary/test_self_e2e_pr_25015.py::TestEaglePositionsMatchWithFix.setUpClass",
+    "sgl-project/sglang::test/registered/kv_canary/test_self_e2e_pr_25015.py::TestEaglePositionsMisalignRegression.setUpClass"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-28T14:29:43Z",
+   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [`extra-a-test-1-gpu-small-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52301892912/job/161750842204) of [PR Test (AMD), Dec 28 13:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52301892912), `TestEaglePositionsMatchWithFix` passed. For `TestEaglePositionsMisalignRegression` (`SGLANG_DEBUG_REVERT_PR=25015`) the scheduler died at startup with [`PatchApplicationError: match text found multiple times (2 occurrences)`](https://github.com/sgl-project/sglang/actions/runs/52301892912/job/161750842204#step:5:26095) on both offline launches, and the online retry exited too, hence `exited with code -9`. The file [passed](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420155330) in [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010). This problem's Dec 5 failures, on the ROCm 7.2.0 image, were not reread.",
+   "suspect": {
+    "cluster": "R10447",
+    "confidence": "HIGH",
+    "evidence": "`test_self_e2e_pr_25015.py::TestEaglePositionsMisalignRegression` reverts [#25015](https://github.com/sgl-project/sglang/pull/25015) with text edits to `EagleDraftWorker.draft_forward`. This PR's vocab-shard branch repeats the `topk_p = torch.ones_like(...)` / `forward_batch.positions.add_(1)` pair, so the patcher finds that edit's match twice and the server exits at startup. The PR's code needs n",
+    "first_fail_sha": "e605cff872aeba4241884b5c10ac0b914c0dc298",
+    "fix_pr": null,
+    "last_pass_sha": "728e152fb564520cd82f9963644d70d5a958a635",
+    "pr": 42739,
+    "related_prs": [
+     25015
+    ],
+    "repo": "sgl-project/sglang",
+    "sha": "0fc4bb2ce299970c7e1c01de1a292925d919fd08"
+   },
+   "title": "KV-canary EAGLE positions regression test (`test_self_e2e_pr_25015.py`) can't start its server: the debug revert it applies now matches two places in `EagleDraftWorker.draft_forward`",
+   "triage": "Mark [#62536](https://github.com/sgl-project/sglang/pull/62536) ready and run `extra-a-test-1-gpu-small-amd` (and CUDA's extra-a suite) on it before merging. Until it merges, a failure of only this file with `PatchApplicationError` in its server log needs nothing more."
   },
   "R10615": {
    "fix": "\u2705 [radixark/miles#5343](https://github.com/radixark/miles/pull/5343) (open) \u2014 Open since Dec 12, not a draft, merge blocked with no review (checked 01:45 UTC Dec 28). On the probe and the two rollbacks after the stray tool message only, a cut on every resample leaves the sample unfinished instead of failing the run, so the runner's unfinished-ratio limit still applies. An older PR for the same failure, [radixark/miles#4993](https://github.com/radixark/miles/pull/4993), is \u2026",
@@ -584,10 +618,12 @@
    "jobs": [
     161627720401,
     161627720402,
+    161627720417,
     161627720430,
     161627720475
    ],
    "keys": [
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16, dsv4flash-fp4-mi355x-ep16-sglang, deepseek-ai/De...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16, dsv4flash-fp8-mi355x-ep16-sglang, sgl-project/De...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16-mtp, dsv4flash-fp8-mi355x-ep16-mtp-sglang, sgl-pr...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16, dsv4pro-fp8-mi355x-ep16-sglang, sgl-project/DeepSe...)::step Launch MI355X benchmark",
@@ -595,7 +631,7 @@
    ],
    "kind": "back",
    "noted_at": "2026-12-28T13:29:57Z",
-   "status": "back after 8 days (last seen Dec 20 10:41); today 4 jobs in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531), `nightly-mi355x-4n` dsv4flash-fp8-1k1k-2p1d-ep16 lost Spur job 34047 while benchmarking at 09:32:58, and the next three legs were refused at `sbatch` (the last at 10:19:49 UTC). The 5th, [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567), got job 34051 at 10:35, which never started: Spur restarted it 4 times and left it `PENDING` on `JobLaunchFailure (dispatch confirmation failed (0/4 confirmed) \u2026 controller-allocated GPUs unavailable on this node)` until the 180-minute step limit at 13:30 UTC, just after this snapshot. The 6th leg started at 13:31; 6 more are queued.",
+   "status": "back after 8 days (last seen Dec 20 10:41); today 5 jobs in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531), `nightly-mi355x-4n` dsv4flash-fp8-1k1k-2p1d-ep16 lost Spur job 34047 while benchmarking at 09:32:58, and the next three legs were refused at `sbatch` (the last at 10:19:49 UTC). The 5th, [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567), got job 34051 at 10:35, which never started: Spur restarted it 4 times and left it `PENDING` on `JobLaunchFailure (dispatch confirmation failed (0/4 confirmed) \u2026 controller-allocated GPUs unavailable on this node)` until the 180-minute step limit at 13:30 UTC, just after this snapshot. The 6th leg started at 13:31; 6 more are queued.",
    "suspect": null,
    "title": "MI355X disagg 4-node legs fail on the pit2 Spur scheduler: its controller refused clients from about 09:30 UTC Dec 28, then its node agents refused the GPUs it allocated",
    "triage": "Ask the pit2 cluster admins to check `pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16` and `pit2-p03-g26` for job 34047's `mi355x_*` containers and remove them, and what changed in `spurctld`'s `[auth]` setup at about 09:30 UTC. While the GPUs stay taken, each queued 4-node leg can wait 3 hours. Once fixed, run the workflow by hand with `configs=dsv4flash-fp8-1k1k-2p1d-ep16,dsv4flash-fp8-1k1k-2p1d-ep16-mtp,dsv4pro-fp8-1k1k-2p1d-ep16,dsv4pro-fp8-1k1k-2p1d-ep16-mtp,dsv4flash-fp4-1k1k-2p1d-ep16`, plus any later leg that fails the same way."
