@@ -1,5 +1,5 @@
 {
- "at": "2026-12-28T22:35:21Z",
+ "at": "2026-12-28T23:39:56Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -379,26 +379,6 @@
    "title": "sgl-amd-mono's Kimi-K3 and Kimi-K3.1 drift checks fail since SGLang image 20261226 because a comment in the pinned `KimiK3LinearModel.forward` changed; re-pinned on sgl-amd-mono main Dec 28, not yet \u2026",
    "triage": "Check both `KimiK3LinearModel-forward` cases on sgl-amd-mono main in the Dec 29 nightly (05:20 UTC). Then run PR Test (AMD) on [#62418](https://github.com/sgl-project/sglang/pull/62418) and merge it, or a later pin bump that also has the DeepSeek-V4 re-pins, so the next image passes the baked-copy cases too."
   },
-  "R11285": {
-   "fix": "\u274c none found (No sgl-amd-mono PR changes the gate (searched `label gate`, `run-ci label` and `job-start hook`, 23:35 UTC Dec 27).)",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None against the cause, but this is the only occurrence. The hook's code was not read: that it goes by the event's labels rests on its message and on the gate's own comment saying so.",
-    "text": "A race in sgl-amd-mono's PR-test gating, not a code or runner fault. The PR opened at 23:20:46 UTC and got `run-ci` at 23:20:51. The gate reads the PR's live labels, so the `opened` run's gate [saw the label](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187329522/job/161378659335#step:2:29) and let the run go on. The workflow's [concurrency group](https://github.com/sgl-project/sgl-amd-mono/blob/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18/.github/workflows/pr-test-amd.yml#L41-L52) and the runners' job-start hook go by the event's own labels instead, and those had none. So the `labeled` run did not cancel the `opened` one, and the hook refused its GPU job."
-   },
-   "jobs": [
-    161378835260
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr405"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-27T23:29:39Z",
-   "status": "first seen Dec 27 23:21 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405)). `[FACT]` In the run for the `opened` event, [sgl-amd-mono PR Test (AMD), Dec 27 23:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187329522), [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187329522/job/161378835260#step:2:4) stopped in `Set up runner` when the job-start hook refused a PR `without the run-ci label`. The run then left a \u274c comment and a failed `AMD PR test` status on the PR. The run for the `labeled` event, [sgl-amd-mono PR Test (AMD), Dec 27 23:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187337725), tests the same head: its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187337725/job/161378863540#step:4:20817) passed at 23:29 UTC.",
-   "suspect": null,
-   "title": "The first sgl-amd-mono PR-test run of the Kimi-K3 re-pin PR was refused by the AMD runner: `run-ci` was added 5 s after the PR opened, too late for the event",
-   "triage": "Nothing to re-run. When `test (kimi_k31)` ends, check that the `labeled` run's report replaces the \u274c comment and failed status on [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405). To stop the race, let the gate of any event except `labeled` stop quietly (run=false, no failure status) when `run-ci` is live but missing from `github.event.pull_request.labels`, since the `labeled` event starts its own run."
-  },
   "R11286": {
    "fix": "\u274c none found (No PR (searched radixark/miles for `megatron_fsdp_align` and `grad norm mismatch`, 01:45 UTC Dec 28).)",
    "hypothesis": {
@@ -513,11 +493,11 @@
    "triage": "In sgl-amd-mono, accept `d3d029efaefe8b9a` in the same re-pin as `forward_normal` and `_forward_prepare` (main has not moved this method again as of [`b1b484db27`](https://github.com/sgl-project/sglang/commit/b1b484db27de2bfe5739a5e7ed642b3e77af6465)), and check the re-pin in sgl-amd-mono's PR test on image 20261227."
   },
   "R11290": {
-   "fix": "\u274c none found (No PR (searched sgl-amd-mono PRs for `server-accuracy`, `significant loss`, `baseline`, `McNemar` and `qwen38_flash_next`, 07:35 UTC Dec 28).)",
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#409](https://github.com/sgl-project/sgl-amd-mono/pull/409) (open) \u2014 Draft, opened 22:40 UTC Dec 28, no review yet (checked 23:30 UTC). After a significant loss it measures the benchmark once more with the monokernels on. It fails only if that run also loses or gives no result; otherwise it warns and reports both. This adds about 13 minutes for this model, only after a loss. Its simulation puts chance failures at 0.4% instead of 2.6%, but it catches losses under \u2026",
    "hypothesis": {
     "confidence": "MEDIUM",
-    "disconfirming": "The Dec 26 weekly measured on and off on one image and still flagged a loss, and the 10 on runs average 0.9754 against 0.9769 for the two off runs: a real loss of about two questions with the monokernels on is not ruled out. Image 20261227 also carries [#38806](https://github.com/sgl-project/sglang/pull/38806) \u2026",
-    "text": "No code change explains it; the check runs at its noise floor. The model's sgl-amd-mono code is the same since Dec 25 ([`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580) and [`57d5b23f96`](https://github.com/sgl-project/sgl-amd-mono/commit/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18) differ only in a DeepSeek-V4 test), yet the on score went 0.9719, 0.9773, 0.9727 on Dec 26, 27 and 28. The 10 on runs since the Dec 19 weekly scored 0.9719\u20130.9780 (29\u201337 wrong); today's 36 wrong, 2 never missed before, is inside that spread. The nightly pairs one on run with one off run, the Dec 26 weekly's 0.9773 (the highest off score yet), because no model has its fixed GSM8K `baseline` set ([`models.py`](https://github.com/sgl-project/sgl-amd-mono/blob/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18/scripts/ci/models.py#L553-L558))."
+    "disconfirming": "The Dec 26 weekly measured on and off on one image and still flagged a loss. The on runs also average below the two off runs (0.9754 against 0.9769 since the Dec 19 weekly), so a real loss of about two questions with the monokernels on is not ruled out. Image 20261227 also carries [#38806](https://github.com/sgl-project/sglang/pull/38806) \u2026",
+    "text": "No code change explains it; the check runs at its noise floor. The model's sgl-amd-mono code has not changed since Dec 25, yet the on score went 0.9719, 0.9773, 0.9727 on Dec 26, 27 and 28. [sgl-project/sgl-amd-mono#409](https://github.com/sgl-project/sgl-amd-mono/pull/409) counts 27 on runs since Dec 18 at 1,278\u20131,292 of 1,319 right (today 1,283). [Three attempts of one PR test run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51756748681) on one commit and image went pass, fail (p=0.006), pass. The nightly pairs one on run with one off run, the Dec 26 weekly's 0.9773 (the highest off score yet), because no model has its fixed GSM8K `baseline` set."
    },
    "jobs": [
     161518821449
@@ -527,11 +507,11 @@
     "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-accuracy::gsm8k: off _ \u2192 on _; _ lost / _ gained, p=_ < _: significant loss \u00b7 gpqa: off _ \u2192 on _ \u00b7 aime26: off _ \u2192 on _"
    ],
    "kind": "back",
-   "noted_at": "2026-12-28T07:29:54Z",
-   "status": "back after 2 days (last seen Dec 26 14:56); today 1 job in 1 run. `[FACT]` In [sgl-amd-mono Nightly (AMD), Dec 28 05:22, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564), `nightly (qwen38_flash_next)` passed all other checks; GSM8K with monokernels on [scored 0.9727](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821449#step:4:18114) against 0.9773, the off run of the weekly [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875): 7 lost / 1 gained, one-sided McNemar p=0.035 < 0.05. That weekly [failed the same check](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606351#step:4:32046) (on 0.9719, 10 lost / 3 gained, p=0.046); [sgl-amd-mono Nightly (AMD), Dec 27 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880) [passed it](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880/job/160977288776#step:4:18058) (on 0.9773, 4 / 4).",
+   "noted_at": "2026-12-28T23:30:41Z",
+   "status": "back after 2 days (last seen Dec 26 14:56); today 1 job in 1 run. `[FACT]` In [sgl-amd-mono Nightly (AMD), Dec 28 05:22, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564), `nightly (qwen38_flash_next)` passed all other checks. GSM8K with monokernels on [scored 0.9727](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821449#step:4:18114) against 0.9773, the off run of the weekly [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875): 7 lost / 1 gained, one-sided McNemar p=0.035 < 0.05. That weekly [failed the same check](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606351#step:4:32046) (on 0.9719, 10 lost / 3 gained, p=0.046). [sgl-amd-mono Nightly (AMD), Dec 27 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880) [passed it](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880/job/160977288776#step:4:18058) (on 0.9773, 4 / 4).",
    "suspect": null,
    "title": "Qwen3.8-Flash-Next GSM8K check in sgl-amd-mono's nightly: with monokernels on, 7 questions lost and 1 gained against the Dec 26 off run (p=0.035), as in the Dec 26 weekly",
-   "triage": "Check the Dec 29 nightly on image 20261228. If it fails again, dispatch Nightly (AMD) on main with `models=qwen38_flash_next` and `weekly` ticked, which measures on and off on one image (and rewrites the off reference), to tell a monokernel loss from spread. In sgl-amd-mono, set the model's GSM8K `baseline` from the Dec 26 weekly as [`models.py`](https://github.com/sgl-project/sgl-amd-mono/blob/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18/scripts/ci/models.py#L125-L131) intends (0.9773 \u2212 0.015 = 0.9623), or pair the nightly against more than one off run."
+   "triage": "Check the Dec 29 nightly on image 20261228. If it fails again before [sgl-project/sgl-amd-mono#409](https://github.com/sgl-project/sgl-amd-mono/pull/409) lands, dispatch Nightly (AMD) on main with `models=qwen38_flash_next` and `weekly` ticked. That measures on and off on one image, which also takes [#38806](https://github.com/sgl-project/sglang/pull/38806) out of the comparison, and rewrites the off reference. Setting the model's GSM8K `baseline` from the Dec 26 weekly, as [`models.py`](https://github.com/sgl-project/sgl-amd-mono/blob/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18/scripts/ci/models.py#L125-L131) intends (0.9773 \u2212 0.015 = 0.9623), would also keep one chance loss from failing it."
   },
   "R11293": {
    "fix": "\u274c none found (No PR (searched `spur`, `spurctld`, `JobLaunchFailure`, `launch_mi355x` and `mi355x disagg`, 19:35 UTC Dec 28); the fault is on the cluster. [#49956](https://github.com/sgl-project/sglang/pull/49956) (open) expands bracketed node lists in the clean-up, which would not help here: the reap got an empty NodeList.)",
