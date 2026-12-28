@@ -517,40 +517,38 @@
   "ask": [
    "**Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles`** before the Miles image build at about 11:05 UTC: it fixes the Miles Qwen3.5 BF16 weight sync, which failed all seven of its files in four jobs on Dec 27.",
    "**Fix two Miles-side breaks from the v1.0.1 bump ([radixark/miles#5602](https://github.com/radixark/miles/pull/5602) ([`3b10be9eaa`](https://github.com/radixark/miles/commit/3b10be9eaa1b157c111c2137f2ee09d32f2e2bae))) before that build**: pin `tml-renderers==0.4.2` in `docker/Dockerfile.rocm` (both Inkling-Small 6-layer files time out) and make `get_param_name_remap` import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` (all three DeepSeek-V4-Flash files stop in `fp8_cast_bf16.py`).",
-   "**Review [#62249](https://github.com/sgl-project/sglang/pull/62249)**: it fixes the GDN prefill graph replay test, which has failed `base-a-jit-kernel-unit-test-amd` shard 0 in every PR Test (AMD) run on main since [#38806](https://github.com/sgl-project/sglang/pull/38806) merged at 03:06 UTC Dec 27.",
+   "**Review [#62249](https://github.com/sgl-project/sglang/pull/62249)**: it fixes the GDN prefill graph replay test, which has failed `base-a-jit-kernel-unit-test-amd (rocm10, 0)` in every PR Test (AMD) run on main since [#38806](https://github.com/sgl-project/sglang/pull/38806) merged at 03:06 UTC Dec 27.",
    "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** (it fixes the MI30X Miles image build; no MI30X Miles test since Dec 14) and **[radixark/miles#5343](https://github.com/radixark/miles/pull/5343)** (it stops the Qwen3.6 session-server test failing on a model that over-reasons).",
-   "**Get [#58701](https://github.com/sgl-project/sglang/pull/58701) updated** (a Dec 21 review is unanswered): it keeps the MI355X disagg checkout under the pit2 runners' home quota, which lost 10 legs on Dec 27."
+   "**Get [#58701](https://github.com/sgl-project/sglang/pull/58701) updated** (a Dec 21 review is unanswered): it keeps the MI355X disagg checkout under the pit2 runners' home quota, which lost 10 legs on Dec 27.",
+   "**Raise the AMD `est_time` of `test_triton_sparse_mla_hip.py`** (35 s at line 36; the file takes about 630\u2013690 s on MI300): it makes `base-a-jit-kernel-unit-test-amd (rocm10, 2)` run out of its 30-minute step in 4 of the last 11 PR Test (AMD) runs on main, on Dec 28 with every test passed. No PR yet."
   ],
-  "better": "In [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010) (still running), the gfx942 small-M FP8 block-scale GEMM test [passed](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089990) after [#61974](https://github.com/sgl-project/sglang/pull/61974). The run also carries the Dec 27 evening fixes for the DSpark draft KV-ring and Inkling2 expert-load stubs ([#62119](https://github.com/sgl-project/sglang/pull/62119), [#62088](https://github.com/sgl-project/sglang/pull/62088)), whose MI35X job is still running; \u2026",
+  "better": "The gfx942 small-M FP8 block-scale GEMM test [passed](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089990) in [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010) after [#61974](https://github.com/sgl-project/sglang/pull/61974); the ROCm 7.2.0 MI300 image for Dec 27 was published on a re-run; sgl-amd-mono's nightly failed 2 jobs, down from 5.",
   "more": [
-   "Miles: the ROCm 10 Miles nightly failed all 5 jobs again. `[FACT]` Neither `sglang-miles` ([`9ac3a64545`](https://github.com/sgl-project/sglang/commit/9ac3a64545c4061822c68b4c6fd29dd35c3f8c6a)) nor the Miles files behind the known breaks (`docker/Dockerfile.rocm`, `weight_mapping.py`) changed after the Dec 27 image was built (checked 01:45 UTC), so the Dec 28 image, built at about 11:05 UTC, will fail the same way unless fixes land first. The MI30X Miles image build still fails in its aiter prebuild; no MI30X Miles test has run since Dec 14.",
+   "Miles: the ROCm 10 Miles nightly failed all 5 jobs again. `[FACT]` Neither `sglang-miles` ([`9ac3a64545`](https://github.com/sgl-project/sglang/commit/9ac3a64545c4061822c68b4c6fd29dd35c3f8c6a), Dec 24) nor radixark/miles has a commit since the Dec 27 image was built (checked 02:35 UTC), so the Dec 28 image, built at about 11:05 UTC, will fail the same way unless fixes land first. The MI30X Miles image build still fails in its aiter prebuild; no MI30X Miles test has run since Dec 14.",
    "MI355X disagg: 11 failed legs in [Nightly Test (AMD MI355X Disagg), Dec 27 04:08](https://github.com/sgl-project/sglang/actions/runs/52054748096), 10 of them `[HIGH]` lost to the pit2 runners' NFS home quota; the Kimi-K2.6 FP8 1P1D leg ran past its Slurm limit again.",
-   "ROCm 7.2.0 PR Test lane: 21 failed jobs in [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417), mostly unit tests that fail only on that image (torch 2.9.1, Python 3.10, Triton 3.7) or on new test stubs. Fixes for several merged late Dec 27 ([#62114](https://github.com/sgl-project/sglang/pull/62114), [#62116](https://github.com/sgl-project/sglang/pull/62116), [#62120](https://github.com/sgl-project/sglang/pull/62120), [#62122](https://github.com/sgl-project/sglang/pull/62122)) and wait for the next ROCm 7.2.0 run."
+   "ROCm 7.2.0 PR Test lane: 21 failed jobs in [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417), mostly unit tests that fail only on that image (torch 2.9.1, Python 3.10, Triton 3.7) or on new test stubs. Fixes for several merged between 23:35 UTC Dec 27 and 01:12 UTC Dec 28 ([#62114](https://github.com/sgl-project/sglang/pull/62114), [#62116](https://github.com/sgl-project/sglang/pull/62116), [#62120](https://github.com/sgl-project/sglang/pull/62120), [#62122](https://github.com/sgl-project/sglang/pull/62122)) and wait for the next ROCm 7.2.0 \u2026"
   ],
-  "new": "The Miles Qwen3-0.6B Megatron-vs-FSDP grad-norm alignment test failed for the first time in 20 nights, 0.3435 against 0.3095 with a 0.03 tolerance; `[MEDIUM]` not a code change. Back again: the Miles Qwen3.6 session-server multi-role test (6 of the 21 nights since Dec 7), a model-sampling flake with an open fix, [radixark/miles#5343](https://github.com/radixark/miles/pull/5343).",
+  "new": "Seven new problems today. Three are AMD unit tests broken by their own stubs or by Python 3.10, each with a merged fix: the DSA indexer TP-split test on ROCm 7.2.0 ([#62116](https://github.com/sgl-project/sglang/pull/62116)), and the DSpark draft KV-ring and Inkling2 expert-load tests on MI35X ([#62119](https://github.com/sgl-project/sglang/pull/62119), [#62088](https://github.com/sgl-project/sglang/pull/62088), both in the still-running Dec 28 01:10 run). sgl-amd-mono's Kimi-K3 and K3.1 drift checks fail on a comment change in `KimiK3LinearModel.forward` and need a re-pin there. The Miles Qwen3-0.6B Megatron-vs-FSDP grad-norm test failed for the first time in 20 nights (0.3435 against 0.3095, tolerance 0.03). The last two ran no test: an MI355X disagg leg cancelled after its benchmark passed, and an sgl-amd-mono PR run refused for a late `run-ci` label.",
   "since_last": [
-   "[Nightly Test Miles (AMD ROCm 10), Dec 27 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52178997727) ended at 00:48 UTC with all 5 jobs failed. The two jobs missing from the last update added the Qwen3.5 0.8B checkpoint file (the BF16 weight-sync failure, now 7 files in 4 jobs), the Inkling-Small LoRA timeout, the DeepSeek-V4-Flash CP2 file and the known DSv4.1 indexer and NVMe optimizer checks, plus two Miles tests that are new or back (below).",
-   "Correction to the last update: image `miles-rocm10-mi35x-20261227` was built from Miles [`f3ed4ce878`](https://github.com/radixark/miles/commit/f3ed4ce87866ffad5935994714ce2e20a9ca7abe) ([build](https://github.com/sgl-project/sglang/actions/runs/52098974348/job/161095171780#step:3:5)), the Dec 26 image from [`693d7cb74c`](https://github.com/radixark/miles/commit/693d7cb74c022d1805981407df33bc5cef7fc663) ([build](https://github.com/sgl-project/sglang/actions/runs/51938568754/job/160583647035#step:3:5)); only `sglang-miles` \u2026",
-   "[PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010) on [`728e152fb5`](https://github.com/sgl-project/sglang/commit/728e152fb564520cd82f9963644d70d5a958a635) `[IN-FLIGHT, partial data]`: one failed job so far, the GDN prefill graph replay test again ([`base-a-jit-kernel-unit-test-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089896#step:5:289)). It is split out of the ROCm 7.2 bit-exact problem this run; its fix, [#62249](https://github.com/sgl-project/sglang/pull/62249), is open."
+   "[PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010) `[IN-FLIGHT, partial data]`: a second job failed, [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089889#step:5:2792), on its 30-minute step limit one second after its suite printed `52/52 passed`. That shard has now run out of time in 4 of the last 11 ROCm 10 runs on main. 36 jobs passed and 5 are still running, among them \u2026",
+   "The ROCm 7.2.0 MI300 nightly image for Dec 27 is out after all: the re-run of [`publish (gfx942-rocm720, all)`](https://github.com/sgl-project/sglang/actions/runs/52092495092/job/161370501441#step:7:47412) installed the `triton-kernels` wheel the first try could not find and pushed `rocm/sgl-dev:v1.0.1-rocm720-mi30x-20261227` (`[FACT]` on Docker Hub since 02:29 UTC)."
   ],
   "status": "RED",
   "workflows": {
    "nightly-amd-mi355x-disagg.yml": "10 legs lost to the pit2 runners' NFS home quota",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "No current MI30X Miles image (the build fails); every job stops at the image lookup",
    "nightly-test-amd-miles-rocm10.yml": "Dec 27 22:09: all 5 jobs failed, on the six known Miles problems plus two tests that passed the night before",
-   "pr-test-amd.yml": "Dec 28 01:10 still running: only the GDN prefill graph replay job has failed so far",
-   "release-docker-amd-miles-rocm10-nightly.yml": "MI35X image built (Miles `f3ed4ce878`); the MI30X build fails in the aiter prebuild",
-   "release-docker-amd-rocm720-nightly.yml": "gfx942 (MI300) image failed on the `triton-kernels` fetch; its re-run has been building since 22:59 UTC, and tag `-20261227` is not on Docker Hub yet"
+   "pr-test-amd.yml": "Dec 28 01:10 still running: two failed jobs so far, the GDN prefill graph replay test and a step timeout of `base-a-jit-kernel-unit-test-amd (rocm10, 2)` with all its tests passed",
+   "release-docker-amd-miles-rocm10-nightly.yml": "MI35X image built (Miles [`f3ed4ce878`](https://github.com/radixark/miles/commit/f3ed4ce87866ffad5935994714ce2e20a9ca7abe)); the MI30X build fails in the aiter prebuild",
+   "release-docker-amd-rocm720-nightly.yml": "gfx942 (MI300) image built on its re-run after the first try missed the `triton-kernels` wheel; tag `-20261227` pushed 02:29 UTC Dec 28"
   }
  },
- "day_at": "2026-12-28T01:32:09Z",
+ "day_at": "2026-12-28T02:29:22Z",
  "failures": {
   "ids": []
  },
  "inputs": [
   "2026-12-28",
-  "R11274:160784155574",
-  "R11274:160953950385",
   "R11275:160784155947",
   "R11275:160953950358",
   "R11277:160953950746",
@@ -566,7 +564,6 @@
   "R10399:160993848799",
   "R10615:161351700626",
   "R10038:160993848728",
-  "R480:160784152417",
   "R480:160784152382",
   "R480:160893684929",
   "R480:160953949581",
@@ -588,7 +585,6 @@
   "R10912:161054562960",
   "R10912:161054562945",
   "R10912:161054562985",
-  "R272:160893684854",
   "R272:160784152382",
   "R272:160784152394",
   "R272:160953949661",
@@ -597,8 +593,6 @@
   "R272:160784152474",
   "R272:160784152457",
   "R272:161351700683",
-  "R10126:160828816105",
-  "R10126:160828816100",
   "R10126:160828816083",
   "R10126:160828816138",
   "R10126:161351700613",
@@ -611,48 +605,36 @@
   "R603:161351509911",
   "R603:161351510218",
   "R603:161351510237",
-  "R11263:160893684993",
-  "R11263:160784152382",
-  "R11263:160953949661",
-  "R11263:160784152474",
-  "R11263:161140555299",
   "R10189:160784152196",
   "R10189:160953949573",
   "R10189:160953949603",
   "R10189:160784152432",
-  "R10250:160828815868",
+  "R11263:160784152382",
+  "R11263:160953949661",
+  "R11263:160784152474",
+  "R11263:161140555299",
   "R10250:160828816083",
   "R10250:161351700683",
   "R10250:161351700697",
-  "R10344:160784152154",
-  "R10344:160953950782",
-  "R10344:160784152215",
-  "R10344:160953949544",
-  "R11187:160828815868",
-  "R11187:160828816083",
-  "R11187:161351700683",
-  "R11187:161351700697",
-  "R11237:160893684854",
-  "R11237:160784152394",
-  "R11237:160953949583",
-  "R11237:160784152457",
   "R697:160953950235",
   "R697:160954007387",
   "R697:160954007438",
-  "R11234:160893684854",
-  "R11234:160953949583",
-  "R11234:160784152457",
+  "R10344:160953950782",
+  "R10344:160784152215",
+  "R10344:160953949544",
+  "R11187:160828816083",
+  "R11187:161351700683",
+  "R11187:161351700697",
   "R11235:160893684869",
   "R11235:160953949573",
   "R11235:160784152432",
+  "R11237:160784152394",
+  "R11237:160953949583",
+  "R11237:160784152457",
   "R503:160828816138",
   "R503:161351700626",
   "R12:160953949571",
   "R12:160953949524",
-  "R207:160784152154",
-  "R207:160784152382",
-  "R10162:160784155547",
-  "R10162:160953950303",
   "R10190:160953949583",
   "R10190:160784152457",
   "R10191:160953949583",
@@ -661,35 +643,37 @@
   "R10183:160784152432",
   "R10184:160953949639",
   "R10184:160784154430",
-  "R10132:160828816100",
-  "R10132:161351700372",
   "R644:160784155947",
   "R644:160953950366",
+  "R10915:161140555278",
+  "R10915:161420089889",
   "R718:160828816138",
   "R718:161351700626",
-  "R11240:160784152417",
-  "R11240:160893684929",
+  "R11234:160953949583",
+  "R11234:160784152457",
   "R11262:160784155947",
   "R11262:160953950330",
-  "R11269:160893684710",
-  "R11269:161140555216",
   "R554:160953949581",
   "R457:160953949571",
+  "R207:160784152382",
+  "R10162:160953950303",
   "R686:160784152464",
+  "R10132:161351700372",
   "R622:160953949439",
   "R629:160953917717",
   "R695:160953949540",
-  "R10915:161140555278",
   "R694:160953950746",
   "R696:160953950746",
   "R11118:160953950782",
   "R11126:160953949571",
   "R11128:160953950746",
   "R11173:160977289042",
+  "R11240:160893684929",
   "R11261:160953950746",
   "R11268:160977289042",
-  "R11272:160893686415",
-  "R11273:160784155582"
+  "R11269:161140555216",
+  "R11273:160784155582",
+  "R11274:160953950385"
  ],
  "kinds": {
   "R10038": "back",
@@ -722,9 +706,8 @@
   "R11263": "continuing",
   "R11268": "continuing",
   "R11269": "continuing",
-  "R11272": "continuing",
   "R11273": "continuing",
-  "R11274": "new",
+  "R11274": "continuing",
   "R11275": "new",
   "R11277": "new",
   "R11278": "new",
@@ -751,7 +734,7 @@
   "R718": "continuing",
   "R724": "back"
  },
- "notes_at": "2026-12-28T01:32:09Z",
+ "notes_at": "2026-12-28T02:29:22Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -1224,8 +1207,9 @@
    "triage": "Re-run the leg. If it fails again on ROCm 7.2.0 only, log each turn-0 request's `cached_tokens` and decode checkpoints in `test_multiturn_logprobs_match` on the `rocm720-mi35x` image and compare with ROCm 10. If a lag of one interval is legitimate with MTP, pass `max_checkpoint_lag=WIDENED_PAGE` to `make_mamba_decode_assert`."
   },
   "R10350": {
-   "at": "2026-12-27T14:04:39Z",
+   "at": "2026-12-28T02:29:22Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/52092495092/job/161370501441#step:7:47412",
     "https://github.com/sgl-project/sglang/actions/runs/52092495092/job/161074330404#step:7:47412",
     "https://github.com/sgl-project/sglang/actions/runs/52092495092/job/161074330103#step:7:47614",
     "https://github.com/sgl-project/sglang/pull/55471"
@@ -1234,18 +1218,18 @@
     "number": 55471,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Open since Dec 4 from a fork and unchanged since Dec 5 (checked 14:00 UTC Dec 27): no maintainer review (the review bot is off for forks) and its AMD CI was skipped. It retries the ROCm 7.2 Triton wheel install up to 3 times (30 s, then 60 s) and prints pip's `Could not fetch URL` lines. It waits for a review and a check that it still applies to today's `docker/rocm.Dockerfile`.",
+   "fix_note": "Open since Dec 4 from a fork and unchanged since Dec 5 (checked 02:35 UTC Dec 28): no maintainer review, and its AMD CI was skipped. It retries the ROCm 7.2 Triton wheel install up to 3 times (30 s, then 60 s) and prints pip's `Could not fetch URL` lines. It waits for a review and a check that it still applies to today's `docker/rocm.Dockerfile`.",
    "hypothesis": {
     "confidence": "MEDIUM",
-    "disconfirming": "The HTTP status is not in the log, so a rate limit, a block or an index republish cannot be told apart; that it was transient rests on the gfx950 leg succeeding 20 minutes later.",
-    "text": "Infrastructure, not SGLang: a transient failed fetch of pypi.amd.com's `triton-kernels` page. pip logs a failed index fetch only at debug level and falls back to PyPI's `triton-kernels 0.1.0`, so the HTTP error never shows (traced in [#55471](https://github.com/sgl-project/sglang/pull/55471)). The same message lost random ROCm 7.2 arches on Dec 2 and Dec 4 while other arches installed the same pin."
+    "disconfirming": "The HTTP status is not in the log, so a rate limit, a block or an index republish cannot be told apart.",
+    "text": "Infrastructure, not SGLang: a transient failed fetch of pypi.amd.com's `triton-kernels` page. pip logs a failed index fetch only at debug level and falls back to PyPI's `triton-kernels 0.1.0`, so the HTTP error never shows (traced in the fix PR). The same message lost random ROCm 7.2 arches on Dec 2 and Dec 4, and the gfx950 leg 20 minutes later and the gfx942 re-run 10 hours later installed the same pin from the same index."
    },
    "jobs": [
     161074330404
    ],
-   "status": "`[FACT]` In [Release Docker Images Nightly ROCm7.2 (AMD), Dec 27 10:07](https://github.com/sgl-project/sglang/actions/runs/52092495092), [`publish (gfx942-rocm720, all)`](https://github.com/sgl-project/sglang/actions/runs/52092495092/job/161074330404#step:7:47412) failed at 12:29 UTC in the Triton step: `triton==3.7.0+amd.rocm7.2.0.git89002410` downloaded from pypi.amd.com, then `triton-kernels==1.0.0+amd.rocm7.2.0.git89002410` was not found (`from versions: 0.1.0`, PyPI's unrelated package). At 12:49 [`publish (gfx950-rocm720, all)`](https://github.com/sgl-project/sglang/actions/runs/52092495092/job/161074330103#step:7:47614) installed both pins from the same index, which lists the wheel now. The other three images were pushed; `rocm/sgl-dev:v1.0.1-rocm720-mi30x-20261227` is not on Docker Hub (404), so ROCm 7.2.0 MI300 jobs fall back to `-20261226` (pushed Dec 26 12:38).",
-   "title": "ROCm 7.2.0 MI300 nightly image not built on Dec 27: pip could not find the pinned `triton-kernels` wheel on AMD's Triton index, as on Dec 2 and Dec 4",
-   "triage": "Re-run the failed `publish (gfx942-rocm720, all)` job to publish today's MI300 ROCm 7.2.0 image. Review and merge [#55471](https://github.com/sgl-project/sglang/pull/55471) so the next flake retries and logs the index's HTTP error."
+   "status": "`[FACT]` Built on the re-run: [`publish (gfx942-rocm720, all)`](https://github.com/sgl-project/sglang/actions/runs/52092495092/job/161370501441#step:7:47412), started 22:59 UTC Dec 27, downloaded `triton-kernels==1.0.0+amd.rocm7.2.0.git89002410` from the same index and pushed `rocm/sgl-dev:v1.0.1-rocm720-mi30x-20261227`, on Docker Hub since 02:29 UTC Dec 28. The first try had [failed at 12:29 UTC Dec 27](https://github.com/sgl-project/sglang/actions/runs/52092495092/job/161074330404#step:7:47412) on `from versions: 0.1.0`; the other three ROCm 7.2 images were pushed on Dec 27.",
+   "title": "ROCm 7.2.0 MI300 nightly image built only on a re-run for Dec 27: pip first could not find the pinned `triton-kernels` wheel on AMD's Triton index, as on Dec 2 and Dec 4",
+   "triage": "Nothing to re-run. Review and merge [#55471](https://github.com/sgl-project/sglang/pull/55471) so the next flake retries and logs the index's HTTP error."
   },
   "R10369": {
    "at": "2026-12-25T00:29:12Z",
@@ -1515,27 +1499,29 @@
    "triage": "Answer the review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it. Now that the run has ended, run `du -sh $HOME/.mi355x_ci/* $HOME/actions-runners/*/_diag` on pit2 to see what fills the 12.7 GiB, free it, and run the workflow by hand with `configs=dsv4pro-fp8-1k1k-1p1d,dsv4flash-fp8-1k1k-1p1d,dsv4pro-fp4-1k1k-1p1d,dsv4flash-fp4-1k1k-1p1d,dsv4pro-fp8-1k1k-2p1d-ep16,dsv4pro-fp8-1k1k-2p1d-ep16-mtp,dsv4flash-fp4-1k1k-2p1d-ep16,dsv4pro-fp4-1k1k-2p1d-ep16-mtp,kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4,kimik26-mxfp4-1k1k-2p1d-ep16-mtp-mxfp4,dsv4flash-fp8-1k1k-2p1d-ep16-mtp` (the last was cancelled after passing)."
   },
   "R10915": {
-   "at": "2026-12-27T14:04:39Z",
+   "at": "2026-12-28T02:29:22Z",
    "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/52113121264/job/161140555278#step:5:2408",
-    "https://github.com/sgl-project/sglang/actions/runs/52113121264/job/161140555278#step:5:852",
-    "https://github.com/sgl-project/sglang/actions/runs/52113121264/job/161140555278#step:5:825",
-    "https://github.com/sgl-project/sglang/actions/runs/52113121264/job/161140555278#step:5:11",
-    "https://github.com/sgl-project/sglang/blob/283b26ca2913e68db7fea39c20ffadd7d571f746/test/registered/kernels/ops/attention/test_triton_sparse_mla_hip.py#L36",
-    "https://github.com/sgl-project/sglang/actions/runs/51215559761/job/158192828500#step:5:377"
+    "https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089889#step:5:2678",
+    "https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089889#step:5:2792",
+    "https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089889#step:5:852",
+    "https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089889#step:5:11",
+    "https://github.com/sgl-project/sglang/blob/728e152fb564520cd82f9963644d70d5a958a635/test/registered/kernels/ops/attention/test_triton_sparse_mla_hip.py#L36",
+    "https://github.com/sgl-project/sglang/blob/728e152fb564520cd82f9963644d70d5a958a635/python/sglang/kernels/ops/attention/dsa/triton_sparse_mla.py#L564-L584",
+    "https://github.com/sgl-project/sglang/actions/runs/52113121264/job/161140555278#step:5:2408"
    ],
-   "fix_note": "No PR (searched `triton_sparse_mla_hip`, `sparse_mla est_time` and JIT shard timeouts, 14:00 UTC Dec 27).",
+   "fix_note": "No PR found (searched `triton_sparse_mla_hip`, `sparse_mla est_time`, `jit-kernel-unit` and JIT kernel unit-test timeouts, 02:35 UTC Dec 28).",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "Other files also run over their estimates (`test_hicache.py` 138 s against 12 s in shard 1 today), so run-to-run speed decides whether the shard just passes or just fails, and raising one estimate may not be enough.",
-    "text": "The partitioner balances the four shards by each file's in-source `est_time`, because it has no measured times ([`LPT: no live est`](https://github.com/sgl-project/sglang/actions/runs/52113121264/job/161140555278#step:5:11)). The AMD registration of `test_triton_sparse_mla_hip.py` says 35 s ([line 36](https://github.com/sgl-project/sglang/blob/283b26ca2913e68db7fea39c20ffadd7d571f746/test/registered/kernels/ops/attention/test_triton_sparse_mla_hip.py#L36)), but the file takes 600\u2013690 s on MI300, so whichever shard gets it runs about 10 minutes over plan and ends near or past the 30-minute step limit."
+    "disconfirming": "The shard also passed 7 of those 11 runs, so run-to-run speed decides each result; that autotuning fills the 7\u20138 minutes is read from the code, not measured.",
+    "text": "The partitioner balances the shards only by in-source `est_time`, and the AMD registration of `test_triton_sparse_mla_hip.py` says 35 s ([line 36](https://github.com/sgl-project/sglang/blob/728e152fb564520cd82f9963644d70d5a958a635/test/registered/kernels/ops/attention/test_triton_sparse_mla_hip.py#L36)) while the file takes about 630\u2013690 s on MI300. Shard 2 so runs about 10 minutes over plan and ends within a minute or two of the limit; its other 51 files took 1,164 s against 1,273 s estimated, so this file is the whole overrun. `[MEDIUM]` Its slow 1024-row case is likely autotuning: on gfx942 that call takes the single-pass split-dim kernel, whose up to 27 configs are pruned only on gfx950 or for FP8 dots ([`triton_sparse_mla.py:564-584`](https://github.com/sgl-project/sglang/blob/728e152fb564520cd82f9963644d70d5a958a635/python/sglang/kernels/ops/attention/dsa/triton_sparse_mla.py#L564-L584)), and the FP8 repeat right after takes 10 ms."
    },
    "jobs": [
-    161140555278
+    161140555278,
+    161420089889
    ],
-   "status": "`[FACT]` Back in [PR Test (AMD), Dec 27 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/52113121264): [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52113121264/job/161140555278#step:5:2408) hit its 30 minutes just as `test_block_topk_triton.py` finished, with 8 files not run and no test failed. `test_triton_sparse_mla_hip.py` [took 678 s](https://github.com/sgl-project/sglang/actions/runs/52113121264/job/161140555278#step:5:852); one case, [`test_scaled_kv_prefill_matches_reference[1024-kv_dtype0]`](https://github.com/sgl-project/sglang/actions/runs/52113121264/job/161140555278#step:5:825), took 484 s of it. Shard 2 also timed out this way in [PR Test (AMD), Dec 23 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/51215559761) and [PR Test (AMD), Dec 26 01:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237631).",
-   "title": "JIT kernel unit-test shard runs past its 30-minute step limit: `test_triton_sparse_mla_hip.py` takes about 11 min on MI300 against an `est_time` of 35 s",
-   "triage": "Raise the AMD `est_time` at `test_triton_sparse_mla_hip.py:36` to about 700 so the shards balance, or find why the first 1024-row scaled-KV prefill call takes 8 minutes on MI300 (the FP8 repeat right after is instant, which points at one-time compile or autotune work). A re-run keeps the same partition, so it is likely to time out again."
+   "status": "`[FACT]` In [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010), [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089889#step:5:2678) printed `52/52 passed` after 1,795.5 s, and the 30-minute step limit fired one second later. `test_triton_sparse_mla_hip.py` took 631 s, 430 s of it in `test_scaled_kv_prefill_matches_reference[1024-kv_dtype0]`. In the last 11 ROCm 10 PR Test (AMD) runs on main, this shard's step took 1,656\u20131,813 s and timed out 4 times (Dec 23, 26, 27 and 28); the other three shards took 822\u20131,222 s on Dec 28.",
+   "title": "JIT kernel unit-test shard 2 hits its 30-minute step limit even when every test passes: `test_triton_sparse_mla_hip.py` takes about 10\u201311 min on MI300 against an `est_time` of 35 s",
+   "triage": "Raise the AMD `est_time` at `test_triton_sparse_mla_hip.py:36` to about 650 so the partitioner moves about 10 minutes of other files off shard 2. To shorten the file itself, run `test_scaled_kv_prefill_matches_reference[1024-kv_dtype0]` alone on MI300 with `TRITON_PRINT_AUTOTUNING=1`; if autotuning takes the time, pin one config for the test. A re-run keeps the same partition and passes or fails by a minute or two."
   },
   "R11031": {
    "at": "2026-12-26T23:52:54Z",
@@ -4381,10 +4367,6 @@
   ],
   "R11269": [
    "sgl-project/sglang::test/registered/kernels/ops/gemm/test_smallm_fp8_blockscale_gfx942.py::TestSmallMFp8BlockscaleGfx942.test_bit_identical_to_default"
-  ],
-  "R11272": [
-   "sgl-project/sglang::test/registered/kernels/ops/communication/test_quick_rs_ag_hip.py::TestQuickRsAgHip.test_world_size_4",
-   "sgl-project/sglang::test/registered/kernels/ops/communication/test_quick_rs_ag_hip.py::TestQuickRsAgHip.test_world_size_8"
   ],
   "R11273": [
    "sgl-project/sglang::test/registered/kernels/ops/quantization/test_fp8_native_amax.py::test_native_fp8_fallback_uses_value_only_reduction"
