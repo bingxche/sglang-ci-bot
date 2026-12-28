@@ -1,5 +1,5 @@
 {
- "at": "2026-12-28T12:38:02Z",
+ "at": "2026-12-28T13:48:22Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -189,14 +189,13 @@
    "triage": "Answer the review on [#58701](https://github.com/sgl-project/sglang/pull/58701) and merge it before the Dec 29 run (04:00 UTC). Run `du -sh $HOME/.mi355x_ci/* $HOME/actions-runners/*/_diag` on pit2 to see what fills the 12.7 GiB. Once Spur accepts jobs again, add `dsv4flash-fp8-1k1k-1p1d,dsv4pro-fp8-1k1k-1p1d` to the hand run for the 4-node legs."
   },
   "R10915": {
-   "fix": "\u274c none found (No PR found (searched `triton_sparse_mla_hip`, `sparse_mla est_time`, `jit-kernel-unit` and JIT kernel unit-test timeouts, 02:35 UTC Dec 28).)",
+   "fix": "\u2705 [#62458](https://github.com/sgl-project/sglang/pull/62458) (open) \u2014 [#62458](https://github.com/sgl-project/sglang/pull/62458), opened 10:06 UTC Dec 28 and still a draft with no review, raises this file's AMD `est_time` from 35 to 650 s. Its replay of the Dec 28 01:10 file times moves the four shards from 809, 1,210, 1,801 and 1,030 s to 1,496, 812, 1,468 and 1,074 s. It waits to be marked ready and reviewed.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "The shard also passed 7 of those 11 runs, so run-to-run speed decides each result; that autotuning fills the 7\u20138 minutes is read from the code, not measured.",
-    "text": "The partitioner balances the shards only by in-source `est_time`, and the AMD registration of `test_triton_sparse_mla_hip.py` says 35 s ([line 36](https://github.com/sgl-project/sglang/blob/728e152fb564520cd82f9963644d70d5a958a635/test/registered/kernels/ops/attention/test_triton_sparse_mla_hip.py#L36)) while the file takes about 630\u2013690 s on MI300. Shard 2 so runs about 10 minutes over plan and ends within a minute or two of the limit; its other 51 files took 1,164 s against 1,273 s estimated, so this file is the whole overrun. `[MEDIUM]` Its slow 1024-row case is likely autotuning: on gfx942 that call takes the single-pass split-dim kernel, whose up to 27 configs are pruned only on gfx950 or for FP8 dots ([`triton_sparse_mla.py:564-584`](https://github.com/sgl-project/sglang/blob/728e152fb564520cd82f9963644d70d5a958a635/python/sglang/kernels/ops/attention/dsa/triton_sparse_mla.py#L564-L584)), and the FP8 repeat right after takes 10 ms."
+    "disconfirming": "The shard passed 7 of those 11 runs and today's, so run-to-run speed decides each result; that autotuning fills the 7\u20138 minutes is read from the code, not measured.",
+    "text": "The partitioner balances the shards only by in-source `est_time`, and the AMD registration of `test_triton_sparse_mla_hip.py` says 35 s ([line 36](https://github.com/sgl-project/sglang/blob/728e152fb564520cd82f9963644d70d5a958a635/test/registered/kernels/ops/attention/test_triton_sparse_mla_hip.py#L36)) while the file takes about 610\u2013690 s on MI300. Shard 2 so runs about 10 minutes over plan and ends within a minute or two of the limit; its other 51 files took 1,164 s against 1,273 s estimated on Dec 28 01:10, so this file is the whole overrun. `[MEDIUM]` Its slow 1024-row case is likely autotuning: on gfx942 that call takes the single-pass split-dim kernel, whose up to 27 configs are pruned only on gfx950 or for FP8 dots ([`triton_sparse_mla.py:564-584`](https://github.com/sgl-project/sglang/blob/728e152fb564520cd82f9963644d70d5a958a635/python/sglang/kernels/ops/attention/dsa/triton_sparse_mla.py#L564-L584))."
    },
    "jobs": [
-    161140555278,
     161420089889
    ],
    "keys": [
@@ -206,11 +205,11 @@
     "sgl-project/sglang::test/registered/kernels/ops/speculative/test_eagle_utils.py"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-28T02:29:22Z",
-   "status": "failing since Dec 12 21:25 (15 days); today 2 jobs in 2 runs. `[FACT]` In [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010), [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089889#step:5:2678) printed `52/52 passed` after 1,795.5 s, and the 30-minute step limit fired one second later. `test_triton_sparse_mla_hip.py` took 631 s, 430 s of it in `test_scaled_kv_prefill_matches_reference[1024-kv_dtype0]`. In the last 11 ROCm 10 PR Test (AMD) runs on main, this shard's step took 1,656\u20131,813 s and timed out 4 times (Dec 23, 26, 27 and 28); the other three shards took 822\u20131,222 s on Dec 28.",
+   "noted_at": "2026-12-28T13:29:57Z",
+   "status": "failing since Dec 12 21:25 (15 days); today 1 job in 1 run. `[FACT]` In [PR Test (AMD), Dec 28 13:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52301892912), [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52301892912/job/161750731556#step:5:2681) passed `52/52` with 5 s to spare: the step took 29 min 55 s, `test_triton_sparse_mla_hip.py` 614 s of it. At Dec 28 01:10 the same shard printed `52/52 passed` after 1,795.5 s and the limit fired a second later (the file took 631 s). In the 11 ROCm 10 runs on main before 13:10, this step took 1,656\u20131,813 s and timed out 4 times (Dec 23, 26, 27 and 28).",
    "suspect": null,
    "title": "JIT kernel unit-test shard 2 hits its 30-minute step limit even when every test passes: `test_triton_sparse_mla_hip.py` takes about 10\u201311 min on MI300 against an `est_time` of 35 s",
-   "triage": "Raise the AMD `est_time` at `test_triton_sparse_mla_hip.py:36` to about 650 so the partitioner moves about 10 minutes of other files off shard 2. To shorten the file itself, run `test_scaled_kv_prefill_matches_reference[1024-kv_dtype0]` alone on MI300 with `TRITON_PRINT_AUTOTUNING=1`; if autotuning takes the time, pin one config for the test. A re-run keeps the same partition and passes or fails by a minute or two."
+   "triage": "Get [#62458](https://github.com/sgl-project/sglang/pull/62458) marked ready, reviewed and merged. To shorten the file itself, run `test_scaled_kv_prefill_matches_reference[1024-kv_dtype0]` alone on MI300 with `TRITON_PRINT_AUTOTUNING=1`; if autotuning takes the time, pin one config for the test. A re-run keeps the same partition and passes or fails by a minute or two."
   },
   "R11173": {
    "fix": "\u2705 [#61816](https://github.com/sgl-project/sglang/pull/61816) (merged) \u2014 Merged 07:28 UTC Dec 28 as [`c23fc90f0e`](https://github.com/sgl-project/sglang/commit/c23fc90f0e5c99e05798b6a0a71669e77b7ecde7). Image 20261228, building since 09:07 UTC, is the first to include it. Its sgl-amd-mono `4315127309` still lacks the Kimi-K3 `forward` and DeepSeek-V4 re-pins, so the baked copy keeps failing those cases until a later pin bump merges \u2026",
@@ -315,26 +314,6 @@
    },
    "title": "ERNIE-Image Ministral-3 PE CUDA-graph unit tests (added Dec 26) ran on MI300 and failed: their skip checked only compute-capability major 9; skipped on ROCm since Dec 28",
    "triage": "Nothing to do on AMD. The ROCm 7.2 legs of the AITER Scout (Saturday Jan 2, 20:00 UTC) should skip them too."
-  },
-  "R11269": {
-   "fix": "\u2705 [#61974](https://github.com/sgl-project/sglang/pull/61974) (merged; changes `test_smallm_fp8_blockscale_gfx942.py`) \u2014 Merged 14:11 UTC Dec 27 as [`699b344fc7`](https://github.com/sgl-project/sglang/commit/699b344fc796b024ac3a96d2e6a167d23645d96d); test file only: its reference now calls aiter's CK bpreshuffle GEMM directly instead of whatever kernel aiter picks.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "Not reproduced: that split-K sums in another order is inferred from the mismatch, not traced. Serving is not wrong: both are valid FP8 GEMMs.",
-    "text": "[#61177](https://github.com/sgl-project/sglang/pull/61177) ([`b89bd48654`](https://github.com/sgl-project/sglang/commit/b89bd48654c10ada73086535f18834ae94b247a9)) moved the gfx942 aiter pin to [`a889e06685`](https://github.com/ROCm/aiter/commit/a889e06685e7ecb13cb1d57d416f6f2dd1d34652), which brings in aiter [#8765](https://github.com/ROCm/aiter/pull/8765) ([`cc2d00475c`](https://github.com/ROCm/aiter/commit/cc2d00475cf1d4c2ac6a87419f88fea43d442af4)). `[FACT]` Its new table maps gfx942 (304 CUs) M=1, N=4096, K=2048 to the ASM kernel `fp8gemm_bf16_blockscale_BpreShuffle_32x128` with split-K 8; before, aiter used its default CK kernel. The test's reference was whatever kernel aiter picks, while the fused kernel of [#59786](https://github.com/sgl-project/sglang/pull/59786) reproduces CK's bits."
-   },
-   "jobs": [
-    161140555216
-   ],
-   "keys": [
-    "sgl-project/sglang::test/registered/kernels/ops/gemm/test_smallm_fp8_blockscale_gfx942.py::TestSmallMFp8BlockscaleGfx942.test_bit_identical_to_default"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-28T03:29:36Z",
-   "status": "failing since Dec 26 13:33 (1 day); today 1 job in 1 run. `[FACT]` Fixed on main: `test_smallm_fp8_blockscale_gfx942.py` [passed](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089990#step:5:3254) in [`base-a-jit-kernel-unit-test-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089990) of [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010), the first run on main with [#61974](https://github.com/sgl-project/sglang/pull/61974). The last failure was in [`base-a-jit-kernel-unit-test-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/52113121264/job/161140555216#step:5:1976) of [PR Test (AMD), Dec 27 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/52113121264), before the fix: aiter loaded `fp8gemm_bf16_blockscale_BpreShuffle_32x128` and the test stopped at `n=4096 k=2048 m=1 lo=0` on both tries.",
-   "suspect": null,
-   "title": "gfx942 small-M FP8 block-scale GEMM unit test stopped matching aiter bit for bit after the Dec 26 aiter bump (ASM split-K kernel for M=1 of 4096\u00d72048); passes since its Dec 27 test fix",
-   "triage": "Nothing to do."
   },
   "R11277": {
    "fix": "\u2705 [#62119](https://github.com/sgl-project/sglang/pull/62119) (merged; changes `test_dspark_draft_kv_ring_hip.py`) \u2014 Merged 00:52 UTC Dec 28 as [`728e152fb5`](https://github.com/sgl-project/sglang/commit/728e152fb564520cd82f9963644d70d5a958a635); test file only (adds `context_len` to the stub `model_config`). The ROCm 10 MI35X leg passes with it; the ROCm 7.2 MI35X legs run next in PR Test (AMD) on Saturday Jan 2 (rocm724) and Sunday Jan 3 (rocm720), both 04:00 UTC.",
@@ -596,11 +575,11 @@
    "triage": "Check the Dec 29 nightly on image 20261228. If it fails again, dispatch Nightly (AMD) on main with `models=qwen38_flash_next` and `weekly` ticked, which measures on and off on one image (and rewrites the off reference), to tell a monokernel loss from spread. In sgl-amd-mono, set the model's GSM8K `baseline` from the Dec 26 weekly as [`models.py`](https://github.com/sgl-project/sgl-amd-mono/blob/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18/scripts/ci/models.py#L125-L131) intends (0.9773 \u2212 0.015 = 0.9623), or pair the nightly against more than one off run."
   },
   "R11293": {
-   "fix": "\u274c none found (No PR (searched `spurctld`, `spur auth` and `launch_mi355x`, 11:30 UTC Dec 28); the fault is on the cluster. Separately, `launch_mi355x.sh` retries `sbatch` only on Raft-leader and `service is currently unavailable` errors ([lines 1787\u20131788](https://github.com/sgl-project/sglang/blob/34cf0c427a40f8a41b11bd799537b4306f02529f/scripts/ci/slurm/launch_mi355x.sh#L1787-L1788)). It also treats a failed \u2026)",
+   "fix": "\u274c none found (No PR (searched `spurctld`, `JobLaunchFailure`, `spur auth` and `launch_mi355x`, 13:45 UTC Dec 28); the fault is on the cluster. The launcher counts a `PENDING` job as alive ([`spur_job_alive`](https://github.com/sgl-project/sglang/blob/fa285e323cafe58a0f199edc4d0e8dd4f1a44a00/scripts/ci/slurm/launch_mi355x.sh#L1832-L1840)), so a leg Spur cannot start waits out the step's 180-minute limit.)",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "The logs do not show which side changed. The 09:32:58 loss is linked to the outage only by timing, because the launcher discards `squeue` and `scontrol` errors. The claim that the controller answers again rests only on how long the running leg's step has taken; its log cannot be read until it ends. This problem's earlier failures (Dec 5\u201320, DeepSeek-V4-Pro FP8 4-node legs) had other causes \u2026",
-    "text": "Infrastructure, not SGLang: the cluster's Spur controller (`spurctld`) refused every client with an auth mismatch: `controller did not advertise a native auth audience; spurctld must run with [auth] plugin = \"spur\"`. That suggests the controller was restarted with another auth plugin, or the Spur client on the runner hosts changed. The client is installed on the hosts. Neither the workflow nor `scripts/ci/slurm` has changed since Dec 22, and on Dec 27 the same first leg [passed](https://github.com/sgl-project/sglang/actions/runs/52054748096/job/161054562962) through the same launcher. Three of the four legs failed at `sbatch`, before any SGLang code ran."
+    "disconfirming": "The logs show neither which side changed nor which nodes job 34051 was given (its NodeList stayed empty), and the nodes were not inspected. The 09:32:58 loss is linked to the outage only by timing, because the launcher discards `squeue` and `scontrol` errors. This problem's earlier failures (Dec 5\u201320, DeepSeek-V4-Pro FP8 4-node legs) had other causes.",
+    "text": "Infrastructure, not SGLang. From about 09:30 UTC the Spur controller (`spurctld`) refused every client with an auth mismatch (`spurctld must run with [auth] plugin = \"spur\"`), so it was likely restarted with another auth plugin, or the hosts' Spur client changed. By 10:35 it took jobs again, but its node agents refused the GPUs it allocated. `[MEDIUM]` Job 34047's containers likely still hold them: they were still serving at 09:33:45, its reap [found no nodes](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720475#step:5:898) to clean, and the launcher's own comment names a `JobLaunchFailure` like this as what a held allocation causes. Neither the workflow nor `scripts/ci/slurm` has changed since Dec 22, and the same first leg passed on Dec 27."
    },
    "jobs": [
     161627720401,
@@ -615,11 +594,11 @@
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::step Launch MI355X benchmark"
    ],
    "kind": "back",
-   "noted_at": "2026-12-28T11:29:46Z",
-   "status": "back after 8 days (last seen Dec 20 10:41); today 4 jobs in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531), `nightly-mi355x-4n` [dsv4flash-fp8-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720475#step:5:760) lost its Spur job while benchmarking at 09:32:58. The next three were refused at `sbatch` (the last at 10:19:49 UTC): [dsv4flash-fp8-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720430#step:5:470) \u00b7 [dsv4pro-fp8-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720402#step:5:469) \u00b7 [dsv4pro-fp8-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720401#step:5:469). No leg has failed since. [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417) started at 10:28 and was still launching at 11:31 UTC.",
+   "noted_at": "2026-12-28T13:29:57Z",
+   "status": "back after 8 days (last seen Dec 20 10:41); today 4 jobs in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531), `nightly-mi355x-4n` dsv4flash-fp8-1k1k-2p1d-ep16 lost Spur job 34047 while benchmarking at 09:32:58, and the next three legs were refused at `sbatch` (the last at 10:19:49 UTC). The 5th, [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567), got job 34051 at 10:35, which never started: Spur restarted it 4 times and left it `PENDING` on `JobLaunchFailure (dispatch confirmation failed (0/4 confirmed) \u2026 controller-allocated GPUs unavailable on this node)` until the 180-minute step limit at 13:30 UTC, just after this snapshot. The 6th leg started at 13:31; 6 more are queued.",
    "suspect": null,
-   "title": "MI355X disagg 4-node legs fail because the pit2 Spur scheduler controller refused clients from about 09:30 UTC Dec 28 (`failed to connect to spurctld`)",
-   "triage": "Ask the pit2 cluster admins what changed in `spurctld`'s `[auth]` setup, or in the runner hosts' Spur client, at about 09:30 UTC, and whether it is settled. Job 34047's reap [found no nodes](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720475#step:5:898), so check `pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16` and `pit2-p03-g26` for its `mi355x_*` containers. When the run ends (a hand run waits for it), run the workflow by hand with `configs=dsv4flash-fp8-1k1k-2p1d-ep16,dsv4flash-fp8-1k1k-2p1d-ep16-mtp,dsv4pro-fp8-1k1k-2p1d-ep16,dsv4pro-fp8-1k1k-2p1d-ep16-mtp`, plus any later leg that fails the same way."
+   "title": "MI355X disagg 4-node legs fail on the pit2 Spur scheduler: its controller refused clients from about 09:30 UTC Dec 28, then its node agents refused the GPUs it allocated",
+   "triage": "Ask the pit2 cluster admins to check `pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16` and `pit2-p03-g26` for job 34047's `mi355x_*` containers and remove them, and what changed in `spurctld`'s `[auth]` setup at about 09:30 UTC. While the GPUs stay taken, each queued 4-node leg can wait 3 hours. Once fixed, run the workflow by hand with `configs=dsv4flash-fp8-1k1k-2p1d-ep16,dsv4flash-fp8-1k1k-2p1d-ep16-mtp,dsv4pro-fp8-1k1k-2p1d-ep16,dsv4pro-fp8-1k1k-2p1d-ep16-mtp,dsv4flash-fp4-1k1k-2p1d-ep16`, plus any later leg that fails the same way."
   },
   "R272": {
    "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17 and unchanged since Nov 18, merge blocked (checked 00:55 UTC Dec 28). It runs the masked SDPA under MATH on ROCm 7.2 for the head dims the efficient kernel gets wrong. It waits for a rebase, an answer to the review bot's comments and a maintainer's review.",
@@ -656,15 +635,15 @@
    "triage": "Get [#50942](https://github.com/sgl-project/sglang/pull/50942) rebased and reviewed, then run its PR Test (AMD) on a ROCm 7.2 lane: the four padded `[*-17]` cases should pass. Until it lands they fail `multimodal-gen-test-1-gpu-amd` shard 0 in every ROCm 7.2 run (AMD AITER Scout and the ROCm 7.2 PR Test (AMD) runs)."
   },
   "R480": {
-   "fix": "\u26a0\ufe0f possible: [#61595](https://github.com/sgl-project/sglang/pull/61595) (merged; it names or changes a failing test file; no agent named it) \u2014 No PR fixes the three (searched the three file names and `WanVaeMathAttention`, 01:45 UTC Dec 28). [#62217](https://github.com/sgl-project/sglang/pull/62217), which code found, changes the fused KDA verify kernel's settings for non-gfx95 GPUs (RDNA gfx1100 and gfx1200), per its description; the failing case runs on gfx950.",
+   "fix": "\u274c none found (No PR fixes the three (searched the three file names, `WanVaeMathAttention`, `kda verify rocm` and `a8w4 sort`, 13:35 UTC Dec 28). [#62217](https://github.com/sgl-project/sglang/pull/62217) changes the fused KDA verify kernel's settings for non-gfx95 GPUs (RDNA gfx1100 and gfx1200), per its description; the failing case runs on gfx950. [#61595](https://github.com/sgl-project/sglang/pull/61595) \u2026)",
    "hypothesis": {
     "confidence": "MEDIUM",
     "disconfirming": "For none of the three tests was the library that changes the bits isolated, and Triton 3.9 was not tried on a ROCm 7.2 image. The two ROCm 7.2 images also share ROCm 7.2's compiler and HIP runtime, which could explain the kernel tests as well.",
     "text": "These tests have never passed on ROCm 7.2. Each requires bit equality between two implementations, and on the ROCm 7.2 images one side comes from a different toolchain. `[FACT]` For the KDA chain verify and the k3-a8w4 sort, the failing legs differ in torch (2.9.1 on 7.2.0, 2.11 on 7.2.4) and in aiter (pinned in PR Test, main in the Scout) but share Triton `3.7.0`, while the ROCm 10 MI35X image's Triton 3.9.0 passes, so Triton is the likely difference. The Wan VAE test compares the math SDPA backend with the same ops written out in FP32; it fails under torch `2.9.1+rocm7.2.0` and `2.11.0+rocm7.2` and passes under `2.11.0+rocm10.0.0`."
    },
    "jobs": [
-    161140555395,
-    161420089896
+    161420089896,
+    161750731505
    ],
    "keys": [
     "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_rocm_conv3d_patch.py::TestWanVaeMathAttention.test_explicit_math_attention_is_bit_exact",
@@ -675,8 +654,8 @@
     "sgl-project/sglang::test/registered/kernels/ops/moe/test_k3_a8w4_moe_gfx950.py::TestK3A8W4MoeGfx950.test_count_sort_output_bitwise_equal_to_aiter_sort"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-28T01:32:09Z",
-   "status": "failing since Dec 3 13:27 (24 days); today 2 jobs in 2 runs. `[FACT]` No ROCm 7.2 run since [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417), so the three did not run again. Today's failure filed here, `test_gdn_prefill_graph.py` in [`base-a-jit-kernel-unit-test-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420089896#step:5:289) of [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010), has another cause and is split out, as are the Z-Image QK-norm tests (skipped on ROCm since [#61595](https://github.com/sgl-project/sglang/pull/61595)). `[HIGH]` [#38806](https://github.com/sgl-project/sglang/pull/38806) ([`3c85c707d1`](https://github.com/sgl-project/sglang/commit/3c85c707d12bf072af337a42e319af438ec2b9ce)) gave HIP's eager GDN prefill, the test's reference, a fused Q/K-norm prepare the captured path lacks; [#62249](https://github.com/sgl-project/sglang/pull/62249) uses it in both.",
+   "noted_at": "2026-12-28T13:29:57Z",
+   "status": "failing since Dec 3 13:27 (25 days); today 2 jobs in 2 runs. `[FACT]` None of the three has run since [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417): the ROCm 7.2 lanes run on weekends only, so the next is PR Test (AMD) on rocm724 at 04:00 UTC Jan 2. The failures filed here today are the GDN prefill graph replay test on ROCm 10 (Dec 28 01:10 and 13:10), which has another cause and is split out, as is the Z-Image QK-norm fusion test, which [#61595](https://github.com/sgl-project/sglang/pull/61595) skips on ROCm.",
    "suspect": null,
    "title": "Three bit-exact tests fail only on the ROCm 7.2 images: KDA chain verify, k3-a8w4 sort, Wan VAE math attention",
    "triage": "Decide whether these bitwise checks must hold on ROCm 7.2. The VAE test's explicit path is switched on only for gfx1250, which the ROCm 7.2 images do not build for, so skipping it there loses nothing. For the two kernel tests, either skip them on Triton older than 3.9 and say why, or confirm Triton is the cause by running `test_fused_kda_conv_recurrent_verify.py` on the `rocm724-mi35x` image with Triton 3.9 swapped in."
