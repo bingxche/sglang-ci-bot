@@ -1,5 +1,5 @@
 {
- "at": "2026-12-28T08:42:28Z",
+ "at": "2026-12-28T09:40:20Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -229,28 +229,6 @@
    "title": "Miles Inkling-Small 6-layer tests (full and LoRA) time out: their rollout servers exit at startup because the Miles ROCm image pins `tml-renderers` 0.1.0, which lacks `H200kBaseChatTokenizer`",
    "triage": "In Miles' `docker/Dockerfile.rocm`, pin `tml-renderers==0.4.2`, the version the v1.0.1 `sglang-miles` requires, before the Dec 28 Miles image build; then check both Inkling files in that night's Miles nightly. Separately, the test could fail as soon as its rollout server exits instead of retrying for 30 minutes."
   },
-  "R10344": {
-   "fix": "\u274c none found (No PR (searched `hipErrorCapturedEvent`, `bcg_tp2`, `zimage_turbo_bcg` and `test_deepseek_v4_amd_tp4`, 10:00 UTC Dec 27). [#24151](https://github.com/sgl-project/sglang/pull/24151) and [#24245](https://github.com/sgl-project/sglang/pull/24245) proposed moving the ROCm 7.2.0 base to 7.2.2 for this race; both were closed without merging.)",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "The Engram case is intermittent: it passed on the same ROCm 7.2.0 image in the AITER Scout's Dec 26 leg. Neither test was reproduced. That the ROCm 7.2.4 image runs the HIP 7.2.0 runtime is read from torch's reported HIP version, not from the loaded `libamdhip64`. PyTorch's watchdog workaround ([pytorch/pytorch#176251](https://github.com/pytorch/pytorch/pull/176251)) was closed without merging.",
-    "text": "A HIP runtime bug, not an sglang defect. Before ROCm 7.2.1, a `hipEventQuery` from another thread breaks a graph capture even in thread-local capture mode ([pytorch/pytorch#177309](https://github.com/pytorch/pytorch/issues/177309), [ROCm/aiter#2857](https://github.com/ROCm/aiter/issues/2857)). The c10d watchdog checks the collectives it still tracks with that call, so a capture that starts while it tracks one dies. The Engram test runs an eager all-reduce (line 410) just before its capture. `[FACT]` Torch on both ROCm 7.2 images reports HIP 7.2.26015 ([rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949544#step:7:307)). ROCm 10's torch reports [7.15.26333](https://github.com/sgl-project/sglang/actions/runs/51875425047/job/160382237601#step:7:974) and passes both tests."
-   },
-   "jobs": [
-    160784152215,
-    160953949544
-   ],
-   "keys": [
-    "sgl-project/sglang::python/sglang/multimodal_gen/test/single_test_file/test_diffusion_bcg_tp2_zimage_turbo.py::TestDiffusionBCGTP2ZImageTurbo.test_zimage_turbo_bcg_generates_under_tp2",
-    "sgl-project/sglang::test/registered/unit/models/test_deepseek_v4_amd_tp4.py"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-27T10:00:57Z",
-   "status": "failing since Dec 4 11:16 (23 days); today 2 jobs in 2 runs of 2 workflows. `[FACT]` The Z-Image-Turbo BCG TP2 test now fails on ROCm 7.2.0 as well as 7.2.4. In [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417), [`multimodal-gen-test-2-gpu-amd (rocm720, 1)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953949544#step:10:7516) loses diffusion worker 0 (exit -6) after rank 0's c10d watchdog stops on `hipErrorCapturedEvent` (\"operation not permitted on an event last recorded in a capturing stream\"). The Scout's ROCm 7.2.0 leg [failed the same way](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152215#step:10:7527) on rank 1. The ROCm 10 legs of both workflows passed that shard. The DeepSeek-V4 TP4 Engram case aborted in [`base-c-test-large-8-gpu-amd-mi35x (rocm720, 0)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953950782#step:6:13524) at 04:42 UTC.",
-   "suspect": null,
-   "title": "Two TP graph-capture tests abort on the ROCm 7.2 images when the c10d watchdog's event query breaks the capture (HIP 7.2.0 runtime bug): DeepSeek-V4 TP4 Engram and Z-Image-Turbo BCG TP2",
-   "triage": "One image change would fix both tests: a torch built on HIP runtime 7.2.1 or newer in the ROCm 7.2 images. First check which `libamdhip64` a rank maps (`/proc/<pid>/maps`) on the `rocm724-mi35x` image. Until then, skip both graph cases when torch's HIP version is older than 7.2.1. For the Engram test, another option is to run the eager lookup at line 410 inside `group.graph_capture()` (pynccl on), so that no c10d work is outstanding when the capture starts. A re-run of the Engram job usually passes."
-  },
   "R10350": {
    "fix": "\u2705 [#55471](https://github.com/sgl-project/sglang/pull/55471) (open) \u2014 Open since Dec 4 from a fork and unchanged since Dec 5 (checked 02:35 UTC Dec 28): no maintainer review, and its AMD CI was skipped. It retries the ROCm 7.2 Triton wheel install up to 3 times (30 s, then 60 s) and prints pip's `Could not fetch URL` lines. It waits for a review and a check that it still applies to today's `docker/rocm.Dockerfile`.",
    "hypothesis": {
@@ -375,11 +353,11 @@
    "triage": "Raise the AMD `est_time` at `test_triton_sparse_mla_hip.py:36` to about 650 so the partitioner moves about 10 minutes of other files off shard 2. To shorten the file itself, run `test_scaled_kv_prefill_matches_reference[1024-kv_dtype0]` alone on MI300 with `TRITON_PRINT_AUTOTUNING=1`; if autotuning takes the time, pin one config for the test. A re-run keeps the same partition and passes or fails by a minute or two."
   },
   "R11173": {
-   "fix": "\u2705 [#61816](https://github.com/sgl-project/sglang/pull/61816) (merged) \u2014 Approved at 23:24 UTC Dec 27 and mergeable, not merged (checked 06:40 UTC Dec 28). It pins sgl-amd-mono [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580), which has this re-pin but neither [`57d5b23f96`](https://github.com/sgl-project/sgl-amd-mono/commit/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18) nor \u2026",
+   "fix": "\u2705 [#61816](https://github.com/sgl-project/sglang/pull/61816) (merged) \u2014 Merged 07:28 UTC Dec 28 as [`c23fc90f0e`](https://github.com/sgl-project/sglang/commit/c23fc90f0e5c99e05798b6a0a71669e77b7ecde7). Image 20261228, building since 09:07 UTC, is the first to include it. Its sgl-amd-mono `4315127309` still lacks the Kimi-K3 `forward` and DeepSeek-V4 re-pins, so the baked copy keeps failing those cases until a later pin bump merges \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. The new branch runs only under mlp-sync, which the plugin refuses, so routed steps should never take it; that is how [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) reads the code, and no test checks it.",
-    "text": "[#48371](https://github.com/sgl-project/sglang/pull/48371) ([`84b7d99705`](https://github.com/sgl-project/sglang/commit/84b7d99705f2bbd2108db0a59645484fae0e0c14)) changed the DP-attention idle skip in `KimiK3DecoderLayer._attend` so that it also returns when `forward_batch._original_forward_mode` is IDLE, and sgl-amd-mono deliberately pins that source by digest. The PR lies between [`ce02f5d0b6`](https://github.com/sgl-project/sglang/commit/ce02f5d0b64dac5766847a537df5bef2680aeedf) (image 20261221, passed) and [`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3) (image 20261222, failed). SGLang still pins sgl-amd-mono at [`454c36b3e3`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab), from before the re-pin."
+    "disconfirming": "None against the cause. The new branch runs only under mlp-sync, which the plugin refuses, so routed steps should never take it. That is how [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) reads the code; no test checks it.",
+    "text": "[#48371](https://github.com/sgl-project/sglang/pull/48371) ([`84b7d99705`](https://github.com/sgl-project/sglang/commit/84b7d99705f2bbd2108db0a59645484fae0e0c14)) changed the DP-attention idle skip in `KimiK3DecoderLayer._attend` so that it also returns when `forward_batch._original_forward_mode` is IDLE. sgl-amd-mono deliberately pins that source by digest. The PR landed between [`ce02f5d0b6`](https://github.com/sgl-project/sglang/commit/ce02f5d0b64dac5766847a537df5bef2680aeedf) (image 20261221, passed) and [`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3) (image 20261222, failed). Images through 20261227 bake sgl-amd-mono [`454c36b3e3`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab), which predates the re-pin."
    },
    "jobs": [
     161518821433
@@ -393,12 +371,12 @@
     "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3DecoderLayer-_attend] @unit-tests-base #pr266"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-28T06:29:41Z",
-   "status": "failing since Dec 23 07:20 (5 days); today 1 job in 1 run. `[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433) of [sgl-amd-mono Nightly (AMD), Dec 28 05:22, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564), on image 20261227, `[KimiK3DecoderLayer-_attend]` [failed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:3568) again only in the copy baked into the image, sgl-amd-mono [`454c36b3e3`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab), and passed on sgl-amd-mono main [`57d5b23f96`](https://github.com/sgl-project/sgl-amd-mono/commit/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18). SGLang main still pins `454c36b3` ([`pyproject_other.toml:127`](https://github.com/sgl-project/sglang/blob/b1b484db27de2bfe5739a5e7ed642b3e77af6465/python/pyproject_other.toml#L127)).",
+   "noted_at": "2026-12-28T09:30:50Z",
+   "status": "failing since Dec 23 07:20 (5 days); today 1 job in 1 run. `[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433) of [sgl-amd-mono Nightly (AMD), Dec 28 05:22, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564), on image 20261227, `[KimiK3DecoderLayer-_attend]` [failed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:3568) again, but only in the baked copy (sgl-amd-mono `454c36b3e3`); it passed on sgl-amd-mono main. [#61816](https://github.com/sgl-project/sglang/pull/61816) merged at 07:28 UTC. It pins [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580), which has the re-pin ([`5f8bc14a6c`](https://github.com/sgl-project/sgl-amd-mono/commit/5f8bc14a6ce4ffcb1d24adbabf7afe45cb58cb6c)), and [Release Docker Images Nightly ROCm 10 (AMD), Dec 28 09:07](https://github.com/sgl-project/sglang/actions/runs/52262868101) is building with that pin.",
    "suspect": {
     "cluster": "R11173",
     "confidence": "HIGH",
-    "evidence": "sgl-amd-mono pins `KimiK3DecoderLayer._attend` by source digest. This PR's new idle check on `_original_forward_mode` changed it from `51156f11b0b3b988` to `2502f3af841cdb7a`, so the drift test in the sgl-amd-mono copy baked into SGLang images fails on every image from 20261222. Nothing in the PR needs to change: [sgl-project/sgl-amd-mono#357](https://github.com/sgl-project/sgl-amd-mono/pull/357) ",
+    "evidence": "sgl-amd-mono pins `KimiK3DecoderLayer._attend` by source digest. This PR's new idle check on `_original_forward_mode` changed the digest from `51156f11b0b3b988` to `2502f3af841cdb7a`, so the drift test fails in the sgl-amd-mono copy baked into every SGLang image from 20261222. Nothing in the PR needs to change: sgl-project/sgl-amd-mono#357 re-pinned the digest, and SGLang's pin moved past that com",
     "first_fail_sha": "c3ecce18447b5ffe90a7b166bf7c2f420478b0b3",
     "fix_pr": null,
     "last_pass_sha": "ce02f5d0b64dac5766847a537df5bef2680aeedf",
@@ -407,8 +385,8 @@
     "repo": "sgl-project/sglang",
     "sha": "84b7d99705f2bbd2108db0a59645484fae0e0c14"
    },
-   "title": "sgl-amd-mono's Kimi-K3 `_attend` drift check fails in the copy baked into SGLang images since Dec 22 (`KimiK3DecoderLayer._attend` changed upstream); sgl-amd-mono main passes since its Dec 25 re-pin",
-   "triage": "Land [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405) and a DeepSeek-V4 re-pin against current SGLang main first; then let the 08:00 UTC pin bot (or a hand run of `bot-bump-sgl-amd-mono-version.yml`) move [#61816](https://github.com/sgl-project/sglang/pull/61816) to that commit, check its PR Test (AMD), and merge it. The first image built after that should pass `image-baked-mono-unit-tests`."
+   "title": "sgl-amd-mono's Kimi-K3 `_attend` drift check fails in the copy baked into SGLang images since Dec 22 because `KimiK3DecoderLayer._attend` changed upstream; SGLang's Dec 28 pin bump carries the \u2026",
+   "triage": "Check `[KimiK3DecoderLayer-_attend]` in the baked-copy tests of the Dec 29 sgl-amd-mono nightly (05:20 UTC, image 20261228); it should pass. If the 09:07 ROCm 10 image build fails, that nightly stays on image 20261227 and this case fails once more."
   },
   "R11187": {
    "fix": "\u274c none found (No fix PR: no open Miles or SGLang PR adapts Miles or adds a class alias (searched `remap_weight_name_to_dpsk_hf_format` in both repos and `deepseek_v4_names` in radixark/miles, 01:45 UTC Dec 28). The Dec 28 image will fail the same way unless a fix lands before about 11:05 UTC.)",
@@ -676,11 +654,11 @@
    "triage": "Nothing to do. Confirm the `aiter=True` cases in `base-b-test-1-gpu-small-amd-mi35x (rocm724)` and `(rocm720)` of the weekend PR Test (AMD) runs."
   },
   "R11280": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405) (merged; changes `test_kimi_k31_forward_drift.py` and 1 more of its files) \u2014 Open since 23:20 UTC Dec 27 with no review (checked 06:40 UTC Dec 28); its [PR Test (AMD)](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52187337725) passed on image 20261227, where only the three DeepSeek-V4 drift cases failed, as on main. ` \u2026",
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405) (merged; changes `test_kimi_k31_forward_drift.py` and 1 more of its files) \u2014 Merged 07:36 UTC Dec 28 as [`47e3d4d735`](https://github.com/sgl-project/sgl-amd-mono/commit/47e3d4d735a7474e9566b4eb487c119bbd5f05dc), so sgl-amd-mono main should pass from the Dec 29 nightly. The copy baked into SGLang images also needs the pin bump [#62418](https://github.com/sgl-project/sglang/pull/62418), opened by the pin bot at 08:17 UTC with `47e3d4d7`. Its PR Test (AMD) has not run and \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. The PR's new `prefix` branch is in `_dspark_capture_stream`, which no test pins; it runs only for drafts whose config names `aux_hidden_stream: prefix`, so routed steps should be unaffected, but that is read from the code, not tested.",
-    "text": "[#52503](https://github.com/sgl-project/sglang/pull/52503) ([`862998eb0f`](https://github.com/sgl-project/sglang/commit/862998eb0f2351efc80186d999c544171192ca58)), merged 11:03 UTC Dec 25, rewrote the comment above `captures_at_input` inside `KimiK3LinearModel.forward` ([lines 4001-4003](https://github.com/sgl-project/sglang/blob/862998eb0f2351efc80186d999c544171192ca58/python/sglang/srt/models/kimi_k3.py#L4001-L4003)); sgl-amd-mono pins that method by the SHA-256 of `inspect.getsource`, comments included. `[FACT]` Recomputed that way, the method is `de1b4a8b58f8678a` at [`961cf24f83`](https://github.com/sgl-project/sglang/commit/961cf24f836252baa32a5aa0bafd88eefa47e697) (the previous `kimi_k3.py` commit) and `a9385e183bdc3ce5` at the PR and at image 20261226's [`341c186447`](https://github.com/sgl-project/sglang/commit/341c1864472b393efd8f44f3a41711ca3fd63d45). The comment is the only change in the method."
+    "disconfirming": "None against the cause. The PR also adds a `prefix` branch in `_dspark_capture_stream`, which no test pins. It runs only for drafts whose config names `aux_hidden_stream: prefix`, so routed steps should be unaffected, but that comes from reading the code, not from a test.",
+    "text": "[#52503](https://github.com/sgl-project/sglang/pull/52503) ([`862998eb0f`](https://github.com/sgl-project/sglang/commit/862998eb0f2351efc80186d999c544171192ca58)), merged 11:03 UTC Dec 25, rewrote the comment above `captures_at_input` inside `KimiK3LinearModel.forward` ([lines 4001-4003](https://github.com/sgl-project/sglang/blob/862998eb0f2351efc80186d999c544171192ca58/python/sglang/srt/models/kimi_k3.py#L4001-L4003)). sgl-amd-mono pins that method by the SHA-256 of `inspect.getsource`, which includes comments. `[FACT]` Recomputed that way, the digest is `de1b4a8b58f8678a` at [`961cf24f83`](https://github.com/sgl-project/sglang/commit/961cf24f836252baa32a5aa0bafd88eefa47e697) (the previous `kimi_k3.py` commit) and `a9385e183bdc3ce5` at the PR and at image 20261226's [`341c186447`](https://github.com/sgl-project/sglang/commit/341c1864472b393efd8f44f3a41711ca3fd63d45). The comment is the only change in the method."
    },
    "jobs": [
     161518821433
@@ -692,12 +670,12 @@
     "sgl-project/sgl-amd-mono::test/unit/test_kimi_k3_forward_drift.py::test_the_reproduced_forward_has_not_drifted[KimiK3LinearModel-forward] @image-baked-mono-unit-tests"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-28T06:29:41Z",
-   "status": "failing since Dec 27 05:54 (1 day); today 1 job in 1 run. `[FACT]` Second night: in [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433) of [sgl-amd-mono Nightly (AMD), Dec 28 05:22, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564), on image 20261227, the `KimiK3LinearModel-forward` case of both files failed on sgl-amd-mono main ([k31](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:11382), [k3](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:11405)) and in the baked copy ([k31](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:3545), [k3](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:3591)), all `de1b4a8b58f8678a -> a9385e183bdc3ce5`. The nightly started without the re-pin of [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405).",
+   "noted_at": "2026-12-28T09:30:50Z",
+   "status": "failing since Dec 27 05:54 (1 day); today 1 job in 1 run. `[FACT]` This was the second night: in [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433) of [sgl-amd-mono Nightly (AMD), Dec 28 05:22, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564), on image 20261227, the `KimiK3LinearModel-forward` case of both files failed, on sgl-amd-mono main ([k31](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:11382)) and in the baked copy ([k31](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:3545)), each with `de1b4a8b58f8678a -> a9385e183bdc3ce5`. [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405) re-pinned it at 07:36 UTC, after that nightly. Image 20261228 is being built with sgl-amd-mono `4315127309`, which predates the re-pin.",
    "suspect": {
     "cluster": "R11280",
     "confidence": "HIGH",
-    "evidence": "sgl-amd-mono pins `KimiK3LinearModel.forward` by a digest of its source, comments included. This PR's rewritten comment in that method (lines 4001-4003) changed it from `de1b4a8b58f8678a` to `a9385e183bdc3ce5`, so sgl-amd-mono's Kimi-K3 and K3.1 drift tests fail on SGLang images from 20261226. Nothing in the PR needs to change: sgl-amd-mono has to re-pin the digest, which [sgl-project/sgl-amd-mono",
+    "evidence": "sgl-amd-mono pins `KimiK3LinearModel.forward` by a digest of its source, comments included. This PR's rewritten comment in that method (lines 4001-4003) changed the digest from `de1b4a8b58f8678a` to `a9385e183bdc3ce5`, so sgl-amd-mono's Kimi-K3 and K3.1 drift tests fail on SGLang images from 20261226. Nothing in the PR needs to change: sgl-amd-mono re-pinned the digest in sgl-project/sgl-amd-mono#",
     "first_fail_sha": "341c1864472b393efd8f44f3a41711ca3fd63d45",
     "fix_pr": null,
     "last_pass_sha": "d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab",
@@ -706,8 +684,8 @@
     "repo": "sgl-project/sglang",
     "sha": "862998eb0f2351efc80186d999c544171192ca58"
    },
-   "title": "sgl-amd-mono's Kimi-K3 and Kimi-K3.1 drift checks fail since SGLang image 20261226: a comment in the pinned `KimiK3LinearModel.forward` changed",
-   "triage": "Review and merge [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405) before the Dec 29 05:20 UTC nightly; then move SGLang's pin ([#61816](https://github.com/sgl-project/sglang/pull/61816)) to a commit that has it and the DeepSeek-V4 re-pins."
+   "title": "sgl-amd-mono's Kimi-K3 and Kimi-K3.1 drift checks fail since SGLang image 20261226 because a comment in the pinned `KimiK3LinearModel.forward` changed; re-pinned on sgl-amd-mono main Dec 28, not yet \u2026",
+   "triage": "Check both `KimiK3LinearModel-forward` cases on sgl-amd-mono main in the Dec 29 nightly (05:20 UTC). Then run PR Test (AMD) on [#62418](https://github.com/sgl-project/sglang/pull/62418) and merge it, or a later pin bump that also has the DeepSeek-V4 re-pins, so the next image passes the baked-copy cases too."
   },
   "R11283": {
    "fix": "\u274c none found (Not needed: the leg passed. If the cancel came from the NFS home quota, [#58701](https://github.com/sgl-project/sglang/pull/58701) addresses that.)",
