@@ -1,5 +1,5 @@
 {
- "at": "2026-12-28T14:38:08Z",
+ "at": "2026-12-28T15:37:47Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -349,77 +349,6 @@
    "title": "ERNIE-Image Ministral-3 PE CUDA-graph unit tests (added Dec 26) ran on MI300 and failed: their skip checked only compute-capability major 9; skipped on ROCm since Dec 28",
    "triage": "Nothing to do on AMD. The ROCm 7.2 legs of the AITER Scout (Saturday Jan 2, 20:00 UTC) should skip them too."
   },
-  "R11277": {
-   "fix": "\u2705 [#62119](https://github.com/sgl-project/sglang/pull/62119) (merged; changes `test_dspark_draft_kv_ring_hip.py`) \u2014 Merged 00:52 UTC Dec 28 as [`728e152fb5`](https://github.com/sgl-project/sglang/commit/728e152fb564520cd82f9963644d70d5a958a635); test file only (adds `context_len` to the stub `model_config`). The ROCm 10 MI35X leg passes with it; the ROCm 7.2 MI35X legs run next in PR Test (AMD) on Saturday Jan 2 (rocm724) and Sunday Jan 3 (rocm720), both 04:00 UTC.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found. The file [passed](https://github.com/sgl-project/sglang/actions/runs/52036036866/job/160893686410#step:6:13892) at 01:09 UTC Dec 27 on [`a8902353cb`](https://github.com/sgl-project/sglang/commit/a8902353cbb2f6ffd3b2caf42753df9e4fa89ac1), before the merge, and passes again with only `context_len` added to the stub.",
-    "text": "[#58953](https://github.com/sgl-project/sglang/pull/58953) ([`17ca05074e`](https://github.com/sgl-project/sglang/commit/17ca05074e16ab2540d00dc42689120f82128a2a)), merged 02:17 UTC Dec 27, added `backend.rel_verify_context_len = model_runner.model_config.context_len` to `init_inkling2_state`, which `TritonAttnBackend.__init__` runs on every ROCm build. The test's `_make_triton_backend` (from [#52504](https://github.com/sgl-project/sglang/pull/52504)) stubs `model_config` as a `SimpleNamespace` without `context_len`. Test-only: real model configs have the field."
-   },
-   "jobs": [
-    161140556662
-   ],
-   "keys": [
-    "sgl-project/sglang::test/registered/unit/spec/test_dspark_draft_kv_ring_hip.py::TestDSparkDraftKVRingHipUnit.test_ring_window_rails_is_none_without_a_ring"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-28T03:29:36Z",
-   "status": "failing since Dec 27 05:37 (1 day); today 1 job in 1 run. `[FACT]` Fixed on main: with [#62119](https://github.com/sgl-project/sglang/pull/62119) in [`728e152fb5`](https://github.com/sgl-project/sglang/commit/728e152fb564520cd82f9963644d70d5a958a635), `test_dspark_draft_kv_ring_hip.py` [passed](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420091525#step:6:14063) in [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420091525) of [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010). On Dec 27, `test_ring_window_rails_is_none_without_a_ring` errored on both tries with `no attribute 'context_len'` at `triton_backend_hip.py:83` in this job's ROCm 7.2.0 and ROCm 10 legs (see the evidence below).",
-   "suspect": {
-    "cluster": "R11277",
-    "confidence": "HIGH",
-    "evidence": "This PR made `init_inkling2_state`, which `TritonAttnBackend.__init__` runs on every ROCm build, read `model_runner.model_config.context_len` (`triton_backend_hip.py:83`). The stub runner of `_make_triton_backend` in `test_dspark_draft_kv_ring_hip.py` had no `context_len`, so `test_ring_window_rails_is_none_without_a_ring` errored with `AttributeError` on both tries in both MI35X PR Test (AMD) run",
-    "first_fail_sha": "f35b48d5f98b9e366157c08c569b3a116922eca2",
-    "fix_pr": null,
-    "last_pass_sha": "a8902353cbb2f6ffd3b2caf42753df9e4fa89ac1",
-    "pr": 58953,
-    "related_prs": [
-     52504
-    ],
-    "repo": "sgl-project/sglang",
-    "sha": "17ca05074e16ab2540d00dc42689120f82128a2a"
-   },
-   "title": "DSpark draft KV-ring unit test couldn't build its stub Triton backend on ROCm after Dec 27 (`model_config.context_len` missing from the stub); fixed on main Dec 28",
-   "triage": "Nothing to do. Confirm `test_dspark_draft_kv_ring_hip.py` in `base-b-test-1-gpu-small-amd-mi35x (rocm724)` and `(rocm720)` of the weekend PR Test (AMD) runs."
-  },
-  "R11278": {
-   "fix": "\u2705 [#62088](https://github.com/sgl-project/sglang/pull/62088) (merged; changes `test_inkling2_rocm.py`) \u2014 Merged 23:56 UTC Dec 27 as [`c39c230492`](https://github.com/sgl-project/sglang/commit/c39c230492361e73a0a77850ba0bbad8907b58dd); one line of the test (`num_layer_steps=1`). The ROCm 10 MI35X leg passes with it; the ROCm 7.2 MI35X legs run next in PR Test (AMD) on Saturday Jan 2 (rocm724) and Sunday Jan 3 (rocm720), both 04:00 UTC.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found. It failed the same way on ROCm 10 and 7.2.0; the file [passed](https://github.com/sgl-project/sglang/actions/runs/52036036866/job/160893686410#step:6:13898) at 01:09 UTC Dec 27 on [`a8902353cb`](https://github.com/sgl-project/sglang/commit/a8902353cbb2f6ffd3b2caf42753df9e4fa89ac1), before the `aiter` cases existed, and passes with only the stub's field renamed.",
-    "text": "[#55901](https://github.com/sgl-project/sglang/pull/55901) ([`2723d52ae7`](https://github.com/sgl-project/sglang/commit/2723d52ae70610ab650f32620bcddf3a088fb090)), merged 01:20 UTC Dec 27, added `_model_around`, which builds `Inkling2ForConditionalGeneration` around `SimpleNamespace(num_layer_visits=1)` for the `aiter=True` cases. [#61879](https://github.com/sgl-project/sglang/pull/61879) ([`5e7e60ed1a`](https://github.com/sgl-project/sglang/commit/5e7e60ed1ad2eb6bd01f959ffd6b85239544dac3)), merged 15:43 UTC Dec 26, had renamed the attribute the constructor reads to `num_layer_steps` (`inkling2.py:654`). Test-only: real configs carry the new name."
-   },
-   "jobs": [
-    161140556662
-   ],
-   "keys": [
-    "sgl-project/sglang::test/registered/unit/models/test_inkling2_rocm.py::test_experts_load_in_mfma_order[3-mxfp8-True]",
-    "sgl-project/sglang::test/registered/unit/models/test_inkling2_rocm.py::test_experts_load_in_mfma_order[3-nvfp4-True]",
-    "sgl-project/sglang::test/registered/unit/models/test_inkling2_rocm.py::test_experts_load_in_mfma_order[40-mxfp8-True]",
-    "sgl-project/sglang::test/registered/unit/models/test_inkling2_rocm.py::test_experts_load_in_mfma_order[40-nvfp4-True]",
-    "sgl-project/sglang::test/registered/unit/models/test_inkling2_rocm.py::test_experts_load_in_mfma_order[600-mxfp8-True]",
-    "sgl-project/sglang::test/registered/unit/models/test_inkling2_rocm.py::test_experts_load_in_mfma_order[600-nvfp4-True]"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-28T03:29:36Z",
-   "status": "failing since Dec 27 05:37 (1 day); today 1 job in 1 run. `[FACT]` Fixed on main: with [#62088](https://github.com/sgl-project/sglang/pull/62088) in [`728e152fb5`](https://github.com/sgl-project/sglang/commit/728e152fb564520cd82f9963644d70d5a958a635), `test_inkling2_rocm.py` [passed](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420091525#step:6:14068), the 6 `aiter=True` cases of `test_experts_load_in_mfma_order` included, in [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52200194010/job/161420091525) of [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010). On Dec 27 those 6 cases failed with `no attribute 'num_layer_steps'` at `inkling2.py:654` in this job's ROCm 7.2.0 and ROCm 10 legs (see the evidence below).",
-   "suspect": {
-    "cluster": "R11278",
-    "confidence": "HIGH",
-    "evidence": "This PR's new `_model_around` helper in `test_inkling2_rocm.py` stubbed the text config as `SimpleNamespace(num_layer_visits=1)`, but #61879, merged about 10 hours earlier, renamed the field `Inkling2ForConditionalGeneration.__init__` reads to `num_layer_steps` (`inkling2.py:654`). All 6 `aiter=True` cases of `test_experts_load_in_mfma_order` failed with `AttributeError` in both MI35X PR Test (AMD",
-    "first_fail_sha": "f35b48d5f98b9e366157c08c569b3a116922eca2",
-    "fix_pr": null,
-    "last_pass_sha": "a8902353cbb2f6ffd3b2caf42753df9e4fa89ac1",
-    "pr": 55901,
-    "related_prs": [
-     61879
-    ],
-    "repo": "sgl-project/sglang",
-    "sha": "2723d52ae70610ab650f32620bcddf3a088fb090"
-   },
-   "title": "Inkling2 expert-load unit test's AITER cases (added Dec 27) stubbed the config with the old `num_layer_visits` name, renamed to `num_layer_steps` on Dec 26; fixed on main Dec 28",
-   "triage": "Nothing to do. Confirm the `aiter=True` cases in `base-b-test-1-gpu-small-amd-mi35x (rocm724)` and `(rocm720)` of the weekend PR Test (AMD) runs."
-  },
   "R11280": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405) (merged; changes `test_kimi_k31_forward_drift.py` and 1 more of its files) \u2014 Merged 07:36 UTC Dec 28 as [`47e3d4d735`](https://github.com/sgl-project/sgl-amd-mono/commit/47e3d4d735a7474e9566b4eb487c119bbd5f05dc), so sgl-amd-mono main should pass from the Dec 29 nightly. The copy baked into SGLang images also needs the pin bump [#62418](https://github.com/sgl-project/sglang/pull/62418), opened by the pin bot at 08:17 UTC with `47e3d4d7`. Its PR Test (AMD) has not run and \u2026",
    "hypothesis": {
@@ -603,17 +532,17 @@
    ],
    "kind": "back",
    "noted_at": "2026-12-28T07:29:54Z",
-   "status": "back after 1 day (last seen Dec 26 14:56); today 1 job in 1 run. `[FACT]` In [sgl-amd-mono Nightly (AMD), Dec 28 05:22, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564), `nightly (qwen38_flash_next)` passed all other checks; GSM8K with monokernels on [scored 0.9727](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821449#step:4:18114) against 0.9773, the off run of the weekly [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875): 7 lost / 1 gained, one-sided McNemar p=0.035 < 0.05. That weekly [failed the same check](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606351#step:4:32046) (on 0.9719, 10 lost / 3 gained, p=0.046); [sgl-amd-mono Nightly (AMD), Dec 27 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880) [passed it](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880/job/160977288776#step:4:18058) (on 0.9773, 4 / 4).",
+   "status": "back after 2 days (last seen Dec 26 14:56); today 1 job in 1 run. `[FACT]` In [sgl-amd-mono Nightly (AMD), Dec 28 05:22, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564), `nightly (qwen38_flash_next)` passed all other checks; GSM8K with monokernels on [scored 0.9727](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821449#step:4:18114) against 0.9773, the off run of the weekly [sgl-amd-mono Nightly (AMD), Dec 26 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875): 7 lost / 1 gained, one-sided McNemar p=0.035 < 0.05. That weekly [failed the same check](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606351#step:4:32046) (on 0.9719, 10 lost / 3 gained, p=0.046); [sgl-amd-mono Nightly (AMD), Dec 27 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880) [passed it](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880/job/160977288776#step:4:18058) (on 0.9773, 4 / 4).",
    "suspect": null,
    "title": "Qwen3.8-Flash-Next GSM8K check in sgl-amd-mono's nightly: with monokernels on, 7 questions lost and 1 gained against the Dec 26 off run (p=0.035), as in the Dec 26 weekly",
    "triage": "Check the Dec 29 nightly on image 20261228. If it fails again, dispatch Nightly (AMD) on main with `models=qwen38_flash_next` and `weekly` ticked, which measures on and off on one image (and rewrites the off reference), to tell a monokernel loss from spread. In sgl-amd-mono, set the model's GSM8K `baseline` from the Dec 26 weekly as [`models.py`](https://github.com/sgl-project/sgl-amd-mono/blob/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18/scripts/ci/models.py#L125-L131) intends (0.9773 \u2212 0.015 = 0.9623), or pair the nightly against more than one off run."
   },
   "R11293": {
-   "fix": "\u274c none found (No PR (searched `spurctld`, `JobLaunchFailure`, `spur auth` and `launch_mi355x`, 13:45 UTC Dec 28); the fault is on the cluster. The launcher counts a `PENDING` job as alive ([`spur_job_alive`](https://github.com/sgl-project/sglang/blob/fa285e323cafe58a0f199edc4d0e8dd4f1a44a00/scripts/ci/slurm/launch_mi355x.sh#L1832-L1840)), so a leg Spur cannot start waits out the step's 180-minute limit.)",
+   "fix": "\u274c none found (No PR (searched `spur`, `JobLaunchFailure`, `mi355x disagg` and `launch_mi355x`, 15:35 UTC Dec 28); the fault is on the cluster. The launcher counts a `PENDING` job as alive ([`spur_job_alive`](https://github.com/sgl-project/sglang/blob/34cf0c427a40f8a41b11bd799537b4306f02529f/scripts/ci/slurm/launch_mi355x.sh#L1832-L1840)) and its wait loop has no limit of its own, so a leg Spur cannot start \u2026)",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "The logs show neither which side changed nor which nodes job 34051 was given (its NodeList stayed empty), and the nodes were not inspected. The 09:32:58 loss is linked to the outage only by timing, because the launcher discards `squeue` and `scontrol` errors. This problem's earlier failures (Dec 5\u201320, DeepSeek-V4-Pro FP8 4-node legs) had other causes.",
-    "text": "Infrastructure, not SGLang. From about 09:30 UTC the Spur controller (`spurctld`) refused every client with an auth mismatch (`spurctld must run with [auth] plugin = \"spur\"`), so it was likely restarted with another auth plugin, or the hosts' Spur client changed. By 10:35 it took jobs again, but its node agents refused the GPUs it allocated. `[MEDIUM]` Job 34047's containers likely still hold them: they were still serving at 09:33:45, its reap [found no nodes](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720475#step:5:898) to clean, and the launcher's own comment names a `JobLaunchFailure` like this as what a held allocation causes. Neither the workflow nor `scripts/ci/slurm` has changed since Dec 22, and the same first leg passed on Dec 27."
+    "disconfirming": "The logs show neither which side changed nor which nodes job 34051 was given (its NodeList stayed empty), and the nodes were not inspected. The 09:32:58 loss is linked to the outage only by timing: the launcher discards `squeue` and `scontrol` errors. After 10:37 the launcher stopped asking `scontrol` (the job stayed listed), so 34051's later reason is not logged, and that the running leg waits \u2026",
+    "text": "Infrastructure, not SGLang. From about 09:30 UTC the Spur controller (`spurctld`) [refused every client](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720430#step:5:470) with an auth mismatch (`spurctld must run with [auth] plugin = \"spur\"`), so it was likely restarted with another auth plugin, or the hosts' Spur client changed. From 10:35 it took jobs again, but its node agents refused the GPUs it allocated. `[MEDIUM]` Job 34047's containers likely still hold them: they were serving at 09:33:45, its reap [found no nodes](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720475#step:5:898) to clean, and the launcher's own comment names this `JobLaunchFailure` as what a held allocation causes. Neither the workflow nor `scripts/ci/slurm` has changed since [#58905](https://github.com/sgl-project/sglang/pull/58905) (Dec 22), and the same first leg passed on Dec 27."
    },
    "jobs": [
     161627720401,
@@ -630,11 +559,11 @@
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::step Launch MI355X benchmark"
    ],
    "kind": "back",
-   "noted_at": "2026-12-28T13:29:57Z",
-   "status": "back after 8 days (last seen Dec 20 10:41); today 5 jobs in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531), `nightly-mi355x-4n` dsv4flash-fp8-1k1k-2p1d-ep16 lost Spur job 34047 while benchmarking at 09:32:58, and the next three legs were refused at `sbatch` (the last at 10:19:49 UTC). The 5th, [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567), got job 34051 at 10:35, which never started: Spur restarted it 4 times and left it `PENDING` on `JobLaunchFailure (dispatch confirmation failed (0/4 confirmed) \u2026 controller-allocated GPUs unavailable on this node)` until the 180-minute step limit at 13:30 UTC, just after this snapshot. The 6th leg started at 13:31; 6 more are queued.",
+   "noted_at": "2026-12-28T15:29:29Z",
+   "status": "back after 8 days (last seen Dec 20 10:41); today 5 jobs in 1 run. `[FACT]` In `nightly-mi355x-4n`, [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567)'s Spur job 34051 sat `PENDING` on `JobLaunchFailure (\u2026 controller-allocated GPUs unavailable on this node)` from 10:35 UTC until the step [timed out](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:7898) at 13:30; the clean-up then cancelled it. The next leg, [dsv4flash-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516), has been in its launch step since 13:34 (the whole job took 29 minutes on Dec 27), and 6 more are queued. At 12:16 the runner warned that the shared home had [99 MB free](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:4789) (1.7 TB at 10:30); the next leg's 5 GiB preflight passed at 13:34.",
    "suspect": null,
    "title": "MI355X disagg 4-node legs fail on the pit2 Spur scheduler: its controller refused clients from about 09:30 UTC Dec 28, then its node agents refused the GPUs it allocated",
-   "triage": "Ask the pit2 cluster admins to check `pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16` and `pit2-p03-g26` for job 34047's `mi355x_*` containers and remove them, and what changed in `spurctld`'s `[auth]` setup at about 09:30 UTC. While the GPUs stay taken, each queued 4-node leg can wait 3 hours. Once fixed, run the workflow by hand with `configs=dsv4flash-fp8-1k1k-2p1d-ep16,dsv4flash-fp8-1k1k-2p1d-ep16-mtp,dsv4pro-fp8-1k1k-2p1d-ep16,dsv4pro-fp8-1k1k-2p1d-ep16-mtp,dsv4flash-fp4-1k1k-2p1d-ep16`, plus any later leg that fails the same way."
+   "triage": "Ask the pit2 cluster admins to check `pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16` and `pit2-p03-g26` for job 34047's `mi355x_*` containers, and what changed in `spurctld`'s `[auth]` setup at about 09:30 UTC. If Spur is still broken when the running leg hits its limit (about 16:35 UTC), consider cancelling the run: at 3 hours per queued leg it would last until about 11:00 UTC Dec 29, and the Dec 29 04:00 nightly waits behind it ([`cancel-in-progress: false`](https://github.com/sgl-project/sglang/blob/34cf0c427a40f8a41b11bd799537b4306f02529f/.github/workflows/nightly-amd-mi355x-disagg.yml#L21-L23)). Once fixed, run the workflow by hand with every `2p1d-ep16` config that failed or did not run. In `launch_mi355x.sh`, consider failing a leg whose job stays `PENDING` on `JobLaunchFailure` for more than a few minutes."
   },
   "R272": {
    "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17 and unchanged since Nov 18, merge blocked (checked 00:55 UTC Dec 28). It runs the masked SDPA under MATH on ROCm 7.2 for the head dims the efficient kernel gets wrong. It waits for a rebase, an answer to the review bot's comments and a maintainer's review.",
