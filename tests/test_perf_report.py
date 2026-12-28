@@ -27,7 +27,9 @@ OPTIONS = {
          "deprecatedScenarios": [], "engines": []},
         {"name": "gpt-oss-120b", "dbKeys": ["gptoss120b"], "category": "default", "compareSlug": "gptoss-120b"},
     ],
-    "hardware": [{"key": "mi355x", "label": "MI355X"}, {"key": "b200", "label": "B200"}, {"key": "b300", "label": "B300"}],
+    "hardware": [{"key": "mi355x", "label": "MI355X", "vendor": "AMD"}, {"key": "mi300x", "label": "MI300X", "vendor": "AMD"},
+                 {"key": "b200", "label": "B200", "vendor": "NVIDIA"}, {"key": "b300", "label": "B300", "vendor": "NVIDIA"},
+                 {"key": "x1", "label": "X1 @octocat", "vendor": "Acme"}],
     "frameworks": [{"key": "sglang", "label": "SGLang"}, {"key": "vllm", "label": "vLLM"}],
     "scenarios": [{"key": "agentic-traces", "label": "Agentic"}, {"key": "8k/1k", "label": "8K / 1K"}],
 }
@@ -1678,11 +1680,13 @@ class TestCompareValues(unittest.TestCase):
 
     def test_a_chip_is_its_best_line_a_bound_on_its_raw_value_never_a_merged_front(self):
         lines = clines(cline("b200", "vllm", [[100, 1000], [400, 250]]), cline("b200", "dynamo-sglang", [[300, 900]]),
-                       cline("b300", "vllm", [[10, 9999]]))
+                       cline("b300", "vllm", [[10, 9999]]), cline("tpuv7", "sglang", [[200, 10]]),
+                       cline("tpuv7", "trt", [[200, 30]]), cline("tpuv7", "vllm", [[200, 20]]))
         v = pc.chip_value(lines, "b200", 200)
         self.assertEqual((v["value"], v["bound"], v["key"]), (900, True, "b200|dynamo-sglang|mtp|fp4"))
         v = pc.chip_value(lines, "b200", 200, "vllm")
         self.assertEqual((round(v["value"], 6), v["bound"]), (500, False))
+        self.assertEqual(pc.chip_value(lines, "tpuv7", 200)["value"], 30)  # neither its first line nor its last
         self.assertIsNone(pc.chip_value(lines, "b300", 200))
         self.assertIsNone(pc.chip_value(lines, "gb200", 200))
 
@@ -1709,6 +1713,7 @@ class TestCompareValues(unittest.TestCase):
                          ["1.50x", "≥1.50x", "≤1.50x", "~1.50x", "—", "—"])
         self.assertEqual([pc.throughput_text(x) for x in (v(26_849), v(120_542, True), v(1_234_000), v(999_600), v(812), None)],
                          ["27k", "≥121k", "1.23M", "1.00M", "812", "—"])
+        self.assertEqual([pc.throughput_text(v(y)) for y in (2_555, 9_949, 9_950, 999.6)], ["2.6k", "9.9k", "10k", "1.0k"])
 
     def test_the_tables_cells_and_the_previews_it_shows(self):
         lines = clines(cline("mi355x", "gpt-ada", [[100, 600]]), cline("mi355x", "sglang", [[100, 300]]),
@@ -1717,7 +1722,7 @@ class TestCompareValues(unittest.TestCase):
                        cline("newchip", "x", [[50, 1]]), cline("mi300x", "vllm", [[100, 100]]))
         row = pc.compare_model(lines, 100, CLABELS)
         cells = pc.table_cells(row, lines, CLABELS)
-        self.assertEqual(cells["fastest"], "GPT-Ada<br>600 tok/s/chip")
+        self.assertEqual(cells["fastest"], "GPT-Ada\n600 tok/s/chip")
         self.assertEqual((cells["x"], cells["sglang"]), ("100 tok/s/user", "0.50x"))
         self.assertEqual((cells["chips"]["b200"], cells["chips"]["b300"], cells["chips"]["tpuv7"]), ("1.50x", "—", "1.20x"))
         self.assertEqual(cells["others"], "Jalapeño 0.50x; SN50 ≤2.00x")  # no AMD chip, none out of reach
@@ -1772,6 +1777,25 @@ class TestSinceLastTime(unittest.TestCase):
         s = pc.since_last_time("GLM-9", pc.compare_model(lines, 100, CLABELS), lines, other_x, self.DAY, CLABELS)
         self.assertEqual(s["cell"], "MI355X SGLang -10%")
 
+    def test_a_change_of_or_to_a_lower_bound_is_marked(self):
+        def b300(x, y):
+            return cline("b300", "vllm", [[x, y]])
+        sg = cline("mi355x", "sglang", [[100, 1000]])
+        for before, now, text in ((b300(200, 100), b300(200, 120), "B300 ~+20%"), (b300(100, 100), b300(200, 80), "B300 ≥-20%"),
+                                  (b300(200, 100), b300(100, 120), "B300 ≤+20%")):
+            self.assertEqual(self.since([sg, before], [sg, now])["cell"], text)
+        self.assertEqual(self.since([sg], [{**sg, "front": [[150, 900]]}])["cell"], "MI355X SGLang ≥-10%")
+
+    def test_whether_mi355x_changed_and_a_family_withdrawn(self):
+        sg, vllm = cline("mi355x", "sglang", [[100, 1000]]), cline("mi355x", "vllm", [[100, 500]])
+        self.assertFalse(self.since([sg], [sg])["changed"])
+        s = self.since([sg, cline("b200", "vllm", [[100, 10]])], [sg, cline("b200", "vllm", [[100, 20]])])
+        self.assertEqual((s["cell"], s["changed"]), ("B200 +100%", False))
+        s = self.since([sg], [{**sg, "front": [[100, 800]]}])
+        self.assertEqual((s["bullets"], s["cell"], s["changed"]), ([], "MI355X SGLang -20%", True))
+        s = self.since([sg, vllm], [sg])
+        self.assertEqual((s["cell"], s["changed"]), ("MI355X vLLM results withdrawn", True))
+
     def test_the_warnings_repeat_while_they_hold(self):
         vllm = cline("mi355x", "vllm", [[100, 10]], day="2026-12-09")
         s = self.since([vllm], [vllm])
@@ -1788,6 +1812,12 @@ class TestSinceLastTime(unittest.TestCase):
         self.assertEqual(self.since(ada, ada)["bullets"],
                          ["GLM-9: ⚠ InferenceX marks GPT-Ada, the fastest engine on MI355X here, as a preview that may "
                           "still change"])
+
+    def test_every_result_of_a_model_new_to_inferencex_is_new(self):
+        lines = clines(cline("mi355x", "sglang", [[100, 10]], day="2026-12-23"))
+        s = pc.since_last_time("GLM-9", pc.compare_model(lines, 100, CLABELS), lines, pc.empty_record(), self.DAY, CLABELS)
+        self.assertEqual((s["bullets"], s["cell"]), (["GLM-9: new MI355X SGLang results (12-23)"],
+                                                     "new MI355X SGLang results (12-23)"))
 
     def test_without_a_record_nothing_is_called_unchanged(self):
         s = self.since(None, [cline("mi355x", "sglang", [[100, 10]])])
@@ -1817,6 +1847,11 @@ class TestCompareReport(unittest.TestCase):
         self.assertEqual(rep["data_date"], "2026-12-21")
         self.assertEqual(json.loads(json.dumps(rep["record"])), rep["record"])  # as state.json gives it back
 
+    def test_the_last_reports_lines_reach_the_page_where_they_changed(self):
+        before = self.report({"GLM-9": clines(cline("mi355x", "vllm", [[100, 9]]))}, {})["record"]
+        rep = self.report({"GLM-9": clines(cline("mi355x", "vllm", [[100, 8]]))}, before)
+        self.assertEqual(rep["page"]["models"][0]["previous"], [["mi355x", "vllm", "mtp", "fp4", "2026-12-20", [[100, 9]]]])
+
 
 class TestComparePage(unittest.TestCase):
     def page(self, title="GLM-9", front=((50, 9), (200, 5)), before=None):
@@ -1827,6 +1862,7 @@ class TestComparePage(unittest.TestCase):
     def test_the_envelope_is_the_best_line_measured_there(self):
         env = pc.envelope([cline("b200", "vllm", [[50, 8], [100, 4]]), cline("b200", "sglang", [[80, 20], [90, 10]])])
         at = {p[0]: p[1] for p in env}
+        self.assertEqual({p[0]: p[2] for p in env if p[0] in (50, 80, 90, 100)}, {50: 0, 80: 1, 90: 1, 100: 0})  # whose it is
         self.assertEqual((at[50], at[80], at[90], at[100]), (8, 20, 10, 4))
         self.assertEqual([p[0] for p in env], sorted(at))
         gap = pc.envelope([cline("b200", "vllm", [[10, 8], [20, 4]]), cline("b200", "sglang", [[80, 20], [90, 10]])])
@@ -1836,7 +1872,17 @@ class TestComparePage(unittest.TestCase):
     def test_an_envelope_for_every_choice_of_precisions(self):
         (m,) = self.page()["models"]
         self.assertEqual(sorted(m["envelopes"]["b200"]), ["fp4", "fp4,fp8", "fp8"])
-        self.assertEqual(m["envelopes"]["b200"]["fp8"][0], [80, 20])
+        self.assertEqual(m["envelopes"]["b200"]["fp8"][0], [80, 20, 2])
+        self.assertEqual(m["lines"][2][:4], ["b200", "vllm", "mtp", "fp8"])  # the line the point names
+
+    def test_the_lower_bounds_of_the_table_are_on_the_page(self):
+        lines = clines(cline("mi355x", "sglang", [[50, 9], [200, 5]]), cline("b200", "vllm", [[50, 8], [200, 4]]),
+                       cline("b200", "sglang", [[150, 20]], "fp8"), cline("b300", "vllm", [[120, 7]]))
+        m = pc.model_page_data("GLM-9", 100, lines, None, CLABELS)
+        b200, b300 = ([x[:4] for x in m["lines"]].index([*k.split("|")]) for k in ("b200|sglang|mtp|fp8", "b300|vllm|mtp|fp4"))
+        # B200's FP4 is measured at 100; the table takes the higher FP8, only measured from 150.
+        self.assertEqual(m["bounds"], {"b200": {"fp8": [150, 20, b200], "fp4,fp8": [150, 20, b200]},
+                                       "b300": {"fp4": [120, 7, b300]}})
 
     def test_the_last_reports_lines_are_drawn_where_they_changed_only(self):
         def before(front):
@@ -1849,7 +1895,11 @@ class TestComparePage(unittest.TestCase):
         html = pc.render_page(self.page(title="</script><img src=x>"))
         self.assertNotIn("/*DATA*/null", html)
         self.assertEqual(html.count("</script>"), 1)
-        self.assertIn("<\\/script>", html)
+        self.assertIn("\\u003c/script>", html)
+        # "<!-- <script" would keep the element from closing: no "<" of the data is left.
+        data = pc._script_json({"name": "a <!-- <script b"})
+        self.assertNotIn("<", data)
+        self.assertEqual(json.loads(data), {"name": "a <!-- <script b"})
         self.assertNotRegex(html, r"(?i)(?:src|href)\s*=\s*[\"']?(?:https?:)?//|@import|url\(|fetch\(")
         self.assertIn("dataset.ready = '1'", html)
 
@@ -1878,6 +1928,8 @@ class TestCompareLines(unittest.TestCase):
         self.assertEqual(mine["front"], [[10, 100], [20, 50], [30, 20]])
         self.assertEqual((mine["ids"], mine["deploy"]), (["1", "2", "3", "4"], ["disagg", "multi-node", "single-node"]))
         self.assertEqual(pr.compare_lines({**MUSE, "deprecatedScenarios": ["agentic-traces"]}, rows), {})
+        (line,) = pr.compare_lines(MUSE, [{**row(1), "offload_mode": "on"}, {**row(2), "offload_mode": "off"}]).values()
+        self.assertEqual(line["deploy"], ["offload", "single-node"])
 
     def test_the_headline_interactivity_else_the_p90_never_the_median(self):
         r = row(1, x=50, headline=False)
@@ -1908,6 +1960,13 @@ class TestNews(unittest.TestCase):
 
     def test_at_most_ten(self):
         self.assertEqual(len(pr.pick_news([news(str(i), "2026-12-24", ["amd"]) for i in range(12)], self.DAY)), pr.NEWS_MAX)
+
+    def test_a_malformed_entry_costs_no_other(self):
+        good = news("g", "2026-12-24", ["amd"])
+        odd = [{**good, "id": ["x"], "title": "listed"}, {**good, "id": "v", "vendors": 3, "engines": 4},
+               {**good, "id": "e", "vendors": None, "engines": "sglang"}, {**good, "id": "d", "date": None},
+               {**good, "id": None, "title": "one"}, {**good, "id": None, "title": "two"}, {**good, "id": None, "title": "two"}]
+        self.assertEqual([e["title"] for e in pr.pick_news([*odd, good], self.DAY)], ["listed", "one", "two", "t"])
 
     def test_no_answer_is_none(self):
         with mock.patch("perf_report.infx_get", side_effect=pr.InferenceXError("down")):
@@ -1964,6 +2023,55 @@ class TestCompareRun(unittest.TestCase):
             shot.assert_not_called()
             self.assertIn("Nothing new on MI355X since 2026-12-22.", out["body"])
 
+    def test_a_model_inferencex_listed_since_is_new_and_one_it_did_not_answer_for_unknown(self):
+        ergo = {"Ergo": [row(9, fw="vllm", model="ergo", x=150)]}
+        for unread, text in (([], "- Ergo: new MI355X vLLM results (12-18)"),
+                             (["Ergo"], "- Ergo: no earlier results to compare with")):
+            with tempfile.TemporaryDirectory() as d:
+                store = pr.LocalReportStore(d)
+                self.go(store, date(2026, 12, 21))
+                state, version = store.get(pr.STATE_FILE)
+                self.assertNotIn("Ergo", {k for k, x in state["snapshots"][-1]["compare"].items() if x["lines"]})
+                del state["snapshots"][-1]["compare"]["Ergo"]  # not in /views/options that day
+                state["snapshots"][-1]["unread"] = unread
+                store.put(pr.STATE_FILE, state, version, "seed")
+                out, _, _ = self.go(store, date(2026, 12, 22), {**self.NOW, **ergo})
+                self.assertIn(text, out["body"])
+
+    def test_the_first_report_knows_which_models_its_baseline_lacks(self):
+        with mock.patch("perf_report.infx_get", FakeInferenceX({}, self.OLD, fail={"Ergo"})):
+            base = pr.inferencex_as_of([MUSE, OPTIONS["models"][0]], date(2026, 12, 20), {})
+        self.assertEqual((sorted(base["compare"]), base["unread"]), (["Muse-Spark-Open"], ["Ergo"]))
+        self.assertEqual(sorted(pr.compare_baseline([MUSE, OPTIONS["models"][0]], base, {})), ["Muse-Spark-Open"])
+
+    def test_models_keep_inferencexs_order_the_warning_and_amds_other_chips_apart(self):
+        rows = {**self.NOW, "Ergo": [row(9, fw="vllm", model="ergo", x=150), row(10, hw="mi300x", model="ergo", x=150),
+                                     row(11, hw="x1", model="ergo", x=150, y=500)],
+                "Kimi-K3.1-Pro": [row(12, model="kimik3.1")]}
+        ergo, kimi, *rest = OPTIONS["models"]
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(OPTIONS, models=[kimi, ergo, *rest]):
+            body = self.go(pr.LocalReportStore(d), date(2026, 12, 21), rows)[0]["body"]
+            page = next(Path(d, "compare").glob("*.html")).read_text(encoding="utf-8")
+        table = [x for x in body.split("## MI355X vs. other chips")[1].split("**How to read it")[0].splitlines() if x.startswith("| ")]
+        # Neither the tracked order (Muse first) nor the alphabet's; Ergo has no SGLang result.
+        self.assertEqual([x.split(" | ")[0] for x in table[1:]], ["| Kimi-K3.1-Pro", "| Ergo ⚠", "| Muse-Spark-Open"])
+        # MI300X is no other vendor's chip; a label is plain words, so it mentions no one.
+        self.assertIn(" | X1 @\u200boctocat 2.00x | ", table[2])
+        self.assertIn("- Ergo: new MI300X SGLang results (12-18)", body)
+        self.assertNotIn("@octocat", body)
+        self.assertIn('"mi300x":["MI300X","AMD"]', page)
+
+    def test_a_revised_result_is_not_called_nothing_new(self):
+        rows = [{**r, "metrics": {**r["metrics"], "tput_per_gpu": r["metrics"]["tput_per_gpu"] * (0.8 if r["framework"] == "atom" else 1)}}
+                for r in self.NOW["Muse-Spark-Open"]]
+        with tempfile.TemporaryDirectory() as d:
+            store = pr.LocalReportStore(d)
+            self.go(store, date(2026, 12, 21))
+            body = self.go(store, date(2026, 12, 22), {"Muse-Spark-Open": rows})[0]["body"]
+        self.assertIn("No new results on MI355X since 2026-12-21, but published ones changed", body)
+        self.assertNotIn("Nothing new on MI355X", body)
+        self.assertIn("| MI355X ATOM -20% |", body)
+
     def test_a_snapshot_from_before_the_comparison_is_rebuilt_from_inferencex(self):
         with tempfile.TemporaryDirectory() as d:
             store = pr.LocalReportStore(d)
@@ -2016,6 +2124,11 @@ class TestCompareRun(unittest.TestCase):
         given = json.dumps(agent.call_args.args[0], ensure_ascii=False)
         self.assertIn("## Changes since 2026-12-20", given)
         self.assertNotIn("other chips", given)
+
+
+class TestCell(unittest.TestCase):
+    def test_a_cell_is_plain_words_on_its_lines(self):
+        self.assertEqual(pr._cell("a|b <b>\n~1.01x"), "a\\|b &lt;b&gt;<br>\\~1.01x")
 
 
 class TestCompareShots(unittest.TestCase):

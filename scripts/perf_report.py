@@ -367,29 +367,32 @@ def read_inferencex(day: date, as_of: bool = False) -> dict:
 def inferencex_as_of(models: list[dict], day: date, vendors: dict) -> dict:
     """The tracked curves as InferenceX had them at the end of *day*: the first report's baseline,
     with what a snapshot keeps of each model for the every-engine comparison (``compare``:
-    ``perf_compare.compare_record()``, by model, *vendors* naming each chip's; a model
-    InferenceX did not answer for is left out)."""
-    curves, compare = {}, {}
+    ``perf_compare.compare_record()``, by model, *vendors* naming each chip's), and the models
+    InferenceX did not answer for (``unread``), left out of both."""
+    curves, compare, unread = {}, {}, []
     for m in models:
         try:
             rows = benchmark_rows(m, day)
         except InferenceXError as e:
             log.warning("no baseline for %s: %s", m["name"], e)
+            unread.append(m["name"])
             continue
         curves.update(build_curves(m, rows))
         compare[m["name"]] = perf_compare.compare_record(m["name"], compare_lines(m, rows), vendors)
-    return {"date": day.isoformat(), "curves": curves, "compare": compare, "source": "inferencex"}
+    return {"date": day.isoformat(), "curves": curves, "compare": compare, "unread": unread, "source": "inferencex"}
 
 
 def compare_baseline(models: list[dict], baseline: dict, vendors: dict) -> dict[str, dict]:
     """The baseline's every-engine records, by model (``perf_compare.compare_record()``): its
     snapshot's ``compare``; for a snapshot from before the every-engine comparison, which has
-    none, InferenceX as of the baseline's day. A model InferenceX does not answer for is left
-    out: its changes are unknown."""
-    if isinstance(baseline.get("compare"), dict):
-        return baseline["compare"]
-    log.info("the baseline of %s has no every-engine record: InferenceX is read as of that day", baseline["date"])
-    return inferencex_as_of(models, date.fromisoformat(baseline["date"]), vendors)["compare"]
+    none, InferenceX as of the baseline's day. A model the baseline does not have is one
+    InferenceX has listed since: its record is empty, so its results are new. One InferenceX did
+    not answer for then (``unread``) is left out: its changes are unknown."""
+    if not isinstance(baseline.get("compare"), dict):
+        log.info("the baseline of %s has no every-engine record: InferenceX is read as of that day", baseline["date"])
+        baseline = inferencex_as_of(models, date.fromisoformat(baseline["date"]), vendors)
+    records, unread = baseline["compare"], baseline.get("unread") or []
+    return {**{m["name"]: perf_compare.empty_record() for m in models if m["name"] not in unread}, **records}
 
 
 def english(name: str) -> str:
@@ -450,15 +453,20 @@ def pick_news(entries: list[dict], day: date) -> list[dict]:
     """The news the report lists: entries of AMD (``vendors``), then entries with an SGLang
     engine, each once (by id), dated within the ``NEWS_DAYS`` days ending on *day*, newest day
     first (AMD's first within a day), at most ``NEWS_MAX``."""
+    def names(e: dict, field: str) -> list:  # a field of another shape names nothing
+        return e[field] if isinstance(e.get(field), list) else []
+
     lo, hi = (day - timedelta(days=NEWS_DAYS - 1)).isoformat(), day.isoformat()
-    amd = [e for e in entries if "amd" in (e.get("vendors") or [])]
-    sglang = [e for e in entries if any("sglang" in str(x) for x in e.get("engines") or [])]
+    amd = [e for e in entries if "amd" in names(e, "vendors")]
+    sglang = [e for e in entries if any("sglang" in str(x) for x in names(e, "engines"))]
     seen, out = set(), []
     for e in amd + sglang:
         d = str(e.get("date") or "")[:10]
-        if e.get("id") in seen or not lo <= d <= hi:
+        # An entry without an id is known by its day and title.
+        key = str(e["id"]) if e.get("id") is not None else (d, str(e.get("title")))
+        if key in seen or not lo <= d <= hi:
             continue
-        seen.add(e.get("id"))
+        seen.add(key)
         out.append(e)
     out.sort(key=lambda e: str(e.get("date") or "")[:10], reverse=True)  # stable: AMD's first within a day
     return out[:NEWS_MAX]
@@ -1164,7 +1172,8 @@ def render_impact(evs: list[dict], analysis: dict | None, labels: dict, multi: s
 
 
 def _cell(text: str) -> str:
-    return text.replace("|", "\\|")
+    """*text* as a table cell of plain words (``_esc()``), each of its lines on its own."""
+    return "<br>".join(_esc(line) for line in text.split("\n"))
 
 
 def render_compare(day: date, compare: dict, since: str, unread: list[str]) -> list[str]:
@@ -1174,13 +1183,16 @@ def render_compare(day: date, compare: dict, since: str, unread: list[str]) -> l
     *unread*: the models InferenceX did not answer for, which it therefore leaves out."""
     rep = compare["report"]
     lines = [f"## Since last time ({since[5:10]})", ""]
-    lines += [f"- {_esc(b, line_start=True)}" for b in rep["bullets"]] or [f"Nothing new on MI355X since {since}."]
+    # InferenceX also revises published rows in place: a change with no new result.
+    nothing = (f"No new results on MI355X since {since}, but published ones changed: see the table's last column."
+               if any(r["since"]["changed"] for r in rep["rows"]) else f"Nothing new on MI355X since {since}.")
+    lines += [f"- {_esc(b, line_start=True)}" for b in rep["bullets"]] or [nothing]
     lines += ["", "## MI355X vs. other chips", "",
               "On the agentic workload, each chip with its fastest engine: every engine, precision and deployment "
               "(single-node, multi-node, disaggregated) InferenceX publishes, previews included"
               + (f"; newest result {rep['data_date']}" if rep["data_date"] else "") + ".", ""]
     if unread:
-        lines += ["Not in this comparison, as InferenceX did not answer for them: " + ", ".join(unread) + ".", ""]
+        lines += ["Not in this comparison, as InferenceX did not answer for them: " + _esc(", ".join(unread)) + ".", ""]
     if rep["rows"]:
         heads = ["Model", "Compared at<br>P90 Interactivity", "Fastest engine<br>on MI355X", "SGLang vs. the<br>fastest engine",
                  *(f"vs. {name}" for _, name in perf_compare.COLUMN_CHIPS), "vs. another chip", "Since last time"]
@@ -1198,10 +1210,11 @@ def render_compare(day: date, compare: dict, since: str, unread: list[str]) -> l
             "engines was only measured at a higher interactivity than this, so its real throughput can only be "
             "higher; ~: both were; —: no result reaches this interactivity. ⚠: see *Since last time* above. The last "
             f"column shows changes of {perf_compare.CHANGE_MIN_PCT:g}% or more in the value at this interactivity, of "
-            "MI355X's engines and of the other chips.",
+            "MI355X's engines and of the other chips, with the same marks when the value now (≥), the one before (≤) or "
+            "both (~) are only a lower bound.",
             "",
             "Values between two measured points are estimates."
-            + (" InferenceX marks results of " + _and(rep["previews"]) + " as a preview that may still change."
+            + (" InferenceX marks results of " + _esc(_and(rep["previews"])) + " as a preview that may still change."
                if rep["previews"] else ""),
             "",
         ]
@@ -1212,12 +1225,13 @@ def render_compare(day: date, compare: dict, since: str, unread: list[str]) -> l
                "file in a browser, on a computer or a phone, to pick the model and add chips of other vendors."
                if compare.get("page_url") else "The interactive chart is not kept: a dry run without --out keeps no file."), "",
               "Below, each model's MI355X lines by engine, other AMD chips in light colours, and B200 and B300 as the "
-              "best of their engines; a thin dashed line with open dots is the last report's MI355X result where it "
-              "changed.", ""]
+              "best of their engines; a thin dashed line with open markers is the last report's MI355X result where it "
+              "changed. An open triangle at the compared interactivity is a value the table has only as a lower bound: "
+              "the engine was only measured from where the dotted line ends.", ""]
     for shot in compare["shots"]:
-        title = f"{shot['model']} · compared at {shot['x']:g} tok/s/user"
+        title = _esc(f"{shot['model']} · compared at {shot['x']:g} tok/s/user")
         lines += [f"### {title}", ""]
-        lines += [f"![{title}]({shot['url']})" if shot.get("url") else f"No screenshot: {shot.get('error') or 'not taken'}.", ""]
+        lines += [f"![{title}]({shot['url']})" if shot.get("url") else f"No screenshot: {_esc(shot.get('error') or 'not taken')}.", ""]
     lines += [f"## InferenceX news (last {NEWS_DAYS} days, AMD or SGLang)", ""]
     news = compare["news"]
     if news is None:
@@ -2138,7 +2152,8 @@ def compare_part(store, day: date, data: dict, baseline: dict, *, out_dir: Path 
               "error": (images.get(plan["path"]) or {}).get("error") or ("" if plan["path"] in urls else "not taken")}
              for plan in plans]
     entries = read_news()
-    return {"report": rep, "record": rep["record"], "page_url": page_url, "shots": shots, "news": pick_news(entries, day) if entries is not None else None,
+    return {"report": rep, "record": rep["record"], "page_url": page_url, "shots": shots,
+            "news": pick_news(entries, day) if entries is not None else None,
             "tried": [plan["path"] for plan in tried],
             "errors": {plan["path"]: (images.get(plan["path"]) or {}).get("error", "not taken")
                        for plan in tried if plan["path"] not in urls}}

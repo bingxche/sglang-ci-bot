@@ -14,9 +14,10 @@ body{margin:12px;font:14px/1.4 "Liberation Sans",Arial,Helvetica,sans-serif;colo
 #subtitle{color:#57606a;margin:0 0 4px}
 #plot{width:100%;height:auto;display:block}
 #plot text{font-family:inherit;fill:#1f2328}
-#legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:2px 16px;margin:4px 0 0;font-size:12.5px}
+#legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));gap:2px 16px;margin:4px 0 0;font-size:12.5px}
 #legend .item{display:flex;align-items:flex-start;gap:6px;overflow-wrap:anywhere}
 #legend svg{flex:0 0 30px;margin-top:2px}
+#legend .wide{grid-column:1/-1}
 .muted{color:#6e7781}
 .tag{font-size:11px;color:#9a6700;border:1px solid #d4a72c;border-radius:3px;padding:0 3px}
 #foot{color:#6e7781;font-size:12px;margin:6px 0 0}
@@ -25,6 +26,15 @@ body{margin:12px;font:14px/1.4 "Liberation Sans",Arial,Helvetica,sans-serif;colo
 #side label{display:block;white-space:nowrap}
 #tip{position:fixed;pointer-events:none;background:#fff;border:1px solid #8c959f;border-radius:4px;padding:4px 7px;
   font-size:12.5px;box-shadow:0 2px 6px rgba(0,0,0,.15);display:none;z-index:2;white-space:nowrap}
+@media (max-width:940px){  /* one column: the controls come between the chart and its legend */
+  body:not(.shot) #main{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:0}
+  body:not(.shot) #figure{display:contents}
+  body:not(.shot) #side{order:1;flex:none;margin:4px 0 8px}
+  body:not(.shot) #legend{order:2}
+  body:not(.shot) #foot{order:3}
+  #side label{display:inline-block;margin:0 12px 2px 0}
+  #side h4{margin:6px 0 1px}
+}
 body.shot{margin:8px}
 body.shot #bar,body.shot #side{display:none}
 body.shot #figure{flex:none;width:1068px;max-width:none;padding:0}
@@ -32,6 +42,7 @@ body.shot #figure{flex:none;width:1068px;max-width:none;padding:0}
 <div id="bar">
   <label>Model <select id="model"></select></label>
   <span class="group" id="precisions"></span>
+  <span class="muted" id="day"></span>
 </div>
 <div id="main">
   <div id="figure">
@@ -53,12 +64,17 @@ body.shot #figure{flex:none;width:1068px;max-width:none;padding:0}
 const D = /*DATA*/null;
 (() => {
   const NS = 'http://www.w3.org/2000/svg';
-  const W = 1060, H = 470, PAD = {l: 74, r: 22, t: 24, b: 50};
-  const FAMILY_COLOR = {sglang: '#1f6fd1', vllm: '#d9441e', atom: '#00917a', tokenspeed: '#b07d00', trt: '#6b4f00'};
-  const OTHER_ENGINE = '#7b3fc4';
-  const CHIP_COLOR = {b200: '#2e7d32', b300: '#7cb342', gb200: '#00838f', gb300: '#558b2f', vr200: '#6d4c41',
-    tpuv7: '#3949ab', trn3: '#ef6c00', jalapeno: '#37474f', sn50: '#ad1457', ascend950pr: '#c62828',
-    h100: '#78909c', h200: '#607d8b', rtx6000pro: '#8d6e63'};
+  let W = 1060, H = 470, PAD = {l: 74, r: 22, t: 24, b: 50};  // the drawing's size: setSize()
+  // MI355X's engines, by the first of these its family contains; every other one shares 'other'.
+  const FAMILY_COLOR = {sglang: '#1f6fd1', vllm: '#d9441e', atom: '#00917a', tokenspeed: '#b07d00', trt: '#6b4f00',
+    'gpt-ada': '#7b3fc4', tilert: '#c2185b', other: '#a02fa0'};
+  const colorKey = fam => Object.keys(FAMILY_COLOR).find(k => fam.includes(k)) || 'other';
+  // Another vendor's chip: its colour, and its dash as a best-engine line.
+  const CHIP_STYLE = new Map(Object.entries({b200: ['#2e7d32', '8 4'], b300: ['#e36bb0', '4 3'], gb200: ['#00a9c9', '12 4'],
+    gb300: ['#9aa800', '10 3 2 3'], vr200: ['#7a3b2e', '6 3 2 3 2 3'], tpuv7: ['#2b2f8f', '14 3 4 3'], trn3: ['#f28c28', '6 2'],
+    jalapeno: ['#111111', '2 3'], sn50: ['#b388ff', '9 5'], ascend950pr: ['#8b0000', '5 5'], h100: ['#8aa0ab', '16 4'],
+    h200: ['#4a6472', '3 2'], a100: ['#c9a66b', '2 5'], rtx6000pro: ['#5fbf6a', '12 3 2 3']}));
+  const chipStyle = c => CHIP_STYLE.get(c) || ['#616161', '8 4'];
   const DASHES = ['7 4', '2 3', '10 3 2 3', '4 4', '12 4'];
   const SHAPES = ['circle', 'square', 'diamond', 'triangle'];
   const S = {m: '', c: new Set(), p: null, e: 'best', shot: false};
@@ -116,57 +132,90 @@ const D = /*DATA*/null;
     try { history.replaceState(null, '', '#' + h.toString()); } catch (e) { /* a file viewer may refuse it */ }
   }
 
-  // What is drawn: a list of series, each {name, sub, color, dash, width, opacity, shape, pts, meta}.
+  const lineKey = L => L.slice(0, 4).join('|');
+  const lineName = L => `${chip(L[0])[0]} ${engine(L[1])[0]}${specText(L[2])} · ${prec(L[3])}`;
+
+  // The colour and marker of each MI355X line, of today's and of the last report's: a shade and a
+  // shape per line of an engine family, whatever precisions are switched on.
+  function looks(M) {
+    const count = {}, out = new Map();
+    for (const L of [...M.lines, ...M.previous]) {
+      if (L[0] !== 'mi355x' || out.has(lineKey(L))) continue;
+      const k = colorKey(engine(L[1])[1]), i = count[k] = (count[k] || 0) + 1;
+      out.set(lineKey(L), {color: shade(FAMILY_COLOR[k], Math.min((i - 1) * 0.22, 0.6)), shape: SHAPES[(i - 1) % SHAPES.length]});
+    }
+    return out;
+  }
+
+  // What is drawn: a list of series, each {name, chip, date, deploy, preview, color, dash, width, shape,
+  // open, pts, of}, of(p) the line (of M.lines or M.previous) a point is on; and the bounds: the shown
+  // chips the table has only a lower bound of at the compared interactivity.
   function series(M) {
     const precs = [...new Set(M.lines.map(L => L[3]))].sort();
     const on = p => !S.p || S.p.has(p);
-    const out = [], famCount = {}, light = [...new Set(M.lines.map(L => L[0]).filter(c => isAmd(c) && c !== 'mi355x'))].sort();
+    const out = [], look = looks(M), light = [...new Set(M.lines.map(L => L[0]).filter(c => isAmd(c) && c !== 'mi355x'))].sort();
     for (const L of M.lines) {
-      const [c, e, spec, p, date, deploy, preview, front] = L;
+      const [c, e, , p, date, deploy, preview, front] = L;
       if (!isAmd(c) || !on(p)) continue;
-      const fam = engine(e)[1], base = FAMILY_COLOR[fam] || OTHER_ENGINE, main = c === 'mi355x';
-      const i = main ? (famCount[fam] = (famCount[fam] || 0) + 1) - 1 : light.indexOf(c) + 1;  // a shape and dash per other chip
-      out.push({name: `${chip(c)[0]} ${engine(e)[0]}${specText(spec)} · ${prec(p)}`, date, deploy, preview,
-        color: main ? shade(base, Math.min(i * 0.22, 0.6)) : shade(base, i % 2 ? 0.3 : 0.6), dash: main ? '' : i % 2 ? '7 3' : '2 3',
-        width: main ? 2.6 : 1.6, shape: SHAPES[i % SHAPES.length], pts: front, chip: c, engine: engine(e)[0], prec: prec(p)});
+      const main = c === 'mi355x', i = light.indexOf(c) + 1;  // a shape and dash per other AMD chip
+      const style = main ? look.get(lineKey(L))
+        : {color: shade(FAMILY_COLOR[colorKey(engine(e)[1])], i % 2 ? 0.3 : 0.6), shape: SHAPES[i % SHAPES.length]};
+      out.push({name: lineName(L), date, deploy, preview, ...style, dash: main ? '' : i % 2 ? '7 3' : '2 3',
+        width: main ? 2.6 : 1.6, pts: front, chip: c, of: () => L});
     }
     for (const L of M.previous) {
-      const [c, e, spec, p, date, front] = L;
-      if (!on(p)) continue;
-      const base = FAMILY_COLOR[engine(e)[1]] || OTHER_ENGINE;
-      out.push({name: `${chip(c)[0]} ${engine(e)[0]}${specText(spec)} · ${prec(p)}, previous result`, date, deploy: [],
-        color: shade(base, 0.35), dash: '5 4', width: 1.4, shape: 'hollow', pts: front, chip: c,
-        engine: engine(e)[0] + ' (previous)', prec: prec(p), previous: true});
+      if (!on(L[3])) continue;
+      out.push({name: lineName(L) + ', previous result', date: L[4], deploy: [], ...look.get(lineKey(L)), dash: '5 4',
+        width: 1.4, open: true, pts: L[5], chip: L[0], previous: true, of: () => L});
     }
-    const rivals = [...new Set(M.lines.filter(L => !isAmd(L[0])).map(L => L[0]))];
+    const rivals = [...new Set(M.lines.filter(L => !isAmd(L[0])).map(L => L[0]))], bounds = [];
+    const precisionsOf = c => [...new Set(M.lines.filter(L => L[0] === c && on(L[3])).map(L => L[3]))].sort().join(',');
+    for (const c of ['mi355x', ...rivals.filter(c => S.c.has(c))]) {
+      const b = (M.bounds[c] || {})[precisionsOf(c)];
+      if (b) bounds.push({chip: c, x0: b[0], y: b[1], of: () => M.lines[b[2]],
+        color: c === 'mi355x' ? look.get(lineKey(M.lines[b[2]])).color : chipStyle(c)[0]});
+    }
     for (const c of rivals.filter(c => S.c.has(c))) {
-      const color = CHIP_COLOR[c] || '#616161', mine = M.lines.filter(L => L[0] === c && on(L[3]));
+      const [color, dash] = chipStyle(c), mine = M.lines.filter(L => L[0] === c && on(L[3]));
       if (!mine.length) continue;
-      const newest = mine.reduce((a, L) => L[4] > a ? L[4] : a, '');
       if (S.e === 'best') {
-        const key = [...new Set(mine.map(L => L[3]))].sort().join(',');
-        const pts = (M.envelopes[c] || {})[key] || [];
-        out.push({name: `${chip(c)[0]}, best engine`, date: newest, deploy: [], preview: mine.some(L => L[6]),
-          color, dash: '8 4', width: 2.2, shape: 'none', pts, chip: c, engine: 'best engine', prec: key.split(',').map(prec).join('+')});
+        out.push({name: `${chip(c)[0]}, best engine`, date: mine.reduce((a, L) => L[4] > a ? L[4] : a, ''), deploy: [],
+          preview: mine.some(L => L[6]), color, dash, width: 2.2, shape: 'none',
+          pts: (M.envelopes[c] || {})[precisionsOf(c)] || [], chip: c, best: true, of: p => M.lines[p[2]]});
       } else {
-        mine.forEach((L, i) => {
-          const [, e, spec, p, date, deploy, preview, front] = L;
-          out.push({name: `${chip(c)[0]} ${engine(e)[0]}${specText(spec)} · ${prec(p)}`, date, deploy, preview,
-            color, dash: DASHES[i % DASHES.length], width: 1.8, shape: SHAPES[i % SHAPES.length], pts: front, chip: c,
-            engine: engine(e)[0], prec: prec(p)});
-        });
+        mine.forEach((L, i) => out.push({name: lineName(L), date: L[4], deploy: L[5], preview: L[6], color,
+          dash: DASHES[i % DASHES.length], width: 1.8, shape: SHAPES[i % SHAPES.length], pts: L[7], chip: c, of: () => L}));
       }
     }
-    return {out, precs, rivals};
+    return {out, precs, rivals, bounds};
+  }
+
+  // The drawing's size: fixed for a screenshot; else the room there is, so its text stays readable on a phone.
+  function setSize() {
+    const room = S.shot ? 1060 : Math.round($('#plot').getBoundingClientRect().width) || 1060;
+    W = Math.max(280, Math.min(1060, room));
+    H = S.shot ? 470 : Math.max(340, Math.round(W * 470 / 1060));
+    PAD = W < 600 ? {l: 56, r: 12, t: 24, b: 46} : {l: 74, r: 22, t: 24, b: 50};
+    $('#plot').setAttribute('viewBox', `0 0 ${W} ${H}`);
+  }
+  // The points of a line from a to b (a left out), straight in log-log as the table reads it.
+  function between(a, b) {
+    const n = a[0] > 0 && a[1] > 0 && b[1] > 0 && b[0] > a[0] ? 16 : 1, out = [];
+    for (let i = 1; i < n; i++) {
+      const x = a[0] + (b[0] - a[0]) * i / n, t = Math.log(x / a[0]) / Math.log(b[0] / a[0]);
+      out.push([x, a[1] * Math.pow(b[1] / a[1], t)]);
+    }
+    return [...out, b];
   }
 
   let hover = [];
-  function draw(M, list) {
+  function draw(M, list, bounds) {
     const svg = $('#plot');
     svg.replaceChildren();
     hover = [];
-    const pts = list.flatMap(s => s.pts.filter(Boolean));
-    const xa = axis(Math.max(M.x, ...pts.map(p => p[0]), 1) * 1.02, 8), ya = axis(Math.max(...pts.map(p => p[1]), 1) * 1.04, 5);
+    setSize();
+    const pts = [...list.flatMap(s => s.pts.filter(Boolean)), ...bounds.map(b => [M.x, b.y])];
+    const xa = axis(Math.max(M.x, ...pts.map(p => p[0]), 1) * 1.02, W < 600 ? 4 : 8), ya = axis(Math.max(...pts.map(p => p[1]), 1) * 1.04, 5);
     const w = W - PAD.l - PAD.r, h = H - PAD.t - PAD.b;
     const X = v => PAD.l + v / xa.top * w, Y = v => PAD.t + h - v / ya.top * h;
     for (const v of xa.ticks) {
@@ -179,11 +228,11 @@ const D = /*DATA*/null;
     }
     svg.append(el('path', {d: `M${PAD.l},${PAD.t}V${PAD.t + h}H${PAD.l + w}`, fill: 'none', stroke: '#57606a'}));
     svg.append(el('text', {x: PAD.l + w / 2, y: H - 10, 'text-anchor': 'middle', 'font-size': 13}, 'P90 Interactivity (tok/s/user)'));
-    svg.append(el('text', {x: 16, y: PAD.t + h / 2, 'text-anchor': 'middle', 'font-size': 13,
-      transform: `rotate(-90 16 ${PAD.t + h / 2})`}, 'Token Throughput per Chip (tok/s/chip)'));
+    svg.append(el('text', {x: 14, y: PAD.t + h / 2, 'text-anchor': 'middle', 'font-size': 13,
+      transform: `rotate(-90 14 ${PAD.t + h / 2})`}, 'Token Throughput per Chip (tok/s/chip)'));
     // The compared interactivity.
     svg.append(el('line', {x1: X(M.x), x2: X(M.x), y1: PAD.t, y2: PAD.t + h, stroke: '#57606a', 'stroke-dasharray': '3 3'}));
-    const right = X(M.x) > PAD.l + w * 0.75;
+    const right = X(M.x) + 175 > PAD.l + w;
     svg.append(el('text', {x: X(M.x) + (right ? -5 : 5), y: PAD.t - 8, 'text-anchor': right ? 'end' : 'start',
       'font-size': 12, fill: '#57606a'}, `compared at ${fmt(M.x)} tok/s/user`));
     // Others first, previous results next, MI355X last (on top).
@@ -191,7 +240,9 @@ const D = /*DATA*/null;
     for (const s of [...list].sort((a, b) => rank(a) - rank(b))) {
       let seg = [];
       const flush = () => {
-        if (seg.length) svg.append(el('polyline', {points: seg.map(p => X(p[0]) + ',' + Y(p[1])).join(' '), fill: 'none',
+        const line = seg.flatMap((p, i) => i ? between(seg[i - 1], p) : [p]);
+        if (line.length === 1 && s.shape === 'none') svg.append(el('circle', {cx: X(line[0][0]), cy: Y(line[0][1]), r: 3, fill: s.color}));
+        else if (line.length) svg.append(el('polyline', {points: line.map(p => X(p[0]) + ',' + Y(p[1])).join(' '), fill: 'none',
           stroke: s.color, 'stroke-width': s.width, 'stroke-dasharray': s.dash, 'stroke-linejoin': 'round'}));
         seg = [];
       };
@@ -201,23 +252,27 @@ const D = /*DATA*/null;
         if (!p) continue;
         hover.push({x: X(p[0]), y: Y(p[1]), s, p});
         if (s.shape === 'none') continue;
-        svg.append(s.shape === 'hollow'
-          ? el('circle', {cx: X(p[0]), cy: Y(p[1]), r: 2.6, fill: '#fff', stroke: s.color, 'stroke-width': 1.2})
-          : marker(s.shape, X(p[0]), Y(p[1]), s.chip === 'mi355x' ? 3.4 : 2.6, {fill: s.color}));
+        svg.append(marker(s.shape, X(p[0]), Y(p[1]), s.chip === 'mi355x' && !s.open ? 3.4 : 2.6, fillOf(s)));
       }
+    }
+    // The table's lower bounds: an open triangle, dotted to where its line begins.
+    for (const b of bounds) {
+      svg.append(el('line', {x1: X(M.x), x2: X(b.x0), y1: Y(b.y), y2: Y(b.y), stroke: b.color, 'stroke-width': 1.6, 'stroke-dasharray': '1.5 3'}));
+      svg.append(marker('triangle', X(M.x), Y(b.y), 5, {fill: '#fff', stroke: b.color, 'stroke-width': 2}));
+      hover.push({x: X(M.x), y: Y(b.y), s: b, p: [M.x, b.y], bound: b});
     }
     if (!list.length) svg.append(el('text', {x: PAD.l + w / 2, y: PAD.t + h / 2, 'text-anchor': 'middle', 'font-size': 14,
       fill: '#6e7781'}, 'No result for this selection'));
   }
 
+  const fillOf = s => s.open ? {fill: '#fff', stroke: s.color, 'stroke-width': 1.2} : {fill: s.color};
   function swatch(s) {
     const g = el('svg', {width: 30, height: 12, viewBox: '0 0 30 12'});
     g.append(el('line', {x1: 1, x2: 29, y1: 6, y2: 6, stroke: s.color, 'stroke-width': Math.min(s.width, 2.6), 'stroke-dasharray': s.dash}));
-    if (s.shape === 'hollow') g.append(el('circle', {cx: 15, cy: 6, r: 2.6, fill: '#fff', stroke: s.color}));
-    else if (s.shape !== 'none') g.append(marker(s.shape, 15, 6, 3, {fill: s.color}));
+    if (s.shape !== 'none') g.append(marker(s.shape, 15, 6, 3, fillOf(s)));
     return g;
   }
-  function legend(list) {
+  function legend(M, list, bounds) {
     const box = $('#legend');
     box.replaceChildren();
     for (const s of list) {
@@ -231,46 +286,66 @@ const D = /*DATA*/null;
       item.append(text);
       box.append(item);
     }
+    if (!bounds.length) return;
+    const item = document.createElement('div'), g = el('svg', {width: 30, height: 12, viewBox: '0 0 30 12'});
+    item.className = 'item wide';
+    g.append(marker('triangle', 15, 6, 4, {fill: '#fff', stroke: '#57606a', 'stroke-width': 1.6}));
+    const text = document.createElement('span');
+    text.textContent = `Only a lower bound at ${fmt(M.x)} tok/s/user, measured from the end of the dotted line on: `
+      + bounds.map(b => `${chip(b.chip)[0]} ${engine(b.of()[1])[0]} ≥${fmt(b.y)}`).join(', ');
+    item.append(g, text);
+    box.append(item);
   }
 
+  // The controls are built once per model, so the one in use keeps the keyboard's focus; sync() sets their state.
+  let built = null;
   function controls(M, precs, rivals) {
-    const sel = $('#model');
-    sel.replaceChildren(...D.models.map(m => { const o = document.createElement('option'); o.value = o.textContent = m.name; return o; }));
-    sel.value = M.name;
+    built = M.name;
     $('#precisions').innerHTML = 'Precision ' + precs.map(p =>
-      `<label><input type="checkbox" data-p="${esc(p)}" ${!S.p || S.p.has(p) ? 'checked' : ''}> ${esc(prec(p))}</label>`).join('');
+      `<label><input type="checkbox" data-p="${esc(p)}"> ${esc(prec(p))}</label>`).join('');
     $('#precisions').querySelectorAll('input').forEach(i => i.onchange = () => {
       const on = new Set([...$('#precisions').querySelectorAll('input:checked')].map(x => x.dataset.p));
       S.p = on.size === precs.length ? null : on;
       render();
     });
-    document.querySelectorAll('input[name=mode]').forEach(i => { i.checked = i.value === S.e; i.onchange = () => { S.e = i.value; render(); }; });
-    const byVendor = {};
-    for (const c of rivals) (byVendor[chip(c)[1]] = byVendor[chip(c)[1]] || []).push(c);
-    $('#chips').innerHTML = Object.keys(byVendor).sort().map(v => `<h4>${esc(v)}</h4>` + byVendor[v].map(c =>
-      `<label><input type="checkbox" data-c="${esc(c)}" ${S.c.has(c) ? 'checked' : ''}> ${esc(chip(c)[0])}</label>`).join('')).join('');
+    const byVendor = new Map();
+    for (const c of rivals) byVendor.set(chip(c)[1], [...(byVendor.get(chip(c)[1]) || []), c]);
+    $('#chips').innerHTML = [...byVendor.keys()].sort().map(v => `<h4>${esc(v)}</h4>` + byVendor.get(v).map(c =>
+      `<label><input type="checkbox" data-c="${esc(c)}"> ${esc(chip(c)[0])}</label>`).join('')).join('');
     $('#chips').querySelectorAll('input').forEach(i => i.onchange = () => { i.checked ? S.c.add(i.dataset.c) : S.c.delete(i.dataset.c); render(); });
+  }
+  function sync() {
+    $('#model').value = S.m;
+    $('#precisions').querySelectorAll('input').forEach(i => { i.checked = !S.p || S.p.has(i.dataset.p); });
+    $('#chips').querySelectorAll('input').forEach(i => { i.checked = S.c.has(i.dataset.c); });
+    document.querySelectorAll('input[name=mode]').forEach(i => { i.checked = i.value === S.e; });
   }
 
   function render() {
     const M = D.models.find(m => m.name === S.m) || D.models[0];
     S.m = M.name;
-    const {out, precs, rivals} = series(M);
-    controls(M, precs, rivals);
+    const {out, precs, rivals, bounds} = series(M);
+    if (built !== M.name) controls(M, precs, rivals);
+    sync();
     const shown = rivals.filter(c => S.c.has(c)).map(c => chip(c)[0]);
     $('#title').textContent = `${M.name} · Agentic · Token Throughput per Chip vs. P90 Interactivity`;
     $('#subtitle').textContent = 'Every engine on AMD chips' + (shown.length ? ` vs. ${shown.join(', ')} (${S.e === 'best' ? 'best engine' : 'every engine'})` : '');
-    draw(M, out);
-    legend(out);
+    draw(M, out, bounds);
+    legend(M, out, bounds);
     $('#foot').textContent = 'A line is one chip, engine, speculative decoding and precision, its single-node, multi-node and '
-      + 'disaggregated results together, Pareto best points only; MI355X in bold, other AMD chips light, other vendors dashed '
-      + '(a best-engine line: the highest of the chip\'s engines measured at each interactivity, so it steps where one\'s range begins or ends); thin dashed with open dots: the '
-      + 'last report\'s MI355X result where it changed. Data: SemiAnalysis InferenceX; '
-      + 'drawn by sglang-ci-bot from InferenceX\'s data, not by InferenceX.';
+      + 'disaggregated results together, Pareto best points only, straight in log-log between them; MI355X in bold, other AMD '
+      + 'chips light, other vendors dashed (a best-engine line: the highest of the chip\'s engines measured at each '
+      + 'interactivity, so it steps where one\'s range begins or ends); thin dashed with open markers: the last report\'s '
+      + 'MI355X result where it changed. Data: SemiAnalysis InferenceX; drawn by sglang-ci-bot from InferenceX\'s data, not by '
+      + 'InferenceX.';
     writeHash();
     document.body.dataset.ready = '1';
   }
 
+  $('#model').replaceChildren(...D.models.map(m => { const o = document.createElement('option'); o.value = o.textContent = m.name; return o; }));
+  $('#day').textContent = `InferenceX's data as the report of ${D.day} read it`;
+  document.title += ` (${D.day})`;
+  document.querySelectorAll('input[name=mode]').forEach(i => { i.onchange = () => { S.e = i.value; render(); }; });
   $('#model').onchange = e => { S.m = e.target.value; S.p = null; render(); };
   $('#plot').addEventListener('mousemove', ev => {
     const svg = $('#plot'), box = svg.getBoundingClientRect(), k = W / box.width;
@@ -279,14 +354,18 @@ const D = /*DATA*/null;
     for (const h of hover) { const d = Math.hypot(h.x - mx, h.y - my); if (d < dist) { dist = d; best = h; } }
     const tip = $('#tip');
     if (!best) { tip.style.display = 'none'; return; }
-    const s = best.s;
-    tip.innerHTML = `<b>${esc(chip(s.chip)[0])}</b> ${esc(s.engine)} · ${esc(s.prec)}<br>`
-      + `${esc(fmt(best.p[0]))} tok/s/user · ${esc(fmt(best.p[1]))} tok/s/chip<br><span class="muted">${esc(s.date || '')}</span>`;
+    const s = best.s, L = s.of(best.p);  // a best-engine line's engine is the one that is best at this point
+    tip.innerHTML = `<b>${esc(chip(s.chip)[0])}</b> ${esc(engine(L[1])[0] + specText(L[2]))} · ${esc(prec(L[3]))}`
+      + `${s.best ? ', its best here' : s.previous ? ' (previous result)' : ''}<br>`
+      + `${esc(fmt(best.p[0]))} tok/s/user · ${best.bound ? '≥' : ''}${esc(fmt(best.p[1]))} tok/s/chip<br>`
+      + `<span class="muted">${best.bound ? `only measured from ${esc(fmt(best.bound.x0))} tok/s/user on · ` : ''}${esc(L[4] || '')}</span>`;
     tip.style.display = 'block';
     tip.style.left = Math.min(ev.clientX + 12, innerWidth - tip.offsetWidth - 4) + 'px';
     tip.style.top = (ev.clientY + 12) + 'px';
   });
   $('#plot').addEventListener('mouseleave', () => { $('#tip').style.display = 'none'; });
+  let seen = innerWidth;
+  addEventListener('resize', () => { if (innerWidth !== seen) { seen = innerWidth; render(); } });
   addEventListener('hashchange', () => { readHash(); render(); });
   readHash();
   render();

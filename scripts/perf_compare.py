@@ -100,7 +100,7 @@ def family(engine: str) -> str:
 
 def strip_footnotes(label: str) -> str:
     """InferenceX's label without its footnote marks (``ATOM¹`` -> ``ATOM``)."""
-    return _FOOTNOTES_RE.sub("", label or "").strip()
+    return " ".join(_FOOTNOTES_RE.sub("", label or "").split())
 
 
 def family_label(fam: str, labels: dict) -> str:
@@ -177,34 +177,40 @@ def compare_model(lines: dict[str, dict], x: float, labels: dict) -> dict:
     }
 
 
+def bound_mark(num: bool, den: bool) -> str:
+    """The mark of ``num / den``, by which of the two is a lower bound: ``~`` both, ``≥`` only
+    *num* (its real value can only be higher), ``≤`` only *den*."""
+    return "~" if num and den else "≥" if num else "≤" if den else ""
+
+
 def ratio_cell(num: dict | None, den: dict | None) -> str:
-    """``num / den`` as ``1.23x``: ``~`` when both are lower bounds, ``≥`` when only *num* is
-    (its real value can only be higher), ``≤`` when only *den* is, ``—`` when one is missing."""
+    """``num / den`` as ``1.23x`` with its ``bound_mark()``, ``—`` when one is missing."""
     if not num or not den:
         return "—"
-    mark = "~" if num["bound"] and den["bound"] else "≥" if num["bound"] else "≤" if den["bound"] else ""
-    return f"{mark}{num['value'] / den['value']:.2f}x"
+    return f"{bound_mark(num['bound'], den['bound'])}{num['value'] / den['value']:.2f}x"
 
 
 def throughput_text(v: dict | None) -> str:
-    """``27k``, ``≥121k``, ``1.23M``."""
+    """``812``, ``2.6k``, ``27k``, ``≥121k``, ``1.23M``."""
     if not v:
         return "—"
     y = v["value"]
-    text = f"{y / 1e6:.2f}M" if y >= 999_500 else f"{y / 1000:.0f}k" if y >= 1000 else f"{y:.0f}"
+    text = (f"{y / 1e6:.2f}M" if y >= 999_500 else f"{y / 1000:.0f}k" if y >= 9_950
+            else f"{y / 1000:.1f}k" if y >= 999.5 else f"{y:.0f}")
     return ("≥" if v["bound"] else "") + text
 
 
 def table_cells(row: dict, lines: dict[str, dict], labels: dict) -> dict:
-    """The table's cells of one model (``compare_model()``): the fastest MI355X engine with its
-    throughput, SGLang against it, MI355X against each column chip and each other chip."""
+    """The table's cells of one model (``compare_model()``), as plain text: the fastest MI355X
+    engine with its throughput (on a line of its own), SGLang against it, MI355X against each
+    column chip and each other chip."""
     fastest = row["fastest"]
     engine = family_label(family(lines[fastest["key"]]["engine"]), labels) if fastest else "—"
     others = "; ".join(f"{SHORT_CHIP_NAMES.get(c) or chip_label(c, labels)} {ratio_cell(fastest, v)}"
                        for c, v in row["others"].items())
     return {
         "x": f"{row['x']:g} tok/s/user",
-        "fastest": f"{engine}<br>{throughput_text(fastest)} tok/s/chip" if fastest else "—",
+        "fastest": f"{engine}\n{throughput_text(fastest)} tok/s/chip" if fastest else "—",
         "sglang": ratio_cell(row["sglang"], fastest) if row["has_sglang"] else "no SGLang",
         "chips": {c: ratio_cell(fastest, row["chips"][c]) for c, _ in COLUMN_CHIPS},
         "others": others or "—",
@@ -237,21 +243,27 @@ def compare_record(model: str, lines: dict[str, dict], vendors: dict, saved: int
     """What a snapshot keeps of one model for the next report's ``since_last_time()``: the
     interactivity it was compared at (``x``, ``compare_at()``), each line of an AMD chip with its
     row ids, newest date and Pareto points (``lines``), and every other chip's ``chip_value()``
-    at ``x`` (``rivals``): another chip's change is only known at the interactivity it was read at."""
+    at ``x`` with whether it is a lower bound (``rivals``): another chip's change is only known at
+    the interactivity it was read at."""
     x = compare_at(model, lines, saved)
     rivals = sorted({line["chip"] for line in lines.values() if not is_amd(line["chip"], vendors)})
     return {
         "x": x,
         "lines": {k: {"ids": list(line["ids"]), "date": line["date"], "front": line["front"]}
                   for k, line in sorted(lines.items()) if is_amd(line["chip"], vendors)},
-        "rivals": {c: round(v["value"], 1) for c in rivals if (v := chip_value(lines, c, x))},
+        "rivals": {c: [round(v["value"], 1), v["bound"]] for c in rivals if (v := chip_value(lines, c, x))},
     }
+
+
+def empty_record() -> dict:
+    """The ``compare_record()`` of a model InferenceX had no result of: every one now is new."""
+    return {"x": None, "lines": {}, "rivals": {}}
 
 
 def _families(record: dict[str, dict], x: float) -> dict[tuple[str, str], dict]:
     """The AMD chips' engine families in the ``lines`` of a ``compare_record()``, by (chip,
-    family): their row ids, newest date, best value at *x*, and the row ids and newest date of
-    each precision."""
+    family): their row ids, newest date, best value at *x* with whether it is a lower bound
+    (``value_at()``), and the row ids and newest date of each precision."""
     out: dict[tuple, dict] = {}
     for key, line in record.items():
         chip, engine, _, precision = key.split("|")
@@ -261,8 +273,8 @@ def _families(record: dict[str, dict], x: float) -> dict[tuple[str, str], dict]:
             seen["ids"] |= set(line["ids"])
             seen["date"] = max(seen["date"], line["date"])
         v = value_at(line["front"], x)
-        if v and (f["value"] is None or v[0] > f["value"]):
-            f["value"] = v[0]
+        if v and (f["value"] is None or v[0] > f["value"][0]):
+            f["value"] = v
     return out
 
 
@@ -288,12 +300,14 @@ def _new_dates(fam: dict, new: set, several: bool, labels: dict) -> str:
                      for p, seen in sorted(fam["precisions"].items()) if seen["ids"] & new)
 
 
-def change_text(name: str, before: float | None, now: float | None) -> str | None:
-    """``<name> -10%`` when the value moved ``CHANGE_MIN_PCT`` or more, else None."""
-    if not before or not now:
+def change_text(name: str, before: tuple | list | None, now: tuple | list | None) -> str | None:
+    """``<name> -10%`` when the value moved ``CHANGE_MIN_PCT`` or more, else None. *before* and
+    *now*: a value and whether it is a lower bound; a change of or to a bound has the
+    ``bound_mark()`` of now against before (``B300 ~+20%``: neither was measured there)."""
+    if not before or not now or not before[0] or not now[0]:
         return None
-    pct = (now / before - 1) * 100
-    return f"{name} {pct:+.0f}%" if abs(pct) >= CHANGE_MIN_PCT else None
+    pct = (now[0] / before[0] - 1) * 100
+    return f"{name} {bound_mark(now[1], before[1])}{pct:+.0f}%" if abs(pct) >= CHANGE_MIN_PCT else None
 
 
 def rival_changes(row: dict, before: dict, labels: dict) -> list[str]:
@@ -306,7 +320,7 @@ def rival_changes(row: dict, before: dict, labels: dict) -> list[str]:
     out = []
     for chip, v in [*row["chips"].items(), *row["others"].items()]:
         name = columns.get(chip) or SHORT_CHIP_NAMES.get(chip) or chip_label(chip, labels)
-        text = change_text(name, old.get(chip), v["value"] if v else None)
+        text = change_text(name, old.get(chip), (v["value"], v["bound"]) if v else None)
         if text:
             out.append(text)
     return out
@@ -340,19 +354,20 @@ def warnings_of(row: dict, lines: dict[str, dict], day: date, labels: dict) -> l
 
 def since_last_time(model: str, row: dict, lines: dict[str, dict], before: dict | None, day: date,
                     labels: dict) -> dict:
-    """What changed for *model* since the last report (*before*: its ``compare_record()``; None
-    when there is none: a model the last report did not have, or InferenceX did not answer), at
-    the interactivity of *row* (``compare_model()``):
+    """What changed for *model* since the last report (*before*: its ``compare_record()``, the
+    ``empty_record()`` of a model InferenceX has listed since; None when it is unknown:
+    InferenceX did not answer for it), at the interactivity of *row* (``compare_model()``):
 
     - bullets: each AMD chip's engine family whose lines now hold rows the last report's did not
       (or a new family), with when they are from (``_new_dates()``), then ``warnings_of()``;
     - the table's cell: the change of MI355X's best value of each family that had one before and
-      has one now (new rows or not: InferenceX also revises and withdraws rows), then each other
-      chip's change (``rival_changes()``), then MI355X's new results.
+      has one now (new rows or not: InferenceX also revises rows), its families with no result
+      left, then each other chip's change (``rival_changes()``), then MI355X's new results.
 
-    Returns the bullets (``<Model>: …``), the cell, and ``warned``."""
+    Returns the bullets (``<Model>: …``), the cell, ``warned``, and ``changed``: whether MI355X's
+    published values changed, new rows or not."""
     vendors, x = labels.get("vendor", {}), row["x"]
-    news, cell_news, changes = [], [], []
+    news, cell_news, changes, changed = [], [], [], False
     if before is not None:
         now = _families(compare_record(model, lines, vendors, x)["lines"], x)
         old = _families(before.get("lines") or {}, x)
@@ -370,13 +385,16 @@ def since_last_time(model: str, row: dict, lines: dict[str, dict], before: dict 
             text = change_text(name, o["value"], f["value"]) if o else None
             if text:
                 changes.append(text)
+        changes += [f"{chip_label(chip, labels)} {family_label(fam, labels)} results withdrawn"
+                    for chip, fam in sorted(set(old) - set(now), key=_chip_family_order) if chip == AMD_CHIP]
+        changed = bool(changes)
         changes += rival_changes(row, before, labels)
     else:
         news.append("no earlier results to compare with")
     warnings = warnings_of(row, lines, day, labels)
     return {"bullets": [f"{model}: {t}" for t in news + warnings],
             "cell": "; ".join(changes + cell_news) or ("no change" if before is not None else "—"),
-            "warned": bool(warnings)}
+            "warned": bool(warnings), "changed": changed}
 
 
 # ---------------------------------------------------------------------------
@@ -386,35 +404,58 @@ def since_last_time(model: str, row: dict, lines: dict[str, dict], before: dict 
 def envelope(lines: list[dict]) -> list:
     """The best-engine envelope of one chip's *lines*: at each sampled interactivity (every
     line's own points, and ``ENVELOPE_SAMPLES`` log-spaced ones over their range) the highest
-    ``value_at()`` among the lines whose measured range covers it, never a bound. A stretch no
-    line covers is a ``None`` (a gap in the drawn line)."""
-    fronts = [line["front"] for line in lines if line["front"]]
+    ``value_at()`` among the lines whose measured range covers it, never a bound, and the index
+    of the line it is of. A stretch no line covers is a ``None`` (a gap in the drawn line)."""
+    fronts = [(i, line["front"]) for i, line in enumerate(lines) if line["front"]]
     if not fronts:
         return []
-    lo, hi = min(f[0][0] for f in fronts), max(f[-1][0] for f in fronts)
-    xs = {p[0] for f in fronts for p in f}
+    lo, hi = min(f[0][0] for _, f in fronts), max(f[-1][0] for _, f in fronts)
+    xs = {p[0] for _, f in fronts for p in f}
     if hi > lo:
         step = (math.log(hi) - math.log(lo)) / (ENVELOPE_SAMPLES - 1)
         xs |= {math.exp(math.log(lo) + step * i) for i in range(1, ENVELOPE_SAMPLES - 1)}
     out: list = []
     for x in sorted(xs):
-        vals = [v[0] for f in fronts if f[0][0] <= x <= f[-1][0] and (v := value_at(f, x))]
+        vals = [(v[0], -i) for i, f in fronts if f[0][0] <= x <= f[-1][0] and (v := value_at(f, x))]
         if vals:
-            out.append([round(x, 2), round(max(vals), 1)])
+            y, i = max(vals)
+            out.append([round(x, 2), round(y, 1), -i])
         elif out and out[-1] is not None:
             out.append(None)
     return out
 
 
-def envelopes(lines: dict[str, dict], chip: str) -> dict[str, list]:
-    """``envelope()`` of *chip*'s lines for every set of its precisions (the page draws the one
-    of the precisions switched on), keyed by the sorted precisions joined with commas."""
-    mine = [line for line in lines.values() if line["chip"] == chip]
-    precisions = sorted({line["precision"] for line in mine})
-    out = {}
+def _precision_sets(lines: dict[str, dict], chip: str) -> list[tuple[str, dict[str, dict]]]:
+    """*chip*'s lines for every set of its precisions, the page drawing the one of the precisions
+    switched on: (the sorted precisions joined with commas, the lines)."""
+    mine = {k: line for k, line in sorted(lines.items()) if line["chip"] == chip}
+    precisions = sorted({line["precision"] for line in mine.values()})
+    out = []
     for mask in range(1, 2 ** len(precisions)):
         chosen = [p for i, p in enumerate(precisions) if mask >> i & 1]
-        out[",".join(chosen)] = envelope([line for line in mine if line["precision"] in chosen])
+        out.append((",".join(chosen), {k: line for k, line in mine.items() if line["precision"] in chosen}))
+    return out
+
+
+def envelopes(lines: dict[str, dict], chip: str, index: dict[str, int]) -> dict[str, list]:
+    """``envelope()`` of *chip*'s lines for each of its ``_precision_sets()``, each point with its
+    line's place on the page (*index*)."""
+    out = {}
+    for precisions, mine in _precision_sets(lines, chip):
+        keys = list(mine)
+        out[precisions] = [p and [p[0], p[1], index[keys[p[2]]]] for p in envelope(list(mine.values()))]
+    return out
+
+
+def bounds(lines: dict[str, dict], chip: str, x: float, index: dict[str, int]) -> dict[str, list]:
+    """Where the table's value of *chip* at *x* (``chip_value()``) is a lower bound, which no drawn
+    line passes through: that value, the interactivity its line begins at, and the line's place
+    on the page (*index*), for each of its ``_precision_sets()``."""
+    out = {}
+    for precisions, mine in _precision_sets(lines, chip):
+        v = chip_value(mine, chip, x)
+        if v and v["bound"]:
+            out[precisions] = [lines[v["key"]]["front"][0][0], v["value"], index[v["key"]]]
     return out
 
 
@@ -425,12 +466,14 @@ def _line_row(line: dict) -> list:
 
 def model_page_data(name: str, x: float, lines: dict[str, dict], before: dict | None, labels: dict) -> dict:
     """One model on the page: every line of AMD chips, every line of the other chips with each
-    chip's ``envelopes()``, the compared interactivity, and the last report's MI355X lines
+    chip's ``envelopes()``, the compared interactivity with the ``bounds()`` there of MI355X and
+    of the other chips, and the last report's MI355X lines
     (*before*: the ``lines`` of its ``compare_record()``) whose points differ from today's (drawn
     dashed as the previous result)."""
     vendors = labels.get("vendor", {})
-    amd = [k for k, line in sorted(lines.items()) if is_amd(line["chip"], vendors)]
-    rivals = sorted({line["chip"] for k, line in lines.items() if k not in amd})
+    order = sorted(lines, key=lambda k: (not is_amd(lines[k]["chip"], vendors), k))
+    index = {k: i for i, k in enumerate(order)}
+    rivals = sorted({line["chip"] for line in lines.values() if not is_amd(line["chip"], vendors)})
     previous = []
     for k, old in sorted((before or {}).items()):
         if k.startswith(AMD_CHIP + "|") and (lines.get(k) or {}).get("front") != old["front"]:
@@ -438,9 +481,9 @@ def model_page_data(name: str, x: float, lines: dict[str, dict], before: dict | 
             previous.append([chip, engine, spec, precision, old["date"], old["front"]])
     return {
         "name": name, "x": x,
-        "lines": [_line_row(lines[k]) for k in amd] + [_line_row(line) for k, line in sorted(lines.items())
-                                                       if k not in amd],
-        "envelopes": {chip: envelopes(lines, chip) for chip in rivals},
+        "lines": [_line_row(lines[k]) for k in order],
+        "envelopes": {chip: envelopes(lines, chip, index) for chip in rivals},
+        "bounds": {chip: b for chip in [AMD_CHIP, *rivals] if (b := bounds(lines, chip, x, index))},
         "previous": previous,
     }
 
@@ -464,8 +507,9 @@ def page_data(models: list[dict], labels: dict, day: date) -> dict:
 
 
 def _script_json(data) -> str:
-    """*data* as JSON inside a ``<script>``: nothing in it can close the element."""
-    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    """*data* as JSON inside a ``<script>``: with no ``<`` left, nothing in it can close the
+    element, nor open a comment or a script that would keep it from closing."""
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 
 
 def render_page(data: dict, template: str | None = None) -> str:
