@@ -25,8 +25,12 @@ throughput per GPU and interactivity. This script, run once a day by ``perf-repo
    it draws, so a chart whose curves did not change is not taken again;
 6. sorts the changes into high, medium and low priority by fixed rules on those numbers
    (``events()``, ``event_priority()``);
-7. writes the images and ``state.json`` to this repo's ``perf-report`` branch, and the report to
-   the day's ``[InferenceX Daily Report]`` issue (``publish_issue()``).
+7. compares MI355X, each chip with its fastest engine, with every other chip on the agentic
+   workload, draws every engine on AMD chips on a page of its own and takes a screenshot of it per
+   model (``compare_lines()``, ``compare_part()``; the computing and drawing are in
+   ``perf_compare.py``), and lists InferenceX's news of AMD and SGLang (``pick_news()``);
+8. writes the images, the page and ``state.json`` to this repo's ``perf-report`` branch, and the
+   report to the day's ``[InferenceX Daily Report]`` issue (``publish_issue()``).
 
 Why each curve changed, which PRs did it and what to do is the analysis agent's
 (``Task: InferenceX Daily Analysis``), run before the report by ``--analyze`` on a self-hosted
@@ -55,6 +59,7 @@ from urllib.parse import quote, urlencode, urlsplit, urlunsplit
 
 import requests
 
+import perf_compare
 from ledger import GitHubStore, LocalStore
 from ledger_render import CONFIDENCE_ORDER, _pr_ref, _text
 from utils import (
@@ -97,6 +102,10 @@ LABEL = "perf-report"
 TITLE = "[InferenceX Daily Report] MI355X vs B200/B300 - {day}"
 # The report's title before its rename (2026-12-22): a re-run of an earlier day edits its issue.
 OLD_TITLES = ("[Perf Report] InferenceX MI355X vs B200/B300 - {day}",)
+# InferenceX's news the report lists: of the last NEWS_DAYS days (the report's day included),
+# those of AMD or with an SGLang engine, at most NEWS_MAX.
+NEWS_DAYS = 7
+NEWS_MAX = 10
 
 # A curve change of at least this much (throughput at equal interactivity) is marked.
 SIGNIFICANT_PCT = 3.0
@@ -180,13 +189,15 @@ def tracked_models(options: dict) -> list[dict]:
 
 
 def labels_of(options: dict) -> dict:
-    """Display names: GPUs, frameworks, workloads and precisions by InferenceX key."""
+    """Display names: GPUs, frameworks, workloads and precisions by InferenceX key, and each
+    GPU's vendor."""
     precisions = {*PRECISION_LABELS, *(p for p in options.get("precisions") or [] if isinstance(p, str))}
     return {
         "gpu": {h["key"]: h.get("label") or h["key"] for h in options.get("hardware") or []},
         "framework": {f["key"]: f.get("label") or f["key"] for f in options.get("frameworks") or []},
         "scenario": {s["key"]: s.get("label") or s["key"] for s in options.get("scenarios") or []},
         "precision": {p: PRECISION_LABELS.get(p, p.upper()) for p in precisions},
+        "vendor": {h["key"]: h.get("vendor") or "" for h in options.get("hardware") or []},
     }
 
 
@@ -265,6 +276,59 @@ def build_curves(model: dict, rows: list[dict]) -> dict[str, dict]:
     return curves
 
 
+def compare_point(row: dict) -> tuple[float, float] | None:
+    """(P90 interactivity, throughput per chip) of an agentic row for the every-engine
+    comparison: the headline interactivity, else the P90 one. InferenceX's throughput per GPU is
+    already per physical chip for disaggregated and multi-node rows."""
+    metrics = row.get("metrics") or {}
+    x = (row.get("headline") or {}).get("intvty")
+    if x is None:
+        x = metrics.get("p90_intvty")
+    try:
+        x, y = float(x), float(metrics.get("tput_per_gpu"))
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(x) and math.isfinite(y)) or x <= 0 or y <= 0:
+        return None
+    return x, y
+
+
+def _deploy(row: dict) -> list[str]:
+    kind = "disagg" if row.get("disagg") else "multi-node" if row.get("is_multinode") else "single-node"
+    return [kind] + (["offload"] if row.get("offload_mode") == "on" else [])
+
+
+def compare_lines(model: dict, rows: list[dict]) -> dict[str, dict]:
+    """Every line of *model* on the agentic workload, for the every-engine comparison
+    (``perf_compare``): every chip, framework, speculative-decoding method and precision, with
+    their single-node, multi-node, disaggregated and offloaded rows together, previews too; each
+    of its newest release (``_newest_release()``) and reduced to its Pareto front
+    (``frontier()``), keyed by ``perf_compare.line_key()``."""
+    if perf_compare.COMPARE_SCENARIO in (model.get("deprecatedScenarios") or []):
+        return {}
+    grouped: dict[str, list] = {}
+    for row in rows:
+        if row.get("scenario") != perf_compare.COMPARE_SCENARIO or row.get("id") is None:
+            continue
+        if not row.get("hardware") or not row.get("framework") or compare_point(row) is None:
+            continue
+        key = perf_compare.line_key(row["hardware"], row["framework"], row.get("spec_method") or "none",
+                                    row.get("precision") or "")
+        grouped.setdefault(key, []).append(row)
+    lines = {}
+    for key, group in sorted(grouped.items()):
+        group = _newest_release(group, model.get("dbKeys") or [])
+        chip, engine, spec, precision = key.split("|")
+        lines[key] = {
+            "chip": chip, "engine": engine, "spec": spec, "precision": precision,
+            "date": max(r.get("curve_date") or r.get("date") or "" for r in group),
+            "ids": sorted({str(r["id"]) for r in group}),
+            "deploy": sorted({k for r in group for k in _deploy(r)}),
+            "front": [[round(x, 3), round(y, 2)] for x, y in frontier([compare_point(r) for r in group])],
+        }
+    return lines
+
+
 def benchmark_rows(model: dict, day: date | None = None) -> list[dict]:
     """InferenceX's rows of *model*: its latest curves, or as it had them at the end of *day*.
     An answer that is not a list of rows is no answer."""
@@ -277,12 +341,14 @@ def benchmark_rows(model: dict, day: date | None = None) -> list[dict]:
 
 def read_inferencex(day: date, as_of: bool = False) -> dict:
     """Everything the report needs from InferenceX: the tracked models, their curves (now, or as
-    of the end of *day* with *as_of*), the models it did not answer for, and the display names."""
+    of the end of *day* with *as_of*), every agentic line of each for the every-engine comparison
+    (``lines``, by model: ``compare_lines()``), the models it did not answer for, the display
+    names, and every model's name in InferenceX's own order (``listed``)."""
     options = infx_get("views/options")
     models = tracked_models(options)
     if not models:
         raise InferenceXError("no current model of the tracked families in /views/options")
-    curves, unread = {}, []
+    curves, lines, unread = {}, {}, []
     for m in models:
         try:
             rows = benchmark_rows(m, day if as_of else None)
@@ -291,22 +357,42 @@ def read_inferencex(day: date, as_of: bool = False) -> dict:
             unread.append(m["name"])
             continue
         curves.update(build_curves(m, rows))
+        lines[m["name"]] = compare_lines(m, rows)
     if len(unread) == len(models):
         raise InferenceXError("InferenceX answered for none of the tracked models")
-    return {"models": models, "curves": curves, "unread": unread, "labels": labels_of(options)}
+    return {"models": models, "curves": curves, "lines": lines, "unread": unread, "labels": labels_of(options),
+            "listed": [m.get("name") for m in options.get("models") or []]}
 
 
-def inferencex_as_of(models: list[dict], day: date) -> dict:
-    """The tracked curves as InferenceX had them at the end of *day*: the first report's baseline."""
-    curves = {}
+def inferencex_as_of(models: list[dict], day: date, vendors: dict) -> dict:
+    """The tracked curves as InferenceX had them at the end of *day*: the first report's baseline,
+    with what a snapshot keeps of each model for the every-engine comparison (``compare``:
+    ``perf_compare.compare_record()``, by model, *vendors* naming each chip's), and the models
+    InferenceX did not answer for (``unread``), left out of both."""
+    curves, compare, unread = {}, {}, []
     for m in models:
         try:
             rows = benchmark_rows(m, day)
         except InferenceXError as e:
             log.warning("no baseline for %s: %s", m["name"], e)
+            unread.append(m["name"])
             continue
         curves.update(build_curves(m, rows))
-    return {"date": day.isoformat(), "curves": curves, "source": "inferencex"}
+        compare[m["name"]] = perf_compare.compare_record(m["name"], compare_lines(m, rows), vendors)
+    return {"date": day.isoformat(), "curves": curves, "compare": compare, "unread": unread, "source": "inferencex"}
+
+
+def compare_baseline(models: list[dict], baseline: dict, vendors: dict) -> dict[str, dict]:
+    """The baseline's every-engine records, by model (``perf_compare.compare_record()``): its
+    snapshot's ``compare``; for a snapshot from before the every-engine comparison, which has
+    none, InferenceX as of the baseline's day. A model the baseline does not have is one
+    InferenceX has listed since: its record is empty, so its results are new. One InferenceX did
+    not answer for then (``unread``) is left out: its changes are unknown."""
+    if not isinstance(baseline.get("compare"), dict):
+        log.info("the baseline of %s has no every-engine record: InferenceX is read as of that day", baseline["date"])
+        baseline = inferencex_as_of(models, date.fromisoformat(baseline["date"]), vendors)
+    records, unread = baseline["compare"], baseline.get("unread") or []
+    return {**{m["name"]: perf_compare.empty_record() for m in models if m["name"] not in unread}, **records}
 
 
 def english(name: str) -> str:
@@ -349,6 +435,41 @@ def read_changelog(since: str, until: str) -> dict[str, dict]:
     for run, es in entries.items():
         runs.setdefault(run, {"name": "", "url": None})["changes"] = es
     return runs
+
+
+def read_news() -> list[dict] | None:
+    """InferenceX's news entries (``/api/v1/news``), None when it does not answer (the report then
+    says so and goes out)."""
+    try:
+        data = infx_get("news")
+    except InferenceXError as e:
+        log.warning("no news: %s", e)
+        return None
+    entries = data.get("entries") if isinstance(data, dict) else None
+    return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else None
+
+
+def pick_news(entries: list[dict], day: date) -> list[dict]:
+    """The news the report lists: entries of AMD (``vendors``), then entries with an SGLang
+    engine, each once (by id), dated within the ``NEWS_DAYS`` days ending on *day*, newest day
+    first (AMD's first within a day), at most ``NEWS_MAX``."""
+    def names(e: dict, field: str) -> list:  # a field of another shape names nothing
+        return e[field] if isinstance(e.get(field), list) else []
+
+    lo, hi = (day - timedelta(days=NEWS_DAYS - 1)).isoformat(), day.isoformat()
+    amd = [e for e in entries if "amd" in names(e, "vendors")]
+    sglang = [e for e in entries if any("sglang" in str(x) for x in names(e, "engines"))]
+    seen, out = set(), []
+    for e in amd + sglang:
+        d = str(e.get("date") or "")[:10]
+        # An entry without an id is known by its day and title.
+        key = str(e["id"]) if e.get("id") is not None else (d, str(e.get("title")))
+        if key in seen or not lo <= d <= hi:
+            continue
+        seen.add(key)
+        out.append(e)
+    out.sort(key=lambda e: str(e.get("date") or "")[:10], reverse=True)  # stable: AMD's first within a day
+    return out[:NEWS_MAX]
 
 
 _SGLANG = "sgl-project/sglang"
@@ -725,6 +846,51 @@ def take_screenshots(charts: list[dict], labels: dict) -> dict[str, dict]:
     return results
 
 
+COMPARE_SHOT_TIMEOUT_MS = 30_000
+
+
+def _local_only(route) -> None:
+    """The comparison page asks for nothing: any http(s) request it makes is refused."""
+    if route.request.url.lower().startswith(("http:", "https:")):
+        route.abort()
+    else:
+        route.continue_()
+
+
+def take_compare_shots(page: Path, plans: list[dict]) -> dict[str, dict]:
+    """Screenshot of each model's chart on the comparison page (``perf_compare.plan_shots()``),
+    opened from the file *page* at the plan's state, by image path: ``{"png": bytes}``, or
+    ``{"error": why}``: a page that did not draw, or whose script failed. No request leaves it."""
+    from playwright.sync_api import sync_playwright
+
+    results = {}
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport=perf_compare.SHOT_VIEWPORT, device_scale_factor=1, locale="en-US",
+                                  color_scheme="light", timezone_id="UTC")
+        ctx.route("**/*", _local_only)
+        for plan in plans:
+            tab, errors = None, []
+            try:
+                tab = ctx.new_page()
+                tab.on("pageerror", lambda e, errors=errors: errors.append(str(e)))
+                tab.goto(f"{page.resolve().as_uri()}#{plan['state']}", wait_until="load", timeout=COMPARE_SHOT_TIMEOUT_MS)
+                tab.wait_for_selector("body[data-ready='1']", state="attached", timeout=COMPARE_SHOT_TIMEOUT_MS)
+                if errors:
+                    results[plan["path"]] = {"error": f"the page's script failed: {errors[0].splitlines()[0][:200]}"}
+                    continue
+                png = tab.locator("#figure").screenshot(animations="disabled", timeout=COMPARE_SHOT_TIMEOUT_MS)
+                results[plan["path"]] = {"png": compress_png(png)}
+            except Exception as e:  # one chart that did not draw is reported, not fatal
+                why = f"the page's script failed: {errors[0].splitlines()[0][:200]}" if errors else _why(e)
+                results[plan["path"]] = {"error": why}
+            finally:
+                if tab is not None:
+                    tab.close()
+        browser.close()
+    return results
+
+
 # ---------------------------------------------------------------------------
 # State and images
 # ---------------------------------------------------------------------------
@@ -742,6 +908,10 @@ class LocalReportStore(LocalStore):
 
     def url(self, path: str) -> str:
         return (self.root / path).resolve().as_uri()
+
+    def blob_url(self, path: str) -> str:
+        """Where a reader opens a file that is not an image: the file itself here."""
+        return self.url(path)
 
 
 class GitHubReportStore(GitHubStore):
@@ -790,6 +960,11 @@ class GitHubReportStore(GitHubStore):
 
     def url(self, path: str) -> str:
         return f"https://raw.githubusercontent.com/{self.repo}/{self.branch}/{path}"
+
+    def blob_url(self, path: str) -> str:
+        """GitHub's page of a file on the branch: raw.githubusercontent.com serves an ``.html``
+        as text/plain, so the comparison page is linked here, with its *Download raw file*."""
+        return f"https://github.com/{self.repo}/blob/{self.branch}/{path}"
 
 
 def read_state(store) -> tuple[dict, str | None]:
@@ -996,11 +1171,92 @@ def render_impact(evs: list[dict], analysis: dict | None, labels: dict, multi: s
     return lines
 
 
+def _cell(text: str) -> str:
+    """*text* as a table cell of plain words (``_esc()``), each of its lines on its own."""
+    return "<br>".join(_esc(line) for line in text.split("\n"))
+
+
+def render_compare(day: date, compare: dict, since: str, unread: list[str]) -> list[str]:
+    """The every-engine comparison (``perf_compare.compare_report()``, in *compare* ``report``):
+    what is new since the baseline's day *since*, MI355X against every other chip, every engine
+    on AMD chips (the interactive page and each model's screenshot of it), and InferenceX's news.
+    *unread*: the models InferenceX did not answer for, which it therefore leaves out."""
+    rep = compare["report"]
+    lines = [f"## Since last time ({since[5:10]})", ""]
+    # InferenceX also revises published rows in place: a change with no new result.
+    nothing = (f"No new results on MI355X since {since}, but published ones changed: see the table's last column."
+               if any(r["since"]["changed"] for r in rep["rows"]) else f"Nothing new on MI355X since {since}.")
+    lines += [f"- {_esc(b, line_start=True)}" for b in rep["bullets"]] or [nothing]
+    lines += ["", "## MI355X vs. other chips", "",
+              "On the agentic workload, each chip with its fastest engine: every engine, precision and deployment "
+              "(single-node, multi-node, disaggregated) InferenceX publishes, previews included"
+              + (f"; newest result {rep['data_date']}" if rep["data_date"] else "") + ".", ""]
+    if unread:
+        lines += ["Not in this comparison, as InferenceX did not answer for them: " + _esc(", ".join(unread)) + ".", ""]
+    if rep["rows"]:
+        heads = ["Model", "Compared at<br>P90 Interactivity", "Fastest engine<br>on MI355X", "SGLang vs. the<br>fastest engine",
+                 *(f"vs. {name}" for _, name in perf_compare.COLUMN_CHIPS), "vs. another chip", "Since last time"]
+        lines += ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
+        for r in rep["rows"]:
+            c = r["cells"]
+            cells = [r["model"] + (" ⚠" if r["since"]["warned"] else ""), c["x"], c["fastest"], c["sglang"],
+                     *(c["chips"][k] for k, _ in perf_compare.COLUMN_CHIPS), c["others"], r["since"]["cell"]]
+            lines.append("| " + " | ".join(_cell(x) for x in cells) + " |")
+        lines += [
+            "",
+            "**How to read it:** every model is compared at one P90 interactivity (second column), by token "
+            "throughput per chip. 1.20x under *vs. B200* means that MI355X with its fastest engine has 1.2 times the "
+            "throughput per chip of B200 with its fastest engine; above 1, MI355X is ahead. ≥ or ≤: one of the two "
+            "engines was only measured at a higher interactivity than this, so its real throughput can only be "
+            "higher; ~: both were; —: no result reaches this interactivity. ⚠: see *Since last time* above. The last "
+            f"column shows changes of {perf_compare.CHANGE_MIN_PCT:g}% or more in the value at this interactivity, of "
+            "MI355X's engines and of the other chips, with the same marks when the value now (≥), the one before (≤) or "
+            "both (~) are only a lower bound.",
+            "",
+            "Values between two measured points are estimates."
+            + (" InferenceX marks results of " + _esc(_and(rep["previews"])) + " as a preview that may still change."
+               if rep["previews"] else ""),
+            "",
+        ]
+    else:
+        lines += ["No tracked model has an MI355X result on the agentic workload.", ""]
+    lines += ["## Every engine on AMD chips", "",
+              (f"**[Open the interactive chart]({compare['page_url']})**: click *Download raw file* there and open the "
+               "file in a browser, on a computer or a phone, to pick the model and add chips of other vendors."
+               if compare.get("page_url") else "The interactive chart is not kept: a dry run without --out keeps no file."), "",
+              "Below, each model's MI355X lines by engine, other AMD chips in light colours, and B200 and B300 as the "
+              "best of their engines; a thin dashed line with open markers is the last report's MI355X result where it "
+              "changed. An open triangle at the compared interactivity is a value the table has only as a lower bound: "
+              "the engine was only measured from where the dotted line ends.", ""]
+    for shot in compare["shots"]:
+        title = _esc(f"{shot['model']} · compared at {shot['x']:g} tok/s/user")
+        lines += [f"### {title}", ""]
+        lines += [f"![{title}]({shot['url']})" if shot.get("url") else f"No screenshot: {_esc(shot.get('error') or 'not taken')}.", ""]
+    lines += [f"## InferenceX news (last {NEWS_DAYS} days, AMD or SGLang)", ""]
+    news = compare["news"]
+    if news is None:
+        lines.append("InferenceX did not answer for its news.")
+    elif not news:
+        lines.append(f"No news of AMD or SGLang in the last {NEWS_DAYS} days.")
+    for e in news or []:
+        title = _esc(str(e.get("title") or "").strip() or "(untitled)")
+        target = _link_target(str(e.get("anchor") or ""))
+        link = f"[{title}]({_dest(target[0])})" if isinstance(target, tuple) else title
+        lines.append(f"- {str(e['date'])[5:10]} · {_esc(str(e.get('tagLabel') or e.get('tag') or ''))} · {link}")
+    return lines + [""]
+
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def render_report(day: date, data: dict, baseline: dict, found: list[dict], vs: dict, vs_before: dict,
                   charts: list[dict], images: dict[str, dict], urls: dict[str, str],
-                  analysis: dict | None = None) -> str:
+                  analysis: dict | None = None, compare: dict | None = None) -> str:
     """The issue body. *analysis* (``analysis_notes()``): the agent's notes to show under the
-    changes, or the error that kept them out; None when no agent was asked."""
+    changes, or the error that kept them out; None when no agent was asked. *compare*
+    (``compare_part()``): the every-engine comparison, shown after them (``render_compare()``); None
+    leaves it out, as in the report the analysis agent is given."""
     labels, models = data["labels"], data["models"]
     key = _order(models)
     multi = {m["name"] for m in models if len(m.get("dbKeys") or []) > 1}
@@ -1025,6 +1281,8 @@ def render_report(day: date, data: dict, baseline: dict, found: list[dict], vs: 
                   + ": its curves are as in the last report.", ""]
 
     lines += render_impact(events(found, vs, vs_before, key), analysis, labels, multi)
+    if compare is not None:
+        lines += render_compare(day, compare, since, data["unread"])
     lines += [f"## Changes since {since}", ""]
     updated = sorted((c for c in found if c["kind"] == "updated"), key=lambda c: key(c["curve"]))
     if updated:
@@ -1119,7 +1377,10 @@ def render_report(day: date, data: dict, baseline: dict, found: list[dict], vs: 
     lines += ["", "</details>", "",
               "<sub>Written by `scripts/perf_report.py` from InferenceX's public API: the numbers and priorities "
               "by code" + (", the *Why*, PRs and to-dos by the analysis agent, checked by code"
-                           if analysis is not None else " only") + ". Data: SemiAnalysis InferenceX.</sub>"]
+                           if analysis is not None else " only") + ". Data: SemiAnalysis InferenceX."
+              + (" Our charts and the every-engine comparison are drawn by this bot from InferenceX's data, not by "
+                 "InferenceX; InferenceX itself draws each engine family on a separate chart." if compare is not None
+                 else "") + "</sub>"]
     return "\n".join(lines) + "\n"
 
 
@@ -1805,7 +2066,7 @@ def gather(store, day: date, as_of: bool = False) -> dict:
     tracked = {m["name"] for m in data["models"]}
     baseline = baseline_of(state, day)
     if baseline is None:
-        baseline = inferencex_as_of(data["models"], day - timedelta(days=1))
+        baseline = inferencex_as_of(data["models"], day - timedelta(days=1), data["labels"]["vendor"])
         baseline["first"] = not state.get("snapshots")
     # A model InferenceX did not answer for keeps the baseline's curves, for tomorrow too.
     for k, c in baseline["curves"].items():
@@ -1823,13 +2084,89 @@ def gather(store, day: date, as_of: bool = False) -> dict:
             "vs": versus(data["curves"]), "vs_before": versus(baseline["curves"]), "as_of": as_of}
 
 
+def compare_part(store, day: date, data: dict, baseline: dict, *, out_dir: Path | None, screenshots: bool,
+                 write: bool, as_of: bool) -> dict:
+    """The every-engine comparison of the day (``perf_compare.compare_report()``), against the
+    baseline's records (``compare_baseline()``), with its page and screenshots: the page
+    goes to the branch as ``compare/<hash>.html`` (a hash of its content, so it never changes
+    once written; linked as GitHub's page of it, ``blob_url()``) and to *out_dir* as
+    ``compare.html``; each model's chart is ``compare/<hash>.png`` (``perf_compare.plan_shots()``),
+    taken only when the branch does not have it, and, like InferenceX's charts, not for a past
+    day or when nothing would keep it. Also InferenceX's news (``read_news()``, ``pick_news()``).
+    Returns what ``render_compare()`` shows, the ``record`` for the snapshot, and the screenshots
+    ``tried`` and their ``errors``."""
+    import tempfile
+    before = compare_baseline(data["models"], baseline, data["labels"]["vendor"])
+    # The comparison lists the models in InferenceX's own order, as the hand-made one did.
+    names = sorted((m["name"] for m in data["models"]), key=data["listed"].index)
+    rep = perf_compare.compare_report(names, data["lines"], before, day, data["labels"])
+    template = perf_compare.TEMPLATE.read_text(encoding="utf-8")
+    html = perf_compare.render_page(rep["page"], template).encode("utf-8")
+    page_path = f"compare/{hashlib.sha256(html).hexdigest()[:16]}.html"
+    page_url, page_file = None, None
+    if write:
+        if not store.has(page_path):
+            store.put_bytes(page_path, html, f"perf report {day}: every-engine comparison page")
+        page_url = store.blob_url(page_path)
+    if out_dir:
+        page_file = out_dir / "compare.html"
+        page_file.parent.mkdir(parents=True, exist_ok=True)
+        page_file.write_bytes(html)
+        page_url = page_url or page_file.resolve().as_uri()
+
+    plans = perf_compare.plan_shots(rep["page"], template)
+    urls, images, todo = {}, {}, []
+    for plan in plans:
+        if store.has(plan["path"]):
+            urls[plan["path"]] = store.url(plan["path"])
+        else:
+            todo.append(plan)
+    tried = todo if todo and screenshots and (write or out_dir) and not as_of else []
+    if as_of:
+        images = {plan["path"]: {"error": f"no screenshot is taken for a report of a past day ({day})"} for plan in todo}
+    if tried:
+        log.info("taking %d of %d comparison screenshots", len(tried), len(plans))
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                if page_file is None:
+                    page_file = Path(tmp) / "compare.html"
+                    page_file.write_bytes(html)
+                images = take_compare_shots(page_file, tried)
+        except Exception as e:  # no browser: the report goes out without the new charts
+            log.exception("comparison screenshots")
+            images = {plan["path"]: {"error": _why(e)} for plan in tried}
+    for plan in todo:
+        img = images.get(plan["path"]) or {}
+        if "png" not in img:
+            log.warning("comparison screenshot of %s: %s", plan["model"], img.get("error", "not taken"))
+            continue
+        if out_dir:
+            f = out_dir / plan["path"]
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(img["png"])
+            urls[plan["path"]] = f.resolve().as_uri()
+        if write:
+            store.put_bytes(plan["path"], img["png"], f"perf report {day}: {plan['model']} every-engine chart")
+            urls[plan["path"]] = store.url(plan["path"])
+    shots = [{**plan, "url": urls.get(plan["path"]),
+              "error": (images.get(plan["path"]) or {}).get("error") or ("" if plan["path"] in urls else "not taken")}
+             for plan in plans]
+    entries = read_news()
+    return {"report": rep, "record": rep["record"], "page_url": page_url, "shots": shots,
+            "news": pick_news(entries, day) if entries is not None else None,
+            "tried": [plan["path"] for plan in tried],
+            "errors": {plan["path"]: (images.get(plan["path"]) or {}).get("error", "not taken")
+                       for plan in tried if plan["path"] not in urls}}
+
+
 def run(store, day: date, *, publish=None, out_dir: Path | None = None, screenshots: bool = True,
         write: bool = True, as_of: bool = False, analysis: dict | None = None) -> dict:
     """One report. *publish(body) -> issue number* posts it (None: not posted); *write* saves the
-    images and the snapshot to *store*. *as_of* (a past day) reads InferenceX as it was at the end
-    of *day* and takes no screenshot: InferenceX's chart shows its curves now. *analysis*
-    (``analysis_notes()``) is the agent's part, None when no agent was asked. Returns the body,
-    the issue, the screenshots tried and those of them that failed, and the analysis's error."""
+    images, the comparison page and the snapshot to *store*. *as_of* (a past day) reads InferenceX
+    as it was at the end of *day* and takes no screenshot: InferenceX's chart shows its curves now.
+    *analysis* (``analysis_notes()``) is the agent's part, None when no agent was asked. Returns the
+    body, the issue, the screenshots tried and those of them that failed (of InferenceX's charts,
+    and ``compare_…`` of the comparison's), and the analysis's error."""
     g = gather(store, day, as_of=as_of)
     data, state, version, baseline, as_of = g["data"], g["state"], g["version"], g["baseline"], g["as_of"]
     found, vs, vs_before = g["found"], g["vs"], g["vs_before"]
@@ -1867,12 +2204,14 @@ def run(store, day: date, *, publish=None, out_dir: Path | None = None, screensh
             store.put_bytes(ch["path"], img["png"], f"perf report {day}: {ch['model']} chart")
             urls[ch["path"]] = store.url(ch["path"])
 
-    body = _fit(render_report(day, data, baseline, found, vs, vs_before, charts, images, urls, analysis))
+    compare = compare_part(store, day, data, baseline, out_dir=out_dir, screenshots=screenshots, write=write,
+                           as_of=as_of)
+    body = _fit(render_report(day, data, baseline, found, vs, vs_before, charts, images, urls, analysis, compare))
     if not _fits(body) and analysis and (analysis.get("notes") or analysis.get("summary")):
         # The agent's notes must not keep the facts out of the issue (R6): they go, and say so.
         analysis = {**analysis, "notes": {}, "summary": "",
                     "error": f"its notes made the report longer than an issue takes ({GITHUB_ISSUE_BODY_MAX_BYTES:,} bytes)"}
-        body = _fit(render_report(day, data, baseline, found, vs, vs_before, charts, images, urls, analysis))
+        body = _fit(render_report(day, data, baseline, found, vs, vs_before, charts, images, urls, analysis, compare))
     if out_dir:
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "report.md").write_text(body, encoding="utf-8")
@@ -1884,12 +2223,13 @@ def run(store, day: date, *, publish=None, out_dir: Path | None = None, screensh
         log.warning("state.json kept: it holds the snapshot of %s", max(newer))
     elif write:
         snapshot = {"date": day.isoformat(), "baseline": baseline["date"], "issue": issue,
-                    "curves": data["curves"], "unread": data["unread"]}
+                    "curves": data["curves"], "unread": data["unread"], "compare": compare["record"]}
         store.put(STATE_FILE, with_snapshot(state, snapshot), version, f"perf report {day}")
     errors = {ch["path"]: (images.get(ch["path"]) or {}).get("error", "not taken")
               for ch in tried if ch["path"] not in urls}
     # On a day with no change the agent had nothing to do: its failure is not the report's.
     return {"body": body, "issue": issue, "errors": errors, "charts": len(charts), "tried": len(tried),
+            "compare_errors": compare["errors"], "compare_tried": len(compare["tried"]),
             "analysis_error": ((analysis or {}).get("error") or "") if found else ""}
 
 
@@ -1974,11 +2314,12 @@ def main() -> int:
         sys.stdout.write(result["body"])
     else:
         log.info("report in issue #%s", result["issue"])
-    for path, why in result["errors"].items():
+    for path, why in {**result["errors"], **result["compare_errors"]}.items():
         print(f"::warning::screenshot {path} failed: {why}")
     rc = 0
-    # Every screenshot tried failed: InferenceX's page changed under the script, or no browser.
-    if result["tried"] and len(result["errors"]) == result["tried"]:
+    # Every screenshot tried of InferenceX's charts failed (its page changed under the script, or no
+    # browser), or every one of the comparison page's: the one's success does not hide the other.
+    if any(result[f"{of}tried"] and len(result[f"{of}errors"]) == result[f"{of}tried"] for of in ("", "compare_")):
         print("ERROR: every screenshot failed", file=sys.stderr)
         rc = 1
     # The agent did not work: the report says so and went out with the facts; the job fails (R6).
