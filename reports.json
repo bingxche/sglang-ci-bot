@@ -1,5 +1,5 @@
 {
- "at": "2026-12-29T21:31:25Z",
+ "at": "2026-12-29T22:39:09Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -665,19 +665,19 @@
    "triage": "On an MI355X, call `torch.topk` twice on a tied score block like the test's (2\u00d78 rows, 549 keys, `-inf` past each length) and compare the picks. If they differ, change the test in radixark/miles to use untied (seeded random) inputs, or to run only the `canonical` backend on ROCm."
   },
   "R603": {
-   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open and unchanged since Dec 8 (checked 11:31 UTC Dec 29); the merge is blocked and only the review bot has commented. It changes only `docker/amd/prebuild_aiter_jit.py`, so the prebuild no longer calls the removed function. Its branch is 203 commits behind Miles main, where the call is still at line 150.",
+   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open and unchanged since Dec 8 (checked 22:31 UTC Dec 29): the merge is blocked, only the review bot has commented, and its branch is now 205 commits behind Miles main. It changes only `docker/amd/prebuild_aiter_jit.py`, sizing the ninja jobs itself instead of calling the removed function. Miles main gained two commits on Dec 29 after the image build, neither in `docker/`.",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. That aiter in the v1.0.0 base image dropped the function is read from the `AttributeError`, not from aiter's history. The one green build with the fix, from radixark/miles#5222's branch on Dec 8, tested Miles as it was then.",
-    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker`. Only the rocm10-mi30x variant runs the prebuild (`AITER_PREBUILD_JIT=1`), and Miles main still calls the function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/21fa0a71e858e5fcd423e61581f639f0a2ba7f21/docker/amd/prebuild_aiter_jit.py#L150). `[FACT]` It is the only commit touching `docker/Dockerfile.rocm` or `docker/build.py` between the last green build (Dec 3) and the first failing one (Dec 4)."
+    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker`. Only the rocm10-mi30x variant runs the prebuild (`AITER_PREBUILD_JIT=1`), and Miles main still calls the function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/79c813098e1105bd0c9586a39332f5e079dba46b/docker/amd/prebuild_aiter_jit.py#L150) (at [`79c813098e`](https://github.com/radixark/miles/commit/79c813098e1105bd0c9586a39332f5e079dba46b), 22:31 UTC). `[FACT]` It is the only commit touching `docker/Dockerfile.rocm` or `docker/build.py` between the last green build (Dec 3) and the first failing one (Dec 4)."
    },
    "jobs": [
-    162072823880,
-    162072824226,
-    162072824296,
-    162072824314,
-    162072824388,
-    162443323779
+    162443323779,
+    162846382162,
+    162846382677,
+    162846382706,
+    162846382714,
+    162846382844
    ],
    "keys": [
     "sgl-project/sglang::job:publish (rocm10-mi30x)::step Build image via miles docker/build.py and tag with date",
@@ -688,12 +688,12 @@
     "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-8-gpu-mi350, part 2/2)::step Resolve newest miles ROCm 10 MI30X image"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-29T11:30:27Z",
-   "status": "failing since Dec 4 11:17 (25 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/52507110164/job/162443323779#step:6:1616) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 29 11:05](https://github.com/sgl-project/sglang/actions/runs/52507110164) failed at 11:15 UTC on the same `AttributeError` at `prebuild_aiter_jit.py:150`, with Miles [`21fa0a71e8`](https://github.com/radixark/miles/commit/21fa0a71e858e5fcd423e61581f639f0a2ba7f21); `publish (rocm10-mi35x)`, which skips the prebuild, succeeded. The newest MI30X tag on Docker Hub is still `miles-rocm10-mi30x-20261208` (checked 11:31 UTC Dec 29), so tonight's MI30X Miles nightly will stop at the image lookup, as all five jobs [did on Dec 28](https://github.com/sgl-project/sglang/actions/runs/52396179633/job/162072823880#step:5:26).",
+   "noted_at": "2026-12-29T22:31:26Z",
+   "status": "failing since Dec 4 11:17 (25 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 29 22:08](https://github.com/sgl-project/sglang/actions/runs/52624299305) stopped at the image lookup in all five `test-miles-mi30x` jobs by 22:10 UTC ([log](https://github.com/sgl-project/sglang/actions/runs/52624299305/job/162846382844#step:5:26)), as every night since Dec 15; the newest MI30X tag on Docker Hub is still `miles-rocm10-mi30x-20261208` (checked 22:31 UTC), outside the lookup's 7 days. Its image had failed to build at 11:15 UTC in [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/52507110164/job/162443323779#step:6:1616) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 29 11:05](https://github.com/sgl-project/sglang/actions/runs/52507110164), on the same `AttributeError` at `prebuild_aiter_jit.py:150`, with Miles [`21fa0a71e8`](https://github.com/radixark/miles/commit/21fa0a71e858e5fcd423e61581f639f0a2ba7f21); `publish (rocm10-mi35x)`, which skips the prebuild, succeeded.",
    "suspect": {
     "cluster": "R603",
     "confidence": "HIGH",
-    "evidence": "Every scheduled Miles MI30X image build since Dec 4, Dec 29 included, fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`docker/amd/prebuild_aiter_jit.py:150`). This PR moved the base image to SGLang v1.0.0, whose aiter removed that function, and is the only change to `docker/Dockerfile.rocm` or `docker/build.py` between the last green build (D",
+    "evidence": "Every scheduled Miles MI30X image build since Dec 4, Dec 29 included, fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`docker/amd/prebuild_aiter_jit.py:150`), so the MI30X Miles nightly has found no image since Dec 15. This PR moved the base image to SGLang v1.0.0, whose aiter removed that function, and is the only change to `docker/Dockerfil",
     "first_fail_sha": "22de66fe8db743394708bd49879035460de06ff8",
     "fix_pr": null,
     "last_pass_sha": "5b0ffc8c56f21a7a319359236dde1513fd09508a",
@@ -703,7 +703,7 @@
     "sha": "777715600f9251e52bcfeec2afe1f0f923786a7c"
    },
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter JIT prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
-   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) rebased, reviewed and merged before the Dec 30 Miles image build (about 11:05 UTC); no Miles commit since Dec 25 touches `docker/`, so without it that build fails the same way. Once a dated MI30X tag is on Docker Hub, run Nightly Test Miles (AMD ROCm 10 MI30X) by hand (its lookup goes back only 7 days). Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
+   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) rebased, reviewed and merged before the Dec 30 Miles image build (about 11:05 UTC); no Miles commit since Dec 25 touches `docker/`, so without it that build fails the same way and the Dec 30 MI30X nightly finds no image for a 16th night. Once a dated MI30X tag is on Docker Hub, run Nightly Test Miles (AMD ROCm 10 MI30X) by hand (its lookup goes back only 7 days). Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` and changes only `docker/Dockerfile.rocm`, `docker/build.py` and a doc, not the script."
   }
  },
  "version": 1
