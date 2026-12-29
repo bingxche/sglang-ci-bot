@@ -579,41 +579,45 @@
   {
    "at": "2026-12-29T10:37:16Z",
    "done": "R11329 \u2192 R11327 (Same cause and same test: [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743134#step:4:1689) of [sgl-amd-mono PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043) got a 404 from `GET /get_server_info` and then `KeyError: 'internal_states'` at `test_glm53_server.py:157` in \u2026)"
+  },
+  {
+   "at": "2026-12-29T11:46:45Z",
+   "done": "R11332 \u2192 R10603 (Same test and same failure: `test_qwen35_a17b_fp8_server.py::TestMonokernelFault::test_a_stalled_rank_stops_the_server_without_tokens` reports \"the server kept running\" after every rank takes the injected fault and falls back to a file-based GPU core dump, on Dec 25 ([job](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326352)) and Dec 29 \u2026)"
   }
  ],
  "day": {
   "ask": [
-   "**Land the `/server_info` change for sgl-amd-mono's GLM-5.3 server tests on sgl-amd-mono main today**: [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) from [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) by itself, before the Dec 30 nightly (about 05:20 UTC). [#62110](https://github.com/sgl-project/sglang/pull/62110) removed `/get_server_info`; until main calls `/server_info`, the GLM-5.3 nightly and every PR test that picks `glm53` or `glm53_flash` fail, and `-x` skips most of their checks. Add `run-ci` to [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) to test its new head.",
-   "**Fix the three Miles ROCm 10 breaks before the Miles image build (about 11:05 UTC), or for the Dec 30 build**: cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` for the Qwen3.5 weight sync (7 files); pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` for Inkling-Small; import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` in Miles' `weight_mapping.py` for DeepSeek-V4. Also review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) so the Miles MI30X image builds.",
-   "**Land sgl-amd-mono's DeepSeek-V4 re-pins before the Dec 30 nightly, plus one more**: merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359), or land its re-pin commits on their own, and accept `1f27db2976d68e6e` for `DeepseekV2MoE.forward`, which [#60361](https://github.com/sgl-project/sglang/pull/60361) changed today.",
-   "**Run PR Test (AMD)'s test jobs on [#62784](https://github.com/sgl-project/sglang/pull/62784) and merge it** to move SGLang's sgl-amd-mono pin past the Kimi-K3 and mHC boundary re-pins. Also **re-run** [`extra-a-test-1-gpu-small-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164644767) to confirm the scripted chunked-prefill abort test is a flake.",
-   "**Follow the MI355X disagg hand run to its 4-node legs**: [Nightly Test (AMD MI355X Disagg), Dec 29 07:44, rocm10](https://github.com/sgl-project/sglang/actions/runs/52475337871) is the first test of the pit2 Spur scheduler since the Dec 28 outage. If 2-node legs fail on `Disk quota exceeded` again, clear the pit2 runners' home."
+   "**Land the `/server_info` change for sgl-amd-mono's GLM-5.3 server tests on sgl-amd-mono main before the Dec 30 nightly (about 05:20 UTC)**: [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) from [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) by itself. [#62110](https://github.com/sgl-project/sglang/pull/62110) removed `/get_server_info`; until main calls `/server_info`, the GLM-5.3 nightly and every PR test that picks `glm53` or `glm53_flash` fail.",
+   "**Land sgl-amd-mono's DeepSeek-V4 re-pins before the same nightly**: [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359), or its re-pin commits alone, plus `1f27db2976d68e6e` for `DeepseekV2MoE.forward`, which [#60361](https://github.com/sgl-project/sglang/pull/60361) changed today. Then run PR Test (AMD)'s test jobs on [#62784](https://github.com/sgl-project/sglang/pull/62784) to move SGLang's sgl-amd-mono pin.",
+   "**Fix the Miles ROCm 10 images before the Dec 30 build (about 11:05 UTC)**: rebase and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) so the MI30X image builds (it failed again today); cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles`, pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` and import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` in Miles' `weight_mapping.py`. Today's MI35X image has none of them; rebuild it by hand once they land to test them tonight.",
+   "**Merge [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) after one PR test**: it turns off the GPU core dumps that keep the Qwen3.5-397B fault test's server alive. It has been open since Dec 4, and every sgl-amd-mono PR test that picks `qwen35_a17b_fp8` fails on it.",
+   "**Look at the two sgl-amd-mono checks new to CI before more PRs pick them**: re-run `test (ergo)` to see whether the Ergo KL miss repeats, and reproduce the Qwen4-35B-A3B crash at 4 concurrent requests on sgl-amd-mono main with `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1` and `AMD_SERIALIZE_KERNEL=3` to name the assert that fires."
   ],
-  "better": "The MI355X disagg hand run's 2-node legs have passed since 09:13 UTC (7 in a row, `[IN-FLIGHT, partial data]`). [Nightly Benchmark (AMD), Dec 28 14:10](https://github.com/sgl-project/sglang/actions/runs/52312164779) finished green, 48 of 48 jobs, and earlier today the KV-canary EAGLE positions test in [PR Test (AMD), Dec 29 01:13, rocm10](https://github.com/sgl-project/sglang/actions/runs/52423305323) passed again.",
+  "better": "No problem recovered since 10:37 UTC. In [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410)'s PR test, the DeepSeek-V4.1, GLM-5.2 MXFP4, GLM-5.3 MXFP4 TP2, Muse Spark and MiniMax M3.1 jobs passed on image 20261228.",
   "more": [
-   "`[FACT]` One more DeepSeek-V4 drift pin is due: [#60361](https://github.com/sgl-project/sglang/pull/60361) ([`34753d07e2`](https://github.com/sgl-project/sglang/commit/34753d07e23b279b77ad6dd3df464843086ede3b)), merged 03:46 UTC, changed `DeepseekV2MoE.forward`; neither sgl-amd-mono main nor [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) (unchanged since 19:30 UTC Dec 28) accepts the new digest, so the Dec 30 nightly will likely fail it.",
-   "[Nightly Test Miles (AMD ROCm 10), Dec 28 22:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52396317561) failed all 5 jobs: 15 files on 5 known causes, 12 of them on three gaps between Miles and its `sglang-miles` branch. The MI30X Miles image still does not build, so [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 28 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52396179633) stopped at the image lookup.",
-   "[PR Test (AMD), Dec 29 01:13, rocm10](https://github.com/sgl-project/sglang/actions/runs/52423305323) still has one failure, the scripted chunked-prefill abort test, not re-run; the next scheduled run is about 13:10 UTC. [#62784](https://github.com/sgl-project/sglang/pull/62784), the sgl-amd-mono pin bump, still has no AMD test result."
+   "`[FACT]` Nothing has landed for the Dec 30 sgl-amd-mono nightly (about 05:20 UTC): sgl-amd-mono main is still [`78e0d83b3a`](https://github.com/sgl-project/sgl-amd-mono/commit/78e0d83b3a8dc46723208dd9a434d39d55b7c104) (01:30 UTC), [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) (DeepSeek-V4 re-pins) and [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) (the `/server_info` change) are open, and [#62784](https://github.com/sgl-project/sglang/pull/62784) has no AMD test result (checked 11:35 UTC).",
+   "Images 20261229 for the Dec 30 nightlies are still building: gfx950 and gfx942 in [Release Docker Images Nightly ROCm 10 (AMD), Dec 29 09:05](https://github.com/sgl-project/sglang/actions/runs/52487637300) and all four jobs of [Release Docker Images Nightly ROCm7.2 (AMD), Dec 29 10:08](https://github.com/sgl-project/sglang/actions/runs/52497787234).",
+   "[PR Test (AMD), Dec 29 01:13, rocm10](https://github.com/sgl-project/sglang/actions/runs/52423305323)'s one failure, the scripted chunked-prefill abort test, has not been re-run; the next scheduled run is about 13:10 UTC."
   ],
-  "new": "Nothing with a new cause since 09:41 UTC. Today's new problems: the removed `/get_server_info` in sgl-amd-mono's GLM-5.3 server tests (nightly and PR tests), 11 DeepSeek-V4 drift pins moved by [#60069](https://github.com/sgl-project/sglang/pull/60069) and [#55187](https://github.com/sgl-project/sglang/pull/55187) and re-pinned in [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359), and the scripted chunked-prefill abort test in PR Test (AMD), likely a flake.",
+  "new": "Two sgl-amd-mono checks that run in CI for the first time fail in [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410)'s PR test, neither on the PR's changes: the Ergo DSpark server test misses its 0.03 KL bound (0.0376 on a repeated request), and the Qwen4-35B-A3B speed check's server aborts on a device-side assert at 4 concurrent requests, on sgl-amd-mono main as well. The Qwen3.5-397B fault-test failure in the same run is the long-standing core-dump problem and is put back with it.",
   "since_last": [
-   "The `/server_info` fix for sgl-amd-mono's GLM-5.3 server tests exists but is not on main: [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) gained [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) at 10:06 UTC, switching all three calls. Its [AMD PR test at 10:08](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52497784760) stopped at the gate (no `run-ci` label), and it sits in a 337-file MiniMax PR. The GLM-5.3 job of that PR's 08:58 run, \u2026",
-   "`[IN-FLIGHT, partial data]` No leg of the MI355X disagg hand run [Nightly Test (AMD MI355X Disagg), Dec 29 07:44, rocm10](https://github.com/sgl-project/sglang/actions/runs/52475337871) has failed since 09:13 UTC: at 10:35, 12 of 23 `nightly-mi355x-2n` legs had passed and 4 failed (all between 09:01 and 09:13), the two Kimi-K2.6 FP8 1P1D legs were running and 5 were queued. No `nightly-mi355x-4n` leg has started, so the Spur outage still has no new data.",
-   "[Release Docker Images Nightly ROCm 10 (AMD), Dec 29 09:05](https://github.com/sgl-project/sglang/actions/runs/52487637300): both gfx1250 jobs succeeded (10:12 and 10:18 UTC); `publish (gfx950-rocm1000, all)` and `publish (gfx942-rocm1000, all)`, image 20261229 for the Dec 30 nightlies, are still building. No Miles or `sglang-miles` change has landed for the Miles ROCm 10 breaks (checked 10:35 UTC), ahead of the 11:05 Miles image build."
+   "[sgl-amd-mono PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043) of [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) failed three more jobs, none on the PR's MiniMax changes: [`test (ergo)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743218) and [`test (qwen4_35b_a3b)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743203) ran their server checks in CI for the first time, and \u2026",
+   "[Release Docker Images Nightly Miles ROCm10 (AMD), Dec 29 11:05](https://github.com/sgl-project/sglang/actions/runs/52507110164): [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/52507110164/job/162443323779) failed in the aiter JIT prebuild again; [`publish (rocm10-mi35x)`](https://github.com/sgl-project/sglang/actions/runs/52507110164/job/162443324041) pushed `miles-rocm10-mi35x-20261229` at 11:19 UTC (`[FACT]` Docker Hub). That image has `sglang-miles` at [`d182a6b8b9`](https://github.com/sgl-project/sglang/commit/d182a6b8b961e40901b23d6d434644a0bd327460) (Dec \u2026",
+   "`[IN-FLIGHT, partial data]` [Nightly Test (AMD MI355X Disagg), Dec 29 07:44, rocm10](https://github.com/sgl-project/sglang/actions/runs/52475337871): 13 of 23 `nightly-mi355x-2n` legs passed and 5 failed. The newest failure, `nightly-mi355x-2n` [kimik26-fp8-1k1k-1p1d](https://github.com/sgl-project/sglang/actions/runs/52475337871/job/162336753648) at 11:22 UTC, finished 6 of 7 concurrency points after 68 minutes, as in the known Kimi-K2.6 FP8 1P1D time-limit problem (`[LOW]`, the limit not checked). No `nightly-mi355x-4n` leg has started."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 29 04:16 run cancelled before any leg; a hand run from 07:44 UTC is still going: 12 of 23 2-node legs passed, 4 failed between 09:01 and 09:13 on the pit2 home or a lost runner, none since; no 4-node leg yet",
+   "nightly-amd-mi355x-disagg.yml": "Dec 29 04:16 run cancelled before any leg; the 07:44 UTC hand run is still going: 13 of 23 2-node legs passed, 5 failed; no 4-node leg yet",
    "nightly-benchmark-amd.yml": "Dec 28 14:10 run finished at 08:43 UTC: all 48 jobs passed",
-   "nightly-test-amd-miles-rocm10-mi30x.yml": "the MI30X Miles image does not build, so every job stops at the image lookup",
-   "nightly-test-amd-miles-rocm10.yml": "15 files failed on 5 known causes; 12 of them on three gaps between Miles and its `sglang-miles` branch",
+   "nightly-test-amd-miles-rocm10-mi30x.yml": "the MI30X Miles image failed to build again on Dec 29, so tonight's run will stop at the image lookup too",
+   "nightly-test-amd-miles-rocm10.yml": "Dec 28: 15 files failed on 5 known causes, 12 of them on three gaps between Miles and `sglang-miles`; the Dec 29 image has none of the fixes",
    "pr-test-amd.yml": "Dec 29 01:13 run: one failure, a likely flaky scripted chunked-prefill abort test, not re-run; next scheduled run about 13:10 UTC",
-   "release-docker-amd-miles-rocm10-nightly.yml": "MI30X build fails in the aiter JIT prebuild, as every night since Dec 4",
+   "release-docker-amd-miles-rocm10-nightly.yml": "Dec 29 11:05 build: MI30X failed in the aiter JIT prebuild, as every night since Dec 4; MI35X pushed `miles-rocm10-mi35x-20261229`",
    "release-docker-amd-rocm10.yml": "Dec 29 09:05 build: both gfx1250 jobs done; gfx950 and gfx942 (image 20261229) still building",
-   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "[sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410)'s 08:58 run: `test (glm53_flash)` and `test (glm53)` fail on the removed `/get_server_info`; its 10:06 head with the fix was not tested (no `run-ci` label)"
+   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "sgl-project/sgl-amd-mono#410's 08:58 run: 5 failed jobs, none on the PR's changes (removed `/get_server_info`, two checks new to CI, the Qwen3.5 fault test); `qwen38_flash_next` and `kimi_k31` still running"
   }
  },
- "day_at": "2026-12-29T10:30:40Z",
+ "day_at": "2026-12-29T11:30:27Z",
  "failures": {
   "ids": []
  },
@@ -625,17 +629,19 @@
   "R11298:162164644767",
   "R11301:162275787991",
   "R11305:162275787991",
+  "R11330:162378743218",
+  "R11331:162378743203",
   "R10224:162244985540",
   "R10224:162245028452",
   "R10224:162245029205",
   "R10202:161627720466",
   "R10447:161750842204",
-  "R603:161683661195",
   "R603:162072824226",
   "R603:162072823880",
   "R603:162072824296",
   "R603:162072824314",
   "R603:162072824388",
+  "R603:162443323779",
   "R10912:161627720521",
   "R10912:161627720562",
   "R10912:161627720464",
@@ -667,6 +673,7 @@
   "R10224": "back",
   "R10250": "continuing",
   "R10447": "back",
+  "R10603": "continuing",
   "R10912": "continuing",
   "R11187": "continuing",
   "R11280": "continuing",
@@ -678,12 +685,14 @@
   "R11301": "new",
   "R11305": "new",
   "R11327": "new",
+  "R11330": "new",
+  "R11331": "new",
   "R272": "continuing",
   "R480": "continuing",
   "R503": "continuing",
   "R603": "continuing"
  },
- "notes_at": "2026-12-29T10:30:40Z",
+ "notes_at": "2026-12-29T11:30:27Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -3617,29 +3626,70 @@
    "title": "sgl-amd-mono's GLM-5.3 and GLM-5.3-Flash server tests call `/get_server_info`, which SGLang removed on Dec 27, failing the nightly and PR tests; the nightly hidden-states check also missed 2 rows",
    "triage": "Land [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) on sgl-amd-mono main by itself (three lines in two test files) before the Dec 30 nightly (about 05:20 UTC); until then every sgl-amd-mono PR test that picks `glm53` or `glm53_flash` fails there. The open [sgl-project/sgl-amd-mono#149](https://github.com/sgl-project/sgl-amd-mono/pull/149), [sgl-project/sgl-amd-mono#351](https://github.com/sgl-project/sgl-amd-mono/pull/351) and [sgl-project/sgl-amd-mono#358](https://github.com/sgl-project/sgl-amd-mono/pull/358) each add another `/get_server_info` call. If the hidden-states case fails again on Dec 30, have it print each missed row's top-2 logit gap."
   },
-  "R11329": {
-   "at": "2026-12-29T10:30:40Z",
+  "R11330": {
+   "at": "2026-12-29T11:30:27Z",
    "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743134#step:4:1689",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743134#step:4:142",
-    "https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52497784760",
-    "https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed"
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743218#step:4:221",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743218#step:4:1044",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326363",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_ergo_server.py#L77-L116",
+    "https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580"
+   ],
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "Ruled out: [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), which changes no Ergo file (its shared edits are unused helpers in `common/ops.py` and a MiniMax-only resolution hook). Against a loose bound: the identical repeat scoring 2.8\u00d7 the first could also be state left by earlier requests in the DSpark verify path; no second run exists to tell them apart.",
+    "text": "The 0.03 bound is tighter than this test's run-to-run spread, and this is the first run to measure it: with the cache flushed between passes, the first prompt's temperature-0 KL ranged from 0.0049 to 0.0376 within one server, and its two identical batch-1 passes gave 0.0134 and 0.0376."
+   },
+   "jobs": [
+    162378743218
+   ],
+   "status": "`[FACT]` In [`test (ergo)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743218#step:4:221) of [sgl-amd-mono PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043) (image 20261228) the TP8 server ran the monokernel at batch sizes 1 and 2. Verify-vs-prefill KL per request was 0.0134 at batch 1, 0.0049/0.0062 at 2, 0.0270/0.0048/0.0049 at 3 and [0.0376](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743218#step:4:1044) at the repeated batch 1, the first prompt first each time. Every earlier `test (ergo)` since Dec 22 skipped this test (checkpoint not on the CI nodes, e.g. [Dec 25](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326363)); jobs download checkpoints since [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580).",
+   "title": "Ergo DSpark server test (`test_ergo_server.py`) misses its 0.03 KL bound on its first CI run: 0.0376 on the repeated single-request pass",
+   "triage": "Re-run `test (ergo)` on sgl-amd-mono main (any PR whose plan picks `ergo`) for a second sample. If the repeat again scores higher, compare the first prompt's two 256-token outputs: the same tokens with a higher KL point at state carried between requests, different tokens at non-determinism and a bound to widen. No fix PR found (searched open sgl-amd-mono PRs for `ergo` and `kl_div`, 11:35 UTC Dec 29)."
+  },
+  "R11331": {
+   "at": "2026-12-29T11:30:27Z",
+   "evidence": [
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743203#step:4:906",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743203#step:4:1358",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326386"
+   ],
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "Ruled out: [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410); the base server without it aborted at the same request. Against an SGLang-only cause: both servers ran with `--enable-amd-monokernel`, and no run without the plugin exists.",
+    "text": "A device-side assert in the Qwen4-35B-A3B EAGLE serving path of image 20261228 that only four concurrent 8K-token requests reach, exposed now because the check runs for the first time. The stack is in SGLang's GDN prefill (`gdn_backend.py:1746` \u2192 `chunk_gated_delta_rule`), but an async assert surfaces at the next sync, so the failing check may sit in an earlier op."
+   },
+   "jobs": [
+    162378743203
+   ],
+   "status": "`[FACT]` In [`test (qwen4_35b_a3b)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743203#step:4:1368) of [sgl-amd-mono PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043) (image 20261228), concurrency 1 and 2 passed for both servers. The base server (sgl-amd-mono main [`78e0d83b3a`](https://github.com/sgl-project/sgl-amd-mono/commit/78e0d83b3a8dc46723208dd9a434d39d55b7c104)) and the PR's both aborted at the same 7,679-token prefill, the first of the concurrency-4 warm-up: `HSA_STATUS_ERROR_EXCEPTION` in `_assert_async_cuda_kernel`, caught at the next sync in the GDN prefill (`fla/index.py:29`; [server logs](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/artifacts/18138755048)). Each spent 23\u201326 min writing a GPU core dump, so concurrency 8 found no server. Earlier runs skipped the check (checkpoint not on the CI nodes).",
+   "title": "Qwen4-35B-A3B speed check on its first CI run: the server aborts on a device-side assert at the first prefill with 4 concurrent requests, on sgl-amd-mono main as well as the PR",
+   "triage": "Reproduce on one MI355X with image 20261228: Qwen4-35B-A3B with the job's flags and `sglang.benchmark.serving` random 8192-token input at `--max-concurrency 4` (seed 42), with and without `--enable-amd-monokernel`, setting `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1` (seconds instead of 26 min) and `AMD_SERIALIZE_KERNEL=3` to name the assert. No fix PR found in sgl-amd-mono or SGLang (searched `qwen4`, `Qwen4-35B`, 11:35 UTC Dec 29)."
+  },
+  "R11332": {
+   "at": "2026-12-29T11:30:27Z",
+   "evidence": [
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743403#step:4:190",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743403#step:4:637",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326352",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/qwen35_a17b_fp8_server.py#L10-L15",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_server.py#L486-L490",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/252"
    ],
    "fix": {
-    "number": 410,
+    "number": 252,
     "repo": "sgl-project/sgl-amd-mono"
    },
-   "fix_note": "[`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244), pushed to [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) at 10:06 UTC, switches the call to `/server_info`; its [AMD PR test at 10:08](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52497784760) did not run (no `run-ci` label).",
+   "fix_note": "Open since Dec 4 and unchanged (checked 11:35 UTC Dec 29), never tested in CI. Test-only: both Qwen3.5 fault tests start their server with `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`, `SGLANG_PYSPY_DUMP_BEFORE_CRASH=0` and `SGLANG_CUDA_COREDUMP_BEFORE_CRASH=0`, as the GLM-5.3 and Qwen3.8 fault tests do.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None found: the PR's head under test did not touch the file, and the same call returned 200 on image 20261227.",
-    "text": "[#62110](https://github.com/sgl-project/sglang/pull/62110) ([`c19eb5a94c`](https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed)) removed the deprecated `/get_server_info` alias, first in image 20261228, and [`test_glm53_server.py:156`](https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_server.py#L156) still calls it; `/server_info` serves the same `internal_states`. Not caused by the MiniMax M3.1 changes of [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410)."
+    "disconfirming": "None against the cause. The fix itself has never run: no PR test of [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252)'s branch appears since Dec 22.",
+    "text": "The test lets the crash dumps run: the server env ([`qwen35_a17b_fp8_server.py:10-15`](https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/qwen35_a17b_fp8_server.py#L10-L15)) lacks `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1`, so after the fault each rank dumps its VRAM and outlasts the 600 s request timeout plus the 600 s wait. The GLM-5.3 fault test sets it, noting the dumps [can outlast the wait](https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_server.py#L486-L490)."
    },
    "jobs": [],
-   "status": "`[FACT]` In [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743134) of [sgl-amd-mono PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043), on image 20261228, both `TestMonokernelDecode` cases passed; `TestMonokernelMtp` scored 0.985 on GSM8K, then [`GET /get_server_info` returned 404](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743134#step:4:1689) and line 157 raised `KeyError: 'internal_states'`. pytest `-x` skipped the other 11 of 14 cases, and `kernel-tests`, `kernel-speed` and `server-speed` did not run. Same failure as the GLM-5.3 nightly and `test (glm53_flash)`.",
-   "title": "sgl-amd-mono's GLM-5.3 MTP check in a MiniMax M3.1 PR test gets a 404 from the removed `/get_server_info`",
-   "triage": "Add `run-ci` to [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) to test its new head, and land [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) on sgl-amd-mono main on its own so other PRs stop failing here."
+   "status": "`[FACT]` In [`test (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743403#step:4:190) of [sgl-amd-mono PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043), the decode, GSM8K and numerics cases passed. All four ranks [took the injected fault at 0x0](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743403#step:4:637) at 11:02 UTC and fell back to a file-based GPU core dump; the client request timed out at 11:13 and the server was still up at 11:22. The same sequence failed [`test (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51815941812/job/160195326352) on Dec 25 (image 20261225).",
+   "title": "sgl-amd-mono Qwen3.5-397B-A17B FP8 fault test: the server outlives the 600 s wait after the injected fault while every rank writes a GPU core dump",
+   "triage": "Rebase [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252), give it a PR test that picks `qwen35_a17b_fp8`, and merge it if the fault test passes; until then every sgl-amd-mono PR test that picks this model fails here."
   },
   "R12": {
    "at": "2026-12-27T05:03:26Z",
@@ -3843,12 +3893,12 @@
    "triage": "Review [#51487](https://github.com/sgl-project/sglang/pull/51487) (or pick [#58513](https://github.com/sgl-project/sglang/pull/58513) and close the other), run `test_hicache_page_first_write_back.py` from its branch on the `rocm720` or `rocm724` MI300 image, and merge it. Until then it fails one `base-a-jit-kernel-unit-test-amd` shard in every ROCm 7.2 run."
   },
   "R603": {
-   "at": "2026-12-28T22:29:45Z",
+   "at": "2026-12-29T11:30:27Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/52507110164/job/162443323779#step:6:1616",
     "https://github.com/sgl-project/sglang/actions/runs/52396179633/job/162072823880#step:5:26",
-    "https://github.com/sgl-project/sglang/actions/runs/52281806202/job/161683661195#step:6:1636",
     "https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c",
-    "https://github.com/radixark/miles/blob/667cfc402eea97bb5917c11e587271e28f423534/docker/amd/prebuild_aiter_jit.py#L150",
+    "https://github.com/radixark/miles/blob/21fa0a71e858e5fcd423e61581f639f0a2ba7f21/docker/amd/prebuild_aiter_jit.py#L150",
     "https://github.com/sgl-project/sglang/actions/runs/47092950083/job/144206392558",
     "https://github.com/sgl-project/sglang/actions/runs/47322063773/job/145003774293",
     "https://github.com/radixark/miles/pull/5222"
@@ -3857,25 +3907,25 @@
     "number": 5222,
     "repo": "radixark/miles"
    },
-   "fix_note": "Open and unchanged since Dec 8 (checked 22:30 UTC Dec 28). Only the review bot has commented, and the merge is blocked. It changes only `docker/amd/prebuild_aiter_jit.py`, so that the prebuild no longer calls the removed function. Its branch is 200 commits behind Miles main ([`667cfc402e`](https://github.com/radixark/miles/commit/667cfc402eea97bb5917c11e587271e28f423534)), where the call is still \u2026",
+   "fix_note": "Open and unchanged since Dec 8 (checked 11:31 UTC Dec 29); the merge is blocked and only the review bot has commented. It changes only `docker/amd/prebuild_aiter_jit.py`, so the prebuild no longer calls the removed function. Its branch is 203 commits behind Miles main, where the call is still at line 150.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. That aiter in the v1.0.0 base image dropped the function is read from the `AttributeError`, not from aiter's history. The one green build with the fix, from [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)'s branch on Dec 8, tested Miles as it was then, not current main.",
-    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker`. Only the rocm10-mi30x variant runs the aiter JIT prebuild (`AITER_PREBUILD_JIT=1`), and Miles main still calls the function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/667cfc402eea97bb5917c11e587271e28f423534/docker/amd/prebuild_aiter_jit.py#L150). `[FACT]` The last green build ([Dec 3](https://github.com/sgl-project/sglang/actions/runs/47092950083/job/144206392558)) used Miles [`5b0ffc8c56`](https://github.com/radixark/miles/commit/5b0ffc8c56f21a7a319359236dde1513fd09508a), and the first failing one ([Dec 4](https://github.com/sgl-project/sglang/actions/runs/47322063773/job/145003774293)) used [`22de66fe8d`](https://github.com/radixark/miles/commit/22de66fe8db743394708bd49879035460de06ff8). This PR is the only commit between them that touches `docker/Dockerfile.rocm` or `docker/build.py`."
+    "disconfirming": "None against the cause. That aiter in the v1.0.0 base image dropped the function is read from the `AttributeError`, not from aiter's history. The one green build with the fix, from radixark/miles#5222's branch on Dec 8, tested Miles as it was then.",
+    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker`. Only the rocm10-mi30x variant runs the prebuild (`AITER_PREBUILD_JIT=1`), and Miles main still calls the function at [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/21fa0a71e858e5fcd423e61581f639f0a2ba7f21/docker/amd/prebuild_aiter_jit.py#L150). `[FACT]` It is the only commit touching `docker/Dockerfile.rocm` or `docker/build.py` between the last green build (Dec 3) and the first failing one (Dec 4)."
    },
    "jobs": [
-    161683661195,
     162072824226,
     162072823880,
     162072824296,
     162072824314,
-    162072824388
+    162072824388,
+    162443323779
    ],
-   "status": "`[FACT]` All five `test-miles-mi30x` jobs of [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 28 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52396179633) stopped at 22:10\u201322:12 UTC in `Resolve newest miles ROCm 10 MI30X image` ([no dated tag in the last 7 days](https://github.com/sgl-project/sglang/actions/runs/52396179633/job/162072823880#step:5:26)). The image was never built: [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/52281806202/job/161683661195#step:6:1636) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 28 11:05](https://github.com/sgl-project/sglang/actions/runs/52281806202) failed at `prebuild_aiter_jit.py:150`, as every scheduled build has since Dec 4. The newest MI30X tag on Docker Hub is still `miles-rocm10-mi30x-20261208` (pushed 02:06 UTC Dec 8; checked 22:30 UTC Dec 28).",
+   "status": "`[FACT]` [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/52507110164/job/162443323779#step:6:1616) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 29 11:05](https://github.com/sgl-project/sglang/actions/runs/52507110164) failed at 11:15 UTC on the same `AttributeError` at `prebuild_aiter_jit.py:150`, with Miles [`21fa0a71e8`](https://github.com/radixark/miles/commit/21fa0a71e858e5fcd423e61581f639f0a2ba7f21); `publish (rocm10-mi35x)`, which skips the prebuild, succeeded. The newest MI30X tag on Docker Hub is still `miles-rocm10-mi30x-20261208` (checked 11:31 UTC Dec 29), so tonight's MI30X Miles nightly will stop at the image lookup, as all five jobs [did on Dec 28](https://github.com/sgl-project/sglang/actions/runs/52396179633/job/162072823880#step:5:26).",
    "suspect": {
     "cluster": "R603",
     "confidence": "HIGH",
-    "evidence": "Every scheduled Miles MI30X image build since Dec 4, Dec 28 included, fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`docker/amd/prebuild_aiter_jit.py:150`). This PR moved the base image to SGLang v1.0.0, whose aiter removed that function. It is the only change to `docker/Dockerfile.rocm` or `docker/build.py` between the last green build (De",
+    "evidence": "Every scheduled Miles MI30X image build since Dec 4, Dec 29 included, fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`docker/amd/prebuild_aiter_jit.py:150`). This PR moved the base image to SGLang v1.0.0, whose aiter removed that function, and is the only change to `docker/Dockerfile.rocm` or `docker/build.py` between the last green build (D",
     "first_fail_sha": "22de66fe8db743394708bd49879035460de06ff8",
     "fix_pr": null,
     "last_pass_sha": "5b0ffc8c56f21a7a319359236dde1513fd09508a",
@@ -3885,7 +3935,7 @@
     "sha": "777715600f9251e52bcfeec2afe1f0f923786a7c"
    },
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter JIT prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
-   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) rebased, reviewed and merged before the Dec 29 Miles image build (11:05 UTC). Miles main's four new commits of Dec 28 leave `docker/` untouched, so without the fix that build fails the same way. Once a dated MI30X tag is on Docker Hub, run Nightly Test Miles (AMD ROCm 10 MI30X) by hand (its lookup goes back only 7 days). Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script, so it would likely make the MI35X build fail the same way."
+   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) rebased, reviewed and merged before the Dec 30 Miles image build (about 11:05 UTC); no Miles commit since Dec 25 touches `docker/`, so without it that build fails the same way. Once a dated MI30X tag is on Docker Hub, run Nightly Test Miles (AMD ROCm 10 MI30X) by hand (its lookup goes back only 7 days). Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without fixing the script."
   },
   "R622": {
    "at": "2026-12-28T03:29:36Z",
@@ -4470,6 +4520,12 @@
    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelHiddenStates.test_returned_hidden_states_give_the_sampled_tokens",
    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width",
    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width #pr410"
+  ],
+  "R11330": [
+   "sgl-project/sgl-amd-mono::test/e2e/test_ergo_server.py::TestErgoServer.test_route_and_logprobs #pr410"
+  ],
+  "R11331": [
+   "sgl-project/sgl-amd-mono::job:test (qwen4_35b_a3b)::check server-speed::conc _: cache not flushed after the warm-up (ConnectionError); conc _: cache not flushed after the warm-up (ConnectionError) \u00b7 median TPOT, base \u2192 PR: conc _: _ \u2192 _ ms (_\u00d7), conc _: _ \u2192 _ ms (_\u00d7) (no  #pr410"
   ],
   "R272": [
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/attention/test_usp_masked_varlen_backends.py::test_sp_tail_pad_routes_to_attn_impl[12]",
