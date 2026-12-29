@@ -1,5 +1,5 @@
 {
- "at": "2026-12-29T16:32:00Z",
+ "at": "2026-12-29T17:47:40Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -496,31 +496,6 @@
    "title": "sgl-amd-mono's DeepSeek-V4 drift check fails since SGLang image 20261227: `MQALayer.forward` moved its NPU multi-stream condition into a helper",
    "triage": "Merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) and check this case on main in the Dec 30 nightly. Then move SGLang's sgl-amd-mono pin past its merge commit."
   },
-  "R11293": {
-   "fix": "\u274c none found (No PR (searched `spur`, `spurctld`, `JobLaunchFailure`, `launch_mi355x` and `mi355x disagg`, 13:40 UTC Dec 29); the fault was on the cluster and cleared without an SGLang change. [#49956](https://github.com/sgl-project/sglang/pull/49956) (open) fixes the VRAM preflight and bracketed node lists in the clean-up, not this.)",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "The logs show neither which side changed nor what fixed it. Whether job 34047's containers, never reaped on Dec 28, still hold nodes was not checked; one 4-node job found nodes on Dec 29.",
-    "text": "Infrastructure, not SGLang. From about 09:30 UTC Dec 28 the Spur controller (`spurctld`) [refused every client](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720430#step:5:470) with an auth mismatch (`spurctld must run with [auth] plugin = \"spur\"`), so it was likely restarted with another auth plugin, or the hosts' Spur client changed. From 10:35 it accepted jobs but its node agents [refused the GPUs it allocated](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567). The workflow and `scripts/ci/slurm` had not changed since Dec 22, the same first leg passed on Dec 27, and on Dec 29 a 4-node job ran again with no Spur change in SGLang."
-   },
-   "jobs": [
-    161627720516
-   ],
-   "keys": [
-    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16, dsv4flash-fp4-mi355x-ep16-sglang, deepseek-ai/De...)::step Launch MI355X benchmark",
-    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16-mtp, dsv4flash-fp4-mi355x-ep16-mtp-sglang, deepse...)::step Launch MI355X benchmark",
-    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16, dsv4flash-fp8-mi355x-ep16-sglang, sgl-project/De...)::step Launch MI355X benchmark",
-    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16-mtp, dsv4flash-fp8-mi355x-ep16-mtp-sglang, sgl-pr...)::step Launch MI355X benchmark",
-    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16, dsv4pro-fp8-mi355x-ep16-sglang, sgl-project/DeepSe...)::step Launch MI355X benchmark",
-    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::step Launch MI355X benchmark"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-29T13:29:57Z",
-   "status": "failing since Dec 5 10:35 (24 days); today 1 job in 1 run. `[FACT]` Spur works again: in [Nightly Test (AMD MI355X Disagg), Dec 29 07:44, rocm10](https://github.com/sgl-project/sglang/actions/runs/52475337871), dispatched by hand, `nightly-mi355x-4n` [dsv4flash-fp8-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52475337871/job/162481675263#step:5:471) got Spur job 34795 at 12:18 UTC, ran it and [passed GSM8K at 0.949](https://github.com/sgl-project/sglang/actions/runs/52475337871/job/162481675263#step:5:1455) at 12:41, on `pit2-sglang-mi355x-di-02`. The next leg lost its runner at 13:07, which is the home-quota problem's pattern, not Spur's. On Dec 28, 6 `nightly-mi355x-4n` legs of [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531) failed on Spur: 4 that ended between 09:42 and 10:28 UTC, then two whose jobs (34051, 34055) sat `PENDING` without nodes until their 3-hour limits.",
-   "suspect": null,
-   "title": "MI355X disagg 4-node legs failed on the pit2 Spur scheduler on Dec 28 (its controller refused clients from about 09:30 UTC); on Dec 29 Spur ran a 4-node leg to a pass again",
-   "triage": "Check that the hand run's remaining 4-node legs get their Spur jobs started; if they do, this is over. Ask the pit2 admins what changed in `spurctld`'s `[auth]` setup at about 09:30 UTC Dec 28, and consider failing a leg in `launch_mi355x.sh` whose Spur job stays `PENDING` for more than a few minutes instead of waiting 3 hours."
-  },
   "R11298": {
    "fix": "\u274c none found (No PR (searched `test_scripted_core_1gpu`, `abort_all_at_lifecycle_points`, `advance_to_decode_step` and `scripted_runtime_chunked_helpers`, 02:25 UTC Dec 29).)",
    "hypothesis": {
@@ -698,6 +673,26 @@
    "suspect": null,
    "title": "Qwen4-35B-A3B speed check on its first CI run: the server aborts on a device-side assert at the first prefill with 4 concurrent requests, on sgl-amd-mono main as well as the PR",
    "triage": "Reproduce on one MI355X with image 20261228: Qwen4-35B-A3B with the job's flags and `sglang.benchmark.serving` random 8192-token input at `--max-concurrency 4` (seed 42), with and without `--enable-amd-monokernel`, setting `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1` (seconds instead of 26 min) and `AMD_SERIALIZE_KERNEL=3` to name the assert. No fix PR found in sgl-amd-mono or SGLang (searched `qwen4`, `Qwen4-35B`, 11:35 UTC Dec 29)."
+  },
+  "R135": {
+   "fix": "\u274c none found (No PR found (searched `gpt_oss_eval_mi35x`, `gpt-oss mi35x`, `gpt-oss-20b amd` and `gpt-oss accuracy threshold`, 17:40 UTC Dec 29).)",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "0.455 is 0.065 below the lowest of the 14 earlier runs. `gpt-oss-120b`, which runs on the same aiter MXFP4 MoE, also hit its lowest score, so one run does not rule out a change on that path. Ruled out: [#61782](https://github.com/sgl-project/sglang/pull/61782) ([`0e6c76743f`](https://github.com/sgl-project/sglang/commit/0e6c76743f0ac6a731591ba38f9cb41447845116)) changed the Triton SWA extend \u2026",
+    "text": "Likely run-to-run variation against a tight bar, not a code change. Greedy GSM8K on this model has moved by up to 0.125 between runs, and the 0.47 bar is about 0.1 below its usual ~0.57. `[FACT]` Between Dec 28 and Dec 29 the image moved from 20261228 to 20261229, but aiter ([`a889e0668`](https://github.com/ROCm/aiter/commit/a889e06685e7ecb13cb1d57d416f6f2dd1d34652)), torch 2.11.0+rocm10.0.0 and Triton 3.9.0 stayed the same. None of the 139 SGLang commits from [`c986253d15`](https://github.com/sgl-project/sglang/commit/c986253d154ce5ef53346d18f13163242b45aa61) to [`3790cd2c35`](https://github.com/sgl-project/sglang/commit/3790cd2c354c7076b1607ba96a41ac9dc57f7c99) touches `gpt_oss.py` or the aiter branch of `mxfp4.py`; the three `mxfp4.py` changes are CUDA- or CPU-only."
+   },
+   "jobs": [
+    162623960983
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_gpt_oss_eval_mi35x.py::TestGptOssEvalMI35x.test_gpt_oss_accuracy"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-29T17:31:02Z",
+   "status": "back after 13 days (last seen Dec 16 06:22); today 1 job in 1 run. `[FACT]` In [`nightly-accuracy-8-gpu-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52559872144/job/162623960983#step:7:2844) of [Nightly Test (AMD), Dec 29 16:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/52559872144), `openai/gpt-oss-20b` scored 0.455 on 200 GSM8K questions, 3 answers short of 0.47. It scored 0.560 on Dec 28 and between 0.52 and 0.645 in 14 MI35x runs from Dec 18 to Dec 28. In the same job, `gpt-oss-120b` scored 0.810, its lowest in those runs, and `amd/gpt-oss-120b-w-mxfp4-a-fp8` (Triton MoE) scored 0.895; both passed. On MI300X at the same commit, the BF16 `gpt-oss-20b` passed at 0.575. The Dec 6 failure of this file had another cause: the server launch was killed with -9.",
+   "suspect": null,
+   "title": "MI355X GPT-OSS GSM8K check on ROCm 10: `gpt-oss-20b` scores 0.455 against its 0.47 bar on Dec 29, after 0.52\u20130.645 in earlier runs",
+   "triage": "When the 16:07 run ends, re-run `nightly-accuracy-8-gpu-mi35x (rocm10)`. For a tighter score, run `test_gpt_oss_eval_mi35x.py` alone with `GSM8K_NUM_QUESTIONS=1319`. If `gpt-oss-20b` stays near 0.46, run the test at [`c986253d15`](https://github.com/sgl-project/sglang/commit/c986253d154ce5ef53346d18f13163242b45aa61) on image `v1.0.1-rocm10-mi35x-20261229` to separate an SGLang change from an image change before bisecting."
   },
   "R272": {
    "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17 and unchanged since Nov 18, merge blocked (checked 00:45 UTC Dec 29). It runs the masked SDPA under MATH on ROCm 7.2 for the head dims the efficient kernel gets wrong, and waits for a rebase, answers to the review bot and a maintainer's review. [radixark/miles#5315](https://github.com/radixark/miles/pull/5315), which code links, fixed a `KeyError: 'log_probs'` in the \u2026",
