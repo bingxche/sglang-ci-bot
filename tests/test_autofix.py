@@ -2128,6 +2128,7 @@ class TickTest(unittest.TestCase):
         gh.dispatch.assert_not_called()
 
 
+@mock.patch.dict(os.environ, AUTOFIX_SLACK_MODE="", AUTOFIX_SLACK_WEBHOOK_URL="")
 class AskForCiTest(unittest.TestCase):
     """open_pr() asks for sglang's PR tests until the PR has run-ci (#55822 and #56200 never ran them)."""
 
@@ -2141,6 +2142,38 @@ class AskForCiTest(unittest.TestCase):
         with mock.patch.object(af_pr, "render_pr_body", return_value="body"):
             af_pr.open_pr({}, self.REC, {}, gh, TEMPLATE)
         return gh
+
+    @mock.patch.object(af_pr.requests, "post")
+    def test_slack_requires_live_and_webhook(self, post):
+        os.environ["AUTOFIX_SLACK_WEBHOOK_URL"] = "https://example.invalid/test"
+        self.open(None)
+        os.environ.update(AUTOFIX_SLACK_MODE="live", AUTOFIX_SLACK_WEBHOOK_URL="")
+        self.open(None)
+        post.assert_not_called()
+
+    @mock.patch.object(af_pr.requests, "post")
+    def test_slack_only_on_creation_and_title_is_plain_text(self, post):
+        webhook = "https://example.invalid/test"
+        os.environ.update(AUTOFIX_SLACK_MODE="live", AUTOFIX_SLACK_WEBHOOK_URL=webhook)
+        post.return_value = mock.Mock(status_code=200, text="ok")
+        with mock.patch.dict(self.REC, title="Fix <!channel>"):
+            self.open(None)
+            self.open({"number": 49001})
+        post.assert_called_once_with(webhook, json=mock.ANY, timeout=5, allow_redirects=False)
+        payload = post.call_args.kwargs["json"]
+        self.assertIn("https://github.com/sgl-project/sglang/pull/49001", payload["text"])
+        self.assertNotIn("<!channel>", payload["text"])
+        self.assertEqual(payload["blocks"][1]["text"], {"type": "plain_text", "text": "Fix <!channel>"})
+
+    @mock.patch.object(af_pr.requests, "post")
+    def test_slack_failure_does_not_leak_webhook_or_block_ci(self, post):
+        webhook = "https://example.invalid/test"
+        os.environ.update(AUTOFIX_SLACK_MODE="live", AUTOFIX_SLACK_WEBHOOK_URL=webhook)
+        post.side_effect = [requests.Timeout(webhook), mock.Mock(status_code=429, text=webhook)]
+        for _ in range(2):
+            with self.assertLogs("autofix", level="WARNING") as logs:
+                self.open(None).comment.assert_called_once_with(49001, "/tag-and-rerun-ci")
+            self.assertNotIn(webhook, str(logs.output))
 
     def test_a_new_pr_gets_the_command(self):
         self.open(None).comment.assert_called_once_with(49001, "/tag-and-rerun-ci")

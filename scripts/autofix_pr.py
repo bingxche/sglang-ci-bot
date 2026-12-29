@@ -4,9 +4,12 @@ in sglang's PR template (``render_pr_body()``)."""
 
 import json
 import logging
+import os
 import re
 from collections import Counter
 
+
+import requests
 
 from autofix_ci import job_label
 from autofix_ci import job_family
@@ -343,12 +346,44 @@ def render_test_plan(plan: dict, verification: dict) -> str:
     return "\n".join(lines)
 
 
+def notify_slack(repo: str, number: int, title: str) -> None:
+    """One best-effort post per new PR. Never log webhook URLs or request exceptions."""
+    url = f"https://github.com/{repo}/pull/{number}"
+    if os.getenv("AUTOFIX_SLACK_MODE") != "live":
+        log.info("Slack dry run: CI autofix ready for review %s", url)
+        return
+    webhook = os.getenv("AUTOFIX_SLACK_WEBHOOK_URL")
+    if not webhook:
+        log.warning("Slack alert skipped: missing webhook for %s", url)
+        return
+
+    # Only code supplies Slack markup. Keep the generated title in a plain text block.
+    link = f"CI autofix ready for review: <{url}|{repo}#{number}>"
+    payload = {
+        "text": link,
+        "blocks": [
+            {"type": "section", "text": {"type": "mrkdwn", "text": link}},
+            {"type": "section", "text": {"type": "plain_text", "text": title[:3000]}},
+        ],
+        "unfurl_links": False,
+        "unfurl_media": False,
+    }
+    try:
+        response = requests.post(webhook, json=payload, timeout=5, allow_redirects=False)
+    except requests.RequestException:
+        log.warning("Slack request failed for %s", url)
+        return
+    if response.status_code != 200 or response.text.strip() != "ok":
+        log.warning("Slack alert rejected for %s (HTTP %s)", url, response.status_code)
+
+
 def open_pr(plan: dict, rec: dict, verification: dict, gh: GitHub, template: str) -> dict:
     """Open the PR, ready for review since the fix passed on AMD GPUs, unless an earlier tick already did (R8)."""
     pr = gh.pr_for_branch(rec["branch"], rec["head_sha"])
     if not pr:
         body = render_pr_body(template, plan, rec["fix"], verification, rec["checks"], rec["head_sha"])
         pr = gh.create_pr(rec["title"], body, rec["branch"])
+        notify_slack(gh.repo, pr["number"], rec["title"])
     # sglang runs no PR tests without run-ci and an approval of the head commit; the PR's author
     # (bingxche, with write access) gives both with this command. A failure raises, so the next
     # tick finds the PR without run-ci and asks again.
