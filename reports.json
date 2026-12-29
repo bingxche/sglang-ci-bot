@@ -1,5 +1,5 @@
 {
- "at": "2026-12-29T13:45:12Z",
+ "at": "2026-12-29T14:46:48Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -75,6 +75,43 @@
    },
    "title": "Miles Kimi-K3 4-layer tests time out: their TP8 rollout engines abort at load when the Kimi-K3 LL communicator's `hipIpcGetMemHandle` fails under the memory saver",
    "triage": "Start a TP8 Kimi-K3 4-layer server with `--enable-memory-saver` on an MI355X from image `miles-rocm10-mi35x-20261228`. If it aborts the same way, create the LL communicator outside the memory saver's region, or skip it when the memory saver is on. Meanwhile, adding `--disable-custom-all-reduce` to the two Miles tests makes `_ll_comm` return None ([`moe.py:794`](https://github.com/sgl-project/sglang/blob/d182a6b8b961e40901b23d6d434644a0bd327460/python/sglang/srt/models/kimi_k3_amd/moe.py#L794)) and would save the hour each night."
+  },
+  "R10189": {
+   "fix": "\u26a0\ufe0f possible: [#58236](https://github.com/sgl-project/sglang/pull/58236) (open; it names or changes a failing test file; no agent named it) \u2014 No fix for the ROCm 10 hang (searched `test_disagg_server`, `stage deployment timeout`, `msgpack diffusion`, 14:40 UTC Dec 29). For the Python 3.10 part, [#62114](https://github.com/sgl-project/sglang/pull/62114) fixed the coordinator on Dec 27, and [#55831](https://github.com/sgl-project/sglang/pull/55831) (open) fixes only the image-download test.",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "The next test sent an image request to the reference role over the same MessagePack path and passed, and a decode error replies at once (`Invalid stage request`) rather than hanging. The image also changed (20261228 to 20261229). Earlier notes record a Flux3 first pass timing out once on Python 3.12 (ROCm 7.2.4) on Dec 26, before #59220 merged.",
+    "text": "[#59220](https://github.com/sgl-project/sglang/pull/59220) ([`55e1811774`](https://github.com/sgl-project/sglang/commit/55e18117742ef629a8e2de9a009c9371ee1e6e84)) replaced pickle with MessagePack in the coordinator, worker and transport messages this test sends, and the 13:08 run is the first on main with it; a reference-role `execute` call that is lost or stuck would give exactly this 120 s wait. Where the request stopped is not traced. Not the Python 3.10 cause: this image runs Python 3.12."
+   },
+   "jobs": [
+    162512066708
+   ],
+   "keys": [
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/single_test_file/test_disagg_server.py::TestDisaggFlux3Image.test_t2i_and_edit_match_monolithic",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/single_test_file/test_disagg_server.py::TestStageDeploymentFlux3.test_encoder_tensor_return",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/single_test_file/test_disagg_server.py::TestStageDeploymentFlux3.test_t2i_and_edit_match_monolithic",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/single_test_file/test_disagg_server.py::TestStageEncoderPools.test_targeted_encoders_and_prefetch",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_openai_security.py::test_image_download_has_one_deadline",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_stage_deployment.py::test_coordinator_continues_after_rejecting_message",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_stage_deployment.py::test_coordinator_parallel_join_and_cleanup"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-29T14:30:00Z",
+   "status": "back after 2 days (last seen Dec 27 07:14); today 1 job in 1 run. `[FACT]` In [`multimodal-gen-test-2-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52527419301/job/162512066708#step:10:7922) (Python 3.12), the `flux3_stages` cluster's first warm-up got a 500 after 120 s and was restarted, then `test_encoder_tensor_return` failed after exactly 120 s with an empty error, the coordinator's `--disagg-timeout 120`. The text role encoded both prompts at 14:04:24; the reference role ran nothing until [14:06:24](https://github.com/sgl-project/sglang/actions/runs/52527419301/job/162512066708#step:10:8048), for the next test, which passed. At 01:13 the test [passed in 15 s](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164566778#step:10:7660) on image 20261228.",
+   "suspect": {
+    "cluster": "R10189",
+    "confidence": "LOW",
+    "evidence": "In the first main run with this PR, `TestStageDeploymentFlux3.test_encoder_tensor_return` waited out the 120 s deployment timeout because the reference role never started its two encode requests; the PR rewrote the coordinator, worker and transport messages on this path. Unconfirmed: the next test's requests took the same path and passed.",
+    "first_fail_sha": "a856b04998a8a085227ed0a445e4fd41d1253480",
+    "fix_pr": null,
+    "last_pass_sha": "88f70381d283187c530020ef47294870759ecf6a",
+    "pr": 59220,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "55e18117742ef629a8e2de9a009c9371ee1e6e84"
+   },
+   "title": "Flux3 stage-deployment test hangs until the 120 s deployment timeout on ROCm 10 (Dec 29); earlier ROCm 7.2.0 failures came from Python 3.10 asyncio timeouts",
+   "triage": "Re-run `multimodal-gen-test-2-gpu-amd (rocm10, 0)` when the 13:08 run ends. If the hang repeats, run `TestStageDeploymentFlux3` on image 20261229 at [`88f70381d2`](https://github.com/sgl-project/sglang/commit/88f70381d283187c530020ef47294870759ecf6a) and at [`55e1811774`](https://github.com/sgl-project/sglang/commit/55e18117742ef629a8e2de9a009c9371ee1e6e84), logging each `execute` RPC in the coordinator and the reference worker to see where the request stops."
   },
   "R10202": {
    "fix": "\u274c none found",
@@ -154,40 +191,6 @@
    },
    "title": "Miles Inkling-Small 6-layer tests (full and LoRA) time out: their rollout servers exit at startup because the Miles ROCm image pins `tml-renderers` 0.1.0, which lacks `H200kBaseChatTokenizer`",
    "triage": "Before the Dec 30 Miles image build (about 11:05 UTC), pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm`, the version the v1.0.1 `sglang-miles` requires; then check both Inkling files in that night's Miles nightly. Separately, the test could fail as soon as its rollout server exits instead of retrying for 30 minutes."
-  },
-  "R10447": {
-   "fix": "\u2705 [#62577](https://github.com/sgl-project/sglang/pull/62577) (merged; names `test_self_e2e_pr_25015.py`) \u2014 Merged 17:44 UTC Dec 28 as [`21648df5a9`](https://github.com/sgl-project/sglang/commit/21648df5a9561fe088d68bcde2e5eafcd05fc198): `pr_fix_toggle.py` now matches the new branch first, with the line after it, so the old edit matches once. Verified: the test passed in the first main run with it.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None against the cause: the fix, which changes only the revert's match text, made the test pass again. The file is also registered for CUDA's extra-a suite, which was not checked.",
-    "text": "[#42739](https://github.com/sgl-project/sglang/pull/42739) ([`0fc4bb2ce2`](https://github.com/sgl-project/sglang/commit/0fc4bb2ce299970c7e1c01de1a292925d919fd08)), merged 08:54 UTC Dec 28, added a vocab-shard branch to `EagleDraftWorker.draft_forward` whose `topk_p = torch.ones_like(...)` / `forward_batch.positions.add_(1)` pair repeats the local-argmax branch's. The test's debug revert of [#25015](https://github.com/sgl-project/sglang/pull/25015) edits that pair by text, and the source patcher refuses an ambiguous match, so the server exited before the canary ran. Serving code is unaffected; only the revert config was stale."
-   },
-   "jobs": [
-    161750842204
-   ],
-   "keys": [
-    "sgl-project/sglang::test/registered/kv_canary/test_self_e2e_pr_25015.py::TestEaglePositionsMatchWithFix.setUpClass",
-    "sgl-project/sglang::test/registered/kv_canary/test_self_e2e_pr_25015.py::TestEaglePositionsMisalignRegression.setUpClass"
-   ],
-   "kind": "back",
-   "noted_at": "2026-12-29T13:29:57Z",
-   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` Fixed. In [`extra-a-test-1-gpu-small-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164644767) of [PR Test (AMD), Dec 29 01:13, rocm10](https://github.com/sgl-project/sglang/actions/runs/52423305323), at [`88f70381d2`](https://github.com/sgl-project/sglang/commit/88f70381d283187c530020ef47294870759ecf6a), 20 commits after the fix, both classes [passed](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164644767#step:5:32926): `TestEaglePositionsMisalignRegression` started its server with the [#25015](https://github.com/sgl-project/sglang/pull/25015) revert applied, and its canary [flagged the misalignment](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164644767#step:5:31857) the test expects. This time it failed only in [PR Test (AMD), Dec 28 13:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52301892912), on `PatchApplicationError: match text found multiple times`.",
-   "suspect": {
-    "cluster": "R10447",
-    "confidence": "HIGH",
-    "evidence": "`test_self_e2e_pr_25015.py::TestEaglePositionsMisalignRegression` reverts [#25015](https://github.com/sgl-project/sglang/pull/25015) with text edits to `EagleDraftWorker.draft_forward`. This PR's vocab-shard branch repeats the `topk_p = torch.ones_like(...)` / `forward_batch.positions.add_(1)` pair, so the patcher found that edit's match twice and the server exited at startup. The PR's code needs ",
-    "first_fail_sha": "e605cff872aeba4241884b5c10ac0b914c0dc298",
-    "fix_pr": null,
-    "last_pass_sha": "728e152fb564520cd82f9963644d70d5a958a635",
-    "pr": 42739,
-    "related_prs": [
-     25015
-    ],
-    "repo": "sgl-project/sglang",
-    "sha": "0fc4bb2ce299970c7e1c01de1a292925d919fd08"
-   },
-   "title": "KV-canary EAGLE positions regression test (`test_self_e2e_pr_25015.py`) could not start its server after #42739 made its debug revert match twice; fixed by #62577, passing since Dec 29",
-   "triage": "Nothing to do. If `PatchApplicationError` comes back after another edit to `draft_forward`, compare the patch list in `pr_fix_toggle.py` with `draft_forward` at that run's commit."
   },
   "R10603": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Open since Dec 4 with no commit, review or CI run since (checked 12:40 UTC Dec 29); GitHub reports it mergeable. Its only run, on image 20261203, passed both fault tests but failed the MTP file's numerics check, so it needs a run on a current image. It still carries `run-ci`, but the test starts only when the label is added (a push \u2026",
@@ -279,6 +282,50 @@
    "suspect": null,
    "title": "MI355X disagg legs fail or lose their runner when the pit2 runners' shared NFS home hits its quota (`Disk quota exceeded`): 10 legs on Dec 27, 7 on Dec 28, and again on Dec 29 with #58701 in",
    "triage": "While the hand run's 4-node legs continue, measure the pit2 home (`du -sh $HOME/.mi355x_ci/* $HOME/actions-runners/*/_work $HOME/actions-runners/*/_diag`) to find what fills it, and delete scratch of legs that never cleaned up. Before the Dec 30 run (about 04:10 UTC), consider moving the runners' work trees and `_diag` off the quota'd home, or a clean-up that runs outside the jobs."
+  },
+  "R10915": {
+   "fix": "\u2705 [#62458](https://github.com/sgl-project/sglang/pull/62458) (open) \u2014 Open since Dec 28 10:06 UTC, awaiting review: it sets the AMD base-a `est_time` of `test_triton_sparse_mla_hip.py` to 650 s so the partitioner gives that shard less other work.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "none found; the shard ran the same 52 files at 01:13 and at 13:08.",
+    "text": "Not a regression: the partitioner counts sparse MLA at 35 s, but on MI300 it runs 10\u201311 min, so shard 2 needs 29\u201331 min and fails whenever its runner is a little slower. The file running at the limit, here `test_sigmoid_gate_mul.py`, is not at fault."
+   },
+   "jobs": [
+    162512066925
+   ],
+   "keys": [
+    "sgl-project/sglang::job:base-a-jit-kernel-unit-test-amd (rocm10)::step Run JIT kernel unit tests",
+    "sgl-project/sglang::test/registered/kernels/ops/diffusion/test_model_fast_paths.py",
+    "sgl-project/sglang::test/registered/kernels/ops/elementwise/test_sigmoid_gate_mul.py",
+    "sgl-project/sglang::test/registered/kernels/ops/moe/test_fp8_per_token_to_per_tensor_quant.py",
+    "sgl-project/sglang::test/registered/kernels/ops/speculative/test_eagle_utils.py"
+   ],
+   "kind": "continuing",
+   "noted_at": "2026-12-29T14:30:00Z",
+   "status": "failing since Dec 12 21:25 (16 days); today 1 job in 1 run. `[FACT]` In [`base-a-jit-kernel-unit-test-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52527419301/job/162512066925#step:5:2638) of [PR Test (AMD), Dec 29 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52527419301), all 51 finished files passed; `test_triton_sparse_mla_hip.py` [took 639 s](https://github.com/sgl-project/sglang/actions/runs/52527419301/job/162512066925#step:5:853), and the step timed out 1 s into the 52nd and last file, `test_sigmoid_gate_mul.py` (estimate 4 s). At 01:13 the same 52 files [finished in 29.5 min](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164566750#step:5:2675), sparse MLA at 605 s.",
+   "suspect": null,
+   "title": "JIT kernel unit-test shard 2 hits its 30-minute step limit even when every test passes: `test_triton_sparse_mla_hip.py` takes about 10\u201311 min on MI300 against an `est_time` of 35 s",
+   "triage": "Review and merge [#62458](https://github.com/sgl-project/sglang/pull/62458); until then, re-run shard 2 when it times out. Separately, the file's 10-minute runtime on MI300 may be worth profiling."
+  },
+  "R11018": {
+   "fix": "\u274c none found (No PR found (searched `cosmos3 flex`, `test_cosmos3_multiview`, `flex_attention rocm`, 14:40 UTC Dec 29).)",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "One failure: the log does not name the faulting config, so neither an out-of-bounds config nor a bad GPU is shown. Image 20261229 changed packages other than torch and Triton (not compared).",
+    "text": "Likely an intermittent fault, not an SGLang change: no commit between the two runs touched the test or the Cosmos3 multiview attention code, and torch and Triton did not change. One of the 24 inductor-generated flex attention configs may read out of bounds and fault only when the next page is unmapped, or GPU node-2 of that host may be at fault."
+   },
+   "jobs": [
+    162512066896
+   ],
+   "keys": [
+    "sgl-project/sglang::job:multimodal-gen-test-1-gpu-amd (rocm10)::step Run diffusion unit tests"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-29T14:30:00Z",
+   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52527419301/job/162512066896#step:11:573), `test_cosmos3_multiview.py::TestPaddedFlexAttention::test_cuda_triton_kernel_matches_dense_oracle` hit `Memory access fault by GPU node-2` in `triton_flex_attention` while inductor benchmarked its autotune choices; pytest aborted (exit 250) 2 minutes into the unit pass and did not retry. At 01:13 the test [passed](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164566810#step:11:585), benchmarking all 24 choices, with the same torch 2.11.0+rocm10.0.0 and Triton 3.8.0. The [Dec 5 failure](https://github.com/sgl-project/sglang/actions/runs/47523404640/job/145684572645) of this shard was a CPU segfault in `test_minimax_h3_vae_fast_path.py`, another crash.",
+   "suspect": null,
+   "title": "Diffusion unit pass on ROCm 10 dies with its pytest process: a GPU memory fault in a Cosmos3 flex attention autotune kernel on Dec 29 (a CPU segfault on Dec 5)",
+   "triage": "Re-run the shard when the 13:08 run ends. If the fault repeats, run the test alone with `AMD_SERIALIZE_KERNEL=3` and `TORCHINDUCTOR_AUTOTUNE_IN_SUBPROC=1` to name the faulting config without killing the pass; if it does not, watch `linux-mi300-1gpu-sglang-runner-v754x` for more GPU faults."
   },
   "R11187": {
    "fix": "\u274c none found (No fix PR: no open radixark/miles or SGLang PR adapts Miles or restores the class attribute (searched `remap_weight_name_to_dpsk_hf_format` and `deepseek_v4_names` in radixark/miles, 13:40 UTC Dec 29). The Dec 29 image has the old lookup, so the Dec 30 build (about 11:05 UTC) fails the same way unless a fix lands first.)",
