@@ -1,5 +1,5 @@
 {
- "at": "2026-12-29T22:39:09Z",
+ "at": "2026-12-29T23:42:28Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -589,6 +589,26 @@
    "suspect": null,
    "title": "Qwen4-35B-A3B speed check on its first CI run: the server aborts on a device-side assert at the first prefill with 4 concurrent requests, on sgl-amd-mono main as well as the PR",
    "triage": "Reproduce on one MI355X with image 20261228: Qwen4-35B-A3B with the job's flags and `sglang.benchmark.serving` random 8192-token input at `--max-concurrency 4` (seed 42), with and without `--enable-amd-monokernel`, setting `HSA_DISABLE_COREDUMP_ON_EXCEPTION=1` (seconds instead of 26 min) and `AMD_SERIALIZE_KERNEL=3` to name the assert. No fix PR found in sgl-amd-mono or SGLang (searched `qwen4`, `Qwen4-35B`, 11:35 UTC Dec 29)."
+  },
+  "R11334": {
+   "fix": "\u274c none found",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "Ruled out: [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414) ([`ef2476a2ab`](https://github.com/sgl-project/sgl-amd-mono/commit/ef2476a2ab491f4887dec9c6e12c5bc46832f9c2)) only moves Qwen3.5's FlyDSL cache-directory setup in `barrier.py` into a shared helper with the same logic. Against pure spread: two of the last three runs missed and none of the eight before \u2026",
+    "text": "The 0.05 `k1.proj.rel` bound ([spec.py:84](https://github.com/sgl-project/sgl-amd-mono/blob/ef2476a2ab491f4887dec9c6e12c5bc46832f9c2/sgl_amd_mono/qwen35_a17b/fp8/spec.py#L84)) falls inside the run-to-run spread of one launch: layer 16's projection on the second single-request decode step. In the 11 runs that reached this check since Dec 6 it measured 0.021 to 0.071 (0.027 to 0.045 in three runs on image 20261224 alone). It crossed the bound twice: on [Dec 26](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606202#step:4:798) (0.062, image 20261225, sgl-amd-mono main's nightly) and today. The MTP file's check missed the same bound at layer 9 on [Dec 19](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50448130182/job/155659897277#step:4:2098) (0.059)."
+   },
+   "jobs": [
+    162853391415
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelCheck.test_each_new_launch_within_its_numerics #pr414"
+   ],
+   "kind": "new",
+   "noted_at": "2026-12-29T23:30:15Z",
+   "status": "first seen Dec 29 22:42 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414)). `[FACT]` In [`test (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52624726992/job/162853391415#step:4:931) of [sgl-amd-mono PR Test (AMD), Dec 29 22:10, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52624726992) for [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414) (image 20261229; the pulled digest `216ddc34` matches Docker Hub), 2 of 405 GDN-layer checks missed. Both are layer 16's projection on the second decode step: `k1.proj.rel` 0.0714 with 1 request and [0.0539](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52624726992/job/162853391415#step:4:1261) with 3 (bound 0.05). Every other `k1.proj.rel` stayed at or under 0.035, and the two tests before it passed (GSM8K 0.97); `-x` then skipped the fault test and the MTP file. A push cancelled the run at 22:48; the new run's job was still queued at 23:33 UTC.",
+   "suspect": null,
+   "title": "Qwen3.5-397B FP8 numerics check (`test_qwen35_a17b_fp8_server.py`) sometimes misses its 0.05 projection bound at layer 16: 0.071 today, 0.062 on Dec 26",
+   "triage": "Don't hold [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414) on this. Read its re-queued [`test (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52630633422/job/162873034053) on the same image; even if the check passes, the job will fail at the Qwen3.5 fault test until [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) lands. For the bound, track layer 16's second-step `k1.proj.rel` in both Qwen3.5 files over the next runs. If it keeps crossing 0.05, consider judging the projection against a norm floor or by its cosine (0.998 today, bound 0.99) rather than by relative error alone."
   },
   "R135": {
    "fix": "\u274c none found (No PR found (searched `gpt_oss_eval_mi35x`, `gpt-oss mi35x`, `gpt-oss-20b amd` and `gpt-oss accuracy threshold`, 17:40 UTC Dec 29).)",
