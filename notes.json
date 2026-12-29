@@ -551,70 +551,66 @@
   {
    "at": "2026-12-29T06:47:25Z",
    "done": "R11324 \u2192 R11288 (Same case, `MQALayer._forward_prepare` with the same digests, in the baked copy of the same job.)"
+  },
+  {
+   "at": "2026-12-29T07:42:38Z",
+   "done": "R11302, R11303, R11304, R11306, R11307, R11310, R11314, R11316, R11317, R11318, R11321, R11322, R11323, R11325, R11326 \u2192 R11301 (All 16 are the 8 DeepSeek-V4 pins that #60069 changed (`NonCudaDecoderMixin.forward`, `_fused_rmsnorm_fp8_quant`, `MQALayer._project_wo_a`, `apply_wo_a_fp8_mxscale_prequant`, `Compressor._compute_wkv_gate`, `Compressor.compute_kv_score`, `CompressorBackendMixin.forward_unified`, `CompressorBackendMixin._forward_compress_all_in_one`), each failing once on sgl-amd-mono main and once in the baked \u2026)"
+  },
+  {
+   "at": "2026-12-29T07:42:38Z",
+   "done": "R11308, R11309, R11315, R11319, R11320 \u2192 R11305 (All 6 are the 3 DSpark draft pins that #55187 changed (`DSparkV4MarkovHead.configure_tp_shard`, `DeepseekV4ForCausalLMDSpark.attach_shared_modules`, `DsparkDraftSampler._markov_block`), each failing on main and in the baked copy with the same digests; one re-pin in sgl-amd-mono#359 covers all.)"
+  },
+  {
+   "at": "2026-12-29T07:42:38Z",
+   "done": "R11311 \u2192 R11287 (The same `DeepseekV2MoE.forward_normal` pin with the same digests (`8b0229e30fda227f -> 3de55a9ba791649e`), failing in the other copy (main and baked both fail in the Dec 29 `nightly (common)`).)"
+  },
+  {
+   "at": "2026-12-29T07:42:38Z",
+   "done": "R11313 \u2192 R11289 (The same `MQALayer.forward` pin with the same digests (`04cdfeed9bc0a3f3|f0bef75e07064fb1 -> d3d029efaefe8b9a`), failing in the other copy (main and baked both fail in the Dec 29 `nightly (common)`).)"
+  },
+  {
+   "at": "2026-12-29T07:42:38Z",
+   "done": "R11268 \u2192 R11280 (On Dec 29 the mHC boundary pin fails only in the baked copy 4315127309 and passes on main, the same cause as the Kimi-K3 `KimiK3LinearModel.forward` cases there: the copy SGLang bakes into image 20261228 predates both re-pins.)"
   }
  ],
  "day": {
   "ask": [
-   "**Land sgl-amd-mono's DeepSeek-V4 re-pins before the Dec 30 nightly (about 05:20 UTC), then bump SGLang's pin past them**: [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) re-pins all 14 failing pins and passes on image 20261228, but it is a 95-file feature. Merge it, or land its re-pin commits [`daec82e98d`](https://github.com/sgl-project/sgl-amd-mono/commit/daec82e98d0f520c196da2cb45046f41c6f3ba13) and [`84e05c1621`](https://github.com/sgl-project/sgl-amd-mono/commit/84e05c1621dda6112c64b18262fb8ae378b852b7) and the `wo_a` refusal [`c11784bb50`](https://github.com/sgl-project/sgl-amd-mono/commit/c11784bb5008f58aa3d55ee191dac87a3f56bb3c) on their own, as [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400) did. Then bump SGLang's sgl-amd-mono pin to that commit: the open \u2026",
-   "**Fix the three Miles ROCm 10 breaks before the Dec 29 Miles image build (about 11:05 UTC)**: (1) cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` for the Qwen3.5 weight sync (7 files); (2) pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` for Inkling-Small; (3) in Miles' `weight_mapping.py`, import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` for DeepSeek-V4. None of the three had a PR at 05:33 UTC.",
-   "**Find out why the Dec 29 MI355X disagg run was cancelled, and start it by hand once pit2 works**: ask the author of [#58701](https://github.com/sgl-project/sglang/pull/58701), whose account cancelled it, whether `spurctld` starts jobs again and whether the runners' shared home has been cleared. A run started by hand on main is the first with [#58701](https://github.com/sgl-project/sglang/pull/58701). The next scheduled run is about 04:10 UTC Dec 30.",
-   "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** so the Miles MI30X image builds again. **Merge [#56005](https://github.com/sgl-project/sglang/pull/56005)** before the Dec 30 disagg nightly, so the MI355X disagg Kimi-K2.6 FP8 1P1D leg finishes within its hour.",
-   "**Re-run [`extra-a-test-1-gpu-small-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164644767)** to confirm the scripted chunked-prefill abort test is a flake. If it is, start its lifecycle requests with `ignore_eos=True`."
+   "**Land sgl-amd-mono's DeepSeek-V4 re-pins before the Dec 30 nightly (about 05:20 UTC), then move SGLang's sgl-amd-mono pin past them**: [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) re-pins all 14 failing pins and passed on image 20261228, but it is a 95-file feature. Merge it, or land its re-pin commits [`daec82e98d`](https://github.com/sgl-project/sgl-amd-mono/commit/daec82e98d0f520c196da2cb45046f41c6f3ba13) and [`84e05c1621`](https://github.com/sgl-project/sgl-amd-mono/commit/84e05c1621dda6112c64b18262fb8ae378b852b7) and the `wo_a` refusal [`c11784bb50`](https://github.com/sgl-project/sgl-amd-mono/commit/c11784bb5008f58aa3d55ee191dac87a3f56bb3c) on their own. Then bump SGLang's pin to that commit in place of [#62418](https://github.com/sgl-project/sglang/pull/62418), so the copy baked into the next image also passes the Kimi-K3 and mHC boundary \u2026",
+   "**Switch sgl-amd-mono's GLM-5.3 server tests from `/get_server_info` to `/server_info` before the Dec 30 nightly**: [#62110](https://github.com/sgl-project/sglang/pull/62110) removed the alias from SGLang, so the GLM-5.3 MTP check fails on every image from 20261228. `test_glm53_flash_server.py` makes the same call, and the open [sgl-project/sgl-amd-mono#149](https://github.com/sgl-project/sgl-amd-mono/pull/149) and [sgl-project/sgl-amd-mono#351](https://github.com/sgl-project/sgl-amd-mono/pull/351) add more.",
+   "**Fix the three Miles ROCm 10 breaks before the Dec 29 Miles image build (about 11:05 UTC)**: (1) cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` for the Qwen3.5 weight sync (7 files); (2) pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` for Inkling-Small; (3) in Miles' `weight_mapping.py`, import `remap_weight_name_to_dpsk_hf_format` from `sglang.srt.model_loader.deepseek_v4_names` for DeepSeek-V4. None of the three had a PR at 07:30 UTC.",
+   "**Find out why the Dec 29 MI355X disagg run was cancelled, and start it by hand once pit2 works**: ask the author of [#58701](https://github.com/sgl-project/sglang/pull/58701), whose account cancelled it, whether `spurctld` starts jobs again and whether the runners' shared home has been cleared. The next scheduled run is about 04:10 UTC Dec 30.",
+   "**Review [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** so the Miles MI30X image builds again, and **merge [#56005](https://github.com/sgl-project/sglang/pull/56005)** before the Dec 30 disagg nightly so the MI355X disagg Kimi-K2.6 FP8 1P1D leg finishes within its hour. **Re-run [`extra-a-test-1-gpu-small-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164644767)** to confirm the scripted chunked-prefill abort test is a flake."
   ],
-  "better": "On sgl-amd-mono main the Kimi-K3 and Kimi-K3.1 `KimiK3LinearModel.forward` cases [pass](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:14411) after [sgl-project/sgl-amd-mono#405](https://github.com/sgl-project/sgl-amd-mono/pull/405); they still fail in the baked copy. The baked-copy Kimi-K3 `_attend` case [passes](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:3781) on image 20261228, the first with [#61816](https://github.com/sgl-project/sglang/pull/61816)'s pin. Earlier today: the KV-canary EAGLE \u2026",
+  "better": "The Qwen3.8-Flash-Next GSM8K check in sgl-amd-mono's nightly [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788084#step:4:18084) (0.9773 off, 0.9742 on, p=0.172) after failing on Dec 28. On sgl-amd-mono main the Kimi-K3 `KimiK3LinearModel.forward` and DeepSeek-V4 mHC boundary pins pass after their re-pins; they still fail only in the copy baked into the image. Earlier today the KV-canary EAGLE positions test passed with its fix in PR Test (AMD), Dec 29 01:13.",
   "more": [
    "[Nightly Test (AMD MI355X Disagg), Dec 29 04:16, rocm10](https://github.com/sgl-project/sglang/actions/runs/52447427868) was cancelled before any leg ran, so the failures of [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531) have no newer data: the pit2 Spur outage, the runners' home over its quota, lost runners, and the Kimi-K2.6 FP8 1P1D leg running past its 1-hour limit.",
    "[Nightly Test Miles (AMD ROCm 10), Dec 28 22:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52396317561) failed all 5 jobs: 15 files on 5 known causes, 12 of them on three gaps between Miles and its `sglang-miles` branch. The Miles MI30X image still fails to build, so all 5 jobs of [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 28 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52396179633) stopped at the image lookup."
   ],
-  "new": "11 DeepSeek-V4 drift pins in sgl-amd-mono's nightly, on main and in the baked copy, on image 20261228: 8 attention and compressor functions that [#60069](https://github.com/sgl-project/sglang/pull/60069) gave flag-gated gfx950 fast paths, and 3 DSpark draft functions that [#55187](https://github.com/sgl-project/sglang/pull/55187) changed for LM-head vocab shards. The new branches are off by default, so re-pins should be enough. Still new from Dec 29 01:13: the scripted chunked-prefill abort test in PR Test (AMD), likely a flake.",
+  "new": "The GLM-5.3 monokernel server tests in sgl-amd-mono's nightly (07:11 UTC): the MTP check still calls SGLang's removed `/get_server_info`, and the hidden-states check matched 19 of 21 rows. Earlier today: 11 DeepSeek-V4 drift pins on image 20261228, 8 moved by [#60069](https://github.com/sgl-project/sglang/pull/60069) and 3 by [#55187](https://github.com/sgl-project/sglang/pull/55187), all re-pinned in [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359); and the scripted chunked-prefill abort test in PR Test (AMD), likely a flake.",
   "since_last": [
-   "[sgl-amd-mono Nightly (AMD), Dec 29 05:28, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049): [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991) failed at 05:47 UTC on image 20261228. On sgl-amd-mono main, [14 DeepSeek-V4 drift cases](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:21333) failed: the 3 known ones and 11 new, 8 moved by [#60069](https://github.com/sgl-project/sglang/pull/60069) and 3 by [#55187](https://github.com/sgl-project/sglang/pull/55187). The \u2026",
-   "[sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359), open and approved on an earlier revision, already re-pins all 14: on image 20261228 its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52365943502/job/161969787783#step:4:21756) passed `unit-tests` at 19:22 UTC Dec 28, in the job whose base run of main failed them. It is a 95-file DeepSeek-V4 feature, so the re-pins wait on it.",
-   "`[IN-FLIGHT, partial data]` In the same nightly, `nightly (deepseek_v41)` passed at 06:26 UTC; `nightly (glm53)` and `nightly (qwen38_flash_next)`, which has the borderline GSM8K check, are still running. [Nightly Benchmark (AMD), Dec 28 14:10](https://github.com/sgl-project/sglang/actions/runs/52312164779) has 41 jobs passed, none failed, 4 running and 2 queued.",
-   "Nothing else changed (checked 06:40 UTC): nobody has started the MI355X disagg nightly by hand, [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), [#56005](https://github.com/sgl-project/sglang/pull/56005) and [#62418](https://github.com/sgl-project/sglang/pull/62418) are unchanged, and [`extra-a-test-1-gpu-small-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164644767) has not been re-run."
+   "[sgl-amd-mono Nightly (AMD), Dec 29 05:28, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049) finished at 07:11 UTC. [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788084) passed, its GSM8K check included. [`nightly (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056) failed 2 of 14 server tests: one calls `/get_server_info`, which [#62110](https://github.com/sgl-project/sglang/pull/62110) removed from SGLang on Dec 27 ( \u2026",
+   "Nothing else changed (checked 07:30 UTC): [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) and [#62418](https://github.com/sgl-project/sglang/pull/62418) are open and unchanged, nobody has started the MI355X disagg nightly by hand, and [`extra-a-test-1-gpu-small-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164644767) has not been re-run. `[IN-FLIGHT, partial data]` [Nightly Benchmark (AMD), Dec 28 14:10](https://github.com/sgl-project/sglang/actions/runs/52312164779) has 43 jobs passed, none failed, 4 still running.",
+   "The DeepSeek-V4 drift failures of sgl-amd-mono's nightly are now listed by the SGLang change behind them, instead of one entry per pinned function and copy."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 29 04:16 run cancelled 6 seconds after it was created, before any leg ran; not started by hand since (checked 06:40 UTC); no newer data on the Dec 28 run's 15 failures (14 on pit2 infrastructure)",
-   "nightly-benchmark-amd.yml": "41 jobs passed so far, none failed; 4 running, 2 queued",
+   "nightly-amd-mi355x-disagg.yml": "Dec 29 04:16 run cancelled 6 seconds after it was created, before any leg ran; not started by hand since (checked 07:30 UTC); no newer data on the Dec 28 run's 15 failures (14 on pit2 infrastructure)",
+   "nightly-benchmark-amd.yml": "43 jobs passed so far, none failed; 4 still running",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "the MI30X Miles image does not build, so every job stops at the image lookup",
    "nightly-test-amd-miles-rocm10.yml": "15 files failed on 5 known causes; 12 of them on three gaps between Miles and its `sglang-miles` branch",
    "pr-test-amd.yml": "Dec 29 01:13 run: the KV-canary and GDN prefill graph tests pass with their fixes; one failure, a likely flaky scripted chunked-prefill abort test, not re-run yet",
    "release-docker-amd-miles-rocm10-nightly.yml": "MI30X build fails in the aiter JIT prebuild, as every night since Dec 4",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 29 05:28 run on image 20261228: `nightly (common)` fails 14 DeepSeek-V4 drift pins on main (11 new) and 17 cases in the baked copy, all re-pinned in open or merged sgl-amd-mono PRs; `nightly (deepseek_v41)` passed; 2 model jobs still running"
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 29 05:28 run on image 20261228: `nightly (common)` fails 14 DeepSeek-V4 drift pins on main and 17 cases in the baked copy, all re-pinned in open or merged sgl-amd-mono PRs; `nightly (glm53)` fails 2 server tests, one on SGLang's removed `/get_server_info`; `nightly (deepseek_v41)` and `nightly \u2026"
   }
  },
- "day_at": "2026-12-29T06:30:18Z",
+ "day_at": "2026-12-29T07:30:41Z",
  "failures": {
   "ids": []
  },
  "inputs": [
   "2026-12-29",
   "R11298:162164644767",
-  "R11301:162275787991",
-  "R11302:162275787991",
-  "R11303:162275787991",
-  "R11304:162275787991",
-  "R11305:162275787991",
-  "R11306:162275787991",
-  "R11307:162275787991",
-  "R11308:162275787991",
-  "R11309:162275787991",
-  "R11310:162275787991",
-  "R11311:162275787991",
-  "R11313:162275787991",
-  "R11314:162275787991",
-  "R11315:162275787991",
-  "R11316:162275787991",
-  "R11317:162275787991",
-  "R11318:162275787991",
-  "R11319:162275787991",
-  "R11320:162275787991",
-  "R11321:162275787991",
-  "R11322:162275787991",
-  "R11323:162275787991",
-  "R11325:162275787991",
-  "R11326:162275787991",
+  "R11327:162275788056",
   "R11293:161627720475",
   "R11293:161627720430",
   "R11293:161627720402",
@@ -626,7 +622,6 @@
   "R10224:162245029205",
   "R10202:161627720466",
   "R10447:161750842204",
-  "R11290:161518821449",
   "R603:161683661195",
   "R603:162072824226",
   "R603:162072823880",
@@ -651,12 +646,29 @@
   "R480:161750731505",
   "R10132:162073280104",
   "R629:161490176108",
-  "R11280:162275787991",
-  "R11287:162275787991",
   "R11288:162275787991",
-  "R11289:162275787991",
-  "R11312:162275787991",
-  "R11324:162275787991"
+  "R11302:162275787991",
+  "R11303:162275787991",
+  "R11304:162275787991",
+  "R11306:162275787991",
+  "R11307:162275787991",
+  "R11308:162275787991",
+  "R11309:162275787991",
+  "R11310:162275787991",
+  "R11311:162275787991",
+  "R11313:162275787991",
+  "R11314:162275787991",
+  "R11315:162275787991",
+  "R11316:162275787991",
+  "R11317:162275787991",
+  "R11318:162275787991",
+  "R11319:162275787991",
+  "R11320:162275787991",
+  "R11321:162275787991",
+  "R11322:162275787991",
+  "R11323:162275787991",
+  "R11325:162275787991",
+  "R11326:162275787991"
  ],
  "kinds": {
   "R10126": "continuing",
@@ -667,45 +679,22 @@
   "R10447": "back",
   "R10912": "continuing",
   "R11187": "continuing",
-  "R11268": "back",
   "R11280": "continuing",
   "R11287": "continuing",
   "R11288": "continuing",
   "R11289": "continuing",
-  "R11290": "back",
   "R11293": "back",
   "R11298": "new",
   "R11301": "new",
-  "R11302": "new",
-  "R11303": "new",
-  "R11304": "new",
   "R11305": "new",
-  "R11306": "new",
-  "R11307": "new",
-  "R11308": "new",
-  "R11309": "new",
-  "R11310": "new",
-  "R11311": "new",
-  "R11313": "new",
-  "R11314": "new",
-  "R11315": "new",
-  "R11316": "new",
-  "R11317": "new",
-  "R11318": "new",
-  "R11319": "new",
-  "R11320": "new",
-  "R11321": "new",
-  "R11322": "new",
-  "R11323": "new",
-  "R11325": "new",
-  "R11326": "new",
+  "R11327": "new",
   "R272": "continuing",
   "R480": "continuing",
   "R503": "continuing",
   "R603": "continuing",
   "R629": "continuing"
  },
- "notes_at": "2026-12-29T06:30:18Z",
+ "notes_at": "2026-12-29T07:30:41Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -2951,42 +2940,43 @@
    "triage": "Nothing to do on AMD. The ROCm 7.2 legs of the AITER Scout (Saturday Jan 2, 20:00 UTC) should skip them too."
   },
   "R11268": {
-   "at": "2026-12-27T14:29:27Z",
+   "at": "2026-12-29T07:30:41Z",
    "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880/job/160977289042#step:4:11178",
-    "https://github.com/sgl-project/sglang/commit/decc9bee1246bf561f4c26e9e989d0a507ea4774",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/400",
-    "https://github.com/sgl-project/sgl-amd-mono/commit/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18"
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:4417",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:11309",
+    "https://github.com/sgl-project/sglang/commit/c23fc90f0e5c99e05798b6a0a71669e77b7ecde7",
+    "https://github.com/sgl-project/sglang/pull/61816",
+    "https://github.com/sgl-project/sgl-amd-mono/commit/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18",
+    "https://github.com/sgl-project/sglang/pull/62418"
    ],
    "fix": {
-    "linked": "changes `test_deepseek_v4_forward_drift.py`",
-    "number": 400,
-    "repo": "sgl-project/sgl-amd-mono"
+    "number": 62418,
+    "repo": "sgl-project/sglang"
    },
-   "fix_note": "Merged 13:27 UTC Dec 27 as [`57d5b23f96`](https://github.com/sgl-project/sgl-amd-mono/commit/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18); the first sgl-amd-mono nightly with it is Dec 28 05:20 UTC. The copy baked into SGLang images does not pin this function, but SGLang's next sgl-amd-mono pin must include the re-pin: [#61816](https://github.com/sgl-project/sglang/pull/61816) still points at \u2026",
+   "fix_note": "Open since 08:17 UTC Dec 28 and unchanged (checked 07:30 UTC Dec 29). It pins sgl-amd-mono [`47e3d4d735`](https://github.com/sgl-project/sgl-amd-mono/commit/47e3d4d735a7474e9566b4eb487c119bbd5f05dc), which has this re-pin and the Kimi-K3 one but not the DeepSeek-V4 re-pins of [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359); a pin past that PR's merge would \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. That gfx950 serving is unaffected (the norm is folded in only on gfx1250 with a bf16 weight) rests on [sgl-project/sgl-amd-mono#400](https://github.com/sgl-project/sgl-amd-mono/pull/400)'s own comparison and its MI355X runs, not on a nightly.",
-    "text": "[#48094](https://github.com/sgl-project/sglang/pull/48094) ([`decc9bee12`](https://github.com/sgl-project/sglang/commit/decc9bee1246bf561f4c26e9e989d0a507ea4774)), merged 05:49 UTC Dec 25, passes the next RMSNorm's weight and eps to the Triton boundary in `try_mhc_fused_post_pre_boundary` ([lines 407-408](https://github.com/sgl-project/sglang/blob/decc9bee1246bf561f4c26e9e989d0a507ea4774/python/sglang/srt/models/deepseek_common/amd/deepseek_v4_fused_mhc.py#L407-L408)), which sgl-amd-mono pins by source digest. Recomputed as the test does, the function is `c9312d8f5bfd3ccd` at the PR's parent and `69220c2577490e3b` at the PR, the two values the check prints. Image 20261224 ([`17c0bb6bf2`](https://github.com/sgl-project/sglang/commit/17c0bb6bf20966ef7836ec3cd9b8ff99db687c9b)) predates it; image 20261225 ([`d9a2c23665`](https://github.com/sgl-project/sglang/commit/d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab)) has it."
+    "disconfirming": "none found",
+    "text": "[#48094](https://github.com/sgl-project/sglang/pull/48094) ([`decc9bee12`](https://github.com/sgl-project/sglang/commit/decc9bee1246bf561f4c26e9e989d0a507ea4774)) changed the pinned function on Dec 25, and [#61816](https://github.com/sgl-project/sglang/pull/61816) ([`c23fc90f0e`](https://github.com/sgl-project/sglang/commit/c23fc90f0e5c99e05798b6a0a71669e77b7ecde7)), merged 07:28 UTC Dec 28, baked sgl-amd-mono `4315127309` into SGLang's images, a commit older than the re-pin [`57d5b23f96`](https://github.com/sgl-project/sgl-amd-mono/commit/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18). The Kimi-K3 baked-copy failures have the same cause."
    },
-   "jobs": [
-    160977289042
-   ],
-   "status": "`[FACT]` Failed again in `unit-tests` of [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880/job/160977289042#step:4:11178) in [sgl-amd-mono Nightly (AMD), Dec 27 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52062085880), now on image 20261226 (SGLang [`341c186447`](https://github.com/sgl-project/sglang/commit/341c1864472b393efd8f44f3a41711ca3fd63d45)), with the same `c9312d8f5bfd3ccd -> 69220c2577490e3b`, on sgl-amd-mono main [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580). The copy baked into the image ([`454c36b3e3`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab), Dec 24) does not pin this function and passes.",
+   "jobs": [],
+   "status": "`[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991) of [sgl-amd-mono Nightly (AMD), Dec 29 05:28, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049), `try_mhc_fused_post_pre_boundary` [failed in the baked copy](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:4417) [`4315127309`](https://github.com/sgl-project/sgl-amd-mono/commit/4315127309c63745fe295e5af031417453bed580) (`c9312d8f5bfd3ccd -> 69220c2577490e3b`) and [passed on main](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:11309). Image 20261227's baked copy [`454c36b3e3`](https://github.com/sgl-project/sgl-amd-mono/commit/454c36b3e3bc1923fe68bd9db7b27e1e3550e7ab) did not pin this function.",
    "suspect": {
     "cluster": "R11268",
     "confidence": "HIGH",
-    "evidence": "sgl-amd-mono pins `try_mhc_fused_post_pre_boundary` by source digest. This PR's new `norm_weight, norm_eps` arguments to `try_fused_hc_post_pre` changed it from `c9312d8f5bfd3ccd` to `69220c2577490e3b`, so sgl-amd-mono's DeepSeek-V4 drift test fails on SGLang images from 20261225. Nothing in the PR needs to change: sgl-amd-mono#400 re-pinned the digest on Dec 27.",
+    "evidence": "sgl-amd-mono pins `try_mhc_fused_post_pre_boundary` by a digest of its source; this PR's fused next-RMSNorm arguments changed it (`c9312d8f5bfd3ccd -> 69220c2577490e3b`). Nothing in the PR needs to change: sgl-amd-mono re-pinned it on main, and only the copy baked into SGLang's images still predates the re-pin, until SGLang's sgl-amd-mono pin moves past it.",
     "first_fail_sha": "d9a2c2366552bfe7e95d10df99fd0b7bed5bbeab",
     "fix_pr": null,
     "last_pass_sha": "17c0bb6bf20966ef7836ec3cd9b8ff99db687c9b",
     "pr": 48094,
-    "related_prs": [],
+    "related_prs": [
+     61816
+    ],
     "repo": "sgl-project/sglang",
     "sha": "decc9bee1246bf561f4c26e9e989d0a507ea4774"
    },
-   "title": "sgl-amd-mono's DeepSeek-V4 drift check fails on SGLang images from Dec 25: SGLang changed the pinned `try_mhc_fused_post_pre_boundary`; re-pinned on sgl-amd-mono main at 13:27 UTC Dec 27",
-   "triage": "Check `test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4_fused_mhc.py-try_mhc_fused_post_pre_boundary]` in `nightly (common)` of sgl-amd-mono's Dec 28 05:20 UTC nightly. When SGLang's pin moves ([#61816](https://github.com/sgl-project/sglang/pull/61816) or a hand run of `bot-bump-sgl-amd-mono-version.yml`), move it to [`57d5b23f96`](https://github.com/sgl-project/sgl-amd-mono/commit/57d5b23f96619e3f3ad34ec4a2b7464c08b8af18) or later, after the Kimi-K3 `KimiK3LinearModel.forward` re-pin lands."
+   "title": "DeepSeek-V4 fused mHC boundary drift pin passes on sgl-amd-mono main since its re-pin, but fails in the copy baked into SGLang image 20261228",
+   "triage": "Once [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) or its re-pin commits land, move SGLang's sgl-amd-mono pin to that commit in place of [#62418](https://github.com/sgl-project/sglang/pull/62418), then check this case in `image-baked-mono-unit-tests` of the first nightly on an image built after it."
   },
   "R11269": {
    "at": "2026-12-28T03:29:36Z",
@@ -3633,85 +3623,42 @@
    "title": "sgl-amd-mono's DeepSeek-V4 DSpark draft drift check fails on SGLang image 20261228: 3 pinned draft functions changed for LM-head vocab shards",
    "triage": "Land with the other DeepSeek-V4 re-pins from [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) before the Dec 30 nightly, then bump SGLang's sgl-amd-mono pin past them. In the next DeepSeek-V4-Pro DSpark serving run, check the start-up log for whether the sampled Markov launch still runs on the recipe's server."
   },
-  "R11316": {
-   "at": "2026-12-29T06:30:18Z",
+  "R11327": {
+   "at": "2026-12-29T07:30:41Z",
    "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:15005",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:4325",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:69",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:7691",
-    "https://github.com/sgl-project/sglang/commit/61cfc6109f9e3730b3b3c85dbe8da05ad2b9b810",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/359",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52365943502/job/161969787783#step:4:21756"
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056#step:4:1683",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056#step:4:172",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056#step:4:2510",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821351#step:4:4792",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821351#step:4:22249",
+    "https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed",
+    "https://github.com/sgl-project/sglang/pull/62110",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_server.py#L156-L157"
    ],
-   "fix": {
-    "linked": "changes `test_deepseek_v4_forward_drift.py`",
-    "number": 359,
-    "repo": "sgl-project/sgl-amd-mono"
-   },
-   "fix_note": "Open since Dec 22 and approved once (07:17 UTC Dec 28, before its last push). On its last commit [`6c7c999637`](https://github.com/sgl-project/sgl-amd-mono/commit/6c7c999637ef57ce4881920848a90e349a4e60b7), its CI [passed all 4,395 unit tests](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52365943502/job/161969787783#step:4:21756) on image 20261228 at 19:24 UTC Dec 28. Not merged \u2026",
+   "fix_note": "No fix PR (searched `get_server_info` and `server_info` in sgl-amd-mono and SGLang PRs, 07:30 UTC Dec 29).",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. That the hooks do nothing with the flags off is read from the code, not run on a server. With `SGLANG_HIP_DSV4_ATTN_BLOCK` on, SGLang's verify step takes other kernels (bit-equal, per the PR).",
-    "text": "[#60069](https://github.com/sgl-project/sglang/pull/60069) ([`61cfc6109f`](https://github.com/sgl-project/sglang/commit/61cfc6109f9e3730b3b3c85dbe8da05ad2b9b810)), merged 05:00 UTC Dec 28, added gfx950 attention-block fast paths behind three flags that are off by default (`SGLANG_HIP_DSV4_ATTN_BLOCK`, `SGLANG_HIP_DSV4_WQKV_A_GEMM`, `SGLANG_HIP_DSV4_O_PROJ_GEMM`), with hooks in these 8 methods. `[FACT]` Recomputed the test's way at each of the 96 commits from image 20261227's [`399cf01aa2`](https://github.com/sgl-project/sglang/commit/399cf01aa2bb486ea9d051e5d4f9aad699807075) to [`2b9bb09cff`](https://github.com/sgl-project/sglang/commit/2b9bb09cff94382bc54706a8a9db4c4589f80730), all 8 digests move at this commit, to the values the test reports. With the flags off, `attn_block_scope` is a null context, `take_q_norm_quant` gives None, and `keep_bf16` and `wo_a_preshuffled` stay False. So a routed step runs the statements it ran, and a re-pin is enough."
+    "disconfirming": "None against the endpoint cause. It does not explain the hidden-states case, seen on one night only; on the same image the other 8 cases, the 18 kernel tests and GSM8K accuracy (0.9742 off, 0.9712 on, p=0.212) passed, which argues against a broad numeric regression.",
+    "text": "[#62110](https://github.com/sgl-project/sglang/pull/62110) ([`c19eb5a94c`](https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed)), merged 09:23 UTC Dec 27 and first in image 20261228, removed the deprecated `/get_server_info` alias, which `TestMonokernelMtp` still calls ([`test_glm53_server.py:156`](https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_server.py#L156-L157)). `/server_info` returns the same `internal_states`, so the test needs the change, not SGLang. `[LOW]` The hidden-states miss looks separate: two bf16 near ties where the test allows one, or a small numeric change in the new image; no commit between the images was found to change the returned rows."
    },
    "jobs": [
-    162275787991
+    162275788056
    ],
-   "status": "`[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991) of [sgl-amd-mono Nightly (AMD), Dec 29 05:28, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049), on image 20261228, 8 cases failed on sgl-amd-mono main (e.g. [`Compressor._compute_wkv_gate`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:15005), `35bb85329b0f2434 -> 482093f478d03c1c`) and in the baked copy ([same case](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:4325)): `NonCudaDecoderMixin.forward`, `_fused_rmsnorm_fp8_quant`, `MQALayer._project_wo_a`, `apply_wo_a_fp8_mxscale_prequant`, and the compressors' `_compute_wkv_gate`, `compute_kv_score`, `forward_unified` and `_forward_compress_all_in_one`. All 8 [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:7691) on main on image 20261227.",
+   "status": "`[FACT]` In [`nightly (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056) of [sgl-amd-mono Nightly (AMD), Dec 29 05:28, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049), on image 20261228, 2 of 14 cases failed. `TestMonokernelMtp` ran its GSM8K, then [`GET /get_server_info` got 404](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056#step:4:1683) and the test raised `KeyError: 'internal_states'`. `TestMonokernelHiddenStates` got the sampled token from [19 of 21 decode rows](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056#step:4:2510); it allows one miss. Both [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821351#step:4:4792) on image 20261227, with 21 of 21 rows. Kernel tests and GSM8K accuracy passed.",
    "suspect": {
-    "cluster": "R11316",
+    "cluster": "R11327",
     "confidence": "HIGH",
-    "evidence": "sgl-amd-mono pins 8 DeepSeek-V4 methods this PR hooked (`NonCudaDecoderMixin.forward`, `MQALayer._project_wo_a`, the compressors' kv_score path and others) by a digest of their source. Its drift test therefore fails all 8 on SGLang image 20261228, on sgl-amd-mono main and in the baked copy. Nothing in the PR needs to change: the hooks are off by default, and [sgl-project/sgl-amd-mono#359](https://",
+    "evidence": "sgl-amd-mono's `test_glm53_server.py::TestMonokernelMtp` reads the MTP accept length from `GET /get_server_info`, which this PR removed; on image 20261228 the server answered 404 and the test failed with `KeyError: 'internal_states'`. Nothing in the PR needs to change: `/server_info` serves the same fields, and the test should call it.",
     "first_fail_sha": "2b9bb09cff94382bc54706a8a9db4c4589f80730",
     "fix_pr": null,
     "last_pass_sha": "399cf01aa2bb486ea9d051e5d4f9aad699807075",
-    "pr": 60069,
+    "pr": 62110,
     "related_prs": [],
     "repo": "sgl-project/sglang",
-    "sha": "61cfc6109f9e3730b3b3c85dbe8da05ad2b9b810"
+    "sha": "c19eb5a94c714e12f3701f3986c339a50231a3ed"
    },
-   "title": "sgl-amd-mono's DeepSeek-V4 drift check fails on SGLang image 20261228: the gfx950 attention-block fast paths (off by default) changed 8 pinned methods",
-   "triage": "Merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) before the Dec 30 nightly (about 05:20 UTC) and check the 8 cases there. Then open SGLang's pin bump to its merge commit, so the copy baked into the next image passes too."
-  },
-  "R11320": {
-   "at": "2026-12-29T06:30:18Z",
-   "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:14933",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:4253",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:7644",
-    "https://github.com/sgl-project/sglang/commit/b1308d0f9a3041b68f1045667a2fa3e9a2e6216b",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/359"
-   ],
-   "fix": {
-    "linked": "changes `test_deepseek_v4_draft_drift.py`",
-    "number": 359,
-    "repo": "sgl-project/sgl-amd-mono"
-   },
-   "fix_note": "Accepts the three new digests along with the 11 other failing DeepSeek-V4 pins. Its CI [passed every unit test](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52365943502/job/161969787783#step:4:21756) on image 20261228. Open since Dec 22, approved once before its last push, not merged (checked 06:40 UTC Dec 29). The baked copy also needs SGLang's sgl-amd-mono pin moved to its merge \u2026",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None against the cause. That the branches are not taken is read from the code. A server with an `--lm-head-vp-size` group spanning replicas is no longer refused. [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) says SGLang then does not ask for the launch's sampler; this was not tested.",
-    "text": "[#55187](https://github.com/sgl-project/sglang/pull/55187) ([`b1308d0f9a`](https://github.com/sgl-project/sglang/commit/b1308d0f9a3041b68f1045667a2fa3e9a2e6216b)), merged 05:29 UTC Dec 28, changed all three for LM heads sharded over vocab-parallel ranks. `configure_tp_shard` takes DeepSeek-V4.1's NVLink gather from `vocab_exchange` when the shard group is the LM head's VP group. `attach_shared_modules` no longer refuses an `--lm-head-vp-size` group wider than one attention replica. `_markov_block` gains a first branch for such a head. `[FACT]` Recomputed the test's way, all three digests move at this commit to the values the test reports. Without an `--lm-head-vp-size` group none of the new branches runs, so a re-pin is enough."
-   },
-   "jobs": [
-    162275787991
-   ],
-   "status": "`[FACT]` In the same [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991) of [sgl-amd-mono Nightly (AMD), Dec 29 05:28, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049), 3 cases of `test_deepseek_v4_draft_drift.py` failed on sgl-amd-mono main (e.g. [`DSparkV4MarkovHead.configure_tp_shard`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:14933), `2c4f6b2bec16dbcd -> 9fce7305e2d5fccc`) and in the baked copy ([same case](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275787991#step:4:4253)): `configure_tp_shard`, `DeepseekV4ForCausalLMDSpark.attach_shared_modules` and `DsparkDraftSampler._markov_block`. All 3 [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52231050564/job/161518821433#step:4:7644) on main on image 20261227.",
-   "suspect": {
-    "cluster": "R11320",
-    "confidence": "HIGH",
-    "evidence": "sgl-amd-mono pins `DSparkV4MarkovHead.configure_tp_shard`, `DeepseekV4ForCausalLMDSpark.attach_shared_modules` and `DsparkDraftSampler._markov_block` by a digest of their source. This PR's vocab-parallel branches changed all three, so its DSpark draft drift test fails on SGLang image 20261228. Nothing in the PR needs to change: the branches run only with `--lm-head-vp-size`, and [sgl-project/sgl-a",
-    "first_fail_sha": "2b9bb09cff94382bc54706a8a9db4c4589f80730",
-    "fix_pr": null,
-    "last_pass_sha": "399cf01aa2bb486ea9d051e5d4f9aad699807075",
-    "pr": 55187,
-    "related_prs": [],
-    "repo": "sgl-project/sglang",
-    "sha": "b1308d0f9a3041b68f1045667a2fa3e9a2e6216b"
-   },
-   "title": "sgl-amd-mono's DeepSeek-V4 DSpark draft drift check fails on SGLang image 20261228: three pinned draft methods changed for vocab-sharded LM heads",
-   "triage": "Merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) and check the 3 draft cases in the Dec 30 nightly. Then bump SGLang's sgl-amd-mono pin to its merge commit."
+   "title": "GLM-5.3 monokernel server tests in sgl-amd-mono's nightly: the MTP check still calls `/get_server_info`, which SGLang removed on Dec 27, and the hidden-states check matched 19 of 21 rows",
+   "triage": "In sgl-amd-mono, request `/server_info` in `test_glm53_server.py` and `test_glm53_flash_server.py` before the Dec 30 nightly (about 05:20 UTC); the open [sgl-project/sgl-amd-mono#149](https://github.com/sgl-project/sgl-amd-mono/pull/149) and [sgl-project/sgl-amd-mono#351](https://github.com/sgl-project/sgl-amd-mono/pull/351) add more `/get_server_info` calls. If the hidden-states case fails again on Dec 30, have it print each missed row's top-2 logit gap, to tell near ties from a change in the returned rows."
   },
   "R12": {
    "at": "2026-12-27T05:03:26Z",
@@ -4496,10 +4443,6 @@
   "R11289": [
    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4.py-MQALayer.forward]"
   ],
-  "R11290": [
-   "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-accuracy::gsm8k: off _ \u2192 on _ (off: the monokernel-off reference of _); _ lost / _ gained, p=_ < _: significant loss",
-   "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-accuracy::gsm8k: off _ \u2192 on _; _ lost / _ gained, p=_ < _: significant loss \u00b7 gpqa: off _ \u2192 on _ \u00b7 aime26: off _ \u2192 on _"
-  ],
   "R11293": [
    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16, dsv4flash-fp4-mi355x-ep16-sglang, deepseek-ai/De...)::step Launch MI355X benchmark",
    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16-mtp, dsv4flash-fp4-mi355x-ep16-mtp-sglang, deepse...)::step Launch MI355X benchmark",
@@ -4514,74 +4457,12 @@
   "R11301": [
    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4_platform_stage.py-NonCudaDecoderMixin.forward]"
   ],
-  "R11302": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4.py-_fused_rmsnorm_fp8_quant]"
-  ],
-  "R11303": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[compressor_v2.py-CompressorBackendMixin._forward_compress_all_in_one] @image-baked-mono-unit-tests"
-  ],
-  "R11304": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4.py-MQALayer._project_wo_a]"
-  ],
   "R11305": [
    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_draft_drift.py::test_what_the_draft_kernels_stand_in_for_has_not_drifted[deepseek_v4_dspark.py-DeepseekV4ForCausalLMDSpark.attach_shared_modules]"
   ],
-  "R11306": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4.py-MQALayer._project_wo_a] @image-baked-mono-unit-tests"
-  ],
-  "R11307": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[compressor.py-Compressor._compute_wkv_gate] @image-baked-mono-unit-tests"
-  ],
-  "R11308": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_draft_drift.py::test_what_the_draft_kernels_stand_in_for_has_not_drifted[deepseek_v4_dspark.py-DeepseekV4ForCausalLMDSpark.attach_shared_modules] @image-baked-mono-unit-tests"
-  ],
-  "R11309": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_draft_drift.py::test_what_the_draft_kernels_stand_in_for_has_not_drifted[dspark_draft_sampler.py-DsparkDraftSampler._markov_block]"
-  ],
-  "R11310": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[compressor.py-Compressor.compute_kv_score]"
-  ],
-  "R11311": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v2.py-DeepseekV2MoE.forward_normal] @image-baked-mono-unit-tests"
-  ],
-  "R11313": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4.py-MQALayer.forward] @image-baked-mono-unit-tests"
-  ],
-  "R11314": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4_wo_a_fp8.py-apply_wo_a_fp8_mxscale_prequant] @image-baked-mono-unit-tests"
-  ],
-  "R11315": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_draft_drift.py::test_what_the_draft_kernels_stand_in_for_has_not_drifted[dspark_draft_sampler.py-DsparkDraftSampler._markov_block] @image-baked-mono-unit-tests"
-  ],
-  "R11316": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[compressor.py-Compressor._compute_wkv_gate]"
-  ],
-  "R11317": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[compressor.py-Compressor.compute_kv_score] @image-baked-mono-unit-tests"
-  ],
-  "R11318": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[compressor_v2.py-CompressorBackendMixin.forward_unified] @image-baked-mono-unit-tests"
-  ],
-  "R11319": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_draft_drift.py::test_what_the_draft_kernels_stand_in_for_has_not_drifted[deepseek_v4_dspark.py-DSparkV4MarkovHead.configure_tp_shard] @image-baked-mono-unit-tests"
-  ],
-  "R11320": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_draft_drift.py::test_what_the_draft_kernels_stand_in_for_has_not_drifted[deepseek_v4_dspark.py-DSparkV4MarkovHead.configure_tp_shard]"
-  ],
-  "R11321": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[compressor_v2.py-CompressorBackendMixin._forward_compress_all_in_one]"
-  ],
-  "R11322": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[compressor_v2.py-CompressorBackendMixin.forward_unified]"
-  ],
-  "R11323": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4_platform_stage.py-NonCudaDecoderMixin.forward] @image-baked-mono-unit-tests"
-  ],
-  "R11325": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4.py-_fused_rmsnorm_fp8_quant] @image-baked-mono-unit-tests"
-  ],
-  "R11326": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4_wo_a_fp8.py-apply_wo_a_fp8_mxscale_prequant]"
+  "R11327": [
+   "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelHiddenStates.test_returned_hidden_states_give_the_sampled_tokens",
+   "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width"
   ],
   "R272": [
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/attention/test_usp_masked_varlen_backends.py::test_sp_tail_pad_routes_to_attn_impl[12]",
