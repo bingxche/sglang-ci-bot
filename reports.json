@@ -1,5 +1,5 @@
 {
- "at": "2026-12-29T09:41:44Z",
+ "at": "2026-12-29T10:37:16Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -430,11 +430,7 @@
     "text": "Infrastructure, not SGLang. From about 09:30 UTC the Spur controller (`spurctld`) [refused every client](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720430#step:5:470) with an auth mismatch (`spurctld must run with [auth] plugin = \"spur\"`), so it was likely restarted with another auth plugin, or the hosts' Spur client changed. From 10:35 it accepted jobs but its node agents [refused the GPUs it allocated](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567). `[MEDIUM]` Job 34047's containers, serving at 09:33:45 and never reaped because the controller returned [an empty NodeList](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720475#step:5:896), likely still hold them. The workflow and `scripts/ci/slurm` have not changed since Dec 22, and the same first leg passed on Dec 27."
    },
    "jobs": [
-    161627720401,
-    161627720402,
     161627720417,
-    161627720430,
-    161627720475,
     161627720516
    ],
    "keys": [
@@ -445,9 +441,9 @@
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16, dsv4pro-fp8-mi355x-ep16-sglang, sgl-project/DeepSe...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::step Launch MI355X benchmark"
    ],
-   "kind": "back",
+   "kind": "continuing",
    "noted_at": "2026-12-28T19:30:57Z",
-   "status": "back after 8 days (last seen Dec 20 10:41); today 6 jobs in 1 run. `[FACT]` 6 `nightly-mi355x-4n` legs of [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531) failed on it: 4 that ended between 09:42 and 10:28 UTC, then [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567) (Spur job 34051) and [dsv4flash-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:10:36) (34055), which sat `PENDING` without nodes until their 3-hour limits. Whether Spur works again is still unknown: the next leg [lost its runner](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720466) at 18:09 with no log, and the five after it failed on the pit2 home quota or lost their runners before launching. The run ended at 19:00 with all 12 4-node legs failed.",
+   "status": "failing since Dec 5 10:35 (24 days); today 2 jobs in 1 run. `[FACT]` 6 `nightly-mi355x-4n` legs of [Nightly Test (AMD MI355X Disagg), Dec 28 04:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52222063531) failed on it: 4 that ended between 09:42 and 10:28 UTC, then [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720417#step:5:567) (Spur job 34051) and [dsv4flash-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720516#step:10:36) (34055), which sat `PENDING` without nodes until their 3-hour limits. Whether Spur works again is still unknown: the next leg [lost its runner](https://github.com/sgl-project/sglang/actions/runs/52222063531/job/161627720466) at 18:09 with no log, and the five after it failed on the pit2 home quota or lost their runners before launching. The run ended at 19:00 with all 12 4-node legs failed.",
    "suspect": null,
    "title": "MI355X disagg 4-node legs fail on the pit2 Spur scheduler: its controller refused clients from about 09:30 UTC Dec 28, and no job it accepted from 10:35 is known to have started",
    "triage": "Before the Dec 29 run (04:00 UTC), ask the pit2 cluster admins what changed in `spurctld`'s `[auth]` setup at about 09:30 UTC, and to check `pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16` and `pit2-p03-g26` for job 34047's `mi355x_*` containers. Once Spur starts jobs and the home is cleared, run the workflow by hand with the 12 `2p1d-ep16` configs that failed today; in `launch_mi355x.sh`, consider failing a leg whose Spur job is still `PENDING` after a few minutes."
@@ -555,24 +551,26 @@
    "triage": "Land with the other DeepSeek-V4 re-pins of [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) before the Dec 30 nightly (about 05:20 UTC), then move SGLang's sgl-amd-mono pin past them. In the next DeepSeek-V4-Pro DSpark serving run, check the start-up log for whether the sampled Markov launch still runs on the recipe's server."
   },
   "R11327": {
-   "fix": "\u274c none found (No fix PR (searched `server_info` and `get_server_info` in sgl-amd-mono PRs and code, and in open SGLang PRs, 09:35 UTC Dec 29); sgl-amd-mono main is still [`78e0d83b3a`](https://github.com/sgl-project/sgl-amd-mono/commit/78e0d83b3a8dc46723208dd9a434d39d55b7c104). The fix is three call sites in sgl-amd-mono's tests, not SGLang.)",
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) (open) \u2014 [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), a 337-file MiniMax M3.1 PR, gained [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) at 10:06 UTC Dec 29: all three calls now read `/server_info`, assertions unchanged. Untested: its [PR Test (AMD) at \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the endpoint cause: on image 20261227 the call [returned 200](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52241360747/job/161554932749#step:4:4891) and all 11 GLM-5.3-Flash cases passed, and the Flash GSM8K scored 0.99 right before the 404. The PR under test, [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), changes neither test file. \u2026",
-    "text": "[#62110](https://github.com/sgl-project/sglang/pull/62110) ([`c19eb5a94c`](https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed)), merged 09:23 UTC Dec 27 and first in image 20261228, removed the deprecated `/get_server_info` alias, which sgl-amd-mono's MTP checks still call ([`test_glm53_server.py:156`](https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_server.py#L156), [`test_glm53_flash_server.py:144`](https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_flash_server.py#L144) and `:253`). `/server_info` returns the same `internal_states`, so the tests need the change, not SGLang. `[LOW]` The nightly hidden-states miss looks separate: two bf16 near ties where the test allows one, or a small numeric change in the new image."
+    "disconfirming": "None against the endpoint cause: on image 20261227 the same call [returned 200](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52241360747/job/161554932749#step:4:4891), and the PR under test, [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), changed neither test file at \u2026",
+    "text": "[#62110](https://github.com/sgl-project/sglang/pull/62110) ([`c19eb5a94c`](https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed)), merged 09:23 UTC Dec 27 and first in image 20261228, removed the deprecated `/get_server_info` alias, which sgl-amd-mono main's MTP checks still call ([`test_glm53_server.py:156`](https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_server.py#L156), [`test_glm53_flash_server.py:144`](https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_flash_server.py#L144) and `:253`). `/server_info` returns the same `internal_states`, so the tests need the change, not SGLang. `[LOW]` The nightly hidden-states miss looks separate: two bf16 near ties where the test allows one, or a small numeric change in the new image."
    },
    "jobs": [
     162275788056,
-    162378743126
+    162378743126,
+    162378743134
    ],
    "keys": [
     "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_on_the_kernels #pr410",
     "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelHiddenStates.test_returned_hidden_states_give_the_sampled_tokens",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width"
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width",
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width #pr410"
    ],
    "kind": "new",
-   "noted_at": "2026-12-29T09:29:45Z",
-   "status": "first seen Dec 29 07:11 UTC; today 2 jobs in 2 runs of 2 workflows. `[FACT]` On image 20261228, `TestMonokernelMtp` got a 404 from `GET /get_server_info` in [`nightly (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056#step:4:1683) of [sgl-amd-mono Nightly (AMD), Dec 29 05:28, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049), and in [`test (glm53_flash)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743126#step:4:1616) and [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743134#step:4:1689) of [sgl-amd-mono PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043), where pytest `-x` then skipped the rest and the kernel checks. The nightly's hidden-states check matched [19 of 21 rows](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056#step:4:2510), allowing one miss. Both files passed on image 20261227.",
+   "noted_at": "2026-12-29T10:30:40Z",
+   "status": "first seen Dec 29 07:11 UTC; today 3 jobs in 2 runs of 2 workflows. `[FACT]` On image 20261228 `TestMonokernelMtp` got a 404 from `GET /get_server_info` after a passing GSM8K in [`nightly (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056#step:4:1683) of [sgl-amd-mono Nightly (AMD), Dec 29 05:28, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049), and in [`test (glm53_flash)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743126#step:4:1616) and [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743134#step:4:1689) of [sgl-amd-mono PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043); pytest `-x` then skipped the rest and the kernel checks. The nightly hidden-states check matched [19 of 21 rows](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056#step:4:2510), allowing one miss. Both files passed on image 20261227.",
    "suspect": {
     "cluster": "R11327",
     "confidence": "HIGH",
@@ -586,7 +584,7 @@
     "sha": "c19eb5a94c714e12f3701f3986c339a50231a3ed"
    },
    "title": "sgl-amd-mono's GLM-5.3 and GLM-5.3-Flash server tests call `/get_server_info`, which SGLang removed on Dec 27, failing the nightly and PR tests; the nightly hidden-states check also missed 2 rows",
-   "triage": "In sgl-amd-mono, request `/server_info` at [`test_glm53_server.py:156`](https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_server.py#L156) and [`test_glm53_flash_server.py:144`](https://github.com/sgl-project/sgl-amd-mono/blob/78e0d83b3a8dc46723208dd9a434d39d55b7c104/test/e2e/test_glm53_flash_server.py#L144) and `:253`, the only callers on main, before the Dec 30 nightly (about 05:20 UTC); until then every sgl-amd-mono PR whose plan picks `glm53` or `glm53_flash` fails there. The open [sgl-project/sgl-amd-mono#149](https://github.com/sgl-project/sgl-amd-mono/pull/149), [sgl-project/sgl-amd-mono#351](https://github.com/sgl-project/sgl-amd-mono/pull/351) and [sgl-project/sgl-amd-mono#358](https://github.com/sgl-project/sgl-amd-mono/pull/358) add more calls. If the hidden-states case fails again on Dec 30, have it print each missed row's top-2 logit gap."
+   "triage": "Land [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) on sgl-amd-mono main by itself (three lines in two test files) before the Dec 30 nightly (about 05:20 UTC); until then every sgl-amd-mono PR test that picks `glm53` or `glm53_flash` fails there. The open [sgl-project/sgl-amd-mono#149](https://github.com/sgl-project/sgl-amd-mono/pull/149), [sgl-project/sgl-amd-mono#351](https://github.com/sgl-project/sgl-amd-mono/pull/351) and [sgl-project/sgl-amd-mono#358](https://github.com/sgl-project/sgl-amd-mono/pull/358) each add another `/get_server_info` call. If the hidden-states case fails again on Dec 30, have it print each missed row's top-2 logit gap."
   },
   "R272": {
    "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17 and unchanged since Nov 18, merge blocked (checked 00:45 UTC Dec 29). It runs the masked SDPA under MATH on ROCm 7.2 for the head dims the efficient kernel gets wrong, and waits for a rebase, answers to the review bot and a maintainer's review. [radixark/miles#5315](https://github.com/radixark/miles/pull/5315), which code links, fixed a `KeyError: 'log_probs'` in the \u2026",
