@@ -623,42 +623,44 @@
   {
    "at": "2026-12-30T08:45:34Z",
    "done": "R11344 \u2192 R11342 (Same cause and same test case: `test_contract.py::test_sglang_provides_what_the_plugin_reads[sgl_amd_mono/qwen38_flash_next/draft.py]` fails on `srt/speculative/eagle_worker_v2.py: \"index_share_for_mtp_iteration\"` in the baked copy ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208807#step:4:4253)) exactly as on main \u2026)"
+  },
+  {
+   "at": "2026-12-30T19:39:24Z",
+   "done": "R11351 \u2192 R11339 (Same cause. In both, a push and the `run-ci` label came seconds apart ([sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) at 03:27 UTC, [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) at 18:56 UTC). Each push's run passed the gate, which reads labels live, and the job-start hook then refused `test (common)` in the same step \u2026)"
   }
  ],
  "day": {
   "ask": [
-   "**Review and merge [#56005](https://github.com/sgl-project/sglang/pull/56005) before the Dec 31 disagg nightly (about 04:10 UTC).** It should end the Kimi-K2.6 FP8 1P1D disagg leg's nightly timeout, and it takes effect that night without a new image. Its [PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/52673620251) passed all 26 jobs. It has no approving review yet, and its CUDA PR Test had 6 jobs left at 17:35 UTC.",
-   "**Fix the AITER FP8 GQA fallback unit test.** `test_fp8_gqa_fallback_skips_quantization`, added by [#62790](https://github.com/sgl-project/sglang/pull/62790) ([`6044c080`](https://github.com/sgl-project/sglang/commit/6044c080135859e557282dbfb945d7e8968ff466)), reads `backend._quant_gen`, which [#62561](https://github.com/sgl-project/sglang/pull/62561) removed. Assert instead that `_per_tensor_quant_fp8` is not called. Until then, [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286505147) fails in every PR Test (AMD) run on a base that has #62790. No PR yet (17:35 UTC).",
-   "**Rebuild the Miles MI35X image before tonight's Miles nightlies (about 22:00 UTC).** Open a `[sglang-miles]` cherry-pick of [#56410](https://github.com/sgl-project/sglang/pull/56410) (Qwen3.5 BF16 weight sync). Pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling-Small). Make Miles' `get_param_name_remap` import the remap from `deepseek_v4_names` (DeepSeek-V4). Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand. For MI30X, rebase [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) and run that workflow with `variant=rocm10-mi30x` from its branch.",
-   "**Merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) and review [sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428) before sgl-amd-mono's Dec 31 nightly (about 05:20 UTC).** Both passed their AMD PR tests. The first has two approvals on earlier heads; the second has no review yet. Together they cover all 17 unit cases that `nightly (common)` failed on sgl-amd-mono main: the DeepSeek-V4 drift pins and the Qwen3.8-Flash-Next index-share reads.",
-   "**Land [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) on sgl-amd-mono main by itself**, so the GLM-5.3 tests stop calling SGLang's removed `/get_server_info`. Then move SGLang's sgl-amd-mono pin by running PR Test (AMD) on the pin PR and merging it. Today's [#63177](https://github.com/sgl-project/sglang/pull/63177) has run only its gate. It clears the image-baked copy's Kimi-K3 and mHC drift pins. The next morning's pin PR also picks up whichever of these fixes has landed.",
+   "**Review and merge [#56005](https://github.com/sgl-project/sglang/pull/56005) before the Dec 31 disagg nightly (about 04:10 UTC).** It should end the nightly timeouts of the Kimi-K2.6 FP8 1P1D disagg leg, and it takes effect without a new image. Its PR Test (AMD) passed all 26 jobs, and at 19:30 UTC 61 of its checks had passed with 1 queued. It still has no approving review.",
+   "**Rebuild the Miles MI35X image before tonight's Miles nightlies (about 22:00 UTC).** Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles` (Qwen3.5 weight sync). Pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling-Small). Make Miles' `get_param_name_remap` import the remap from `deepseek_v4_names` (DeepSeek-V4). Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand. For MI30X, rebase [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) and run that workflow with `variant=rocm10-mi30x`.",
+   "**Merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) before sgl-amd-mono's Dec 31 nightly (about 05:20 UTC)** to fix the DeepSeek-V4 drift pins. Then move SGLang's sgl-amd-mono pin to [`a25680a8cb`](https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd) or later, not [#63177](https://github.com/sgl-project/sglang/pull/63177)'s `69225bfba8`, so the copy baked into the image also gets the Qwen3.8-Flash-Next fix. Run PR Test (AMD) on that pin PR before merging it.",
+   "**Land [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) on sgl-amd-mono main by itself**, so the GLM-5.3 tests stop calling SGLang's removed `/get_server_info`. At 19:28 UTC, [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458) on [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) failed on the same 404 (`KeyError: 'internal_states'`).",
    "**Keep the Rust TreeCore build out of AMD's first test server.** On image 20261230, two `cargo build`s of `sglang-radix-tree` (about 113 s) used up much of the scripted-runtime core test's 300 s server start in [`base-b-test-1-gpu-small-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286506068). Reuse the prebuilt `mem_cache` artifacts in `scripts/ci/amd/amd_ci_install_dependency.sh`, as the CUDA install does, or build them once there.",
-   "**Re-run sgl-amd-mono's Nightly (AMD) for `qwen38_flash_next`, `glm53` and `deepseek_v41`.** The runner shutdown at 07:59 UTC killed these three jobs. At least `mono-ci-r4` is back on `crs-m2m-cpu-spur-arc-016`: it ran [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52751084508/job/163268207169) from 12:35 UTC. First, `scancel` any leftover `sgl-amd-mono-ci-52685999432-*` cluster jobs."
+   "**Re-run sgl-amd-mono's Nightly (AMD) for `qwen38_flash_next`, `glm53` and `deepseek_v41`**, which the 07:59 UTC runner shutdown killed. First `scancel` any leftover `sgl-amd-mono-ci-52685999432-*` cluster jobs. The run was still not re-run at 19:30 UTC.",
+   "**Close sgl-amd-mono's PR-test label race.** For any event other than `labeled`, have the `gate` job also require `run-ci` in the event payload's labels, as the runners' job-start hook and the concurrency group do. When only the live labels have it, the gate should end quietly, because the `labeled` event starts its own run. Today the race posted a false \u274c to two PRs ([sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) at 03:27 UTC and [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) at 18:56 UTC)."
   ],
-  "better": "Both of the morning's runner outages on the Spur login host have cleared. In [PR Test (AMD), Dec 30 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52756549284), the two Spur MI35X jobs that lost their output to the disk quota at 01:33 UTC passed on the same runners: [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286507044) and [`base-c-test-large-8-gpu-amd-mi35x (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286506927). sgl-amd-mono's `mono-ci-r4` ran \u2026",
+  "better": "Both fixes merged this evening: [#63312](https://github.com/sgl-project/sglang/pull/63312) for the AITER FP8 GQA fallback test, and [sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428) for the Qwen3.8-Flash-Next index-share reads on sgl-amd-mono main. Nightly Test (AMD), Dec 30 16:06 passed all 46 jobs.",
   "more": [
-   "Tonight's Miles nightlies (about 22:00 UTC) will run on `miles-rocm10-mi35x-20261230` (`[FACT]` pushed to Docker Hub at 11:19 UTC). It was built from Miles main, which still pins `tml-renderers==0.1.0` and reads the DeepSeek-V4 remap off the class, and from a `sglang-miles` without [#56410](https://github.com/sgl-project/sglang/pull/56410). Unless it is rebuilt first, expect the Qwen3.5, Inkling-Small and DeepSeek-V4 failures again. On MI30X, `miles-rocm10-mi30x-20261230` is 404 and the newest dated tag is `20261208`, so the MI30X nightly again has no image to test.",
-   "Overnight, unless fixes merge first: PR Test (AMD) (about 01:10 UTC) will likely fail the AITER FP8 GQA fallback test again. The disagg nightly (about 04:10 UTC) will likely time out the Kimi-K2.6 FP8 1P1D leg again without [#56005](https://github.com/sgl-project/sglang/pull/56005). sgl-amd-mono's nightly (about 05:20 UTC) will likely fail the same 17 unit cases in `nightly (common)` without [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) and [sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428)."
+   "Tonight's Miles nightlies (about 22:00 UTC) will still run on `miles-rocm10-mi35x-20261230` (`[FACT]` pushed 11:19 UTC, digest `sha256:9f5be67fdf86\u2026`, nothing newer on Docker Hub at 19:30 UTC). Expect the Qwen3.5, Inkling-Small and DeepSeek-V4 failures again unless the image is rebuilt first. The MI30X nightly still has no image newer than `20261208`.",
+   "Overnight: PR Test (AMD) (about 01:10 UTC) is the first main run with [#63312](https://github.com/sgl-project/sglang/pull/63312). The disagg nightly (about 04:10 UTC) will likely time out the Kimi-K2.6 FP8 1P1D leg again unless [#56005](https://github.com/sgl-project/sglang/pull/56005) merges first. sgl-amd-mono's nightly (about 05:20 UTC) will likely still fail the DeepSeek-V4 drift-pin cases without [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359), and probably the baked copy's Qwen3.8-Flash-Next contract case too."
   ],
-  "new": "Nothing new since the 16:38 UTC update. Earlier today: the AITER FP8 GQA fallback unit test, which reads a quantizer counter that [#62561](https://github.com/sgl-project/sglang/pull/62561) removed before [#62790](https://github.com/sgl-project/sglang/pull/62790) merged; sgl-amd-mono's runner shutdown at 07:59 UTC; the Spur login runner's disk quota killing two PR Test (AMD) MI35X jobs at 01:33 UTC; sgl-amd-mono's DeepSeek-V4 `DeepseekV2MoE.forward` drift pin; and the Kimi-K2.6 MXFP4 2P1D EP16 GSM8K miss, which passed its re-run.",
+  "new": "sgl-amd-mono's PR-test label race happened a second time. On [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), a push 1 s before `run-ci` was added started a run, and the GPU runner's job-start hook refused its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496765889#step:2:4) at 18:57 UTC. The labeled run on the same head passed `test (common)`. The cause matches [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410)'s failure at 03:27 UTC.",
   "since_last": [
-   "`[IN-FLIGHT, partial data]` [Nightly Test (AMD), Dec 30 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/52787848232): 39 of 46 jobs passed and none failed so far (17:35 UTC). [`nightly-8-gpu-mi35x-deepseek-v4-pro (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52787848232/job/163393079957), [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52787848232/job/163393079765) and [`nightly-4-gpu-mi35x-minimax-m31-flash-mxfp4 (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52787848232/job/163393079852) are \u2026",
-   "Correction: the fix named for the image-baked sgl-amd-mono drift pins (Kimi-K3, DeepSeek-V4 mHC), the pin PR [#62784](https://github.com/sgl-project/sglang/pull/62784), was closed unmerged at 08:15 UTC. The bot's replacement, [#63177](https://github.com/sgl-project/sglang/pull/63177), pins [`69225bfba8`](https://github.com/sgl-project/sgl-amd-mono/commit/69225bfba816e7362a5d1dc4eb1a63f42adb0048), past both re-pins. Its [PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/52709930527) ran only the gate and skipped all 21 test jobs, and it is not merged.",
-   "Nothing else moved (checked 17:35 UTC). [#56005](https://github.com/sgl-project/sglang/pull/56005) still has no approving review, and its CUDA PR Test has 6 jobs left. No PR fixes the AITER FP8 GQA fallback test; main at [`95d5f4ad8a`](https://github.com/sgl-project/sglang/blob/95d5f4ad8a60cae7cc33f1787dd3193b3d6b6016/python/sglang/multimodal_gen/test/unit/attention/test_aiter_attention_impl.py#L58) still reads `_quant_gen`. [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) only had its title edited (16:24 UTC), and \u2026"
+   "[Nightly Test (AMD), Dec 30 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/52787848232) finished at 18:34 UTC with all 46 jobs passed.",
+   "**Fix merged for the AITER FP8 GQA fallback unit test**: [#63312](https://github.com/sgl-project/sglang/pull/63312) ([`b700fc24`](https://github.com/sgl-project/sglang/commit/b700fc2417562eeb821be0adaaf065900ba30f6a)), merged 19:11 UTC, spies on `_per_tensor_quant_fp8` instead of reading the removed `_quant_gen`. In its own PR Test (AMD), [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52806185501/job/163456646409) ran the test and it passed. The first main run with it is PR Test (AMD) at about 01:10 UTC Dec 31.",
+   "[sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428) ([`a25680a8cb`](https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd)) merged at 18:48 UTC, so sgl-amd-mono main now reads the Qwen3.8-Flash-Next index-share helper from where SGLang moved it. The copy baked into SGLang's image still reads it from the old place until SGLang's sgl-amd-mono pin reaches that commit. [#63177](https://github.com/sgl-project/sglang/pull/63177) pins \u2026",
+   "Nothing else moved (checked 19:30 UTC). [#56005](https://github.com/sgl-project/sglang/pull/56005) still has no approving review; 61 of its checks passed and 1 is queued. [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) is unchanged since 16:23 UTC. No new Miles MI35X image was pushed after 11:19 UTC, and [sgl-amd-mono Nightly (AMD), Dec 30 05:20](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432) has not been re-run."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 30 04:08 finished: 36 of 37 jobs passed after a 15:46 UTC re-run cleared the Kimi-K2.6 MXFP4 2P1D EP16 leg (GSM8K 0.938). The Kimi-K2.6 FP8 1P1D leg ran out its 1-hour Slurm limit again.",
-   "nightly-benchmark-amd.yml": "`[IN-FLIGHT]` Dec 30 14:10: 7 jobs passed, none failed; 4 running and 32 queued for MI35X runners (17:35 UTC).",
-   "nightly-test-amd-miles-rocm10-mi30x.yml": "All 5 jobs stop when resolving the image: no MI30X Miles image newer than `20261208` exists.",
-   "nightly-test-amd-miles-rocm10.yml": "Tonight's run (about 22:00 UTC) gets image `miles-rocm10-mi35x-20261230`, which carries none of the fixes for the Qwen3.5, Inkling-Small or DeepSeek-V4 failures.",
-   "nightly-test-amd.yml": "`[IN-FLIGHT]` Dec 30 16:06: 39 of 46 jobs passed, none failed so far; 3 running and 4 queued (17:35 UTC).",
-   "pr-test-amd.yml": "Dec 30 13:08 (first run on image 20261230): the AITER FP8 GQA fallback test and the scripted-runtime core server start failed. The two Spur MI35X jobs that hit the disk quota at 01:33 UTC passed.",
-   "release-docker-amd-miles-rocm10-nightly.yml": "Dec 30: the MI35X image was pushed at 11:19 UTC still without the Qwen3.5 gate or the `tml-renderers` 0.4.2 pin. The MI30X build failed its aiter JIT prebuild again, as every day since Dec 4. No one has run it by hand since (checked 17:35 UTC).",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Dec 30 05:20: `nightly (common)` failed 17 unit cases on main (DeepSeek-V4 drift pins, Qwen3.8-Flash-Next index share). The 3 model jobs killed by the 07:59 UTC runner shutdown have not been re-run, though the host's runners are back."
+   "nightly-benchmark-amd.yml": "`[IN-FLIGHT]` Dec 30 14:10: 11 jobs passed and none failed; 4 running, 28 queued (19:30 UTC).",
+   "nightly-test-amd.yml": "Dec 30 16:06 finished at 18:34 UTC: all 46 jobs passed.",
+   "pr-test-amd.yml": "[#63312](https://github.com/sgl-project/sglang/pull/63312), the fix for the AITER FP8 GQA fallback test, merged 19:11 UTC. The next run (about 01:10 UTC Dec 31) is the first with it.",
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "[sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428) (Qwen3.8-Flash-Next index share) merged at 18:48 UTC. [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) (DeepSeek-V4 drift pins) is still open. The 3 model jobs killed at 07:59 \u2026",
+   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "Twice today, a push and the `run-ci` label came seconds apart ([sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) at 03:27 UTC, [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) at 18:56 UTC). Each time the push's run passed the \u2026"
   }
  },
- "day_at": "2026-12-30T17:31:14Z",
+ "day_at": "2026-12-30T19:30:57Z",
  "failures": {
   "ids": []
  },
@@ -669,8 +671,9 @@
   "R11345:163051208848",
   "R11337:162940005976",
   "R11337:162940006006",
-  "R11334:162853391415",
   "R11339:163002642737",
+  "R11339:163496765889",
+  "R11334:162853391415",
   "R11341:163051208807",
   "R11349:163286505147",
   "R11350:163153742140",
@@ -737,7 +740,7 @@
   "R629": "continuing",
   "R718": "back"
  },
- "notes_at": "2026-12-30T17:31:14Z",
+ "notes_at": "2026-12-30T19:30:57Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -1551,36 +1554,6 @@
    "status": "`[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152446#step:10:2318) of [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581), the server gave up fetching LingBot's first-frame image after its 10-s budget ([log](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152446#step:10:1918), HTTP 400 `Failed to download image from URL`). Two minutes later the `abot_world_iris_offline` first-frame check failed with `Media download failed: Timeout` ([log](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784152446#step:10:2323)). Both cases passed in [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/51952078348/job/160626152231) of [PR Test (AMD), Dec 26 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51952078348) on the same image.",
    "title": "Diffusion 1-GPU server tests `lingbot_video_moe_ti2v` and `abot_world_iris_offline` failed in the AITER Scout: their media downloads from raw.githubusercontent.com timed out",
    "triage": "Re-run the job. If the media time-outs come back, fetch the test inputs once per job into the CI cache (as the `ci-data-diffusion` inputs are) or raise `--media-url-timeout` for the CI server."
-  },
-  "R11107": {
-   "at": "2026-12-23T18:27:11Z",
-   "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291547#step:4:141",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291547#step:4:72",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189706#step:4:5443",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189706#step:4:282",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/3897220b3eb2c046d0994eb284acf0c4e067baab/sgl_amd_mono/qwen38_flash_next/gfx950/runner.py#L150-L159",
-    "https://github.com/sgl-project/sgl-amd-mono/commit/61c7392ec599de30079f1d56e513ed1737a965a9",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/50980210733/job/157386337327#step:4:142",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/298"
-   ],
-   "fix": {
-    "number": 298,
-    "repo": "sgl-project/sgl-amd-mono"
-   },
-   "fix_note": "Merged at 20:11 UTC Dec 22 as [`61c7392ec5`](https://github.com/sgl-project/sgl-amd-mono/commit/61c7392ec599de30079f1d56e513ed1737a965a9); main has passed since. Nothing waits on it: the failing [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) run tested a branch without it, which has to merge main.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "The check server's log is not kept, so the re-tracing itself has not been seen in a log; the evidence is 3 hours against 40 minutes on the same image, FlyDSL and test. The two runs used different nodes (`crsuse2-m2m-v3-060` and `-123`).",
-    "text": "Not SGLang and not the PRs' own code: FlyDSL 0.5, in SGLang's ROCm images since 20261204 (0.5.5 in 20261220\u201320261223), re-traces a `flyc.jit` launcher in Python on every call, and `TestMonokernelCheck` runs every step eagerly. sgl-amd-mono's Qwen3.8-Flash-Next runner called the raw launcher until Dec 22, as the failing Dec 16-based branch still does at [`runner.py:150-159`](https://github.com/sgl-project/sgl-amd-mono/blob/3897220b3eb2c046d0994eb284acf0c4e067baab/sgl_amd_mono/qwen38_flash_next/gfx950/runner.py#L150-L159); since the Dec 22 fix the launch goes through AITER's compiled call, and main's server tests take 40 minutes instead of over 3 hours. The failing PR touches no Qwen3.8-Flash-Next file; it runs this leg only because it edits shared files."
-   },
-   "jobs": [
-    157386337327,
-    158611291547
-   ],
-   "status": "`[FACT]` With the fix, in the [sgl-amd-mono Nightly (AMD), Dec 23 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210) (main, image 20261223, FlyDSL 0.5.5), [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51255285210/job/158324189706#step:4:5443) passed all 6 server tests in 39:46. The one failure since: [`test (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717/job/158611291547#step:4:141) of [sgl-amd-mono PR Test (AMD), Dec 23 09:02, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51293152717) ([sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266)), on the same image and FlyDSL, passed the 4 verify cases, then ran `TestMonokernelCheck` to the 180-minute limit at 17:47 UTC. Its Dec 16 base lacks [`61c7392ec5`](https://github.com/sgl-project/sgl-amd-mono/commit/61c7392ec599de30079f1d56e513ed1737a965a9).",
-   "title": "Qwen3.8-Flash-Next eager check (`TestMonokernelCheck`) in sgl-amd-mono runs past its 3-hour limit on branches without the Dec 22 launcher fix: FlyDSL 0.5 re-traces every eager launch",
-   "triage": "Merge sgl-amd-mono main into [sgl-project/sgl-amd-mono#266](https://github.com/sgl-project/sgl-amd-mono/pull/266) and re-run `test (qwen38_flash_next)`; its server tests should finish in about 40 minutes. A `TestMonokernelCheck` timeout on a branch based before [`61c7392ec5`](https://github.com/sgl-project/sgl-amd-mono/commit/61c7392ec599de30079f1d56e513ed1737a965a9) says nothing about the PR. If one comes on a branch that has it, keep the check server's log ([sgl-project/sgl-amd-mono#303](https://github.com/sgl-project/sgl-amd-mono/pull/303)) to see where the time goes."
   },
   "R11114": {
    "at": "2026-12-30T14:31:50Z",
@@ -3612,26 +3585,28 @@
    "triage": "On `crusoe-crs-m2m-cpu-spur-arc-016`, read the `z1_sglangci` quota and `du -sh` of `~/.amd_ci_spur`, `~/sglang-ci-login-runner/work/r*` and `~/sglang-ci-login-runner/_diag`, and free space before the 13:00 UTC scheduled run; then run the workflow by hand from main with these two jobs as `target_stage` to confirm. If old run dirs are a large share, have `launch_amd_ci_mi35x.sh` remove this runner's earlier run dirs before it submits."
   },
   "R11339": {
-   "at": "2026-12-30T04:31:20Z",
+   "at": "2026-12-30T19:30:57Z",
    "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671117254/job/163002408465#step:2:29",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671117254/job/163002642737#step:2:4",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/a0dca6f89afbb051c761ba2425ee192219740671/.github/workflows/pr-test-amd.yml#L83-L86",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/a0dca6f89afbb051c761ba2425ee192219740671/scripts/ci/job_started_hook.sh#L49-L53",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671137789/job/163002678902"
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496501530#step:2:25",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496765889#step:2:4",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163496819188",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L96-L99",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/scripts/ci/job_started_hook.sh#L49-L53"
    ],
-   "fix_note": "No fix PR: searched open sgl-amd-mono PRs for `run-ci hook`, `gate labels` and `job-start hook` at 04:35 UTC Dec 30.",
+   "fix_note": "No fix PR: searched open sgl-amd-mono PRs for `run-ci label`, `job-start hook`, `gate synchronize` and `payload labels` at 19:25 UTC Dec 30. sgl-amd-mono main ([`a25680a8cb`](https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd)) still reads the labels live in the gate.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "The push's payload was not read directly; that it lacked `run-ci` follows from the timeline (run created 6 s before the label was added) and the hook's message. The ledger has no earlier case: it needs a push and a label within seconds.",
-    "text": "A race in sgl-amd-mono's PR-test workflow, not the PR's code: the `gate` job reads the PR's labels live ([`pr-test-amd.yml:83-86`](https://github.com/sgl-project/sgl-amd-mono/blob/a0dca6f89afbb051c761ba2425ee192219740671/.github/workflows/pr-test-amd.yml#L83-L86)), while the runners' job-start hook reads the labels in the event payload ([`job_started_hook.sh:49-53`](https://github.com/sgl-project/sgl-amd-mono/blob/a0dca6f89afbb051c761ba2425ee192219740671/scripts/ci/job_started_hook.sh#L49-L53)). The push's payload predates the label, so the gate let the run through and the hook refused it; the concurrency group also reads the payload, so the labeled run did not cancel it."
+    "disconfirming": "Neither push's payload was read directly. That it lacked `run-ci` follows from the timelines (label 6 s and 1 s after the push) and the hook's message. It is not a runner fault: on [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), `mono-ci-r4`, which refused the job, ran the labeled run's `test (deepseek_v41)` from 19:14 UTC.",
+    "text": "A race in sgl-amd-mono's PR-test workflow, not the PRs' code. The `gate` job reads the PR's labels live ([`pr-test-amd.yml:96-99`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L96-L99)). The runners' job-start hook ([`job_started_hook.sh:49-53`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/scripts/ci/job_started_hook.sh#L49-L53)) and the concurrency group ([`pr-test-amd.yml:54-64`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L54-L64)) read the labels in the event payload. A push's payload created before the label passes the gate and then fails the hook, and the labeled run does not cancel it."
    },
    "jobs": [
-    163002642737
+    163002642737,
+    163496765889
    ],
-   "status": "`[FACT]` A push to [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) started [sgl-amd-mono PR Test (AMD), Dec 30 03:27, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671117254) at 03:27:52 UTC; `run-ci` was added at 03:27:58 and started [sgl-amd-mono PR Test (AMD), Dec 30 03:28, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671137789) on the same head. In the first, [`gate`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671117254/job/163002408465#step:2:29) read the label live, [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671117254/job/163002642737#step:2:4) was refused by the hook, and [`report`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671117254/job/163002693471) set the commit's `AMD PR test` status to failure. In the second, [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671137789/job/163002678902) passed.",
-   "title": "sgl-amd-mono PR test: a run started by a push 6 s before `run-ci` was added passes the label gate, then the GPU runner's job-start hook refuses it",
-   "triage": "Nothing to redo for [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410): the labeled run tests the same head. In sgl-amd-mono, have the gate also require `run-ci` in `github.event.pull_request.labels` for a non-`labeled` event, as the hook and the concurrency group do, and end with `run=false` and no failed status when only the live labels have it, since the `labeled` event starts its own run."
+   "status": "`[FACT]` Twice on Dec 30. On [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), `run-ci` came 6 s after a push (03:27:52 UTC). The push's [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671117254/job/163002642737#step:2:4) was refused, and [the labeled run's](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671137789/job/163002678902) passed. On [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), it came 1 s after a force-push (18:56:29). Its [gate](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496501530#step:2:25) ran on `synchronize`, its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496765889#step:2:4) was refused, and [the labeled run's](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163496819188) passed at 19:09. Each refused run posted \u274c to its PR.",
+   "title": "sgl-amd-mono PR test: a run started by a push seconds before `run-ci` is added passes the label gate, then the GPU runner's job-start hook refuses it",
+   "triage": "Nothing to redo for [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) or [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418): their labeled runs test the same heads. In sgl-amd-mono, for any event other than `labeled`, have the gate also require `run-ci` in `github.event.pull_request.labels`, as the hook and the concurrency group do. When only the live labels have it, the gate should end with `run=false` and no failed status, because the `labeled` event starts its own run."
   },
   "R11341": {
    "at": "2026-12-30T07:30:42Z",
@@ -3673,34 +3648,33 @@
    "triage": "Merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) if its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52694334792/job/163078627788) passes, and check this case on main in the Dec 31 nightly. Then move SGLang's sgl-amd-mono pin past its merge so the baked copy passes too."
   },
   "R11342": {
-   "at": "2026-12-30T14:31:50Z",
+   "at": "2026-12-30T19:30:57Z",
    "evidence": [
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208807#step:4:15342",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208807#step:4:14992",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208807#step:4:4253",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208820#step:4:5007",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52751084508/job/163268207169",
-    "https://github.com/sgl-project/sglang/commit/6952a812bf9ce59393a876c8448381ecf49fef98"
+    "https://github.com/sgl-project/sglang/commit/6952a812bf9ce59393a876c8448381ecf49fef98",
+    "https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd"
    ],
    "fix": {
     "linked": "changes `test_qwen38_flash_next_spec.py`",
     "number": 428,
     "repo": "sgl-project/sgl-amd-mono"
    },
-   "fix_note": "Opened 12:15 UTC Dec 30: it imports the helper from its new place (or the old one on an older SGLang) and lets `SGLANG_READS` find the flag in `eagle_worker*.py`. Its AMD PR test passed `test (common)` and `test (qwen38_flash_next)`; it waits for review.",
+   "fix_note": "Merged 18:48 UTC Dec 30 as [`a25680a8cb`](https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd), which fixes sgl-amd-mono main. The copy baked into SGLang's image gets the fix only once SGLang's sgl-amd-mono pin reaches that commit. [#63177](https://github.com/sgl-project/sglang/pull/63177) pins \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. [sgl-project/sgl-amd-mono#416](https://github.com/sgl-project/sgl-amd-mono/pull/416) ([`2d1a6392e9`](https://github.com/sgl-project/sgl-amd-mono/commit/2d1a6392e93c2c40dc7b7a89c4070f747cf9f24b)) changed `test_contract.py` in the window, but the errors name exactly the helper and lookup #62448 moved, and \u2026",
-    "text": "[#62448](https://github.com/sgl-project/sglang/pull/62448) ([`6952a812bf`](https://github.com/sgl-project/sglang/commit/6952a812bf9ce59393a876c8448381ecf49fef98)), merged 20:17 UTC Dec 28, renamed `_qsa_index_share_requested` to `qsa_index_share_requested` and moved it from `eagle_worker_v2.py` to `eagle_worker_common.py`, together with its `index_share_for_mtp_iteration` lookup. `[FACT]` The PR lands between image 20261228's [`2b9bb09cff`](https://github.com/sgl-project/sglang/commit/2b9bb09cff94382bc54706a8a9db4c4589f80730), where every case passed, and image 20261229's [`d47bda7fda`](https://github.com/sgl-project/sglang/commit/d47bda7fda0359d5801c7c86486960edcbcb5ff6), where all of them fail, and the errors name what it moved."
+    "disconfirming": "None against the cause. [sgl-project/sgl-amd-mono#416](https://github.com/sgl-project/sgl-amd-mono/pull/416) ([`2d1a6392e9`](https://github.com/sgl-project/sgl-amd-mono/commit/2d1a6392e93c2c40dc7b7a89c4070f747cf9f24b)) changed `test_contract.py` in the same window, but the errors name exactly the helper and the lookup that [#62448](https://github.com/sgl-project/sglang/pull/62448) moved.",
+    "text": "[#62448](https://github.com/sgl-project/sglang/pull/62448) ([`6952a812bf`](https://github.com/sgl-project/sglang/commit/6952a812bf9ce59393a876c8448381ecf49fef98)), merged 20:17 UTC Dec 28, renamed `_qsa_index_share_requested` to `qsa_index_share_requested` and moved it, with its `index_share_for_mtp_iteration` lookup, from `eagle_worker_v2.py` to `eagle_worker_common.py`. `[FACT]` The PR lands between image 20261228's [`2b9bb09cff`](https://github.com/sgl-project/sglang/commit/2b9bb09cff94382bc54706a8a9db4c4589f80730), where every case passed, and image 20261229's [`d47bda7fda`](https://github.com/sgl-project/sglang/commit/d47bda7fda0359d5801c7c86486960edcbcb5ff6), where all of them fail. The errors name what it moved."
    },
    "jobs": [
     163051208807
    ],
-   "status": "`[FACT]` `test_qwen38_flash_next_spec.py` [cannot import `_qsa_index_share_requested`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208807#step:4:15342). `test_contract.py`'s case for `qwen38_flash_next/draft.py` no longer finds `index_share_for_mtp_iteration` in `eagle_worker_v2.py` on main ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208807#step:4:14992)) and in the baked copy ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208807#step:4:4253)). Serving still works: [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208820#step:4:5007) passed all 6 server tests on image 20261229.",
+   "status": "`[FACT]` `test_qwen38_flash_next_spec.py` [cannot import `_qsa_index_share_requested`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208807#step:4:15342). `test_contract.py`'s case for `qwen38_flash_next/draft.py` no longer finds `index_share_for_mtp_iteration` in `eagle_worker_v2.py`, either on main ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208807#step:4:14992)) or in the baked copy ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208807#step:4:4253)). Serving still works: [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208820#step:4:5007) passed all 6 server tests on image 20261229.",
    "suspect": {
     "cluster": "R11342",
     "confidence": "HIGH",
-    "evidence": "Both copies of sgl-amd-mono's Qwen3.8-Flash-Next draft (main and the one baked into SGLang's image) fail their contract case, and its unit test cannot import `_qsa_index_share_requested` from `eagle_worker_v2.py`. This PR renamed that helper and moved it, with the `index_share_for_mtp_iteration` lookup, to `eagle_worker_common.py`; the failures start with image 20261229, the first built after it.",
+    "evidence": "Both copies of sgl-amd-mono's Qwen3.8-Flash-Next draft (on main and baked into SGLang's image) fail their contract case. Its unit test cannot import `_qsa_index_share_requested` from `eagle_worker_v2.py`. This PR renamed that helper and moved it, with the `index_share_for_mtp_iteration` lookup, to `eagle_worker_common.py`. The failures start with image 20261229, the first built after the PR.",
     "first_fail_sha": "d47bda7fda0359d5801c7c86486960edcbcb5ff6",
     "fix_pr": null,
     "last_pass_sha": "2b9bb09cff94382bc54706a8a9db4c4589f80730",
@@ -3710,7 +3684,7 @@
     "sha": "6952a812bf9ce59393a876c8448381ecf49fef98"
    },
    "title": "sgl-amd-mono's Qwen3.8-Flash-Next draft (on main and baked into SGLang's image) and its unit test still read SGLang's QSA index-share helper from `eagle_worker_v2.py`, which SGLang moved on Dec 28",
-   "triage": "Review and merge [sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428). Then let SGLang's daily sgl-amd-mono pin (now [#63177](https://github.com/sgl-project/sglang/pull/63177)) move past it, so that the copy baked into the next image passes too."
+   "triage": "Move SGLang's sgl-amd-mono pin to [`a25680a8cb`](https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd) or later, either by updating [#63177](https://github.com/sgl-project/sglang/pull/63177) or through the next morning's pin PR. Run PR Test (AMD) on it before merging, so the copy baked into the next image passes too."
   },
   "R11345": {
    "at": "2026-12-30T08:30:31Z",
@@ -3738,27 +3712,34 @@
    "triage": "On `crs-m2m-cpu-spur-arc-016`, bring the four `mono-ci-*` runner services back, and check that SGLang's `crusoe-crs-m2m-cpu-spur-arc-016-r*` runners are online before PR Test (AMD)'s 13:00 UTC run. Run `squeue -u z1_sglangci` and `scancel` any leftover `sgl-amd-mono-ci-52685999432-*` or `sgl-amd-mono-ci-52671137789-qwen4_35b_a3b` jobs. Then run sgl-amd-mono's Nightly (AMD) by hand for `qwen38_flash_next`, `glm53` and `deepseek_v41`. `glm53` will still fail on `/get_server_info` until [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) lands."
   },
   "R11349": {
-   "at": "2026-12-30T14:31:50Z",
+   "at": "2026-12-30T19:30:57Z",
    "evidence": [
     "https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286505147#step:11:6989",
-    "https://github.com/sgl-project/sglang/actions/runs/52482277330/job/163052243357#step:3:112",
     "https://github.com/sgl-project/sglang/actions/runs/52482277330/job/163052243357#step:11:48",
     "https://github.com/sgl-project/sglang/commit/74f837ad3689fcee089470b3113fae33b60730c5",
-    "https://github.com/sgl-project/sglang/commit/6044c080135859e557282dbfb945d7e8968ff466"
+    "https://github.com/sgl-project/sglang/commit/6044c080135859e557282dbfb945d7e8968ff466",
+    "https://github.com/sgl-project/sglang/commit/b700fc2417562eeb821be0adaaf065900ba30f6a",
+    "https://github.com/sgl-project/sglang/actions/runs/52806185501/job/163456646409"
    ],
+   "fix": {
+    "linked": "changes `test_aiter_attention_impl.py`",
+    "number": 63312,
+    "repo": "sgl-project/sglang"
+   },
+   "fix_note": "Merged 19:11 UTC Dec 30 as [`b700fc24`](https://github.com/sgl-project/sglang/commit/b700fc2417562eeb821be0adaaf065900ba30f6a). It wraps `_per_tensor_quant_fp8` and asserts the wrapper is not called. In its PR Test (AMD), [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52806185501/job/163456646409) ran the test and it passed. No main run has \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None found against the test defect. The fallback change itself is not judged by this failure: the test stops at the counter read, before it compares outputs.",
-    "text": "[#62790](https://github.com/sgl-project/sglang/pull/62790) ([`6044c080`](https://github.com/sgl-project/sglang/commit/6044c080135859e557282dbfb945d7e8968ff466)) and [#62561](https://github.com/sgl-project/sglang/pull/62561) ([`74f837ad`](https://github.com/sgl-project/sglang/commit/74f837ad3689fcee089470b3113fae33b60730c5)): #62790's new test checks that the FP8 quantizer did not run by reading the host-side counter `backend._quant_gen`, which #62561 (merged 10:27 UTC Dec 29) had replaced with an on-device epoch in `_quant_scratch`. #62790's own AMD test ran on a merge with the older base [`2c06b7ed`](https://github.com/sgl-project/sglang/commit/2c06b7ed98ed190ca9c20a1cee89b39705d5599a), which still had the counter, and [passed](https://github.com/sgl-project/sglang/actions/runs/52482277330/job/163052243357#step:11:48)."
+    "disconfirming": "None found against the test defect. This failure does not test the fallback change itself: the test stops at the counter read, before it compares outputs.",
+    "text": "[#62790](https://github.com/sgl-project/sglang/pull/62790) ([`6044c080`](https://github.com/sgl-project/sglang/commit/6044c080135859e557282dbfb945d7e8968ff466)) and [#62561](https://github.com/sgl-project/sglang/pull/62561) ([`74f837ad`](https://github.com/sgl-project/sglang/commit/74f837ad3689fcee089470b3113fae33b60730c5)): the first PR's new test checks that the FP8 quantizer did not run by reading the host-side counter `backend._quant_gen`. [#62561](https://github.com/sgl-project/sglang/pull/62561) (merged 10:27 UTC Dec 29) had already replaced that counter with an on-device epoch in `_quant_scratch`. The first PR's own AMD test ran on a merge with the older base [`2c06b7ed`](https://github.com/sgl-project/sglang/commit/2c06b7ed98ed190ca9c20a1cee89b39705d5599a), which still had the counter, so it [passed](https://github.com/sgl-project/sglang/actions/runs/52482277330/job/163052243357#step:11:48)."
    },
    "jobs": [
     163286505147
    ],
-   "status": "`[FACT]` In [PR Test (AMD), Dec 30 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52756549284), the first main run with [#62790](https://github.com/sgl-project/sglang/pull/62790), `test_fp8_gqa_fallback_skips_quantization` failed on both attempts at [line 58](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286505147#step:11:6989); the shard's other 2,624 diffusion unit tests passed. The test is skipped without a ROCm GPU, so only AMD CI runs it.",
+   "status": "`[FACT]` In [PR Test (AMD), Dec 30 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52756549284), the first main run with [#62790](https://github.com/sgl-project/sglang/pull/62790), `test_fp8_gqa_fallback_skips_quantization` failed on both attempts at [line 58](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286505147#step:11:6989). The shard's other 2,624 diffusion unit tests passed. The test is skipped without a ROCm GPU, so only AMD CI runs it.",
    "suspect": {
     "cluster": "R11349",
     "confidence": "HIGH",
-    "evidence": "`test_aiter_attention_impl.py:58`, added by #62790, reads `backend._quant_gen`; #62561 had already removed `_quant_gen` from `runtime/layers/attention/backends/aiter.py` on main, so the test raises `AttributeError` there. It passed in the PR's own CI because that run merged the PR into a base from before #62561.",
+    "evidence": "`test_aiter_attention_impl.py:58`, added by [#62790](https://github.com/sgl-project/sglang/pull/62790), reads `backend._quant_gen`. [#62561](https://github.com/sgl-project/sglang/pull/62561) had already removed `_quant_gen` from `runtime/layers/attention/backends/aiter.py` on main, so the test raises `AttributeError` there. It passed in the PR's own CI because that run merged the PR into a base fr",
     "first_fail_sha": "ca9dc5533239d7c1e76116362b2bd3038e191755",
     "fix_pr": null,
     "last_pass_sha": "c69fcd1b97a00a864eec3c91886431285bfa312b",
@@ -3770,7 +3751,7 @@
     "sha": "6044c080135859e557282dbfb945d7e8968ff466"
    },
    "title": "New AITER FP8 GQA fallback unit test reads `_quant_gen`, a quantizer counter the MAGI-2 PR removed from the diffusion AITER backend a day earlier",
-   "triage": "In `test_fp8_gqa_fallback_skips_quantization`, drop the `_quant_gen` reads and assert instead that the quantizer is not called, e.g. `patch.object(backend, '_per_tensor_quant_fp8', side_effect=AssertionError)` around the FP8 forward; run it on an MI300 runner. In-flight fix: \u274c none found in open PRs (14:40 UTC)."
+   "triage": "Check that `multimodal-gen-test-1-gpu-amd (rocm10, 0)` passes in the next PR Test (AMD) on main (about 01:10 UTC Dec 31), the first run with [#63312](https://github.com/sgl-project/sglang/pull/63312)."
   },
   "R11350": {
    "at": "2026-12-30T16:31:24Z",
@@ -3790,6 +3771,27 @@
    "status": "`[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 30 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52676556498), the [first attempt](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163153742140#step:5:899) scored 0.917 and stopped before its perf sweep. The second attempt re-ran the leg 15:46\u201316:15 UTC on the same image (`lmsysorg/sglang-rocm-nightly:v1.0.1-rocm10-mi35x-20261229`) and checkout [`6470c455cb`](https://github.com/sgl-project/sglang/commit/6470c455cbbc06f55608f75ef676d2ee3e04eb65). It [scored 0.938](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163380203781#step:5:1381) and finished all 7 concurrency points. The MTP variant [scored 0.930](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163153742285#step:5:1205) at 14:38 UTC.",
    "title": "MI355X disagg Kimi-K2.6 MXFP4 2P1D EP16 leg missed its GSM8K gate once (0.917 against 0.92), then passed a re-run at 0.938",
    "triage": "No action unless it repeats. If the Dec 31 nightly misses again, re-run the leg once on the same commit. Two misses in a row would point to a real drop; then bisect this leg from its last passing checkout. In-flight fix: none needed so far."
+  },
+  "R11351": {
+   "at": "2026-12-30T19:30:57Z",
+   "evidence": [
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496501530#step:2:25",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496765889#step:2:4",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163496819188",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L96-L99",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/scripts/ci/job_started_hook.sh#L49-L53",
+    "https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L54-L64"
+   ],
+   "fix_note": "No fix PR: searched open sgl-amd-mono PRs for `run-ci label`, `job-start hook`, `gate synchronize` and `payload labels` at 19:25 UTC Dec 30. sgl-amd-mono main ([`a25680a8cb`](https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd)) still reads the labels live in the gate.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The push's payload was not read directly. That it lacked `run-ci` follows from the timeline (label added 1 s after the push) and the hook's message. The runner is not at fault: `mono-ci-r4`, which refused the job, picked up the labeled run's `test (deepseek_v41)` at 19:14 UTC.",
+    "text": "A race in sgl-amd-mono's PR-test workflow, not the PR's code. The `gate` job reads the PR's labels live ([`pr-test-amd.yml:96-99`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L96-L99)). The runners' job-start hook ([`job_started_hook.sh:49-53`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/scripts/ci/job_started_hook.sh#L49-L53)) and the concurrency group ([`pr-test-amd.yml:54-64`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L54-L64)) read the labels in the event payload. The `synchronize` payload was created before the label, so the gate let the run through, the hook refused it, and the labeled run did not cancel it. The same race failed an earlier PR at 03:27 UTC."
+   },
+   "jobs": [],
+   "status": "`[FACT]` On [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), [`8a03051e02`](https://github.com/sgl-project/sgl-amd-mono/commit/8a03051e02a431fa89ca75fea7a41d2b1257e2f8) was pushed at 18:56:29 UTC and `run-ci` added at 18:56:30. The push started [sgl-amd-mono PR Test (AMD), Dec 30 18:56:32, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632). Its [`gate`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496501530#step:2:25) ran on `synchronize` and read the label live. The hook then refused [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496765889#step:2:4) and a \u274c went to the PR. The label started [sgl-amd-mono PR Test (AMD), Dec 30 18:56:33, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623) on the same head; it passed [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163496819188).",
+   "title": "sgl-amd-mono PR test: a run started by a push 1 s before `run-ci` was added passes the label gate, then the GPU runner's job-start hook refuses it",
+   "triage": "Nothing to redo for [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418): the labeled run tests the same head (its `test (glm53)` failed on the known GLM-5.3 `/get_server_info` 404, which is a separate problem). In sgl-amd-mono, for any event other than `labeled`, have the gate also require `run-ci` in `github.event.pull_request.labels`, as the hook and the concurrency group do. When only the live labels have it, the gate should end with `run=false` and no failed status, because the `labeled` event starts its own run."
   },
   "R12": {
    "at": "2026-12-27T05:03:26Z",
@@ -4606,7 +4608,8 @@
    "sgl-project/sglang::job:base-c-test-large-8-gpu-amd-mi35x (rocm10)::step Post Checkout code"
   ],
   "R11339": [
-   "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr410"
+   "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr410",
+   "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr418"
   ],
   "R11341": [
    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v2.py-DeepseekV2MoE.forward]",
