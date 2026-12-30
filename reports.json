@@ -1,5 +1,5 @@
 {
- "at": "2026-12-30T20:42:25Z",
+ "at": "2026-12-30T21:48:30Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -162,7 +162,7 @@
    ],
    "kind": "back",
    "noted_at": "2026-12-30T14:31:50Z",
-   "status": "back after 10 days (last seen Dec 19 21:39); today 1 job in 1 run. `[FACT]` Back after Dec 19, in [`base-b-test-1-gpu-small-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286506068) of [PR Test (AMD), Dec 30 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52756549284), the first run on image `rocm/sgl-dev:v1.0.1-rocm10-mi30x-20261230` (pushed 12:07 UTC Dec 30): `TestScriptedRuntimeCore.setUpClass` [timed out](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286506068#step:5:616), and the shard's other 21 files passed. The engine took 197 s to start (`scheduler_e2e`), against 84 s in the passing 01:10 UTC run.",
+   "status": "back after 11 days (last seen Dec 19 21:39); today 1 job in 1 run. `[FACT]` Back after Dec 19, in [`base-b-test-1-gpu-small-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286506068) of [PR Test (AMD), Dec 30 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52756549284), the first run on image `rocm/sgl-dev:v1.0.1-rocm10-mi30x-20261230` (pushed 12:07 UTC Dec 30): `TestScriptedRuntimeCore.setUpClass` [timed out](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286506068#step:5:616), and the shard's other 21 files passed. The engine took 197 s to start (`scheduler_e2e`), against 84 s in the passing 01:10 UTC run.",
    "suspect": null,
    "title": "Scripted-runtime core test on PR Test (AMD) MI300: its server misses the 300 s start because the shard's first engine compiles the Rust radix tree and AITER kernels",
    "triage": "Keep the Rust TreeCore build out of the first test server on AMD: reuse the prebuilt `mem_cache` and `mem_cache_inspection` artifacts in `scripts/ci/amd/amd_ci_install_dependency.sh`, as `scripts/ci/cuda/ci_install_dependency.sh` does, or build them once there; failing that, give the scripted server's first start more than 300 s. In-flight fix: \u274c none found."
@@ -458,25 +458,27 @@
    "triage": "Check `nightly (glm53)` in sgl-amd-mono's Dec 31 nightly. Rebase open GLM-5.3 PRs onto main before their PR tests; [sgl-project/sgl-amd-mono#149](https://github.com/sgl-project/sgl-amd-mono/pull/149) still adds a `/get_server_info` call and should use `/server_info`. If the hidden-states case fails again, have it print each missed row's top-2 logit gap."
   },
   "R11330": {
-   "fix": "\u274c none found (No fix PR. Searched open sgl-amd-mono PRs for `ergo` and `kl_div` at 01:45 UTC Dec 30.)",
+   "fix": "\u274c none found (No fix PR: searched open sgl-amd-mono PRs for `ergo` and `ergo kl`, and open sglang PRs for `ergo kl`, at 21:40 UTC Dec 30.)",
    "hypothesis": {
     "confidence": "MEDIUM",
-    "disconfirming": "Only three runs. Both misses came on the repeated batch-1 pass, which could also mean state carried over from earlier requests. But in the passing run the repeat scored lower (0.0095 against 0.0186), so carried-over state is not consistent. Not reproduced on one machine.",
-    "text": "The 0.03 bound sits inside the run-to-run spread of a single request's KL. The batch-1 passes judge one request alone, and across 6 of them in 3 runs that request scored 0.0095 to 0.0376. Batches 2 and 3 average 2\u20133 requests and never came near the bound. `[FACT]` The same image (20261229) passed and failed within 2.5 hours, for [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414) (common hygiene and runner hooks) and [sgl-project/sgl-amd-mono#415](https://github.com/sgl-project/sgl-amd-mono/pull/415) (unit drift tests only)."
+    "disconfirming": "Ruled out as causes `[MEDIUM]`: [sgl-project/sgl-amd-mono#430](https://github.com/sgl-project/sgl-amd-mono/pull/430)'s Ergo edits are timeline marks that compile away with the timeline off, as in CI, and sgl-amd-mono main's only Ergo edit from [`a0dca6f89a`](https://github.com/sgl-project/sgl-amd-mono/commit/a0dca6f89afbb051c761ba2425ee192219740671) to \u2026",
+    "text": "The 0.03 bound sits inside the run-to-run spread of a single request's KL, so the check fails on PRs that do not touch Ergo. `[LOW]` Image 20261230 may have widened the spread: both its runs failed, with single requests at 0.065 and 0.046, above every earlier value (at most 0.0376)."
    },
    "jobs": [
-    162925115812
+    162925115812,
+    163575009036
    ],
    "keys": [
     "sgl-project/sgl-amd-mono::test/e2e/test_ergo_server.py::TestErgoServer.test_route_and_logprobs #pr410",
-    "sgl-project/sgl-amd-mono::test/e2e/test_ergo_server.py::TestErgoServer.test_route_and_logprobs #pr415"
+    "sgl-project/sgl-amd-mono::test/e2e/test_ergo_server.py::TestErgoServer.test_route_and_logprobs #pr415",
+    "sgl-project/sgl-amd-mono::test/e2e/test_ergo_server.py::TestErgoServer.test_route_and_logprobs #pr430"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-30T01:33:31Z",
-   "status": "failing since Dec 29 10:35 (1 day); today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), [sgl-project/sgl-amd-mono#415](https://github.com/sgl-project/sgl-amd-mono/pull/415)). `[FACT]` Three runs so far, and none of their PRs touches Ergo. [sgl-amd-mono PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043) (image 20261228) failed: batch 1 scored 0.0134 and the repeat [0.0376](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743218#step:4:1044). [sgl-amd-mono PR Test (AMD), Dec 29 22:10, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52624726992) (image 20261229) [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52624726992/job/162853391488#step:4:916) at 0.0186, then 0.0095. [sgl-amd-mono PR Test (AMD), Dec 30 00:30, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52646248488) (image 20261229) failed at 0.0201, then [0.0323](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52646248488/job/162925115812#step:4:1045). Batches 2 and 3 averaged 0.006\u20130.013 every time.",
+   "noted_at": "2026-12-30T21:30:59Z",
+   "status": "failing since Dec 29 10:35 (1 day); today 2 jobs in 2 runs (PR tests of [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), [sgl-project/sgl-amd-mono#415](https://github.com/sgl-project/sgl-amd-mono/pull/415), [sgl-project/sgl-amd-mono#430](https://github.com/sgl-project/sgl-amd-mono/pull/430)). `[FACT]` Images 20261228\u201320261229: 2 of 4 runs failed, at batch 1's repeat (0.0376 and 0.0323); no recorded request there scored more. Image 20261230, both failed: [sgl-amd-mono PR Test (AMD), Dec 30 20:49, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52837267378) for [sgl-project/sgl-amd-mono#430](https://github.com/sgl-project/sgl-amd-mono/pull/430) failed at batch 2 (one request at [0.0652](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52837267378/job/163575009036#step:4:1035), the other 0.0081), and [sgl-amd-mono PR Test (AMD), Dec 30 20:52, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52837644908) for [sgl-project/sgl-amd-mono#429](https://github.com/sgl-project/sgl-amd-mono/pull/429) at batch 1 ([0.0456](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52837644908/job/163576472701#step:4:1024)).",
    "suspect": null,
-   "title": "Ergo DSpark server test (`test_ergo_server.py`) misses its 0.03 KL bound in 2 of its 3 CI runs; on image 20261229 it passed once and failed once",
-   "triage": "Don't hold PRs that do not touch Ergo on this check. In sgl-amd-mono, judge the two batch-1 passes together (their mean was 0.0255 and 0.0262 in the failing runs) or give single-request passes a bound of their own. Before choosing, collect a few more `test (ergo)` runs on one image to see where single-request KL tops out."
+   "title": "Ergo DSpark server test (`test_ergo_server.py`) misses its 0.03 KL bound in 4 of its 6 CI runs, including both runs on image 20261230",
+   "triage": "Don't hold PRs that do not touch Ergo on this check. Run Ergo's server test by hand on sgl-amd-mono main, twice on image 20261229 and twice on 20261230 (sgl-amd-mono's Nightly (AMD) takes `models` and `image`), and compare the `kl_divs` lines. If the new image is higher, bisect SGLang [`d47bda7fda`](https://github.com/sgl-project/sglang/commit/d47bda7fda0359d5801c7c86486960edcbcb5ff6)..[`45c7377395`](https://github.com/sgl-project/sglang/commit/45c7377395d6df1b2a5f53868b037524be3e2dd7) among the commits touching DSPARK, SWA attention or the AMD kernel plugins; if not, give single-request passes a bound fit to their spread, or judge the mean over all four passes."
   },
   "R11331": {
    "fix": "\u274c none found (No fix PR. Searched open sglang PRs for `Qwen4-35B`, `qwen4 gdn` and `chunk_gated_delta_rule amd`, and sgl-amd-mono PRs for `qwen4`, at 08:45 UTC Dec 30.)",
@@ -732,6 +734,26 @@
    "suspect": null,
    "title": "Kimi-K3.1 PR tests cancelled when their PRs merged mid-run, before the GSM8K accuracy check finished",
    "triage": "Kimi-K3.1 is not in the nightly, only in the Saturday weekly run (Jan 2, about 05:17 UTC), so main ([`2c160978ad`](https://github.com/sgl-project/sgl-amd-mono/commit/2c160978adda03529d5005581e36579e96c01932), with both changes) has no Kimi-K3.1 accuracy result yet. To get one sooner, run sgl-amd-mono's Nightly (AMD) by hand from main with `models` set to `kimi_k31`."
+  },
+  "R11355": {
+   "fix": "\u274c none found (No fix PR: searched open sgl-amd-mono PRs for `glm53 tp2`, `glm53 numerics` and `streams.cosine` at 21:40 UTC Dec 30.)",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "Ruled out as the cause `[MEDIUM]`: [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) ([`6bfb28c338`](https://github.com/sgl-project/sgl-amd-mono/commit/6bfb28c338f9e818710a887091684a2a25dc44cb)) does not reach GLM-5.3. Its new forward and resolution hooks act only for MiniMax architectures under `--model-forward-backend mono` \u2026",
+    "text": "A one-step numerical spike, not a shift in GLM-5.3's TP2 verify path: the run's other 2,105 layer checks sit in the passing runs' range, and the next layer of the same step is back at 0.999. The log does not say whether the monokernel or SGLang's reference went wrong on that step; a rare race in the TP2 exchange would look the same."
+   },
+   "jobs": [
+    163507128123
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_tp2_mtp_server.py::TestMonokernelCheckTp2Mtp.test_each_covered_mtp4_verify_layer_within_its_numerics #pr410"
+   ],
+   "kind": "new",
+   "noted_at": "2026-12-30T21:30:59Z",
+   "status": "first seen Dec 30 20:39 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410)). `[FACT]` In [`test (glm53_mxfp4_tp2)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52819476895/job/163507128123#step:4:1366) of [sgl-amd-mono PR Test (AMD), Dec 30 19:04, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52819476895) (image 20261230), [1 of 2,106](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52819476895/job/163507128123#step:4:253) layer checks missed: layer 48 on a 4-row verify step (positions 15..18), `layer.streams.cosine` 0.9497, rel 0.375. Layers 47 and 49 of that step scored 0.9999 and 0.999; the run's next-lowest was 0.9887. `-x` skipped the MTP6 check. The PR's two runs this morning on image 20261229 passed (minima [0.9918](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671137789/job/163007004826#step:4:3272), [0.9910](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52713546259/job/163146617662#step:4:3360)), as did all 12 earlier jobs since Dec 24. A push cancelled the run at 21:18 UTC.",
+   "suspect": null,
+   "title": "GLM-5.3 MXFP4 TP2 MTP4 numerics check (`test_glm53_tp2_mtp_server.py`) missed once: layer 48 of one verify step at cosine 0.9497 against its 0.95 bound",
+   "triage": "Don't hold [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) on this. Read the MTP4 check's `layer.streams.cosine` minimum in its next `test (glm53_mxfp4_tp2)`, on image 20261230: near 0.99 means a one-off. If a layer dips under 0.98 again, run sgl-amd-mono's Nightly (AMD) by hand from main with `models` set to `glm53_mxfp4_tp2` and `image` set to the 20261230 image, to tell the image from the PR."
   },
   "R272": {
    "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17 and unchanged since Nov 18 (checked 00:40 UTC Dec 30). It runs the masked SDPA under MATH on ROCm 7.2 for the head dims the efficient kernel gets wrong. It waits for a rebase, answers to the review bot and a maintainer's review. The PR code linked, [radixark/miles#5315](https://github.com/radixark/miles/pull/5315), changed the DeepSeek-V4 parity test on Dec 10 and does not fix \u2026",
