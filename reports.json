@@ -1,5 +1,5 @@
 {
- "at": "2026-12-30T15:32:20Z",
+ "at": "2026-12-30T16:38:59Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -690,9 +690,9 @@
   "R11350": {
    "fix": "\u274c none found",
    "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "The leg has no score between Dec 26 and today (the Dec 27\u201328 logs have expired; the Dec 29 re-run failed with `staging tar failed`), so a gradual drift cannot be told from one bad run. The MTP leg of the same recipe [scored 0.928](https://github.com/sgl-project/sglang/actions/runs/52475337871/job/163004692526#step:5:1153) at 03:30 UTC Dec 30 on image 20261228 and checkout \u2026",
-    "text": "A narrow miss with no cause established: 0.917 is 0.003 under the bar and about 1.5 points under this leg's last three scores ([0.935](https://github.com/sgl-project/sglang/actions/runs/51506452533/job/159305234250#step:5:1667) on Dec 24, 0.931 on Dec 25, [0.929](https://github.com/sgl-project/sglang/actions/runs/51894606992/job/160553637895#step:5:1544) on Dec 26), about two standard errors of a 1,319-question run. Run-to-run variation alone is possible; a small accuracy drop in checkout `6470c455` or image 20261229 is not excluded. The recipe and its 0.92 bar are unchanged since Dec 12."
+    "confidence": "MEDIUM",
+    "disconfirming": "0.917 is the lowest score in the leg's readable history (0.929\u20130.935 on Dec 24\u201326, 0.938 on the re-run). One re-run cannot rule out a nondeterministic accuracy drop that shows up only on some runs.",
+    "text": "Run-to-run variation, not a regression. The leg scored 0.917 and then 0.938 on the same image and checkout within two hours, a spread a 1,319-question GSM8K run allows (one standard error is about 0.7 points at 0.93). The 0.92 bar sits only about 1 point below the leg's usual 0.929\u20130.938."
    },
    "jobs": [
     163153742140
@@ -701,11 +701,11 @@
     "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...)::step Launch MI355X benchmark"
    ],
    "kind": "new",
-   "noted_at": "2026-12-30T14:31:50Z",
-   "status": "first seen Dec 30 14:10 UTC; today 1 job in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 30 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52676556498), [`nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...`](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163153742140) ran 13:44\u201314:10 UTC on image `lmsysorg/sglang-rocm-nightly:v1.0.1-rocm10-mi35x-20261229` with checkout [`6470c455`](https://github.com/sgl-project/sglang/commit/6470c455cbbc06f55608f75ef676d2ee3e04eb65). GSM8K (1,319 questions, 8 shots) [scored 0.917](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163153742140#step:5:899) with 0.2% invalid answers, so the gate stopped the leg before its perf sweep. No prefill or decode server logged an error line.",
+   "noted_at": "2026-12-30T16:31:24Z",
+   "status": "first seen Dec 30 14:10 UTC; today 1 job in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 30 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52676556498), the [first attempt](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163153742140#step:5:899) scored 0.917 and stopped before its perf sweep. The second attempt re-ran the leg 15:46\u201316:15 UTC on the same image (`lmsysorg/sglang-rocm-nightly:v1.0.1-rocm10-mi35x-20261229`) and checkout [`6470c455cb`](https://github.com/sgl-project/sglang/commit/6470c455cbbc06f55608f75ef676d2ee3e04eb65). It [scored 0.938](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163380203781#step:5:1381) and finished all 7 concurrency points. The MTP variant [scored 0.930](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163153742285#step:5:1205) at 14:38 UTC.",
    "suspect": null,
-   "title": "MI355X disagg Kimi-K2.6 MXFP4 2P1D EP16 leg misses its GSM8K gate: 0.917 against a 0.92 bar, after 0.929\u20130.935 on Dec 24\u201326",
-   "triage": "When today's MTP leg finishes, compare its GSM8K score with 0.928. If it drops too, bisect `489ab0e8..6470c455` on this leg, starting with the DP-attention and disaggregation changes [#58033](https://github.com/sgl-project/sglang/pull/58033), [#58968](https://github.com/sgl-project/sglang/pull/58968) and [#48205](https://github.com/sgl-project/sglang/pull/48205). If it holds, re-run this leg by hand to see whether 0.917 repeats before changing anything. In-flight fix: \u274c none found."
+   "title": "MI355X disagg Kimi-K2.6 MXFP4 2P1D EP16 leg missed its GSM8K gate once (0.917 against 0.92), then passed a re-run at 0.938",
+   "triage": "No action unless it repeats. If the Dec 31 nightly misses again, re-run the leg once on the same commit. Two misses in a row would point to a real drop; then bisect this leg from its last passing checkout. In-flight fix: none needed so far."
   },
   "R135": {
    "fix": "\u274c none found (No PR found (searched `gpt_oss_eval_mi35x`, `gpt-oss mi35x`, `gpt-oss-20b amd` and `gpt-oss accuracy threshold`, 17:40 UTC Dec 29).)",
@@ -823,26 +823,27 @@
    "triage": "Rebase [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) and get it reviewed and merged before the Dec 31 build (about 11:05 UTC). To test MI30X tonight, run Release Docker Images Nightly Miles ROCm10 (AMD) by hand before about 22:00 UTC with `variant=rocm10-mi30x`, `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` (after the rebase), as on Dec 8; the nightly then finds the dated tag. Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without changing the script."
   },
   "R629": {
-   "fix": "\u2705 [#56005](https://github.com/sgl-project/sglang/pull/56005) (open) \u2014 Open. Its author merged main at 03:46 UTC Dec 30 (head [`479668be54`](https://github.com/sgl-project/sglang/pull/56005/commits/479668be5464de67b30bba953322135b553b9d66)) and asked for re-review. Its [PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/52673620251) is waiting for `/approve-ci`.",
+   "fix": "\u2705 [#56005](https://github.com/sgl-project/sglang/pull/56005) (open) \u2014 Open and waiting for an approving review (GitHub shows it blocked). After a maintainer's `/approve-ci` at 13:47 UTC Dec 30, its [PR Test (AMD)](https://github.com/sgl-project/sglang/actions/runs/52673620251) passed all 26 jobs on head [`479668be54`](https://github.com/sgl-project/sglang/pull/56005/commits/479668be5464de67b30bba953322135b553b9d66) at 16:11 UTC. Its CUDA PR Test still had 8 jobs \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "That A/B patched the kernel rather than reverting Triton. Besides Triton, the run's sglang checkout moved 92 commits between the Dec 4 pass and the Dec 5 failure. 123 other commits first reached image 20261204, among them the aiter bump [#55085](https://github.com/sgl-project/sglang/pull/55085).",
-    "text": "[#48400](https://github.com/sgl-project/sglang/pull/48400) ([`67d808988b`](https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75)) put Triton 3.9 in the MI355X ROCm 10 image, where it still is. The leg [passed in 45 minutes](https://github.com/sgl-project/sglang/actions/runs/47264317328/job/144811265906#step:5:22) on image 20261203, built before the PR merged, and has run out of its hour on every image since 20261204. Its INT4 W4A16 experts run in the Triton `fused_moe_kernel_gptq_awq`. [#56005](https://github.com/sgl-project/sglang/pull/56005) measured that kernel 3.3\u00d7 slower on gfx950 under Triton 3.9. In a targeted run of this leg, the PR raised concurrency-64 throughput from 334 to 1,378 tok/s and finished all 7 points within the hour."
+    "disconfirming": "That A/B patched the kernel rather than reverting Triton. The Triton PR is 64 commits before the last passing run's checkout ([`1c8db10c3f`](https://github.com/sgl-project/sglang/commit/1c8db10c3fe29490bb3d5e80ef67727d4f895e4b)), so it reached the leg only through the image. Besides Triton, the checkout moved 92 commits between the Dec 4 pass and the Dec 5 failure. 123 other commits first reached \u2026",
+    "text": "[#48400](https://github.com/sgl-project/sglang/pull/48400) ([`67d808988b`](https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75)) put Triton 3.9 in the MI355X ROCm 10 image, where it still is ([`docker/rocm.Dockerfile:353`](https://github.com/sgl-project/sglang/blob/34b9b94ef1ebd29d44ba0782a754db7bde6fe450/docker/rocm.Dockerfile#L353)). The leg [passed in 45 minutes](https://github.com/sgl-project/sglang/actions/runs/47264317328/job/144811265906#step:5:22) on image 20261203, built before the PR merged, and has run out of its hour on every image since 20261204. Its INT4 W4A16 experts run in the Triton `fused_moe_kernel_gptq_awq`, which [#56005](https://github.com/sgl-project/sglang/pull/56005) measured 3.3\u00d7 slower on gfx950 under Triton 3.9. In a targeted run of this leg, that PR raised concurrency-64 throughput from 334 to 1,378 tok/s and finished all 7 points within the hour."
    },
    "jobs": [
-    163020290303
+    163020290303,
+    163380200359
    ],
    "keys": [
     "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::step Process results::ZeroDivisionError: float division by zero @ slurm/process_result.py"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-30T08:30:31Z",
-   "status": "failing since Dec 5 08:22 (25 days); today 1 job in 1 run. `[FACT]` It failed the same way in [Nightly Test (AMD MI355X Disagg), Dec 30 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52676556498), on image `lmsysorg/sglang-rocm-nightly:v1.0.1-rocm10-mi35x-20261229` at [`6470c455cb`](https://github.com/sgl-project/sglang/commit/6470c455cbbc06f55608f75ef676d2ee3e04eb65). The Slurm job [hit `JobState=TIMEOUT`](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163020290303#step:5:3051) after 01:01:19, with [6 of 7 concurrency points](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163020290303#step:5:3324) done. At the end the decode server ran about 530 tok/s with 128 requests. GSM8K passed at [0.942](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163020290303#step:5:3652). The leg also failed in the [Dec 29 07:44 manual run](https://github.com/sgl-project/sglang/actions/runs/52475337871/job/163004690578). Every run that has run it since Dec 5 has failed.",
+   "noted_at": "2026-12-30T16:31:24Z",
+   "status": "failing since Dec 5 08:22 (25 days); today 2 jobs in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 30 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52676556498), on image `lmsysorg/sglang-rocm-nightly:v1.0.1-rocm10-mi35x-20261229` at [`6470c455cb`](https://github.com/sgl-project/sglang/commit/6470c455cbbc06f55608f75ef676d2ee3e04eb65), the Slurm job [hit `JobState=TIMEOUT`](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163020290303#step:5:3051) with [6 of 7 concurrency points](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163020290303#step:5:3324) done. GSM8K passed at [0.942](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163020290303#step:5:3652). The second attempt (15:46 UTC) re-ran only the Kimi-K2.6 MXFP4 2P1D EP16 leg, so this leg's [second-attempt entry](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163380200359) is a copy of the same failure. Every run of this leg since Dec 5 has failed.",
    "suspect": {
     "cluster": "R629",
     "confidence": "HIGH",
-    "evidence": "The leg takes Triton from the image; its sglang Python comes from the run's checkout. It passed in 45 minutes on image 20261203, built before this PR merged. On every image since 20261204, the first with Triton 3.9, it has hit its 1-hour Slurm limit, Dec 30 included. [#56005](https://github.com/sgl-project/sglang/pull/56005) restores the INT4 W4A16 `fused_moe_kernel_gptq_awq` speed under Triton 3.",
+    "evidence": "The leg takes Triton from the image and its sglang Python from the run's checkout. It passed in 45 minutes on image 20261203, built before this PR merged. On every image since 20261204, the first with Triton 3.9, it has hit its 1-hour Slurm limit, Dec 30 included. [#56005](https://github.com/sgl-project/sglang/pull/56005) restores the INT4 W4A16 `fused_moe_kernel_gptq_awq` speed under Triton 3.9.",
     "first_fail_sha": "fd42f76c3dddea5387e58e8045846c8fd6304980",
     "fix_pr": null,
     "last_pass_sha": "1c8db10c3fe29490bb3d5e80ef67727d4f895e4b",
@@ -852,7 +853,7 @@
     "sha": "67d808988b41726a2d17cdab546c19ae06e6fa75"
    },
    "title": "MI355X disagg Kimi-K2.6 FP8 1P1D leg (INT4 experts) runs past its 1-hour Slurm limit night after night since Triton 3.9 entered the MI355X image",
-   "triage": "A maintainer: run `/approve-ci` on [#56005](https://github.com/sgl-project/sglang/pull/56005)'s new head, then review and merge it before the Dec 31 disagg nightly (about 04:10 UTC). The leg reinstalls the run's sglang checkout, so the fix applies that night without a new image. Raising `TIME_LIMIT` would only hide the slowdown."
+   "triage": "A maintainer: review and merge [#56005](https://github.com/sgl-project/sglang/pull/56005) before the Dec 31 disagg nightly (about 04:10 UTC). The leg reinstalls the run's sglang checkout, so the fix takes effect that night without a new image. Then check that this leg finishes all 7 concurrency points within its hour. Raising `TIME_LIMIT` would only hide the slowdown."
   },
   "R718": {
    "fix": "\u274c none found (No fix PR in radixark/miles (searched `nvme_stream`, `test_nvme_optimizer_streamed_grads` and `page cache`, 01:45 UTC Dec 30).)",
