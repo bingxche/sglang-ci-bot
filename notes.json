@@ -627,40 +627,47 @@
   {
    "at": "2026-12-30T19:39:24Z",
    "done": "R11351 \u2192 R11339 (Same cause. In both, a push and the `run-ci` label came seconds apart ([sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) at 03:27 UTC, [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) at 18:56 UTC). Each push's run passed the gate, which reads labels live, and the job-start hook then refused `test (common)` in the same step \u2026)"
+  },
+  {
+   "at": "2026-12-30T20:42:25Z",
+   "done": "R11352 \u2192 R11327 (Same cause: `test_glm53_server.py`'s MTP check called `/get_server_info`, which [#62110](https://github.com/sgl-project/sglang/pull/62110) removed; the 404 and `KeyError: 'internal_states'` match the earlier GLM-5.3 failures, and [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431) fixes both.)"
+  },
+  {
+   "at": "2026-12-30T20:42:25Z",
+   "done": "R11354 \u2192 R11353 (Same cause: both `test (kimi_k31)` runs were cancelled by sgl-amd-mono's `Cancel PR Runs on Close` when [sgl-project/sgl-amd-mono#421](https://github.com/sgl-project/sgl-amd-mono/pull/421) and [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) merged 9 s apart; see that workflow's \u2026)"
   }
  ],
  "day": {
   "ask": [
-   "**Review and merge [#56005](https://github.com/sgl-project/sglang/pull/56005) before the Dec 31 disagg nightly (about 04:10 UTC).** It should end the nightly timeouts of the Kimi-K2.6 FP8 1P1D disagg leg, and it takes effect without a new image. Its PR Test (AMD) passed all 26 jobs, and at 19:30 UTC 61 of its checks had passed with 1 queued. It still has no approving review.",
+   "**Review and merge [#56005](https://github.com/sgl-project/sglang/pull/56005) before the Dec 31 disagg nightly (about 04:10 UTC).** It should end the nightly timeouts of the Kimi-K2.6 FP8 1P1D disagg leg, and it takes effect without a new image. All its checks have finished with none failed (20:31 UTC); it still has no approving review.",
    "**Rebuild the Miles MI35X image before tonight's Miles nightlies (about 22:00 UTC).** Cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles` (Qwen3.5 weight sync). Pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling-Small). Make Miles' `get_param_name_remap` import the remap from `deepseek_v4_names` (DeepSeek-V4). Then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand. For MI30X, rebase [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) and run that workflow with `variant=rocm10-mi30x`.",
    "**Merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) before sgl-amd-mono's Dec 31 nightly (about 05:20 UTC)** to fix the DeepSeek-V4 drift pins. Then move SGLang's sgl-amd-mono pin to [`a25680a8cb`](https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd) or later, not [#63177](https://github.com/sgl-project/sglang/pull/63177)'s `69225bfba8`, so the copy baked into the image also gets the Qwen3.8-Flash-Next fix. Run PR Test (AMD) on that pin PR before merging it.",
-   "**Land [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) on sgl-amd-mono main by itself**, so the GLM-5.3 tests stop calling SGLang's removed `/get_server_info`. At 19:28 UTC, [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458) on [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) failed on the same 404 (`KeyError: 'internal_states'`).",
+   "**Get a Kimi-K3.1 accuracy result for sgl-amd-mono main.** [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) and [sgl-project/sgl-amd-mono#421](https://github.com/sgl-project/sgl-amd-mono/pull/421) merged before their GSM8K check finished, and Kimi-K3.1 is not in the nightly. Run sgl-amd-mono's Nightly (AMD) by hand from main with `models` set to `kimi_k31`, or read Saturday's weekly run (Jan 2, about 05:17 UTC).",
+   "**Before sgl-amd-mono's Dec 31 nightly, `scancel` any leftover `sgl-amd-mono-ci-52685999432-*` cluster jobs** from the 07:59 UTC runner shutdown. Then check that nightly's `qwen38_flash_next`, `deepseek_v41` and `glm53` jobs; `glm53` is the first run of the `/server_info` fix.",
    "**Keep the Rust TreeCore build out of AMD's first test server.** On image 20261230, two `cargo build`s of `sglang-radix-tree` (about 113 s) used up much of the scripted-runtime core test's 300 s server start in [`base-b-test-1-gpu-small-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286506068). Reuse the prebuilt `mem_cache` artifacts in `scripts/ci/amd/amd_ci_install_dependency.sh`, as the CUDA install does, or build them once there.",
-   "**Re-run sgl-amd-mono's Nightly (AMD) for `qwen38_flash_next`, `glm53` and `deepseek_v41`**, which the 07:59 UTC runner shutdown killed. First `scancel` any leftover `sgl-amd-mono-ci-52685999432-*` cluster jobs. The run was still not re-run at 19:30 UTC.",
-   "**Close sgl-amd-mono's PR-test label race.** For any event other than `labeled`, have the `gate` job also require `run-ci` in the event payload's labels, as the runners' job-start hook and the concurrency group do. When only the live labels have it, the gate should end quietly, because the `labeled` event starts its own run. Today the race posted a false \u274c to two PRs ([sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) at 03:27 UTC and [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) at 18:56 UTC)."
+   "**Close sgl-amd-mono's PR-test label race.** For any event other than `labeled`, have the `gate` job also require `run-ci` in the event payload's labels, as the runners' job-start hook and the concurrency group do. Today the race posted a false \u274c to [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) (03:27 UTC) and [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) (18:56 UTC)."
   ],
-  "better": "Both fixes merged this evening: [#63312](https://github.com/sgl-project/sglang/pull/63312) for the AITER FP8 GQA fallback test, and [sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428) for the Qwen3.8-Flash-Next index-share reads on sgl-amd-mono main. Nightly Test (AMD), Dec 30 16:06 passed all 46 jobs.",
+  "better": "Three fixes merged this evening: [#63312](https://github.com/sgl-project/sglang/pull/63312) for the AITER FP8 GQA fallback test, [sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428) for the Qwen3.8-Flash-Next index-share reads on sgl-amd-mono main, and [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431) for the GLM-5.3 `/server_info` calls. [Nightly Test (AMD), Dec 30 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/52787848232) passed all 46 jobs.",
   "more": [
-   "Tonight's Miles nightlies (about 22:00 UTC) will still run on `miles-rocm10-mi35x-20261230` (`[FACT]` pushed 11:19 UTC, digest `sha256:9f5be67fdf86\u2026`, nothing newer on Docker Hub at 19:30 UTC). Expect the Qwen3.5, Inkling-Small and DeepSeek-V4 failures again unless the image is rebuilt first. The MI30X nightly still has no image newer than `20261208`.",
-   "Overnight: PR Test (AMD) (about 01:10 UTC) is the first main run with [#63312](https://github.com/sgl-project/sglang/pull/63312). The disagg nightly (about 04:10 UTC) will likely time out the Kimi-K2.6 FP8 1P1D leg again unless [#56005](https://github.com/sgl-project/sglang/pull/56005) merges first. sgl-amd-mono's nightly (about 05:20 UTC) will likely still fail the DeepSeek-V4 drift-pin cases without [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359), and probably the baked copy's Qwen3.8-Flash-Next contract case too."
+   "Tonight's Miles nightlies (about 22:00 UTC) will still run on `miles-rocm10-mi35x-20261230` (`[FACT]` pushed 11:19 UTC, digest `sha256:9f5be67fdf86\u2026`, nothing newer on Docker Hub at 20:31 UTC). Expect the Qwen3.5, Inkling-Small and DeepSeek-V4 failures again unless the image is rebuilt first. The MI30X nightly still has no image newer than `20261208`.",
+   "Overnight: PR Test (AMD) (about 01:10 UTC) is the first main run with [#63312](https://github.com/sgl-project/sglang/pull/63312). The disagg nightly (about 04:10 UTC) will likely time out the Kimi-K2.6 FP8 1P1D leg again unless [#56005](https://github.com/sgl-project/sglang/pull/56005) merges first. sgl-amd-mono's nightly (about 05:20 UTC) is the first nightly with [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431) and [sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428); without \u2026"
   ],
-  "new": "sgl-amd-mono's PR-test label race happened a second time. On [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), a push 1 s before `run-ci` was added started a run, and the GPU runner's job-start hook refused its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496765889#step:2:4) at 18:57 UTC. The labeled run on the same head passed `test (common)`. The cause matches [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410)'s failure at 03:27 UTC.",
+  "new": "One new failure, already explained: [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:1675) on [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) scored GSM8K 0.99 at 19:28 UTC, then hit SGLang's removed `/get_server_info` (404, `KeyError: 'internal_states'`), the GLM-5.3 cause fixed on sgl-amd-mono main at 20:05 UTC. The two cancelled `test (kimi_k31)` jobs are merges, not failures.",
   "since_last": [
-   "[Nightly Test (AMD), Dec 30 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/52787848232) finished at 18:34 UTC with all 46 jobs passed.",
-   "**Fix merged for the AITER FP8 GQA fallback unit test**: [#63312](https://github.com/sgl-project/sglang/pull/63312) ([`b700fc24`](https://github.com/sgl-project/sglang/commit/b700fc2417562eeb821be0adaaf065900ba30f6a)), merged 19:11 UTC, spies on `_per_tensor_quant_fp8` instead of reading the removed `_quant_gen`. In its own PR Test (AMD), [`multimodal-gen-test-1-gpu-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52806185501/job/163456646409) ran the test and it passed. The first main run with it is PR Test (AMD) at about 01:10 UTC Dec 31.",
-   "[sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428) ([`a25680a8cb`](https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd)) merged at 18:48 UTC, so sgl-amd-mono main now reads the Qwen3.8-Flash-Next index-share helper from where SGLang moved it. The copy baked into SGLang's image still reads it from the old place until SGLang's sgl-amd-mono pin reaches that commit. [#63177](https://github.com/sgl-project/sglang/pull/63177) pins \u2026",
-   "Nothing else moved (checked 19:30 UTC). [#56005](https://github.com/sgl-project/sglang/pull/56005) still has no approving review; 61 of its checks passed and 1 is queued. [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) is unchanged since 16:23 UTC. No new Miles MI35X image was pushed after 11:19 UTC, and [sgl-amd-mono Nightly (AMD), Dec 30 05:20](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432) has not been re-run."
+   "**Fix merged for sgl-amd-mono's GLM-5.3 `/get_server_info` calls**: [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431) ([`d6e1632ae2`](https://github.com/sgl-project/sgl-amd-mono/commit/d6e1632ae215d6579be6d7283fc3fe7b4c3a40f6)) merged at 20:04:57 UTC and moves the last three calls to `/server_info`; none is left on sgl-amd-mono main. No PR test ran it (no `run-ci` label), so sgl-amd-mono's Dec 31 nightly (about 05:20 UTC) is its first run.",
+   "[sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) and [sgl-project/sgl-amd-mono#421](https://github.com/sgl-project/sgl-amd-mono/pull/421), two Kimi-K3.1 refactors, merged at 20:05 UTC while their `test (kimi_k31)` was still in the GSM8K accuracy check, and sgl-amd-mono's `Cancel PR Runs on Close` cancelled both runs, as designed. Every other Kimi-K3.1 check had passed. Kimi-K3.1 runs only in the Saturday weekly run, so the merged pair has no accuracy result yet.",
+   "Otherwise unchanged at 20:31 UTC: [#56005](https://github.com/sgl-project/sglang/pull/56005) has finished all its checks with none failed but still has no approving review. [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) is unchanged since 16:23 UTC, no Miles MI35X image was pushed after 11:19 UTC, and [sgl-amd-mono Nightly (AMD), Dec 30 05:20](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432) has not been re-run."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-benchmark-amd.yml": "`[IN-FLIGHT]` Dec 30 14:10: 11 jobs passed and none failed; 4 running, 28 queued (19:30 UTC).",
+   "nightly-benchmark-amd.yml": "`[IN-FLIGHT]` Dec 30 14:10: 13 jobs passed and none failed; 4 running, 26 queued (20:31 UTC).",
    "nightly-test-amd.yml": "Dec 30 16:06 finished at 18:34 UTC: all 46 jobs passed.",
    "pr-test-amd.yml": "[#63312](https://github.com/sgl-project/sglang/pull/63312), the fix for the AITER FP8 GQA fallback test, merged 19:11 UTC. The next run (about 01:10 UTC Dec 31) is the first with it.",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "[sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428) (Qwen3.8-Flash-Next index share) merged at 18:48 UTC. [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) (DeepSeek-V4 drift pins) is still open. The 3 model jobs killed at 07:59 \u2026",
-   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "Twice today, a push and the `run-ci` label came seconds apart ([sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) at 03:27 UTC, [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) at 18:56 UTC). Each time the push's run passed the \u2026"
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "[sgl-project/sgl-amd-mono#428](https://github.com/sgl-project/sgl-amd-mono/pull/428) (Qwen3.8-Flash-Next) merged 18:48 UTC and [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431) (GLM-5.3 `/server_info`) 20:05 UTC; \u2026",
+   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "Two runs ended cancelled at 20:05 UTC because their PRs ([sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), [sgl-project/sgl-amd-mono#421](https://github.com/sgl-project/sgl-amd-mono/pull/421)) merged mid-run, not failures. The label race posted a false \u274c twice \u2026"
   }
  },
- "day_at": "2026-12-30T19:30:57Z",
+ "day_at": "2026-12-30T20:31:06Z",
  "failures": {
   "ids": []
  },
@@ -673,6 +680,8 @@
   "R11337:162940006006",
   "R11339:163002642737",
   "R11339:163496765889",
+  "R11353:163504004534",
+  "R11353:163502465691",
   "R11334:162853391415",
   "R11341:163051208807",
   "R11349:163286505147",
@@ -696,6 +705,8 @@
   "R629:163020290303",
   "R11187:162846793672",
   "R11187:162846793576",
+  "R11327:162873034031",
+  "R11327:163504004458",
   "R503:162846793797",
   "R272:162846793672",
   "R10132:162846793062",
@@ -706,7 +717,6 @@
   "R11289:163051208807",
   "R11301:163051208807",
   "R11305:163051208807",
-  "R11327:162873034031",
   "R11330:162925115812",
   "R11331:163007004847"
  ],
@@ -734,13 +744,14 @@
   "R11345": "new",
   "R11349": "new",
   "R11350": "new",
+  "R11353": "new",
   "R272": "continuing",
   "R503": "continuing",
   "R603": "continuing",
   "R629": "continuing",
   "R718": "back"
  },
- "notes_at": "2026-12-30T19:30:57Z",
+ "notes_at": "2026-12-30T20:31:06Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -3447,38 +3458,37 @@
    "triage": "Merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) if its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52694334792/job/163078627788) passes, then move SGLang's sgl-amd-mono pin past it. In the next DeepSeek-V4-Pro DSpark serving run, check the start-up log for whether the sampled Markov launch still runs on the recipe's server."
   },
   "R11327": {
-   "at": "2026-12-30T06:30:57Z",
+   "at": "2026-12-30T20:31:06Z",
    "evidence": [
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:1675",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:1672",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52630633422/job/162873034031#step:4:1621",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52456740049/job/162275788056#step:4:1683",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52241360747/job/161554932749#step:4:4891",
     "https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed",
-    "https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/b81eae29f51c7e8b6b3d180a54ad28a4d5ea1a4c/test/e2e/test_glm53_flash_server.py#L144",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208848"
+    "https://github.com/sgl-project/sgl-amd-mono/pull/431",
+    "https://github.com/sgl-project/sgl-amd-mono/commit/d6e1632ae215d6579be6d7283fc3fe7b4c3a40f6"
    ],
    "fix": {
     "linked": "changes `test_glm53_flash_server.py` and 1 more of its files",
-    "number": 410,
+    "number": 431,
     "repo": "sgl-project/sgl-amd-mono"
    },
-   "fix_note": "[sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) carries [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244), which switches all three calls to `/server_info` and leaves the assertions unchanged. #410 itself is a draft MiniMax M3.1 PR 28 commits ahead of main, so the fix waits for that one commit to land \u2026",
+   "fix_note": "Merged 20:04:57 UTC Dec 30 as [`d6e1632ae2`](https://github.com/sgl-project/sgl-amd-mono/commit/d6e1632ae215d6579be6d7283fc3fe7b4c3a40f6): the three calls now use `/server_info`, assertions unchanged, and no `/get_server_info` call is left on sgl-amd-mono main ([`2c160978ad`](https://github.com/sgl-project/sgl-amd-mono/commit/2c160978adda03529d5005581e36579e96c01932)). It had no `run-ci` label, \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the endpoint cause. On image 20261227 the same call [returned 200](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52241360747/job/161554932749#step:4:4891). Neither [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) (at its 08:58 run) nor [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414) changed either \u2026",
-    "text": "[#62110](https://github.com/sgl-project/sglang/pull/62110) ([`c19eb5a94c`](https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed)) removed the deprecated `/get_server_info` alias. It merged at 09:23 UTC Dec 27 and was first in image 20261228. sgl-amd-mono main's MTP checks still call it ([`test_glm53_server.py:156`](https://github.com/sgl-project/sgl-amd-mono/blob/b81eae29f51c7e8b6b3d180a54ad28a4d5ea1a4c/test/e2e/test_glm53_server.py#L156), [`test_glm53_flash_server.py:144`](https://github.com/sgl-project/sgl-amd-mono/blob/b81eae29f51c7e8b6b3d180a54ad28a4d5ea1a4c/test/e2e/test_glm53_flash_server.py#L144) and `:253`). `/server_info` returns the same `internal_states`, so the tests need the change, not SGLang. `[LOW]` The nightly hidden-states miss looks separate: two bf16 near ties where the test allows one, or a small numeric change in the new image."
+    "disconfirming": "None against the endpoint cause. On image 20261227 the same call [returned 200](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52241360747/job/161554932749#step:4:4891), and in today's failure the server answered GSM8K at 0.99, so only the endpoint call failed. The fix has not run in CI yet.",
+    "text": "[#62110](https://github.com/sgl-project/sglang/pull/62110) ([`c19eb5a94c`](https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed)) removed the deprecated `/get_server_info` alias; it merged 09:23 UTC Dec 27, first in image 20261228. sgl-amd-mono's GLM-5.3 MTP checks still called it ([`test_glm53_server.py:156`](https://github.com/sgl-project/sgl-amd-mono/blob/b81eae29f51c7e8b6b3d180a54ad28a4d5ea1a4c/test/e2e/test_glm53_server.py#L156), [`test_glm53_flash_server.py:144`](https://github.com/sgl-project/sgl-amd-mono/blob/b81eae29f51c7e8b6b3d180a54ad28a4d5ea1a4c/test/e2e/test_glm53_flash_server.py#L144) and `:253`) until [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431). `/server_info` returns the same `internal_states`, so the tests needed the change, not SGLang. `[LOW]` The Dec 29 nightly's hidden-states miss looks separate: two bf16 near ties where the test allows one, or a small numeric change in the new image."
    },
    "jobs": [
-    162275788056,
-    162378743126,
-    162378743134,
-    162873034031
+    162873034031,
+    163504004458
    ],
-   "status": "`[FACT]` The Dec 30 nightly, [sgl-amd-mono Nightly (AMD), Dec 30 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432), started on main [`a0dca6f89a`](https://github.com/sgl-project/sgl-amd-mono/commit/a0dca6f89afbb051c761ba2425ee192219740671) without the change. Its [`nightly (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208848) was still queued at 06:30 UTC. Main at [`2f9139cfe0`](https://github.com/sgl-project/sgl-amd-mono/commit/2f9139cfe0dacb47595b3c9388c6f4e292fcf7c6) (06:14 UTC) still has all three calls. Last failure: [`test (glm53_flash)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52630633422/job/162873034031#step:4:1621) of [sgl-amd-mono PR Test (AMD), Dec 29 22:47, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52630633422) on image 20261229: a 404, then `KeyError: 'internal_states'`. Earlier: the Dec 29 nightly and two PR tests on image 20261228.",
+   "status": "`[FACT]` Fixed on sgl-amd-mono main at 20:04:57 UTC by [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431) ([`d6e1632ae2`](https://github.com/sgl-project/sgl-amd-mono/commit/d6e1632ae215d6579be6d7283fc3fe7b4c3a40f6)), not yet run in CI. Before that it failed once more: [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:1675) of [sgl-amd-mono PR Test (AMD), Dec 30 18:56, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623) for [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) (a Kimi-K3.1 PR), on image 20261230. The MTP check scored [GSM8K 0.99](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:1672), then `GET /get_server_info` returned 404 and the test raised `KeyError: 'internal_states'`. Earlier: the Dec 29 nightly and three PR tests on images 20261228 and 20261229.",
    "suspect": {
     "cluster": "R11327",
     "confidence": "HIGH",
-    "evidence": "sgl-amd-mono's GLM-5.3 and GLM-5.3-Flash MTP checks read the accept length from `GET /get_server_info`, which this PR removed. From image 20261228 the server answers 404, and four jobs (one nightly, three PR tests) failed with `KeyError: 'internal_states'`. Nothing in the PR needs to change: `/server_info` serves the same fields, and the tests should call it.",
+    "evidence": "sgl-amd-mono's GLM-5.3 and GLM-5.3-Flash MTP checks read the accept length from `GET /get_server_info`, which this PR removed. From image 20261228 the server answers 404, and five jobs (one nightly, four PR tests) failed with `KeyError: 'internal_states'`. Nothing in the PR needs to change: [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431) moved the tests to `/se",
     "first_fail_sha": "2b9bb09cff94382bc54706a8a9db4c4589f80730",
     "fix_pr": null,
     "last_pass_sha": "399cf01aa2bb486ea9d051e5d4f9aad699807075",
@@ -3487,8 +3497,8 @@
     "repo": "sgl-project/sglang",
     "sha": "c19eb5a94c714e12f3701f3986c339a50231a3ed"
    },
-   "title": "sgl-amd-mono's GLM-5.3 and GLM-5.3-Flash server tests call `/get_server_info`, which SGLang removed on Dec 27, so the nightly and PR tests fail; the nightly hidden-states check also missed 2 rows",
-   "triage": "Land [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) on sgl-amd-mono main by itself. Then run sgl-amd-mono's Nightly (AMD) by hand with `models` set to `glm53`, because the 05:20 run tests the old head. Until it lands, every sgl-amd-mono PR test that picks `glm53` or `glm53_flash` fails here whatever the PR changes. The open [sgl-project/sgl-amd-mono#149](https://github.com/sgl-project/sgl-amd-mono/pull/149), [sgl-project/sgl-amd-mono#351](https://github.com/sgl-project/sgl-amd-mono/pull/351) and [sgl-project/sgl-amd-mono#358](https://github.com/sgl-project/sgl-amd-mono/pull/358) each add another `/get_server_info` call. If the hidden-states case fails again, have it print each missed row's top-2 logit gap."
+   "title": "sgl-amd-mono's GLM-5.3 and GLM-5.3-Flash MTP checks called `/get_server_info`, which SGLang removed on Dec 27; fixed on sgl-amd-mono main at 20:05 UTC Dec 30",
+   "triage": "Check `nightly (glm53)` in sgl-amd-mono's Dec 31 nightly. Rebase open GLM-5.3 PRs onto main before their PR tests; [sgl-project/sgl-amd-mono#149](https://github.com/sgl-project/sgl-amd-mono/pull/149) still adds a `/get_server_info` call and should use `/server_info`. If the hidden-states case fails again, have it print each missed row's top-2 logit gap."
   },
   "R11330": {
    "at": "2026-12-30T01:33:31Z",
@@ -3687,7 +3697,7 @@
    "triage": "Move SGLang's sgl-amd-mono pin to [`a25680a8cb`](https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd) or later, either by updating [#63177](https://github.com/sgl-project/sglang/pull/63177) or through the next morning's pin PR. Run PR Test (AMD) on it before merging, so the copy baked into the next image passes too."
   },
   "R11345": {
-   "at": "2026-12-30T08:30:31Z",
+   "at": "2026-12-30T20:31:06Z",
    "evidence": [
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208872#step:5:18",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208848#step:5:18",
@@ -3709,7 +3719,7 @@
    ],
    "status": "`[FACT]` At 07:59:24 UTC, all four sgl-amd-mono runners on `crs-m2m-cpu-spur-arc-016` logged `The runner has received a shutdown signal`. Each running step died with exit code 137, unjudged. In [sgl-amd-mono Nightly (AMD), Dec 30 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432), [`nightly (deepseek_v41)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208872#step:5:18) was 2 minutes and [`nightly (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208848#step:4:133) 13 minutes into its server tests. [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52685999432/job/163051208820#step:4:5007) had passed all 6 server tests and was 13 minutes into its kernel tests (17 minutes on Dec 29). The same shutdown ended [`test (qwen4_35b_a3b)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671137789/job/163007004847#step:4:907) of a PR test.",
    "title": "sgl-amd-mono's four runners on the Spur login host `crs-m2m-cpu-spur-arc-016` got a shutdown signal at 07:59 UTC Dec 30, killing three Nightly (AMD) model jobs mid-test",
-   "triage": "On `crs-m2m-cpu-spur-arc-016`, bring the four `mono-ci-*` runner services back, and check that SGLang's `crusoe-crs-m2m-cpu-spur-arc-016-r*` runners are online before PR Test (AMD)'s 13:00 UTC run. Run `squeue -u z1_sglangci` and `scancel` any leftover `sgl-amd-mono-ci-52685999432-*` or `sgl-amd-mono-ci-52671137789-qwen4_35b_a3b` jobs. Then run sgl-amd-mono's Nightly (AMD) by hand for `qwen38_flash_next`, `glm53` and `deepseek_v41`. `glm53` will still fail on `/get_server_info` until [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) lands."
+   "triage": "sgl-amd-mono's `mono-ci-*` runners are taking jobs again (PR tests since 18:57 UTC). Before the Dec 31 nightly (about 05:20 UTC), run `squeue -u z1_sglangci` and `scancel` any leftover `sgl-amd-mono-ci-52685999432-*` or `sgl-amd-mono-ci-52671137789-qwen4_35b_a3b` jobs. Then check `qwen38_flash_next`, `glm53` and `deepseek_v41` in that nightly, or run them by hand sooner. Main now has [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431), so `glm53`'s MTP checks no longer call `/get_server_info`."
   },
   "R11349": {
    "at": "2026-12-30T19:30:57Z",
@@ -3772,26 +3782,68 @@
    "title": "MI355X disagg Kimi-K2.6 MXFP4 2P1D EP16 leg missed its GSM8K gate once (0.917 against 0.92), then passed a re-run at 0.938",
    "triage": "No action unless it repeats. If the Dec 31 nightly misses again, re-run the leg once on the same commit. Two misses in a row would point to a real drop; then bisect this leg from its last passing checkout. In-flight fix: none needed so far."
   },
-  "R11351": {
-   "at": "2026-12-30T19:30:57Z",
+  "R11352": {
+   "at": "2026-12-30T20:31:06Z",
    "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496501530#step:2:25",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496765889#step:2:4",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163496819188",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L96-L99",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/scripts/ci/job_started_hook.sh#L49-L53",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L54-L64"
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:1675",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:1672",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/431"
    ],
-   "fix_note": "No fix PR: searched open sgl-amd-mono PRs for `run-ci label`, `job-start hook`, `gate synchronize` and `payload labels` at 19:25 UTC Dec 30. sgl-amd-mono main ([`a25680a8cb`](https://github.com/sgl-project/sgl-amd-mono/commit/a25680a8cbca1169ff43076a1499b3a1f0d876cd)) still reads the labels live in the gate.",
+   "fix": {
+    "number": 431,
+    "repo": "sgl-project/sgl-amd-mono"
+   },
+   "fix_note": "Merged 20:04:57 UTC Dec 30 as [`d6e1632ae2`](https://github.com/sgl-project/sgl-amd-mono/commit/d6e1632ae215d6579be6d7283fc3fe7b4c3a40f6); first run is sgl-amd-mono's Dec 31 nightly (about 05:20 UTC).",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "The push's payload was not read directly. That it lacked `run-ci` follows from the timeline (label added 1 s after the push) and the hook's message. The runner is not at fault: `mono-ci-r4`, which refused the job, picked up the labeled run's `test (deepseek_v41)` at 19:14 UTC.",
-    "text": "A race in sgl-amd-mono's PR-test workflow, not the PR's code. The `gate` job reads the PR's labels live ([`pr-test-amd.yml:96-99`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L96-L99)). The runners' job-start hook ([`job_started_hook.sh:49-53`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/scripts/ci/job_started_hook.sh#L49-L53)) and the concurrency group ([`pr-test-amd.yml:54-64`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L54-L64)) read the labels in the event payload. The `synchronize` payload was created before the label, so the gate let the run through, the hook refused it, and the labeled run did not cancel it. The same race failed an earlier PR at 03:27 UTC."
+    "disconfirming": "None: the 404 is in the server's own access log, and the GSM8K score before it was 0.99.",
+    "text": "[#62110](https://github.com/sgl-project/sglang/pull/62110) ([`c19eb5a94c`](https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed)) removed `/get_server_info`, and the PR's head still had the old call at `test_glm53_server.py:156`, as sgl-amd-mono main did until [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431) merged at 20:04:57 UTC. Same cause as the GLM-5.3 `/get_server_info` problem since Dec 28."
    },
    "jobs": [],
-   "status": "`[FACT]` On [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), [`8a03051e02`](https://github.com/sgl-project/sgl-amd-mono/commit/8a03051e02a431fa89ca75fea7a41d2b1257e2f8) was pushed at 18:56:29 UTC and `run-ci` added at 18:56:30. The push started [sgl-amd-mono PR Test (AMD), Dec 30 18:56:32, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632). Its [`gate`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496501530#step:2:25) ran on `synchronize` and read the label live. The hook then refused [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496765889#step:2:4) and a \u274c went to the PR. The label started [sgl-amd-mono PR Test (AMD), Dec 30 18:56:33, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623) on the same head; it passed [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163496819188).",
-   "title": "sgl-amd-mono PR test: a run started by a push 1 s before `run-ci` was added passes the label gate, then the GPU runner's job-start hook refuses it",
-   "triage": "Nothing to redo for [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418): the labeled run tests the same head (its `test (glm53)` failed on the known GLM-5.3 `/get_server_info` 404, which is a separate problem). In sgl-amd-mono, for any event other than `labeled`, have the gate also require `run-ci` in `github.event.pull_request.labels`, as the hook and the concurrency group do. When only the live labels have it, the gate should end with `run=false` and no failed status, because the `labeled` event starts its own run."
+   "status": "`[FACT]` In [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:1675) of [sgl-amd-mono PR Test (AMD), Dec 30 18:56, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623) for [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), which ran GLM-5.3 as a canary because it changed `sgl_amd_mono/__init__.py`, `TestMonokernelMtp` scored [GSM8K 0.99](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:1672), then `GET /get_server_info` returned 404 and the test raised [`KeyError: 'internal_states'`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:161). The file's two decode tests passed; `-x` stopped it there.",
+   "title": "GLM-5.3 MTP check in a Kimi-K3.1 PR's test still called SGLang's removed `/get_server_info`: 404 right after GSM8K 0.99",
+   "triage": "Nothing to redo for [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), which merged at 20:05 UTC. Check `nightly (glm53)` in the Dec 31 nightly."
+  },
+  "R11353": {
+   "at": "2026-12-30T20:31:06Z",
+   "evidence": [
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52829810132/job/163536361092#step:2:69",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52829778233/job/163536252205#step:2:70",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004534#step:4:8286",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818082795/job/163502465691#step:4:8177",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/418",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/421"
+   ],
+   "fix_note": "not needed: cancelling a closed PR's runs is intended. It leaves the two merged Kimi-K3.1 changes without a GSM8K result.",
+   "hypothesis": {
+    "confidence": "FACT",
+    "disconfirming": "None. The cancel came from the GitHub-hosted cancel job, and each GPU job then ran its `Cancel the cluster job` step (`scancel`) as designed.",
+    "text": "Not a failure: the PR merged while the job ran, and sgl-amd-mono's `Cancel PR Runs on Close` workflow cancelled the PR's unfinished runs, as it is meant to, to free the CI nodes. Its [`cancel`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52829778233/job/163536252205#step:2:70) job for [sgl-project/sgl-amd-mono#421](https://github.com/sgl-project/sgl-amd-mono/pull/421) and [`cancel`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52829810132/job/163536361092#step:2:69) job for [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) logged the requests."
+   },
+   "jobs": [
+    163504004534,
+    163502465691
+   ],
+   "status": "`[FACT]` [sgl-project/sgl-amd-mono#421](https://github.com/sgl-project/sgl-amd-mono/pull/421) merged at 20:05:03 UTC and [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) at 20:05:12. Seconds later the first's [`test (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818082795/job/163502465691#step:4:8177) and the second's [`test (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004534#step:4:8286) stopped. In each, server startup, the 3 server tests, the 34 kernel tests and kernel speed had passed, and the monokernel-on GSM8K had run 13 and 3 minutes. The nanobind leak lines in the log come from steps that passed.",
+   "title": "Kimi-K3.1 PR tests cancelled when their PRs merged mid-run, before the GSM8K accuracy check finished",
+   "triage": "Kimi-K3.1 is not in the nightly, only in the Saturday weekly run (Jan 2, about 05:17 UTC), so main ([`2c160978ad`](https://github.com/sgl-project/sgl-amd-mono/commit/2c160978adda03529d5005581e36579e96c01932), with both changes) has no Kimi-K3.1 accuracy result yet. To get one sooner, run sgl-amd-mono's Nightly (AMD) by hand from main with `models` set to `kimi_k31`."
+  },
+  "R11354": {
+   "at": "2026-12-30T20:31:06Z",
+   "evidence": [
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52829778233/job/163536252205#step:2:70",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818082795/job/163502465691#step:4:8177"
+   ],
+   "fix_note": "not needed: cancelling a closed PR's runs is intended.",
+   "hypothesis": {
+    "confidence": "FACT",
+    "disconfirming": "None.",
+    "text": "Not a failure: the PR merged while the job ran, and sgl-amd-mono's `Cancel PR Runs on Close` workflow [cancelled the run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52829778233/job/163536252205#step:2:70), as it is meant to, to free the CI nodes."
+   },
+   "jobs": [],
+   "status": "`[FACT]` [sgl-project/sgl-amd-mono#421](https://github.com/sgl-project/sgl-amd-mono/pull/421) merged at 20:05:03 UTC ([`9b93f59cb3`](https://github.com/sgl-project/sgl-amd-mono/commit/9b93f59cb3d99d537510994b51fe3cf23b462bef)); its [`test (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818082795/job/163502465691#step:4:8177) in [sgl-amd-mono PR Test (AMD), Dec 30 18:56, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818082795) stopped at 20:05:31. Server startup, the 3 server tests, the 34 kernel tests and kernel speed had passed; the monokernel-on GSM8K had run 13 minutes.",
+   "title": "Kimi-K3.1 PR test cancelled when its PR merged mid-run, before the GSM8K accuracy check finished",
+   "triage": "Same as the other cancelled Kimi-K3.1 PR test: run sgl-amd-mono's Nightly (AMD) by hand from main with `models` set to `kimi_k31` for an accuracy result before Saturday's weekly run."
   },
   "R12": {
    "at": "2026-12-27T05:03:26Z",
@@ -4590,7 +4642,8 @@
    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_on_the_kernels #pr414",
    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelHiddenStates.test_returned_hidden_states_give_the_sampled_tokens",
    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width",
-   "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width #pr410"
+   "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width #pr410",
+   "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width #pr418"
   ],
   "R11330": [
    "sgl-project/sgl-amd-mono::test/e2e/test_ergo_server.py::TestErgoServer.test_route_and_logprobs #pr410",
@@ -4636,6 +4689,10 @@
   ],
   "R11350": [
    "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...)::step Launch MI355X benchmark"
+  ],
+  "R11353": [
+   "sgl-project/sgl-amd-mono::job:test (kimi_k31)::cancelled #pr418",
+   "sgl-project/sgl-amd-mono::job:test (kimi_k31)::cancelled #pr421"
   ],
   "R272": [
    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/attention/test_usp_masked_varlen_backends.py::test_sp_tail_pad_routes_to_attn_impl[12]",
