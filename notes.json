@@ -595,15 +595,19 @@
   {
    "at": "2026-12-30T01:52:46Z",
    "done": "R11336 \u2192 R11330 (Same test (`test_ergo_server.py::TestErgoServer::test_route_and_logprobs`) and same assertion (`avg_kl_div` above 0.03 on a batch-1 pass). Neither PR under test touches Ergo, and on image 20261229 the test passed for [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414) and failed for \u2026)"
+  },
+  {
+   "at": "2026-12-30T02:38:42Z",
+   "done": "R11338 \u2192 R11337 (Same cause: both jobs ran on the same Spur login host (`crusoe-crs-m2m-cpu-spur-arc-016`, runners r1 and r2) in the same run, their cluster jobs' logs on the shared home stopped within seconds of each other at about 01:32:50 UTC, both ended without an exit code, and both runners then hit `Disk quota exceeded` on `/home/z1_sglangci`.)"
   }
  ],
  "day": {
   "ask": [
-   "**Land [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) on sgl-amd-mono main before its Dec 30 nightly (about 05:20 UTC).** This three-line `/server_info` change for the GLM-5.3 and GLM-5.3-Flash MTP checks is only in the 306-file [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), which has no `run-ci` label. [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414) merged without it, 11 minutes after its own GLM-5.3-Flash test failed on the removed endpoint.",
+   "**Land [`22877cfa3e`](https://github.com/sgl-project/sgl-amd-mono/commit/22877cfa3e0eda465c03bb9cbd588bb116a01244) on sgl-amd-mono main before its Dec 30 nightly (about 05:20 UTC).** This three-line `/server_info` change for the GLM-5.3 and GLM-5.3-Flash MTP checks is only in the 306-file [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), which has no `run-ci` label; [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414) merged without it.",
    "**Merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) before the same nightly** to land the DeepSeek-V4 forward and DSpark draft drift re-pins. Then run PR Test (AMD) on [#62784](https://github.com/sgl-project/sglang/pull/62784) and move SGLang's sgl-amd-mono pin past both.",
    "**Fix the Miles MI35X image before its Dec 30 build (about 11:05 UTC).** Three changes are needed, and none has a PR: a `[sglang-miles]` cherry-pick of [#56410](https://github.com/sgl-project/sglang/pull/56410) (all 7 Qwen3.5 BF16 files failed the weight sync on Dec 29), `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (both Inkling files), and an import from `deepseek_v4_names` in Miles' `get_param_name_remap` (all 3 DeepSeek-V4 files).",
    "**Rebase and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** so the Miles ROCm 10 MI30X image builds again. The MI30X Miles nightly has found no image every night since Dec 15.",
-   "**Check the disk quota of `/home/z1_sglangci` on the Spur login runners.** Two MI35X jobs of [PR Test (AMD), Dec 30 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52652184317) died with `Disk quota exceeded` there."
+   "**Free space in `/home/z1_sglangci` on the Crusoe Spur login host `crusoe-crs-m2m-cpu-spur-arc-016` before PR Test (AMD)'s 13:00 UTC run.** Its quota ran out at about 01:33 UTC and killed both Spur MI35X jobs of [PR Test (AMD), Dec 30 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52652184317). Check how much of it is earlier runs' dirs under `~/.amd_ci_spur`, which nothing in the repo prunes."
   ],
   "better": "[Nightly Benchmark (AMD), Dec 28 14:10](https://github.com/sgl-project/sglang/actions/runs/52312164779) and [Nightly Benchmark (AMD), Dec 29 14:05](https://github.com/sgl-project/sglang/actions/runs/52537194576) were green. sgl-amd-mono main passes its Kimi-K3 re-pins; only SGLang's baked copy still fails them, until [#62784](https://github.com/sgl-project/sglang/pull/62784) lands. The KV-canary EAGLE test has passed since [#62577](https://github.com/sgl-project/sglang/pull/62577).",
   "more": [
@@ -611,24 +615,22 @@
    "[Nightly Test (AMD), Dec 29 16:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/52559872144) failed only the MI355X GPT-OSS check: `gpt-oss-20b` scored 0.455 against its 0.47 GSM8K bar, after 0.52\u20130.645 in earlier runs.",
    "[Nightly Test (AMD MI355X Disagg), Dec 29 04:16, rocm10](https://github.com/sgl-project/sglang/actions/runs/52447427868) was cancelled 6 s after the schedule created it, and a [hand run at 07:44](https://github.com/sgl-project/sglang/actions/runs/52475337871) replaced it."
   ],
-  "new": "In the last 24 h, sgl-amd-mono's GLM-5.3 tests started failing because they call `/get_server_info`, which SGLang removed on Dec 27. On image 20261228, its DeepSeek-V4 forward drift check (8 pins) and DSpark draft drift check (3 pins) fail. The Ergo KL check failed 2 of its first 3 CI runs, and the Qwen4-35B-A3B speed check failed its first. The Qwen3.5-397B FP8 numerics check missed its layer-16 bound again. The scripted chunked-prefill test failed once on an early EOS.",
+  "new": "In the last 24 h, sgl-amd-mono's GLM-5.3 tests started failing because they call `/get_server_info`, which SGLang removed on Dec 27. On image 20261228, its DeepSeek-V4 forward drift check (8 pins) and DSpark draft drift check (3 pins) fail. The Ergo KL check failed 2 of its first 3 CI runs, and the Qwen4-35B-A3B speed check failed its first. The Qwen3.5-397B FP8 numerics check missed its layer-16 bound again. The scripted chunked-prefill test failed once on an early EOS. PR Test (AMD)'s two Spur MI35X jobs died when the login runner's home ran out of quota.",
   "since_last": [
-   "[Nightly Test Miles (AMD ROCm 10), Dec 29 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52624419181) finished with all 5 jobs failed, all on known causes. The 3 jobs still running at the last update added the other 3 Qwen3.5 BF16 files (all 7 now fail the weight sync), the Inkling LoRA file, the DeepSeek-V4 CP2 file, both Kimi-K3 files, the DSv4.1 indexer `torch` case, and the NVMe page-cache test, back after passing on Dec 28.",
-   "The Ergo KL check failed again, at 0.0323 against 0.03, in [sgl-amd-mono PR Test (AMD), Dec 30 00:30, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52646248488) for [sgl-project/sgl-amd-mono#415](https://github.com/sgl-project/sgl-amd-mono/pull/415). It had passed at 22:10 on the same image, and it is now filed with the Dec 29 Ergo failure.",
-   "No fix landed. sgl-amd-mono main ([`b81eae29f5`](https://github.com/sgl-project/sgl-amd-mono/commit/b81eae29f51c7e8b6b3d180a54ad28a4d5ea1a4c)) still calls `/get_server_info`, and [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) is still open. `sglang-miles` is still at [`d182a6b8b9`](https://github.com/sgl-project/sglang/commit/d182a6b8b961e40901b23d6d434644a0bd327460), and Miles main ([`1275a95c0b`](https://github.com/radixark/miles/commit/1275a95c0bc017102db89ceac7897126c048a6c1)) has none of the three image fixes.",
-   "`[IN-FLIGHT, partial data]` [PR Test (AMD), Dec 30 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52652184317) is still running. By 01:45 UTC two of its Spur MI35X jobs had failed 15 s apart, [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52652184317/job/162940005976#step:4:4672) and [`base-c-test-large-8-gpu-amd-mi35x (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52652184317/job/162940006006#step:4:11656). In both, the cluster job ended without an exit code, and the login runner's `/home/z1_sglangci` \u2026"
+   "`[IN-FLIGHT, partial data]` [PR Test (AMD), Dec 30 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52652184317) has 38 jobs passed and 3 still running or queued. Its only failures are still the two Spur MI35X jobs, now filed as one problem: the Crusoe Spur login runner's home `/home/z1_sglangci` went over its disk quota at about 01:33 UTC, and both cluster jobs lost their logs and exit codes mid-suite. No AMD CI script changed since [PR Test (AMD), Dec 29 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52527419301), where both passed on the same runners.",
+   "No fix landed since the last update: sgl-amd-mono main is still [`b81eae29f5`](https://github.com/sgl-project/sgl-amd-mono/commit/b81eae29f51c7e8b6b3d180a54ad28a4d5ea1a4c), and [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359), [#62784](https://github.com/sgl-project/sglang/pull/62784) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) are still open (checked 02:36 UTC)."
   ],
   "status": "RED",
   "workflows": {
    "nightly-amd-mi355x-disagg.yml": "the scheduled run was cancelled 6 s after creation; a hand run followed at 07:44",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "no MI30X Miles image is newer than Dec 8, so all 5 jobs stop at the image lookup",
    "nightly-test-amd-miles-rocm10.yml": "Dec 29 22:09: all 5 jobs failed on known causes: Qwen3.5 weight sync (7 files), Inkling `tml-renderers` (2), DeepSeek-V4 remap (3), Kimi-K3 IPC (2), the DSv4.1 indexer tie order and the NVMe page cache",
-   "pr-test-amd.yml": "Dec 30 01:10 run still running; 2 Spur MI35X jobs had failed by 01:45 with `Disk quota exceeded` on the login runner's home",
-   "release-docker-amd-miles-rocm10-nightly.yml": "the MI30X image fails in its aiter JIT prebuild, as every night since Dec 4; the MI35X image was built",
+   "pr-test-amd.yml": "Dec 30 01:10 run still running (2 running, 1 queued); its 2 Spur MI35X jobs failed when the login runner's home went over its disk quota, and the 38 other finished jobs passed",
+   "release-docker-amd-miles-rocm10-nightly.yml": "the MI30X image fails in its aiter JIT prebuild; the MI35X image was built",
    "sgl-project/sgl-amd-mono/nightly-amd.yml": "the GLM-5.3 `/get_server_info` checks and DeepSeek-V4 drift pins fail on image 20261228"
   }
  },
- "day_at": "2026-12-30T01:33:31Z",
+ "day_at": "2026-12-30T02:30:22Z",
  "failures": {
   "ids": []
  },
@@ -640,7 +642,8 @@
   "R11327:162873034031",
   "R11330:162378743218",
   "R11330:162925115812",
-  "R11298:162164644767",
+  "R11337:162940005976",
+  "R11337:162940006006",
   "R11301:162275787991",
   "R11305:162275787991",
   "R11331:162378743203",
@@ -674,7 +677,8 @@
   "R11280:162275787991",
   "R11287:162275787991",
   "R11288:162275787991",
-  "R11289:162275787991"
+  "R11289:162275787991",
+  "R11338:162940006006"
  ],
  "kinds": {
   "R10126": "continuing",
@@ -690,20 +694,20 @@
   "R11287": "continuing",
   "R11288": "continuing",
   "R11289": "continuing",
-  "R11298": "new",
   "R11301": "new",
   "R11305": "new",
   "R11327": "new",
   "R11330": "new",
   "R11331": "new",
   "R11334": "new",
+  "R11337": "new",
   "R135": "back",
   "R272": "continuing",
   "R503": "continuing",
   "R603": "continuing",
   "R718": "back"
  },
- "notes_at": "2026-12-30T01:33:31Z",
+ "notes_at": "2026-12-30T02:30:22Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -1365,47 +1369,6 @@
    "title": "DFlash drafts with grouped convolutions can't start since a Dec 24 refactor removed `DFlashGroupedConv.fused` (Muse Spark nightly, sgl-amd-mono Kimi-K3.1); fixed on main Dec 25, not yet in an image",
    "triage": "Once image 20261226 is on Docker Hub, check that the `SGLang:` line of an sgl-amd-mono job on it names a commit at or after [`56d167d328`](https://github.com/sgl-project/sglang/commit/56d167d3280ccde6d8c9b80dddcee9ee6decb913), then dispatch sgl-amd-mono's Nightly (AMD) with `weekly` and `models=kimi_k31` in place of the Dec 26 job, and re-run `test (kimi_k31)` of [sgl-project/sgl-amd-mono#384](https://github.com/sgl-project/sgl-amd-mono/pull/384) and [sgl-project/sgl-amd-mono#326](https://github.com/sgl-project/sgl-amd-mono/pull/326). Until then a `kimi_k31` failure says nothing about the sgl-amd-mono PR under test. Watch `nightly-8-gpu-mi35x-muse-spark (rocm10)` at about 16:06 UTC Dec 26."
   },
-  "R10557": {
-   "at": "2026-12-23T17:28:12Z",
-   "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51377383386/job/158737853759#step:7:3415",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012/job/158010518901#step:4:126",
-    "https://github.com/sgl-project/sglang/actions/runs/51104789906/job/157809176091#step:7:669",
-    "https://github.com/sgl-project/sglang/commit/9481bceea828b00a848a8ab9c3ef0e59f1af9463",
-    "https://github.com/sgl-project/sglang/commit/f5795f071928a35a1142cdf35cdc9c0aa1c503d0",
-    "https://github.com/sgl-project/sglang/pull/60546"
-   ],
-   "fix": {
-    "linked": "names `test_deepseek_v41_flash_eval_mi35x.py`",
-    "number": 60546,
-    "repo": "sgl-project/sglang"
-   },
-   "fix_note": "Merged at 18:01 UTC Dec 22 as [`f5795f0719`](https://github.com/sgl-project/sglang/commit/f5795f071928a35a1142cdf35cdc9c0aa1c503d0); in main's ROCm 10 nightly from Dec 23 and in image `v1.0.1-rocm10-mi35x-20261223`. Nothing left to wait for.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None found.",
-    "text": "[#45729](https://github.com/sgl-project/sglang/pull/45729) ([`9481bceea8`](https://github.com/sgl-project/sglang/commit/9481bceea828b00a848a8ab9c3ef0e59f1af9463)) made `DeepseekV4AttnBackend.forward_low_ratio_sources` read `self.enable_decode_dp_for_prefill_cp`, which only the CUDA backend sets. `DeepseekV4HipRadixBackend` borrows that function unbound ([`deepseek_v4_backend_hip_radix.py:908`](https://github.com/sgl-project/sglang/blob/c23de43b17864701e9e4c458de408bfcf845e9b4/python/sglang/srt/layers/attention/deepseek_v4_backend_hip_radix.py#L908)), so the read failed even with the feature off. [#60546](https://github.com/sgl-project/sglang/pull/60546) sets the attribute on HIP, and the first ROCm 10 run with it passed."
-   },
-   "jobs": [
-    157998687211,
-    158010518901
-   ],
-   "status": "`[FACT]` The first ROCm 10 run with the fix passed: [`nightly-4-gpu-mi35x-deepseek-v41-flash (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/51377383386/job/158737853759#step:7:3415) of [Nightly Test (AMD), Dec 23 16:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/51377383386) scored GSM8K 0.914 on main [`8fbe512ff2`](https://github.com/sgl-project/sglang/commit/8fbe512ff2a2a995d7c9b01970ae3e7604d32ae5) and image 20261223. That image's SGLang, [`e44ddda929`](https://github.com/sgl-project/sglang/commit/e44ddda9297f2a9389aac27dfe3c84ecf1fc2133), also has the fix, so sgl-amd-mono runs on it now stop on the `topk_transform_paged` rename instead. The last failures were sgl-amd-mono PR tests on image 20261222, up to 02:16 UTC Dec 23.",
-   "suspect": {
-    "cluster": "R10557",
-    "confidence": "HIGH",
-    "evidence": "On ROCm, DeepSeek-V4.1 servers died in decode-graph capture with `'DeepseekV4HipRadixBackend' object has no attribute 'enable_decode_dp_for_prefill_cp'`. This PR added that read to `forward_low_ratio_sources`, which the HIP backend borrows without the CUDA class's attributes. #60546, merged Dec 22, sets the attribute to `False` on HIP, and the ROCm 10 nightly passes with it.",
-    "first_fail_sha": "c23de43b17864701e9e4c458de408bfcf845e9b4",
-    "fix_pr": null,
-    "last_pass_sha": "e9e031a2d4ea675cc45de5c9fb390ae14da20853",
-    "pr": 45729,
-    "related_prs": [],
-    "repo": "sgl-project/sglang",
-    "sha": "9481bceea828b00a848a8ab9c3ef0e59f1af9463"
-   },
-   "title": "DeepSeek-V4.1 servers on ROCm crashed at decode-graph capture: the HIP attention backend lacked `enable_decode_dp_for_prefill_cp`; fixed on main Dec 22 and in image 20261223, passing again",
-   "triage": "Nothing left to do. A crash on this attribute now only means image 20261222 or older, or a checkout from before 18:01 UTC Dec 22: re-run on a newer one."
-  },
   "R10603": {
    "at": "2026-12-29T12:30:01Z",
    "evidence": [
@@ -1756,28 +1719,6 @@
    },
    "title": "Muse Spark sequence-parallel aux-pack test (added Dec 17) calls `enterContext`, which Python 3.10 on the ROCm 7.2.0 image lacks",
    "triage": "Check `test_muse_spark_sp_aux_pack.py` in `base-b-test-1-gpu-small-amd-mi35x (rocm720)` of the next ROCm 7.2.0 run."
-  },
-  "R11154": {
-   "at": "2026-12-23T02:28:07Z",
-   "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012/job/158010518919#step:4:188",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012/job/158010518919#step:4:240",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012/job/158010518919#step:4:70",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/50980210733/job/157386337327#step:4:138",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/292"
-   ],
-   "fix_note": "No fix PR found; none is known to be needed until the failure repeats.",
-   "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "Seen once and not re-run. Passing runs do not print their KL values, so the usual margin under 0.1 is unknown. The PR itself is ruled out: [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) only moves the launch into a shared helper with the same arguments, environment and `--enable-amd-monokernel` flag. Its base adds only GLM-5.3-Flash files.",
-    "text": "Intermittent, or a change in the image. One prompt's KL of 0.517 lifted the 8-prompt mean 0.003 over the 0.1 bound, while the other seven stayed under 0.09. Compared with the passing Dec 22 Nightly, only the image's SGLang changed: [`ce02f5d0b6`](https://github.com/sgl-project/sglang/commit/ce02f5d0b64dac5766847a537df5bef2680aeedf) in 20261221, [`c3ecce1844`](https://github.com/sgl-project/sglang/commit/c3ecce18447b5ffe90a7b166bf7c2f420478b0b3) in 20261222. The node, AITER `620fdaac5` and FlyDSL 0.5.5 were the same."
-   },
-   "jobs": [
-    158010518919
-   ],
-   "status": "`[FACT]` [`test (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012/job/158010518919#step:4:188) ran in [sgl-amd-mono PR Test (AMD), Dec 22 18:01, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012) of [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292). It used image 20261222 ([SGLang `c3ecce1844`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012/job/158010518919#step:4:70)) on node `crsuse2-m2m-v3-123`. `test_a` saw the monokernels run, then `test_c_covered_steps_match_prefill` averaged KL 0.1034 over 8 prompts: [seven at 0.004\u20130.089, one at 0.517](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51130457012/job/158010518919#step:4:240). `pytest -x` stopped there. The case [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/50980210733/job/157386337327#step:4:138) in the Dec 22 sgl-amd-mono Nightly on image 20261221, on the same node.",
-   "title": "sgl-amd-mono Qwen3.8-Flash-Next verify KL check just over its bound (0.103 > 0.1), once, in a PR run on image 20261222",
-   "triage": "Rebase [sgl-project/sgl-amd-mono#292](https://github.com/sgl-project/sgl-amd-mono/pull/292) onto main and re-run `test (qwen38_flash_next)`; main has [sgl-project/sgl-amd-mono#298](https://github.com/sgl-project/sgl-amd-mono/pull/298), which its eager check case needs. Also read this case in the Dec 23 sgl-amd-mono Nightly, the first main run on image 20261222 or newer. A second KL over 0.1 there points to the image."
   },
   "R11155": {
    "at": "2026-12-24T12:28:05Z",
@@ -3685,23 +3626,29 @@
    "title": "Qwen3.5-397B FP8 numerics check (`test_qwen35_a17b_fp8_server.py`) sometimes misses its 0.05 projection bound at layer 16: 0.071 today, 0.062 on Dec 26",
    "triage": "Don't hold [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414) on this. Read its re-queued [`test (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52630633422/job/162873034053) on the same image; even if the check passes, the job will fail at the Qwen3.5 fault test until [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) lands. For the bound, track layer 16's second-step `k1.proj.rel` in both Qwen3.5 files over the next runs. If it keeps crossing 0.05, consider judging the projection against a norm floor or by its cosine (0.998 today, bound 0.99) rather than by relative error alone."
   },
-  "R11336": {
-   "at": "2026-12-30T01:33:31Z",
+  "R11337": {
+   "at": "2026-12-30T02:30:22Z",
    "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52646248488/job/162925115812#step:4:1045",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52624726992/job/162853391488#step:4:916",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/415"
+    "https://github.com/sgl-project/sglang/actions/runs/52652184317/job/162940005976#step:4:4672",
+    "https://github.com/sgl-project/sglang/actions/runs/52652184317/job/162940006006#step:4:11656",
+    "https://github.com/sgl-project/sglang/actions/runs/52652184317/job/162940006006#step:4:11533",
+    "https://github.com/sgl-project/sglang/actions/runs/52527419301/job/162512072220",
+    "https://github.com/sgl-project/sglang/actions/runs/52527419301/job/162512071855",
+    "https://github.com/sgl-project/sglang/blob/c69fcd1b97a00a864eec3c91886431285bfa312b/scripts/ci/slurm/launch_amd_ci_mi35x.sh#L100-L106"
    ],
-   "fix_note": "No fix PR. Searched open sgl-amd-mono PRs for `ergo` and `kl_div` at 01:45 UTC Dec 30.",
+   "fix_note": "No fix PR. Searched open sglang PRs for `quota spur`, `amd_ci_spur`, `launch_amd_ci_mi35x` and `home quota` at 02:36 UTC Dec 30.",
    "hypothesis": {
-    "confidence": "MEDIUM",
-    "disconfirming": "Ruled out: [sgl-project/sgl-amd-mono#415](https://github.com/sgl-project/sgl-amd-mono/pull/415), which changes only `test/unit` drift tests. Only three runs exist.",
-    "text": "Same cause as the Dec 29 Ergo failure: the 0.03 bound sits inside the run-to-run spread of a single request's KL. Across 6 batch-1 passes in 3 runs it ranged from 0.0095 to 0.0376."
+    "confidence": "HIGH",
+    "disconfirming": "The only direct quota reading is the runner's, two minutes after the logs stopped; anything the nodes printed then went to the same full file, so another fault at 01:32:50 is not excluded. Against a code cause: from the Dec 29 13:08 run's [`a856b04998`](https://github.com/sgl-project/sglang/commit/a856b04998a8a085227ed0a445e4fd41d1253480) to \u2026",
+    "text": "Infrastructure, not SGLang: the home `/home/z1_sglangci` that the Spur login runners share went over its quota at about 01:33 UTC. The launcher keeps each cluster job's log and exit-code file there ([`launch_amd_ci_mi35x.sh:100-106`](https://github.com/sgl-project/sglang/blob/c69fcd1b97a00a864eec3c91886431285bfa312b/scripts/ci/slurm/launch_amd_ci_mi35x.sh#L100-L106)), so both jobs lost their output at the same moment and could not report an exit code, and the runner's own write failed two minutes later. `[SPECULATION]` What filled it is unknown; one candidate is that nothing in the repo prunes earlier runs' dirs under `~/.amd_ci_spur` (0.6\u20132.4 MB of log per job per run, plus artifacts), unlike [`runner_disk_preflight.py`](https://github.com/sgl-project/sglang/blob/c69fcd1b97a00a864eec3c91886431285bfa312b/scripts/ci/slurm/runner_disk_preflight.py) for the disagg runners' `~/.mi355x_ci`."
    },
-   "jobs": [],
-   "status": "`[FACT]` In [`test (ergo)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52646248488/job/162925115812#step:4:221) of [sgl-amd-mono PR Test (AMD), Dec 30 00:30, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52646248488) for [sgl-project/sgl-amd-mono#415](https://github.com/sgl-project/sgl-amd-mono/pull/415) (image 20261229), the first prompt scored 0.0201 alone and [0.0323](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52646248488/job/162925115812#step:4:1045) on the repeat. Batches 2 and 3 averaged 0.0063 and 0.0123. The same test [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52624726992/job/162853391488#step:4:916) on the same image at 22:10 UTC Dec 29, at 0.0186 and 0.0095.",
-   "title": "Ergo DSpark server test (`test_ergo_server.py`) misses its 0.03 KL bound again on image 20261229: 0.0323 on the repeated single-request pass",
-   "triage": "See the Dec 29 Ergo problem: in sgl-amd-mono, judge the two batch-1 passes together or give them a bound of their own, after a few more `test (ergo)` runs on one image."
+   "jobs": [
+    162940005976,
+    162940006006
+   ],
+   "status": "`[FACT]` In [PR Test (AMD), Dec 30 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52652184317) both Spur jobs, [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52652184317/job/162940005976#step:4:4672) and [`base-c-test-large-8-gpu-amd-mi35x (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52652184317/job/162940006006#step:4:11656), ran on login host `crusoe-crs-m2m-cpu-spur-arc-016`. Their cluster jobs, on two different nodes, stopped logging at about 01:32:50 UTC with no test failed so far, ended `FAILED NonZeroExitCode` without an exit code, and the runners then hit `Disk quota exceeded` writing their own `event.json`. Both jobs passed on the same runners in [PR Test (AMD), Dec 29 01:13, rocm10](https://github.com/sgl-project/sglang/actions/runs/52423305323) and [PR Test (AMD), Dec 29 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52527419301); the run's 38 other finished jobs passed.",
+   "title": "PR Test (AMD)'s Spur MI35X jobs die mid-suite when the Crusoe Spur login runner's home `/home/z1_sglangci` runs over its disk quota",
+   "triage": "On `crusoe-crs-m2m-cpu-spur-arc-016`, read the `z1_sglangci` quota and `du -sh` of `~/.amd_ci_spur`, `~/sglang-ci-login-runner/work/r*` and `~/sglang-ci-login-runner/_diag`, and free space before the 13:00 UTC scheduled run; then run the workflow by hand from main with these two jobs as `target_stage` to confirm. If old run dirs are a large share, have `launch_amd_ci_mi35x.sh` remove this runner's earlier run dirs before it submits."
   },
   "R12": {
    "at": "2026-12-27T05:03:26Z",
@@ -4489,9 +4436,6 @@
    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4.py-MQALayer.forward]",
    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v4.py-MQALayer.forward] @image-baked-mono-unit-tests"
   ],
-  "R11298": [
-   "sgl-project/sglang::test/registered/chunked_prefill/test_scripted_core_1gpu.py::TestScriptedCore.test_abort_all_at_lifecycle_points"
-  ],
   "R11301": [
    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[compressor.py-Compressor._compute_wkv_gate]",
    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[compressor.py-Compressor._compute_wkv_gate] @image-baked-mono-unit-tests",
@@ -4534,6 +4478,10 @@
   ],
   "R11334": [
    "sgl-project/sgl-amd-mono::test/e2e/test_qwen35_a17b_fp8_server.py::TestMonokernelCheck.test_each_new_launch_within_its_numerics #pr414"
+  ],
+  "R11337": [
+   "sgl-project/sglang::job:base-b-test-1-gpu-small-amd-mi35x (rocm10)::step Post Checkout code",
+   "sgl-project/sglang::job:base-c-test-large-8-gpu-amd-mi35x (rocm10)::step Post Checkout code"
   ],
   "R135": [
    "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_gpt_oss_eval_mi35x.py::TestGptOssEvalMI35x.test_gpt_oss_accuracy"
