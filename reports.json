@@ -1,5 +1,5 @@
 {
- "at": "2026-12-30T01:52:46Z",
+ "at": "2026-12-30T02:38:42Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -412,26 +412,6 @@
    "title": "sgl-amd-mono's DeepSeek-V4 drift check fails since SGLang image 20261227: `MQALayer.forward` moved its NPU multi-stream condition into a helper",
    "triage": "Merge [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) and check this case on main in the Dec 30 nightly. Then move SGLang's sgl-amd-mono pin past its merge commit."
   },
-  "R11298": {
-   "fix": "\u274c none found (No PR (searched `test_scripted_core_1gpu`, `abort_all_at_lifecycle_points`, `advance_to_decode_step` and `scripted_runtime_chunked_helpers`, 02:25 UTC Dec 29).)",
-   "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "The log shows neither the request's finish reason nor its tokens, so the early EOS is not confirmed. The harness's `is_finished` ([`queries.py:83-98`](https://github.com/sgl-project/sglang/blob/88f70381d283187c530020ef47294870759ecf6a/python/sglang/test/scripted_runtime/context/queries.py#L83-L98)) also reports a seen request as finished whenever it is missing from `chunked_req`, the waiting \u2026",
-    "text": "Likely a flaky test, not a regression. The lifecycle request is started without `ignore_eos` or a temperature ([`test_scripted_core_1gpu.py:118-120`](https://github.com/sgl-project/sglang/blob/88f70381d283187c530020ef47294870759ecf6a/test/registered/chunked_prefill/test_scripted_core_1gpu.py#L118-L120)), so `/generate` samples Qwen3-0.6B at the default temperature 1.0, with a server seed chosen at each launch (`173947681` today, `1028888702` on Dec 28). An EOS among the first two tokens ends the request, and `advance_to_decode_step` asserts the request is unfinished before it checks the token count ([`scripted_runtime_chunked_helpers.py:127`](https://github.com/sgl-project/sglang/blob/88f70381d283187c530020ef47294870759ecf6a/python/sglang/test/scripted_runtime_chunked_helpers.py#L127))."
-   },
-   "jobs": [
-    162164644767
-   ],
-   "keys": [
-    "sgl-project/sglang::test/registered/chunked_prefill/test_scripted_core_1gpu.py::TestScriptedCore.test_abort_all_at_lifecycle_points"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-29T02:29:32Z",
-   "status": "first seen Dec 29 01:54 UTC; today 1 job in 1 run. `[FACT]` In [`extra-a-test-1-gpu-small-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164644767) of [PR Test (AMD), Dec 29 01:13, rocm10](https://github.com/sgl-project/sglang/actions/runs/52423305323), only the `mid_decode` subtest [failed](https://github.com/sgl-project/sglang/actions/runs/52423305323/job/162164644767#step:5:6160); the three earlier stages passed, and the job does not retry. The file [passed](https://github.com/sgl-project/sglang/actions/runs/52301892912/job/161750842204#step:5:6563) in the same shard of [PR Test (AMD), Dec 28 13:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52301892912) on the same image digest (`v1.0.1-rocm10-mi30x-20261228`). No commit from [`e605cff872`](https://github.com/sgl-project/sglang/commit/e605cff872aeba4241884b5c10ac0b914c0dc298) to [`88f70381d2`](https://github.com/sgl-project/sglang/commit/88f70381d283187c530020ef47294870759ecf6a) touched the test, its helpers or the harness.",
-   "suspect": null,
-   "title": "Scripted chunked-prefill core test: the request aborted at `mid_decode` finished before its second output token (`test_abort_all_at_lifecycle_points`)",
-   "triage": "Re-run the shard to confirm a flake. Then start the lifecycle requests in `_script_abort_all_at_stage` and `_script_pause_retract_at_stage` with `ignore_eos=True`, as `test_scripted_swa_1gpu.py` does, and have `advance_to_decode_step` print the request's finish reason and output length when it asserts, which would tell an early EOS from a harness race."
-  },
   "R11301": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) (open; changes `test_deepseek_v4_forward_drift.py`) \u2014 Open and mergeable, not merged (checked 08:40 UTC Dec 29). Its [`84e05c1621`](https://github.com/sgl-project/sgl-amd-mono/commit/84e05c1621dda6112c64b18262fb8ae378b852b7) re-pins all 8, and at head [`6c7c999637`](https://github.com/sgl-project/sgl-amd-mono/commit/6c7c999637) its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52365943502/job/161969787783#step:4:21756) \u2026",
    "hypothesis": {
@@ -613,6 +593,28 @@
    "suspect": null,
    "title": "Qwen3.5-397B FP8 numerics check (`test_qwen35_a17b_fp8_server.py`) sometimes misses its 0.05 projection bound at layer 16: 0.071 today, 0.062 on Dec 26",
    "triage": "Don't hold [sgl-project/sgl-amd-mono#414](https://github.com/sgl-project/sgl-amd-mono/pull/414) on this. Read its re-queued [`test (qwen35_a17b_fp8)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52630633422/job/162873034053) on the same image; even if the check passes, the job will fail at the Qwen3.5 fault test until [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) lands. For the bound, track layer 16's second-step `k1.proj.rel` in both Qwen3.5 files over the next runs. If it keeps crossing 0.05, consider judging the projection against a norm floor or by its cosine (0.998 today, bound 0.99) rather than by relative error alone."
+  },
+  "R11337": {
+   "fix": "\u274c none found (No fix PR. Searched open sglang PRs for `quota spur`, `amd_ci_spur`, `launch_amd_ci_mi35x` and `home quota` at 02:36 UTC Dec 30.)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The only direct quota reading is the runner's, two minutes after the logs stopped; anything the nodes printed then went to the same full file, so another fault at 01:32:50 is not excluded. Against a code cause: from the Dec 29 13:08 run's [`a856b04998`](https://github.com/sgl-project/sglang/commit/a856b04998a8a085227ed0a445e4fd41d1253480) to \u2026",
+    "text": "Infrastructure, not SGLang: the home `/home/z1_sglangci` that the Spur login runners share went over its quota at about 01:33 UTC. The launcher keeps each cluster job's log and exit-code file there ([`launch_amd_ci_mi35x.sh:100-106`](https://github.com/sgl-project/sglang/blob/c69fcd1b97a00a864eec3c91886431285bfa312b/scripts/ci/slurm/launch_amd_ci_mi35x.sh#L100-L106)), so both jobs lost their output at the same moment and could not report an exit code, and the runner's own write failed two minutes later. `[SPECULATION]` What filled it is unknown; one candidate is that nothing in the repo prunes earlier runs' dirs under `~/.amd_ci_spur` (0.6\u20132.4 MB of log per job per run, plus artifacts), unlike [`runner_disk_preflight.py`](https://github.com/sgl-project/sglang/blob/c69fcd1b97a00a864eec3c91886431285bfa312b/scripts/ci/slurm/runner_disk_preflight.py) for the disagg runners' `~/.mi355x_ci`."
+   },
+   "jobs": [
+    162940005976,
+    162940006006
+   ],
+   "keys": [
+    "sgl-project/sglang::job:base-b-test-1-gpu-small-amd-mi35x (rocm10)::step Post Checkout code",
+    "sgl-project/sglang::job:base-c-test-large-8-gpu-amd-mi35x (rocm10)::step Post Checkout code"
+   ],
+   "kind": "new",
+   "noted_at": "2026-12-30T02:30:22Z",
+   "status": "first seen Dec 30 01:34 UTC; today 2 jobs in 1 run. `[FACT]` In [PR Test (AMD), Dec 30 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52652184317) both Spur jobs, [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52652184317/job/162940005976#step:4:4672) and [`base-c-test-large-8-gpu-amd-mi35x (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52652184317/job/162940006006#step:4:11656), ran on login host `crusoe-crs-m2m-cpu-spur-arc-016`. Their cluster jobs, on two different nodes, stopped logging at about 01:32:50 UTC with no test failed so far, ended `FAILED NonZeroExitCode` without an exit code, and the runners then hit `Disk quota exceeded` writing their own `event.json`. Both jobs passed on the same runners in [PR Test (AMD), Dec 29 01:13, rocm10](https://github.com/sgl-project/sglang/actions/runs/52423305323) and [PR Test (AMD), Dec 29 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52527419301); the run's 38 other finished jobs passed.",
+   "suspect": null,
+   "title": "PR Test (AMD)'s Spur MI35X jobs die mid-suite when the Crusoe Spur login runner's home `/home/z1_sglangci` runs over its disk quota",
+   "triage": "On `crusoe-crs-m2m-cpu-spur-arc-016`, read the `z1_sglangci` quota and `du -sh` of `~/.amd_ci_spur`, `~/sglang-ci-login-runner/work/r*` and `~/sglang-ci-login-runner/_diag`, and free space before the 13:00 UTC scheduled run; then run the workflow by hand from main with these two jobs as `target_stage` to confirm. If old run dirs are a large share, have `launch_amd_ci_mi35x.sh` remove this runner's earlier run dirs before it submits."
   },
   "R135": {
    "fix": "\u274c none found (No PR found (searched `gpt_oss_eval_mi35x`, `gpt-oss mi35x`, `gpt-oss-20b amd` and `gpt-oss accuracy threshold`, 17:40 UTC Dec 29).)",
