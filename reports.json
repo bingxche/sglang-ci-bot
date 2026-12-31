@@ -1,5 +1,5 @@
 {
- "at": "2026-12-31T01:52:33Z",
+ "at": "2026-12-31T02:46:18Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -128,6 +128,27 @@
    "suspect": null,
    "title": "Miles kill-train fault-tolerance test (dp4, cp2): after one data-parallel cell is killed and the step retried, one parameter's Adam state differs between two cells (Dec 17, Dec 24, Dec 30)",
    "triage": "In `/node_public/dumps/261230-221309-qb0u/trainer_with_failure_kill_train__dp4_cp2__fake_rollout__moe_5layer/`, compare the `optimizer_hashes` of cells 0 and 3 for `state.2` around the rollout-3 healing: equal right after `ckpt_recv` points at the first step after healing, different points at the checkpoint transfer. Take it to the Miles fault-tolerance owners. If only this file fails, a re-run of the job is enough; nothing to do on the SGLang side."
+  },
+  "R10483": {
+   "fix": "\u274c none found (No fix PR. [#57819](https://github.com/sgl-project/sglang/pull/57819), found by code, only refreshes test `est_time` values and does not touch the stall; searched open PRs for `_assert_nonneg_and_invalidate`, `AsyncCompile` and `test_awq` at 02:45 UTC Dec 31.)",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "Why the compile stalled is not in the log: the py-spy dump covers only the scheduler, not Inductor's worker processes, and the job ran on a different runner than the passing runs. One occurrence. The test's Dec 5\u20136 failures, on a ROCm 7.2 image, were not re-read and may have another cause.",
+    "text": "A one-off stall of PyTorch Inductor's compile workers, not an SGLang change. In CI (`SGLANG_IS_IN_CI`), `_assert_nonneg_and_invalidate` ([`overlap_utils.py:98-105`](https://github.com/sgl-project/sglang/blob/fadba3274166037c9af1e2683ea2274bda65405d/python/sglang/srt/managers/overlap_utils.py#L98-L105)) is `torch.compile(dynamic=True)` and compiles at the first decode batch; the scheduler waited on a Triton kernel from Inductor's subprocess pool. In the Dec 30 13:08 run the same step [took seconds](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286505955#step:5:481), and no commit between [`ca9dc553`](https://github.com/sgl-project/sglang/commit/ca9dc5533239d7c1e76116362b2bd3038e191755) and [`fadba327`](https://github.com/sgl-project/sglang/commit/fadba3274166037c9af1e2683ea2274bda65405d) touched `overlap_utils.py` or Inductor settings."
+   },
+   "jobs": [
+    163694179563
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/e2e/quantization/test_awq.py",
+    "sgl-project/sglang::test/registered/e2e/quantization/test_awq.py::TestAWQ.setUpClass"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-31T02:32:18Z",
+   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` Back after Dec 6, once in today's 3 runs: in [`base-b-test-1-gpu-large-amd (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694179563) of [PR Test (AMD), Dec 31 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52876364792), the server ran the [first MMLU prefill](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694179563#step:5:473) at 01:19:22 UTC, then [waited in Inductor's async Triton compile](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694179563#step:5:1201) from `overlap_utils.py:177` until the [300 s watchdog](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694179563#step:5:1274) killed it. The other 21 files passed. It passed in both Dec 30 runs, the 13:08 one on the same image digest (`sha256:089886c8\u2026`).",
+   "suspect": null,
+   "title": "AWQ Mixtral MMLU test (`test_awq.py`) on PR Test (AMD) MI300: the scheduler stalled over 5 minutes in a torch.compile of a CI-only assertion, and the watchdog killed the server",
+   "triage": "No action unless it repeats. If a server test stalls in `AsyncCompile` again on AMD, take py-spy stacks of the `torch/_inductor/compile_worker` processes before the watchdog fires; options to weigh then are `TORCHINDUCTOR_COMPILE_THREADS=1` in the AMD CI container (compile in-process) or not compiling `_assert_nonneg_and_invalidate` on HIP. In-flight fix: \u274c none found."
   },
   "R10603": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#252](https://github.com/sgl-project/sgl-amd-mono/pull/252) (open; changes `test_qwen35_a17b_fp8_server.py`) \u2014 Open since Dec 4 with no commit, review or run since (checked 04:35 UTC Dec 30); GitHub reports it mergeable. Its only run is on image 20261203 and the file changed on main since ([sgl-project/sgl-amd-mono#383](https://github.com/sgl-project/sgl-amd-mono/pull/383)), so it waits for a rebase, a run on image 20261229 and a review.",
@@ -813,6 +834,37 @@
    "suspect": null,
    "title": "DeepSeek-V4 span unit tests fail at import in one sgl-amd-mono PR: its first push removed `traced` from the mHC boundary kernel but not its use in `mhc_boundary_ar.py`",
    "triage": "Nothing to do on main. Check that `test (common)` passes in the queued run of [`4b46e8a59f`](https://github.com/sgl-project/sgl-amd-mono/commit/4b46e8a59fa1c10373610c8f2f3d6643d56d6b67); if a span test still fails at import, search the PR for other readers of the removed `traced` aliases."
+  },
+  "R11360": {
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `test_self_unit_backend_scratch_lifetime`, `backend_scratch_lifetime` and `kv-canary rocm` at 02:40 UTC Dec 31. The open kv-canary PRs [#57775](https://github.com/sgl-project/sglang/pull/57775) and [#57778](https://github.com/sgl-project/sglang/pull/57778) change `triton_backend.py` but not this test.)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "None against the cause. [#57780](https://github.com/sgl-project/sglang/pull/57780) ([`cf4b57a0`](https://github.com/sgl-project/sglang/commit/cf4b57a0634ae3e26e6288e1df2f5445276251f8)) also changed `triton_backend.py` in the window, but not the ROCm init the traceback goes through.",
+    "text": "[#57776](https://github.com/sgl-project/sglang/pull/57776) ([`79147f74`](https://github.com/sgl-project/sglang/commit/79147f743593535a6d9611f69ccaf2666a813291)) added this test and registered it for AMD's `extra-a-test-1-gpu-small-amd`. Its `_make_real_triton_backend` fakes a model runner whose `model_config` has no `context_len` and whose `hf_config` is a bare `PretrainedConfig()` without `architectures`. On ROCm, `TritonAttnBackend.__init__` calls `init_inkling2_state`, which reads both ([`triton_backend_hip.py:83-99`](https://github.com/sgl-project/sglang/blob/fadba3274166037c9af1e2683ea2274bda65405d/python/sglang/srt/layers/attention/triton_backend_hip.py#L78-L99)). A test defect, not a backend regression: those reads predate the PR, and the ROCm-only `test_dspark_draft_kv_ring_hip.py` gives its fake config both."
+   },
+   "jobs": [
+    163694255840
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/kv_canary/test_self_unit_backend_scratch_lifetime.py::TestTwoLaunchBackendScratchLifetime.test_real_triton_builder_buffer_identity_ordering_and_unsafe_control"
+   ],
+   "kind": "new",
+   "noted_at": "2026-12-31T02:32:18Z",
+   "status": "first seen Dec 31 01:43 UTC; today 1 job in 1 run. `[FACT]` First main run with the test: in [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694255840) of [PR Test (AMD), Dec 31 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52876364792), its `eager_same_stream` case [raised `AttributeError`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694255840#step:5:14524) in `TritonAttnBackend.__init__`; the shard's other 16 files passed. It never ran on AMD before the merge: the PR's last three PR Test Extra (AMD) runs skipped every test job (e.g. [52854413461](https://github.com/sgl-project/sglang/actions/runs/52854413461)).",
+   "suspect": {
+    "cluster": "R11360",
+    "confidence": "HIGH",
+    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` (and whose `PretrainedConfig()` has no `architectures`). On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` on its first case. The PR's AMD test jobs were sk",
+    "first_fail_sha": "fadba3274166037c9af1e2683ea2274bda65405d",
+    "fix_pr": null,
+    "last_pass_sha": null,
+    "pr": 57776,
+    "related_prs": [],
+    "repo": "sgl-project/sglang",
+    "sha": "79147f743593535a6d9611f69ccaf2666a813291"
+   },
+   "title": "New kv-canary Triton scratch-lifetime unit test errors on ROCm: its fake model runner has no `context_len`, which the ROCm Triton backend reads at init",
+   "triage": "In `_make_real_triton_backend`, give the fake `model_config` a `context_len` (at least the pool's `max_seq_len`) and build `PretrainedConfig(architectures=[\"LlamaForCausalLM\"])`, as `test_dspark_draft_kv_ring_hip.py` does; then run PR Test Extra (AMD) on the change, since more ROCm-only reads may follow. If porting takes longer, skip the test on HIP. In-flight fix: \u274c none found."
   },
   "R272": {
    "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17 and unchanged since Nov 18; GitHub shows it blocked (checked 01:45 UTC Dec 31). It runs the masked SDPA under MATH on ROCm 7.2 for the head dims the efficient kernel gets wrong, and waits for a rebase, answers to the review bot and a maintainer's review. The PR code linked, [radixark/miles#5315](https://github.com/radixark/miles/pull/5315), changed the DeepSeek-V4 parity test on \u2026",
