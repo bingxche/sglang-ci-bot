@@ -1,5 +1,5 @@
 {
- "at": "2026-12-31T02:46:18Z",
+ "at": "2026-12-31T03:39:39Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -108,6 +108,29 @@
    },
    "title": "Miles Inkling-Small 6-layer tests (full and LoRA) time out: their rollout servers exit at startup because the Miles ROCm image pins `tml-renderers` 0.1.0, which lacks `H200kBaseChatTokenizer`",
    "triage": "Before the Dec 31 Miles image build (about 11:05 UTC), pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm`, the version the v1.0.1 `sglang-miles` requires, then check both Inkling files in that night's Miles nightly. Separately, the tests could fail as soon as their rollout server exits instead of retrying for 30 to 37 minutes."
+  },
+  "R10345": {
+   "fix": "\u274c none found (No open PR (searched `spur timeout`, `spur queue`, `launch_amd_ci_mi35x` and `test_glm52_dcp4_hicache`, Dec 31). Nothing to fix in the test itself.)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "None against the timeout mechanism. What held the queue is not in the log (no `squeue` output). Four benchmark jobs were also running during the Dec 29 01:13 run, yet that run's same job finished in 34 minutes.",
+    "text": "CI capacity, not the test. The Spur step's 110-minute limit counts the Slurm queue wait. This job waited 86 minutes for a whole MI35x node, so a suite that took about 36 minutes on [Dec 30 13:08](https://github.com/sgl-project/sglang/actions/runs/52756549284/job/163286506927#step:6:17) (started 15 s after submission) had 24. `[LOW]` The queue was probably full of other Spur work: [Nightly Benchmark (AMD), Dec 30 14:10](https://github.com/sgl-project/sglang/actions/runs/52766977177) kept four TP4/TP8 jobs running through the window from the same login host, several sgl-amd-mono PR tests ran, and the run's 1-GPU Spur job [`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180475) waited 34 minutes too."
+   },
+   "jobs": [
+    163694180446
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py",
+    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCache.setUpClass",
+    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCache.test_multiturn_logprobs_match",
+    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCacheEvicted.test_gsm8k"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-31T03:32:54Z",
+   "status": "back after 4 days (last seen Dec 26 22:18); today 1 job in 1 run. `[FACT]` In [PR Test (AMD), Dec 31 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52876364792), the Slurm job of [`base-c-test-large-8-gpu-amd-mi35x (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:16), submitted at 01:10 UTC, [started at 02:37](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:17), leaving about 24 of the step's 110 minutes. `test_kimi_k25_mxfp4.py` [passed](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:6263); `test_glm52_dcp4_hicache_amd.py` had run 13 minutes without an error (it took 833 s on Dec 30) when the [step timed out](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:11398), and 14 smaller files never ran. This is not the file's Dec 26 ROCm 7.2.0 failure, where one sample came back one 256-token checkpoint short.",
+   "suspect": null,
+   "title": "GLM-5.2 MXFP4 DCP4 MTP HiCache test (`test_glm52_dcp4_hicache_amd.py`) cut off on Dec 31 by the MI35x Spur job's 110-minute step limit, after 86 minutes in the Slurm queue",
+   "triage": "Re-run the job, or check it in the Dec 31 13:08 PR Test (AMD) run. If long queue waits recur, keep them out of the test budget: raise the step's `timeout-minutes: 110` in `pr-test-amd.yml` to a queue allowance plus the Slurm job's own `TIME_LIMIT` (default 1:30:00 in `scripts/ci/slurm/launch_amd_ci_mi35x.sh`), or have the launcher fail with a clear 'not started within N minutes' message so the wait does not read as a test timeout."
   },
   "R10369": {
    "fix": "\u274c none found (No fix PR in radixark/miles: searched `ChecksumMismatch`, `exp_avg`, `kill_train`, `checkpoint_transfer` and `DISCARDED_SHOULD_RETRY` at 00:45 UTC Dec 31.)",
@@ -548,16 +571,15 @@
     "text": "A race in sgl-amd-mono's PR-test workflow, not the PRs' code. The `gate` job reads the PR's labels live ([`pr-test-amd.yml:96-99`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L96-L99)). The runners' job-start hook ([`job_started_hook.sh:49-53`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/scripts/ci/job_started_hook.sh#L49-L53)) and the concurrency group ([`pr-test-amd.yml:54-64`](https://github.com/sgl-project/sgl-amd-mono/blob/a25680a8cbca1169ff43076a1499b3a1f0d876cd/.github/workflows/pr-test-amd.yml#L54-L64)) read the labels in the event payload. A push's payload created before the label passes the gate and then fails the hook, and the labeled run does not cancel it."
    },
    "jobs": [
-    163002642737,
     163496765889
    ],
    "keys": [
     "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr410",
     "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr418"
    ],
-   "kind": "new",
+   "kind": "continuing",
    "noted_at": "2026-12-30T19:30:57Z",
-   "status": "first seen Dec 30 03:28 UTC; today 2 jobs in 2 runs (PR tests of [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418)). `[FACT]` Twice on Dec 30. On [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), `run-ci` came 6 s after a push (03:27:52 UTC). The push's [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671117254/job/163002642737#step:2:4) was refused, and [the labeled run's](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671137789/job/163002678902) passed. On [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), it came 1 s after a force-push (18:56:29). Its [gate](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496501530#step:2:25) ran on `synchronize`, its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496765889#step:2:4) was refused, and [the labeled run's](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163496819188) passed at 19:09. Each refused run posted \u274c to its PR.",
+   "status": "failing since Dec 30 03:28 (1 day); today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418)). `[FACT]` Twice on Dec 30. On [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), `run-ci` came 6 s after a push (03:27:52 UTC). The push's [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671117254/job/163002642737#step:2:4) was refused, and [the labeled run's](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52671137789/job/163002678902) passed. On [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), it came 1 s after a force-push (18:56:29). Its [gate](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496501530#step:2:25) ran on `synchronize`, its [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818070632/job/163496765889#step:2:4) was refused, and [the labeled run's](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163496819188) passed at 19:09. Each refused run posted \u274c to its PR.",
    "suspect": null,
    "title": "sgl-amd-mono PR test: a run started by a push seconds before `run-ci` is added passes the label gate, then the GPU runner's job-start hook refuses it",
    "triage": "Nothing to redo for [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) or [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418): their labeled runs test the same heads. In sgl-amd-mono, for any event other than `labeled`, have the gate also require `run-ci` in `github.event.pull_request.labels`, as the hook and the concurrency group do. When only the live labels have it, the gate should end with `run=false` and no failed status, because the `labeled` event starts its own run."
