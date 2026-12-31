@@ -663,42 +663,48 @@
   {
    "at": "2026-12-31T13:42:32Z",
    "done": "R10350 \u2192 R438 (One cause: both are the `*rocm72*` Triton step of `docker/rocm.Dockerfile` stopping at `No matching distribution found for triton-kernels==1.0.0+amd.rocm7.2.0.git89002410` while other arches of the same run get the wheel. The other ID holds the Dec 27 `publish (gfx942-rocm720, all)` failure, this one Dec 2, 16, 17 and 31; [#55471](https://github.com/sgl-project/sglang/pull/55471) covers both.)"
+  },
+  {
+   "at": "2026-12-31T14:46:42Z",
+   "done": "test_mori_transfer_engine_e2e.py of R697 \u2192 R11377 (R697 is sgl-router failing on the ROCm 7.2.0 container's glibc. This file's Dec 31 failure is on ROCm 10, where the router runs: the TP-mismatch class's TP4 decode server could not bind its random NCCL store port 27906 (`EADDRINUSE`, [log](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004403607#step:11:306930)) and killed itself (exit -9), a port clash at server start.)"
   }
  ],
  "day": {
   "ask": [
-   "**Find what fills the quota of the home the pit2 MI355X disagg runners share, and check it still has room, before the Jan 1 disagg nightly** (about 04:08 UTC). It filled on Dec 27, 28, 30 and 31, after [#58701](https://github.com/sgl-project/sglang/pull/58701) took `.git` out of the leg staging. `quota` shows none and `df` shows 1.7 TB free, so the preflight cannot catch it. Measure `du -sh` of each runner's `_work` and of `~/.mi355x_ci`, and run `git count-objects -vH` in each runner's checkout. Then have `runner_disk_preflight.py` check `du -s ~` against the real limit. Six of the nine Dec 31 four-node legs still need a by-hand re-run for a result.",
-   "**Check the Kimi-K2.6 FP8 1P1D leg of the Jan 1 MI355X disagg nightly** (about 04:10 UTC). It is the first run with [#56005](https://github.com/sgl-project/sglang/pull/56005) ([`144028dae`](https://github.com/sgl-project/sglang/commit/144028daed02ac62810978dbfc4f120f58097644)) and should finish all 7 concurrency points within its hour. Re-runs of the Dec 31 run test [`b57aaa8a16`](https://github.com/sgl-project/sglang/commit/b57aaa8a164e55cb1c982896d6b3d7ac356f7f20), which lacks the fix.",
-   "**Get [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` and pin `tml-renderers==0.4.2` in radixark/miles `docker/Dockerfile.rocm`, then rebuild the MI35X Miles image by hand** (Release Docker Images Nightly Miles ROCm10 (AMD), `variant=rocm10-mi35x`) before about 22:09 UTC. The Dec 31 image has neither fix, so the Qwen3.5 BF16 and Inkling-Small tests will fail again. No PR is open for either. As a stopgap, `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles ROCm test environment turns off the GDN swap.",
-   "**Build the Miles MI30X image by hand from [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)'s branch (rebased) before the MI30X nightly (about 22:08 UTC), then rebase and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222).** Otherwise the MI30X nightly stops at the image lookup for a 17th night.",
-   "**Fix the fake model runner of the kv-canary scratch-lifetime test** (`test_self_unit_backend_scratch_lifetime.py`, from [#57776](https://github.com/sgl-project/sglang/pull/57776)). Give its `model_config` a `context_len` and its `hf_config` an `architectures` list, or skip it on HIP. Then run PR Test Extra (AMD) on the fix. No PR is open yet (checked 13:40 UTC).",
-   "**Review and merge [#55471](https://github.com/sgl-project/sglang/pull/55471)** (open since Dec 4, no approval yet, no conflicts). The ROCm 7.2 image build has lost an arch to the pypi.amd.com `triton-kernels` lookup on six days this month, Dec 31 included; the PR retries the install and prints the HTTP error pip otherwise hides, so it can go to the index's owners.",
-   "**Settle the Ergo server KL check** (`test_ergo_server.py`). It went over its 0.03 bound in 5 of 10 sgl-amd-mono PR runs, on PRs that leave Ergo alone. To tell an image change from noise, run it by hand twice on image 20261229 and twice on 20261230. If it is noise, fit the bound to the single-request spread.",
+   "**Find what fills the quota of the NFS home the two pit2 MI355X disagg runners share, before the Jan 1 disagg nightly** (about 04:08 UTC). It filled on Dec 27, 28, 30 and 31; `quota` shows none and `df` shows 1.7 TB free, so the preflight cannot catch it. Measure `du -sh` of each runner's `_work` and of `~/.mi355x_ci`, run `git count-objects -vH` in each runner's checkout, then have `runner_disk_preflight.py` check `du -s ~` against the real limit. Re-run the four Dec 31 `nightly-mi355x-4n` legs still without a result.",
+   "**Check the Kimi-K2.6 FP8 1P1D leg of the Jan 1 MI355X disagg nightly** (about 04:10 UTC), the first run with [#56005](https://github.com/sgl-project/sglang/pull/56005) ([`144028da`](https://github.com/sgl-project/sglang/commit/144028daed02ac62810978dbfc4f120f58097644)): it should finish all 7 concurrency points within its hour.",
+   "**Get [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` and pin `tml-renderers==0.4.2` in radixark/miles `docker/Dockerfile.rocm`, then rebuild the MI35X Miles image by hand** (Release Docker Images Nightly Miles ROCm10 (AMD), `variant=rocm10-mi35x`) before about 22:09 UTC, or the Qwen3.5 BF16 and Inkling-Small tests fail again. No PR is open for either. As a stopgap, `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles ROCm test environment turns off the GDN swap.",
+   "**Build the Miles MI30X image by hand from [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)'s branch (rebased) before the MI30X nightly (about 22:08 UTC), then rebase and merge it.** Otherwise the MI30X nightly stops at the image lookup again.",
+   "**Fix the fake model runner of the kv-canary scratch-lifetime test** (`test_self_unit_backend_scratch_lifetime.py`, from [#57776](https://github.com/sgl-project/sglang/pull/57776)), which fails in every PR Test (AMD) run since it landed (2 of 2). Give its `model_config` a `context_len` and its `hf_config` an `architectures` list, as `test_dspark_draft_kv_ring_hip.py` does, or skip it on HIP; then run PR Test Extra (AMD) on the change. No PR is open (checked 14:40 UTC).",
+   "**Review and merge [#55471](https://github.com/sgl-project/sglang/pull/55471)** (open since Dec 4, no approval yet). The ROCm 7.2 image build has lost an arch to the pypi.amd.com `triton-kernels` lookup on six days this month, Dec 31 included; the PR retries the install and prints the HTTP error pip otherwise hides, for the index's owners.",
+   "**Settle the Ergo server KL check** (`test_ergo_server.py`). It went over its 0.03 bound in 5 of 10 sgl-amd-mono PR runs, on PRs that leave Ergo alone. To tell an image change from noise, run it by hand twice on image 20261229 and twice on 20261230; if it is noise, fit the bound to the single-request spread.",
    "**Close the sgl-amd-mono PR-test label race.** When `run-ci` is added seconds after a push, the push's run passes the gate and the runner hook then refuses it. For events other than `labeled`, have the gate also require `run-ci` in the event's labels, as the runner hook does, and skip without a failed status otherwise."
   ],
-  "better": "Two of the nine MI355X disagg four-node legs that hit the pit2 quota passed on by-hand re-runs, and `nightly (glm53_flash)` passed in sgl-amd-mono's hand-started main nightly. Earlier: [Nightly Benchmark (AMD), Dec 30 14:10](https://github.com/sgl-project/sglang/actions/runs/52766977177) finished with all 48 jobs passed, [#56005](https://github.com/sgl-project/sglang/pull/56005) merged for the Kimi-K2.6 FP8 1P1D timeouts, and the Dec 31 MI35X Miles image has the DeepSeek-V4 name-map fix ([radixark/miles#5697](https://github.com/radixark/miles/pull/5697)).",
+  "better": "The GLM-5.2 DCP4 HiCache test passed in [`base-c-test-large-8-gpu-amd-mi35x (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004404049) of the Dec 31 13:08 PR Test (AMD), after about a minute in the Slurm queue, which fits its 01:09 failure coming from the 86-minute queue wait. All four DeepSeek-V4 FP4 four-node disagg legs that hit the pit2 quota have now passed on by-hand re-runs. Earlier: [Nightly Benchmark (AMD), Dec 30 14:10](https://github.com/sgl-project/sglang/actions/runs/52766977177) passed all 48 jobs, \u2026",
   "more": [
-   "Tonight's Miles ROCm 10 nightly (about 22:09 UTC) runs `miles-rocm10-mi35x-20261231`, still the newest MI35X Miles tag on Docker Hub at 13:40 UTC. Unless that image is rebuilt, these will fail again: the 7 Qwen3.5 BF16 test files (at the first weight sync), the Inkling-Small tests (`tml-renderers` 0.1.0), the Kimi-K3 LL communicator tests and the Miles-side tests.",
-   "The Miles MI30X nightly has had no image for 16 nights. The Dec 31 build failed again. Its fix, [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), is blocked, unchanged since Dec 8 and 243 commits behind Miles main."
+   "Tonight's Miles ROCm 10 nightly (about 22:09 UTC) runs `miles-rocm10-mi35x-20261231`, still the newest MI35X Miles tag on Docker Hub at 14:40 UTC. Unless that image is rebuilt, these fail again: the 7 Qwen3.5 BF16 test files (at the first weight sync), the Inkling-Small tests (`tml-renderers` 0.1.0), the Kimi-K3 LL communicator tests and the Miles-side tests.",
+   "No MI30X Miles test has run since Dec 14: the MI30X image build failed again on Dec 31, and its fix, [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), has been open and unchanged since Dec 8.",
+   "`rocm/sgl-dev:v1.0.1-rocm724-mi30x-20261231` is still not on Docker Hub (404 at 14:40 UTC), so MI30X ROCm 7.2.4 jobs use `-20261230` until the Jan 1 build."
   ],
-  "new": "No new cause since 12:47 UTC. Back again: the ROCm 7.2 image build lost its MI30X ROCm 7.2.4 image to the pypi.amd.com `triton-kernels` lookup, now shown with its Dec 27 occurrence. Earlier today: the kv-canary scratch-lifetime test from [#57776](https://github.com/sgl-project/sglang/pull/57776) failed its first AMD run (a test defect). The AWQ Mixtral MMLU test came back (an Inductor compile stall). The GLM-5.2 DCP4 HiCache test was cut off after 86 minutes in the MI35x Slurm queue. The Qwen3.5-397B FP8 fault test (`test_qwen35_a17b_fp8_server.py`), failing in every sgl-amd-mono PR job that reached it since Dec 25, is fixed on sgl-amd-mono main.",
+  "new": "Since 13:42 UTC, one new cause, once: on the MI325 leg of [`base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004403607#step:11:306930), the Mori PD TP-mismatch test (`test_mori_transfer_engine_e2e.py`) lost its decode server at start when rank 0 could not bind its NCCL store port 27906 (`EADDRINUSE`). `[MEDIUM]` A port clash, not a code change: the test's own launchers leave out the `--nccl-port` the [shared PD fixture pins](https://github.com/sgl-project/sglang/blob/cdd0349d0aa61e7c3dd82a289d0523d3938bd4a6/python/sglang/test/server_fixtures/disaggregation_fixture.py#L151-L160) against this, so each server draws a random port; the file passed on both legs in the two runs before. Earlier today: the kv-canary test from [#57776](https://github.com/sgl-project/sglang/pull/57776) (a test defect), the AWQ Mixtral \u2026",
   "since_last": [
-   "[Release Docker Images Nightly ROCm7.2 (AMD), Dec 31 10:08](https://github.com/sgl-project/sglang/actions/runs/52945316160) pushed 3 of its 4 images. [`publish (gfx942-rocm724, all)`](https://github.com/sgl-project/sglang/actions/runs/52945316160/job/163921329206#step:7:42671) failed after 3 hours when pip could not get the pinned `triton-kernels` wheel from pypi.amd.com, the index flake of Dec 2, 4, 16, 17 and 27. `[FACT]` `rocm/sgl-dev:v1.0.1-rocm724-mi30x-20261231` is not on Docker Hub (404 at 13:40 UTC), so MI30X ROCm 7.2.4 jobs use `-20261230` until the Jan 1 build.",
-   "[Nightly Test (AMD MI355X Disagg), Dec 31 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52898990907): once the pit2 home had room, by-hand re-runs of `nightly-mi355x-4n` [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163977237942) and [dsv4flash-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163991456701) passed (12:10\u201313:09 UTC), and [dsv4pro-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/164005157176) has been running since 13:10. Six of \u2026"
+   "[PR Test (AMD), Dec 31 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52970291826), still running: 36 jobs passed, 2 failed. The kv-canary scratch-lifetime test [failed again](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004491863#step:5:14001); the Mori PD TP-mismatch test lost its decode server to a port clash (new, below); the GLM-5.2 DCP4 HiCache test [passed](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004404049). Waiting for a runner since 13:08 UTC: the \u2026",
+   "[Nightly Test (AMD MI355X Disagg), Dec 31 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52898990907): by-hand re-runs of `nightly-mi355x-4n` [dsv4pro-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/164005157176) and [dsv4pro-fp4-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/164024917472) passed (13:50 and 14:31 UTC), and [kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/164044660069) started at 14:32. Of the nine legs that hit the pit2 home \u2026"
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 31: 9 `nightly-mi355x-4n` legs failed on the pit2 runners' home disk quota at 11:25\u201311:29 UTC; by-hand re-runs of the two DeepSeek-V4-Flash FP4 legs have since passed and a third is running. The Kimi-K2.6 FP8 1P1D leg ran past its hour (the run predates \u2026",
-   "nightly-benchmark-amd.yml": "Dec 30 14:10 run finished at 08:37 UTC with all 48 jobs passed",
+   "nightly-amd-mi355x-disagg.yml": "Dec 31: 9 four-node legs failed on the pit2 home quota; by-hand re-runs of the 4 DeepSeek-V4 FP4 legs passed, a Kimi-K2.6 MXFP4 leg is running and 4 legs have not been re-run. The Kimi-K2.6 FP8 1P1D leg ran past its hour (the run predates its fix)",
+   "nightly-benchmark-amd.yml": "Dec 30 14:10 finished at 08:37 UTC with all 48 jobs passed; the Dec 31 14:05 run has started",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "No MI30X Miles image: all 5 jobs stop at the image lookup, and the Dec 31 image build failed again",
    "nightly-test-amd-miles-rocm10.yml": "Dec 30 22:09: all 5 jobs failed on known causes. Tonight's run uses the Dec 31 image, which fixes only the DeepSeek-V4 name map",
    "nightly-test-amd.yml": "All 46 jobs passed",
-   "release-docker-amd-miles-rocm10-nightly.yml": "Dec 31 11:05: the rocm10-mi30x image failed in its aiter JIT prebuild again; the rocm10-mi35x image built from Miles main with the DeepSeek-V4 fix, but without the Qwen3.5 GDN fix or the `tml-renderers` 0.4.2 pin",
+   "pr-test-amd.yml": "Dec 31 13:08, still running: the kv-canary scratch-lifetime test failed again, and the Mori PD TP-mismatch test lost its decode server to a port clash on the MI325 leg; the GLM-5.2 DCP4 HiCache test passed. The MI35x fabric jobs have been queued since 13:08 UTC",
+   "release-docker-amd-miles-rocm10-nightly.yml": "Dec 31 11:05: the rocm10-mi30x image failed in its aiter JIT prebuild again; the rocm10-mi35x image built with the DeepSeek-V4 fix, but without the Qwen3.5 GDN fix or the `tml-renderers` 0.4.2 pin",
    "release-docker-amd-rocm10.yml": "Dec 31 09:05 finished at 12:02 UTC with all 4 jobs passed",
    "release-docker-amd-rocm720-nightly.yml": "Dec 31 10:08: 3 of 4 images pushed; the MI30X ROCm 7.2.4 build failed at 13:15 UTC when pip could not get the pinned `triton-kernels` wheel from pypi.amd.com, and was not re-run"
   }
  },
- "day_at": "2026-12-31T13:35:47Z",
+ "day_at": "2026-12-31T14:34:23Z",
  "failures": {
   "ids": []
  },
@@ -710,12 +716,11 @@
   "R11365:163806826558",
   "R11353:163504004534",
   "R11353:163502465691",
-  "R11349:163286505147",
-  "R11350:163153742140",
+  "R11360:163694255840",
+  "R11360:164004491863",
   "R11355:163507128123",
   "R11358:163635773353",
   "R11359:163671086090",
-  "R11360:163694255840",
   "R11362:163749282390",
   "R11363:163746837086",
   "R10561:163905128411",
@@ -788,8 +793,6 @@
   "R11327": "continuing",
   "R11330": "continuing",
   "R11339": "continuing",
-  "R11349": "new",
-  "R11350": "new",
   "R11353": "new",
   "R11355": "new",
   "R11358": "new",
@@ -798,6 +801,7 @@
   "R11362": "new",
   "R11363": "new",
   "R11365": "new",
+  "R11377": "back",
   "R272": "continuing",
   "R438": "back",
   "R503": "continuing",
@@ -805,7 +809,7 @@
   "R629": "continuing",
   "R718": "continuing"
  },
- "notes_at": "2026-12-31T13:35:47Z",
+ "notes_at": "2026-12-31T14:34:23Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -3354,28 +3358,30 @@
    "triage": "Nothing to do on main. Check that `test (common)` passes in the queued run of [`4b46e8a59f`](https://github.com/sgl-project/sgl-amd-mono/commit/4b46e8a59fa1c10373610c8f2f3d6643d56d6b67); if a span test still fails at import, search the PR for other readers of the removed `traced` aliases."
   },
   "R11360": {
-   "at": "2026-12-31T02:32:18Z",
+   "at": "2026-12-31T14:34:23Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004491863#step:5:14001",
     "https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694255840#step:5:14524",
     "https://github.com/sgl-project/sglang/commit/79147f743593535a6d9611f69ccaf2666a813291",
     "https://github.com/sgl-project/sglang/blob/fadba3274166037c9af1e2683ea2274bda65405d/python/sglang/srt/layers/attention/triton_backend_hip.py#L78-L99",
     "https://github.com/sgl-project/sglang/actions/runs/52854413461",
     "https://github.com/sgl-project/sglang/pull/57776"
    ],
-   "fix_note": "No fix PR: searched open sglang PRs for `test_self_unit_backend_scratch_lifetime`, `backend_scratch_lifetime` and `kv-canary rocm` at 02:40 UTC Dec 31. The open kv-canary PRs [#57775](https://github.com/sgl-project/sglang/pull/57775) and [#57778](https://github.com/sgl-project/sglang/pull/57778) change `triton_backend.py` but not this test.",
+   "fix_note": "No fix PR: searched open sglang PRs for `test_self_unit_backend_scratch_lifetime`, `scratch_lifetime`, `kv-canary hip` and `init_inkling2_state` at 14:40 UTC Dec 31. [#55906](https://github.com/sgl-project/sglang/pull/55906) extends `init_inkling2_state` for split-KV decode but leaves its `context_len` and `architectures` reads and this test alone.",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. [#57780](https://github.com/sgl-project/sglang/pull/57780) ([`cf4b57a0`](https://github.com/sgl-project/sglang/commit/cf4b57a0634ae3e26e6288e1df2f5445276251f8)) also changed `triton_backend.py` in the window, but not the ROCm init the traceback goes through.",
     "text": "[#57776](https://github.com/sgl-project/sglang/pull/57776) ([`79147f74`](https://github.com/sgl-project/sglang/commit/79147f743593535a6d9611f69ccaf2666a813291)) added this test and registered it for AMD's `extra-a-test-1-gpu-small-amd`. Its `_make_real_triton_backend` fakes a model runner whose `model_config` has no `context_len` and whose `hf_config` is a bare `PretrainedConfig()` without `architectures`. On ROCm, `TritonAttnBackend.__init__` calls `init_inkling2_state`, which reads both ([`triton_backend_hip.py:83-99`](https://github.com/sgl-project/sglang/blob/fadba3274166037c9af1e2683ea2274bda65405d/python/sglang/srt/layers/attention/triton_backend_hip.py#L78-L99)). A test defect, not a backend regression: those reads predate the PR, and the ROCm-only `test_dspark_draft_kv_ring_hip.py` gives its fake config both."
    },
    "jobs": [
-    163694255840
+    163694255840,
+    164004491863
    ],
-   "status": "`[FACT]` First main run with the test: in [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694255840) of [PR Test (AMD), Dec 31 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52876364792), its `eager_same_stream` case [raised `AttributeError`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694255840#step:5:14524) in `TritonAttnBackend.__init__`; the shard's other 16 files passed. It never ran on AMD before the merge: the PR's last three PR Test Extra (AMD) runs skipped every test job (e.g. [52854413461](https://github.com/sgl-project/sglang/actions/runs/52854413461)).",
+   "status": "`[FACT]` Failed in both main runs since it landed, the same way: [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694255840#step:5:14524) of [PR Test (AMD), Dec 31 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52876364792) and [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004491863#step:5:14001) of [PR Test (AMD), Dec 31 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52970291826) each raised `AttributeError` in the `eager_same_stream` case, while the shard's other 16 files passed. The test is unchanged on main at [`d29ebbeb`](https://github.com/sgl-project/sglang/commit/d29ebbebb6760bbbcb68d92a94530e6905cf889f). It never ran on AMD before the merge: the PR's last three PR Test Extra (AMD) runs skipped every test job.",
    "suspect": {
     "cluster": "R11360",
     "confidence": "HIGH",
-    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` (and whose `PretrainedConfig()` has no `architectures`). On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` on its first case. The PR's AMD test jobs were sk",
+    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` and whose `PretrainedConfig()` has no `architectures`. On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` in both PR Test (AMD) runs since the merge. The PR'",
     "first_fail_sha": "fadba3274166037c9af1e2683ea2274bda65405d",
     "fix_pr": null,
     "last_pass_sha": null,
@@ -3384,7 +3390,7 @@
     "repo": "sgl-project/sglang",
     "sha": "79147f743593535a6d9611f69ccaf2666a813291"
    },
-   "title": "New kv-canary Triton scratch-lifetime unit test errors on ROCm: its fake model runner has no `context_len`, which the ROCm Triton backend reads at init",
+   "title": "kv-canary Triton scratch-lifetime unit test (`test_self_unit_backend_scratch_lifetime.py`) errors on ROCm: its fake model runner has no `context_len`, which the ROCm Triton backend reads at init",
    "triage": "In `_make_real_triton_backend`, give the fake `model_config` a `context_len` (at least the pool's `max_seq_len`) and build `PretrainedConfig(architectures=[\"LlamaForCausalLM\"])`, as `test_dspark_draft_kv_ring_hip.py` does; then run PR Test Extra (AMD) on the change, since more ROCm-only reads may follow. If porting takes longer, skip the test on HIP. In-flight fix: \u274c none found."
   },
   "R11362": {
@@ -4007,29 +4013,26 @@
    "triage": "Gather before the FP8 cast (index the float tensor, then `.to(FP8)`), or index a `uint8` view, and check on the `rocm720-mi35x` image; the values are unchanged."
   },
   "R697": {
-   "at": "2026-12-28T03:29:36Z",
+   "at": "2026-12-31T14:34:23Z",
    "evidence": [
     "https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953950235#step:12:4174",
     "https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160954007387#step:5:6803",
     "https://github.com/sgl-project/sglang/commit/d9d6c12f28872b0cf3a8546fd478106a3ee94cb2",
-    "https://github.com/sgl-project/sglang/pull/62122"
+    "https://github.com/sgl-project/sglang/pull/62122",
+    "https://github.com/sgl-project/sglang/commit/434a5904afc10ab038e2ee244b36d3fef81ccac3"
    ],
    "fix": {
     "number": 62122,
     "repo": "sgl-project/sglang"
    },
-   "fix_note": "Merged 00:51 UTC Dec 28 as [`434a5904af`](https://github.com/sgl-project/sglang/commit/434a5904afc10ab038e2ee244b36d3fef81ccac3): `amd_ci_exec.sh` first runs the host-built `sgl-router --version` inside the CI container and, when that fails on a missing glibc, rebuilds the router there from the same checkout. The ROCm 7.2.0 jobs it is for run next in PR Test (AMD) on Sunday Jan 3, 04:00 UTC, \u2026",
+   "fix_note": "Merged 00:51 UTC Dec 28 as [`434a5904`](https://github.com/sgl-project/sglang/commit/434a5904afc10ab038e2ee244b36d3fef81ccac3): `amd_ci_exec.sh` runs the host-built `sgl-router --version` inside the CI container and, when that fails on a missing glibc, rebuilds the router there from the same checkout. It waits for its first ROCm 7.2.0 run on Jan 3. \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "none found",
-    "text": "[#52652](https://github.com/sgl-project/sglang/pull/52652) ([`d9d6c12f28`](https://github.com/sgl-project/sglang/commit/d9d6c12f28872b0cf3a8546fd478106a3ee94cb2)) made credentialed AMD jobs build sgl-router from source on the runner host: `setup-amd-ci` passes `from_source` when `DOCKERHUB_AMD_TOKEN` is set ([`action.yml:25`](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/.github/actions/setup-amd-ci/action.yml#L25)). Before, they restored the glibc 2.35 build from the cache. The host links against glibc 2.39, which the ROCm 7.2.0 container (Ubuntu 22.04) lacks; the ROCm 7.2.4 and 10 containers have it."
+    "text": "[#52652](https://github.com/sgl-project/sglang/pull/52652) ([`d9d6c12f`](https://github.com/sgl-project/sglang/commit/d9d6c12f28872b0cf3a8546fd478106a3ee94cb2)) made credentialed AMD jobs build sgl-router from source on the runner host: `setup-amd-ci` passes `from_source` when `DOCKERHUB_AMD_TOKEN` is set ([`action.yml:25`](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/.github/actions/setup-amd-ci/action.yml#L25)). Before, they restored the glibc 2.35 build from the cache. The host links against glibc 2.39, which the ROCm 7.2.0 container (Ubuntu 22.04) lacks; the ROCm 7.2.4 and 10 containers have it."
    },
-   "jobs": [
-    160953950235,
-    160954007387,
-    160954007438
-   ],
-   "status": "`[FACT]` No ROCm 7.2.0 run since the fix merged. In [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417), the weekly ROCm 7.2.0 PR Test (AMD), `sgl-router` exited with `` `GLIBC_2.39' not found `` in [`base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm720)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953950235#step:12:4174) (4 files) and `extra-a-test-2-gpu-large-amd (rocm720)` [0](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160954007387#step:5:6803) \u00b7 [1](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160954007438#step:5:27817) (3 files), all in `setUpClass`. With the fix, the ROCm 10 PD jobs of [PR Test (AMD), Dec 28 01:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/52200194010) passed.",
+   "jobs": [],
+   "status": "`[FACT]` No ROCm 7.2.0 run since the fix merged; the next is the weekly ROCm 7.2.0 PR Test (AMD) on Sunday Jan 3, about 04:00 UTC. In [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417), `sgl-router` exited with `` `GLIBC_2.39' not found `` in [`base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm720)`](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953950235#step:12:4174) (4 files) and `extra-a-test-2-gpu-large-amd (rocm720)` [0](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160954007387#step:5:6803) \u00b7 [1](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160954007438#step:5:27817) (3 files), all in `setUpClass`. The Dec 31 ROCm 10 failure of the Mori TP-mismatch test (`test_mori_transfer_engine_e2e.py`) has another cause, a port clash at server start, and is split out.",
    "suspect": {
     "cluster": "R697",
     "confidence": "HIGH",
@@ -4043,7 +4046,7 @@
     "sha": "d9d6c12f28872b0cf3a8546fd478106a3ee94cb2"
    },
    "title": "PD tests on ROCm 7.2.0 can't start sgl-router: the binary built on the runner host needs glibc 2.39",
-   "triage": "Check `base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm720)` and `extra-a-test-2-gpu-large-amd (rocm720)` in the next ROCm 7.2.0 run, and how much time the in-container rebuild adds."
+   "triage": "In the Jan 3 ROCm 7.2.0 PR Test (AMD), check that `base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm720)` and `extra-a-test-2-gpu-large-amd (rocm720)` log `Rebuilding sgl-router against the CI container's glibc` and that their PD tests start, and note how long the rebuild adds."
   },
   "R718": {
    "at": "2026-12-31T01:34:34Z",
@@ -4198,12 +4201,6 @@
    "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr410",
    "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr418",
    "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr451"
-  ],
-  "R11349": [
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/attention/test_aiter_attention_impl.py::test_fp8_gqa_fallback_skips_quantization"
-  ],
-  "R11350": [
-   "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...)::step Launch MI355X benchmark"
   ],
   "R11353": [
    "sgl-project/sgl-amd-mono::job:test (kimi_k31)::cancelled #pr418",
