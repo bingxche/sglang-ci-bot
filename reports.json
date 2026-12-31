@@ -1,5 +1,5 @@
 {
- "at": "2026-12-31T13:42:32Z",
+ "at": "2026-12-31T14:46:42Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -388,26 +388,6 @@
    "title": "sgl-amd-mono PR test: when `run-ci` is put on seconds after a push, the push's run passes the label gate and is then refused by the GPU runner's job-start hook",
    "triage": "Nothing to redo for the three PRs: each labeled run tested the same head. In sgl-amd-mono, for any event other than `labeled`, have the gate also require `run-ci` (or `run-ci-extra`) in `github.event.pull_request.labels`, as the hook and concurrency group do, and end with `run=false` and no failed status when only the live labels have it, since the `labeled` event starts its own run. Until then, a push needs no re-label: the label stays and each push re-runs the test."
   },
-  "R11350": {
-   "fix": "\u274c none found",
-   "hypothesis": {
-    "confidence": "MEDIUM",
-    "disconfirming": "0.917 is the lowest score in the leg's readable history (0.929\u20130.935 on Dec 24\u201326, 0.938 on the re-run). One re-run cannot rule out a nondeterministic accuracy drop that shows up only on some runs.",
-    "text": "Run-to-run variation, not a regression. The leg scored 0.917 and then 0.938 on the same image and checkout within two hours, a spread a 1,319-question GSM8K run allows (one standard error is about 0.7 points at 0.93). The 0.92 bar sits only about 1 point below the leg's usual 0.929\u20130.938."
-   },
-   "jobs": [
-    163153742140
-   ],
-   "keys": [
-    "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...)::step Launch MI355X benchmark"
-   ],
-   "kind": "new",
-   "noted_at": "2026-12-30T16:31:24Z",
-   "status": "first seen Dec 30 14:10 UTC; today 1 job in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 30 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52676556498), the [first attempt](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163153742140#step:5:899) scored 0.917 and stopped before its perf sweep. The second attempt re-ran the leg 15:46\u201316:15 UTC on the same image (`lmsysorg/sglang-rocm-nightly:v1.0.1-rocm10-mi35x-20261229`) and checkout [`6470c455cb`](https://github.com/sgl-project/sglang/commit/6470c455cbbc06f55608f75ef676d2ee3e04eb65). It [scored 0.938](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163380203781#step:5:1381) and finished all 7 concurrency points. The MTP variant [scored 0.930](https://github.com/sgl-project/sglang/actions/runs/52676556498/job/163153742285#step:5:1205) at 14:38 UTC.",
-   "suspect": null,
-   "title": "MI355X disagg Kimi-K2.6 MXFP4 2P1D EP16 leg missed its GSM8K gate once (0.917 against 0.92), then passed a re-run at 0.938",
-   "triage": "No action unless it repeats. If the Dec 31 nightly misses again, re-run the leg once on the same commit. Two misses in a row would point to a real drop; then bisect this leg from its last passing checkout. In-flight fix: none needed so far."
-  },
   "R11353": {
    "fix": "\u274c none found (not needed: cancelling a closed PR's runs is intended. It leaves the two merged Kimi-K3.1 changes without a GSM8K result.)",
    "hypothesis": {
@@ -534,25 +514,26 @@
    "triage": "Nothing to do on main. Check that `test (common)` passes in the queued run of [`4b46e8a59f`](https://github.com/sgl-project/sgl-amd-mono/commit/4b46e8a59fa1c10373610c8f2f3d6643d56d6b67); if a span test still fails at import, search the PR for other readers of the removed `traced` aliases."
   },
   "R11360": {
-   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `test_self_unit_backend_scratch_lifetime`, `backend_scratch_lifetime` and `kv-canary rocm` at 02:40 UTC Dec 31. The open kv-canary PRs [#57775](https://github.com/sgl-project/sglang/pull/57775) and [#57778](https://github.com/sgl-project/sglang/pull/57778) change `triton_backend.py` but not this test.)",
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `test_self_unit_backend_scratch_lifetime`, `scratch_lifetime`, `kv-canary hip` and `init_inkling2_state` at 14:40 UTC Dec 31. [#55906](https://github.com/sgl-project/sglang/pull/55906) extends `init_inkling2_state` for split-KV decode but leaves its `context_len` and `architectures` reads and this test alone.)",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. [#57780](https://github.com/sgl-project/sglang/pull/57780) ([`cf4b57a0`](https://github.com/sgl-project/sglang/commit/cf4b57a0634ae3e26e6288e1df2f5445276251f8)) also changed `triton_backend.py` in the window, but not the ROCm init the traceback goes through.",
     "text": "[#57776](https://github.com/sgl-project/sglang/pull/57776) ([`79147f74`](https://github.com/sgl-project/sglang/commit/79147f743593535a6d9611f69ccaf2666a813291)) added this test and registered it for AMD's `extra-a-test-1-gpu-small-amd`. Its `_make_real_triton_backend` fakes a model runner whose `model_config` has no `context_len` and whose `hf_config` is a bare `PretrainedConfig()` without `architectures`. On ROCm, `TritonAttnBackend.__init__` calls `init_inkling2_state`, which reads both ([`triton_backend_hip.py:83-99`](https://github.com/sgl-project/sglang/blob/fadba3274166037c9af1e2683ea2274bda65405d/python/sglang/srt/layers/attention/triton_backend_hip.py#L78-L99)). A test defect, not a backend regression: those reads predate the PR, and the ROCm-only `test_dspark_draft_kv_ring_hip.py` gives its fake config both."
    },
    "jobs": [
-    163694255840
+    163694255840,
+    164004491863
    ],
    "keys": [
     "sgl-project/sglang::test/registered/kv_canary/test_self_unit_backend_scratch_lifetime.py::TestTwoLaunchBackendScratchLifetime.test_real_triton_builder_buffer_identity_ordering_and_unsafe_control"
    ],
    "kind": "new",
-   "noted_at": "2026-12-31T02:32:18Z",
-   "status": "first seen Dec 31 01:43 UTC; today 1 job in 1 run. `[FACT]` First main run with the test: in [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694255840) of [PR Test (AMD), Dec 31 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52876364792), its `eager_same_stream` case [raised `AttributeError`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694255840#step:5:14524) in `TritonAttnBackend.__init__`; the shard's other 16 files passed. It never ran on AMD before the merge: the PR's last three PR Test Extra (AMD) runs skipped every test job (e.g. [52854413461](https://github.com/sgl-project/sglang/actions/runs/52854413461)).",
+   "noted_at": "2026-12-31T14:34:23Z",
+   "status": "first seen Dec 31 01:43 UTC; today 2 jobs in 2 runs. `[FACT]` Failed in both main runs since it landed, the same way: [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694255840#step:5:14524) of [PR Test (AMD), Dec 31 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52876364792) and [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004491863#step:5:14001) of [PR Test (AMD), Dec 31 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52970291826) each raised `AttributeError` in the `eager_same_stream` case, while the shard's other 16 files passed. The test is unchanged on main at [`d29ebbeb`](https://github.com/sgl-project/sglang/commit/d29ebbebb6760bbbcb68d92a94530e6905cf889f). It never ran on AMD before the merge: the PR's last three PR Test Extra (AMD) runs skipped every test job.",
    "suspect": {
     "cluster": "R11360",
     "confidence": "HIGH",
-    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` (and whose `PretrainedConfig()` has no `architectures`). On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` on its first case. The PR's AMD test jobs were sk",
+    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` and whose `PretrainedConfig()` has no `architectures`. On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` in both PR Test (AMD) runs since the merge. The PR'",
     "first_fail_sha": "fadba3274166037c9af1e2683ea2274bda65405d",
     "fix_pr": null,
     "last_pass_sha": null,
@@ -561,7 +542,7 @@
     "repo": "sgl-project/sglang",
     "sha": "79147f743593535a6d9611f69ccaf2666a813291"
    },
-   "title": "New kv-canary Triton scratch-lifetime unit test errors on ROCm: its fake model runner has no `context_len`, which the ROCm Triton backend reads at init",
+   "title": "kv-canary Triton scratch-lifetime unit test (`test_self_unit_backend_scratch_lifetime.py`) errors on ROCm: its fake model runner has no `context_len`, which the ROCm Triton backend reads at init",
    "triage": "In `_make_real_triton_backend`, give the fake `model_config` a `context_len` (at least the pool's `max_seq_len`) and build `PretrainedConfig(architectures=[\"LlamaForCausalLM\"])`, as `test_dspark_draft_kv_ring_hip.py` does; then run PR Test Extra (AMD) on the change, since more ROCm-only reads may follow. If porting takes longer, skip the test on HIP. In-flight fix: \u274c none found."
   },
   "R11362": {
@@ -629,6 +610,23 @@
    "suspect": null,
    "title": "sgl-amd-mono PR tests of two refactor PRs cancelled by hand right after the PRs merged, before any GPU job started",
    "triage": "Nothing to redo for #441: its last tested head [`0e3974cf1a`](https://github.com/sgl-project/sgl-amd-mono/commit/0e3974cf1a8db432f42ab19254b20f1eefe3dcc7) passed `test (common)` and, [on a re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52887716217/job/163783621795), `test (ergo)`. #451 merged with no finished GPU model test, and its last commit [`09c99bd900`](https://github.com/sgl-project/sgl-amd-mono/commit/09c99bd9005aa48ed842b438cc8692d8d1466b38) reworks GLM-5.3-Flash's layer loop and KDA state binding. A [Nightly (AMD) started by hand from main](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52910915293) at [`c576957e24`](https://github.com/sgl-project/sgl-amd-mono/commit/c576957e24dc68cb37741c96d0fc9bbde8005402) (with #451) at 05:46 UTC waits for the scheduled nightly to end, and its models show only once it starts: check that it runs `nightly (glm53_flash)` before starting another."
+  },
+  "R11377": {
+   "fix": "\u274c none found",
+   "hypothesis": null,
+   "jobs": [
+    164004403607
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/amd/disaggregation/test_mori_transfer_engine_e2e.py::TestMoriTransferEngineE2E.setUpClass",
+    "sgl-project/sglang::test/registered/amd/disaggregation/test_mori_transfer_engine_e2e.py::TestMoriTransferEngineTPMismatchE2E.setUpClass"
+   ],
+   "kind": "back",
+   "noted_at": "",
+   "status": "back after 4 days (last seen Dec 27 04:22); today 1 job in 1 run",
+   "suspect": null,
+   "title": "`test_mori_transfer_engine_e2e.py` fails",
+   "triage": ""
   },
   "R272": {
    "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17 and unchanged since Nov 18; GitHub shows it blocked (checked 01:45 UTC Dec 31). It runs the masked SDPA under MATH on ROCm 7.2 for the head dims the efficient kernel gets wrong, and waits for a rebase, answers to the review bot and a maintainer's review. The PR code linked, [radixark/miles#5315](https://github.com/radixark/miles/pull/5315), changed the DeepSeek-V4 parity test on \u2026",
