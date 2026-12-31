@@ -1,5 +1,5 @@
 {
- "at": "2026-12-31T14:46:42Z",
+ "at": "2026-12-31T15:47:10Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -153,7 +153,7 @@
    "triage": "In `/node_public/dumps/261230-221309-qb0u/trainer_with_failure_kill_train__dp4_cp2__fake_rollout__moe_5layer/`, compare the `optimizer_hashes` of cells 0 and 3 for `state.2` around the rollout-3 healing: equal right after `ckpt_recv` points at the first step after healing, different points at the checkpoint transfer. Take it to the Miles fault-tolerance owners. If only this file fails, a re-run of the job is enough; nothing to do on the SGLang side."
   },
   "R10483": {
-   "fix": "\u274c none found (No fix PR. [#57819](https://github.com/sgl-project/sglang/pull/57819), found by code, only refreshes test `est_time` values and does not touch the stall; searched open PRs for `_assert_nonneg_and_invalidate`, `AsyncCompile` and `test_awq` at 02:45 UTC Dec 31.)",
+   "fix": "\u26a0\ufe0f possible: [#62302](https://github.com/sgl-project/sglang/pull/62302) (open; it names or changes a failing test file; no agent named it) \u2014 No fix PR. [#57819](https://github.com/sgl-project/sglang/pull/57819), found by code, only refreshes test `est_time` values and does not touch the stall; searched open PRs for `_assert_nonneg_and_invalidate`, `AsyncCompile` and `test_awq` at 02:45 UTC Dec 31.",
    "hypothesis": {
     "confidence": "LOW",
     "disconfirming": "Why the compile stalled is not in the log: the py-spy dump covers only the scheduler, not Inductor's worker processes, and the job ran on a different runner than the passing runs. One occurrence. The test's Dec 5\u20136 failures, on a ROCm 7.2 image, were not re-read and may have another cause.",
@@ -612,8 +612,12 @@
    "triage": "Nothing to redo for #441: its last tested head [`0e3974cf1a`](https://github.com/sgl-project/sgl-amd-mono/commit/0e3974cf1a8db432f42ab19254b20f1eefe3dcc7) passed `test (common)` and, [on a re-run](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52887716217/job/163783621795), `test (ergo)`. #451 merged with no finished GPU model test, and its last commit [`09c99bd900`](https://github.com/sgl-project/sgl-amd-mono/commit/09c99bd9005aa48ed842b438cc8692d8d1466b38) reworks GLM-5.3-Flash's layer loop and KDA state binding. A [Nightly (AMD) started by hand from main](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52910915293) at [`c576957e24`](https://github.com/sgl-project/sgl-amd-mono/commit/c576957e24dc68cb37741c96d0fc9bbde8005402) (with #451) at 05:46 UTC waits for the scheduled nightly to end, and its models show only once it starts: check that it runs `nightly (glm53_flash)` before starting another."
   },
   "R11377": {
-   "fix": "\u274c none found",
-   "hypothesis": null,
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `test_mori_transfer_engine_e2e`, `mori nccl-port`, `nccl_port disaggregation` and `EADDRINUSE` at 15:35 UTC Dec 31.)",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "One occurrence, and the log does not show which process held port 27906. Neither the test (last changed Nov 17) nor the fixture (Dec 16) changed in the window, and the file passed on this leg in the two runs before.",
+    "text": "A port clash in the test's setup, not a code change. The test's own launchers leave out the `--nccl-port` the [shared PD fixture pins](https://github.com/sgl-project/sglang/blob/cdd0349d0aa61e7c3dd82a289d0523d3938bd4a6/python/sglang/test/server_fixtures/disaggregation_fixture.py#L91-L96) against exactly this `EADDRINUSE` (all four servers logged `nccl_port: None`), so each server [draws a free port](https://github.com/sgl-project/sglang/blob/cdd0349d0aa61e7c3dd82a289d0523d3938bd4a6/python/sglang/srt/server_args.py#L938-L945) in 22000\u201329999 at launch and binds it about 9 s later, after model setup. Something took 27906 in between: the prefill server, started at the same moment, or any other process drawing from that range."
+   },
    "jobs": [
     164004403607
    ],
@@ -622,11 +626,11 @@
     "sgl-project/sglang::test/registered/amd/disaggregation/test_mori_transfer_engine_e2e.py::TestMoriTransferEngineTPMismatchE2E.setUpClass"
    ],
    "kind": "back",
-   "noted_at": "",
-   "status": "back after 4 days (last seen Dec 27 04:22); today 1 job in 1 run",
+   "noted_at": "2026-12-31T15:35:27Z",
+   "status": "back after 4 days (last seen Dec 27 04:22); today 1 job in 1 run. `[FACT]` On the MI325 runner leg of [`base-b-disaggregation-test-large-8-gpu-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004403607) in [PR Test (AMD), Dec 31 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52970291826), the TP1 class passed; in the TP2\u2192TP4 class the decode server's rank 0 [could not listen on port 27906](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004403607#step:11:306930) 0.26 s after the prefill ranks [set up their group](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004403607#step:11:306896), and the server killed itself (code -9). The MI35x leg [passed the file](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004403656#step:12:344955) at 15:14. The Dec 27 failure was another cause: `sgl-router` [needed GLIBC 2.39](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953950235#step:12:9748) on a ROCm 7.2.0 image.",
    "suspect": null,
-   "title": "`test_mori_transfer_engine_e2e.py` fails",
-   "triage": ""
+   "title": "Mori PD TP-mismatch test (`test_mori_transfer_engine_e2e.py`) lost its TP4 decode server at start, once: rank 0's NCCL store port was already in use (`EADDRINUSE`)",
+   "triage": "No re-run needed: the MI35x leg passed the file in the same run. To keep it from coming back, have `MoriTransferEngineBase.start_prefill` and `start_decode` ([lines 106\u2013148](https://github.com/sgl-project/sglang/blob/cdd0349d0aa61e7c3dd82a289d0523d3938bd4a6/test/registered/amd/disaggregation/test_mori_transfer_engine_e2e.py#L106-L148)) pass `--nccl-port` with `cls.prefill_nccl_port` and `cls.decode_nccl_port`, shifted by `port_delta` in `_shift_ports` like the other ports, as the shared fixture's launchers do; then check the job on both runner legs."
   },
   "R272": {
    "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17 and unchanged since Nov 18; GitHub shows it blocked (checked 01:45 UTC Dec 31). It runs the masked SDPA under MATH on ROCm 7.2 for the head dims the efficient kernel gets wrong, and waits for a rebase, answers to the review bot and a maintainer's review. The PR code linked, [radixark/miles#5315](https://github.com/radixark/miles/pull/5315), changed the DeepSeek-V4 parity test on \u2026",
