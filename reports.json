@@ -1,5 +1,5 @@
 {
- "at": "2026-12-31T21:45:05Z",
+ "at": "2026-12-31T22:40:17Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -127,7 +127,7 @@
    ],
    "kind": "back",
    "noted_at": "2026-12-31T03:32:54Z",
-   "status": "back after 4 days (last seen Dec 26 22:18); today 1 job in 1 run. `[FACT]` In [PR Test (AMD), Dec 31 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52876364792), the Slurm job of [`base-c-test-large-8-gpu-amd-mi35x (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:16), submitted at 01:10 UTC, [started at 02:37](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:17), leaving about 24 of the step's 110 minutes. `test_kimi_k25_mxfp4.py` [passed](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:6263); `test_glm52_dcp4_hicache_amd.py` had run 13 minutes without an error (it took 833 s on Dec 30) when the [step timed out](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:11398), and 14 smaller files never ran. This is not the file's Dec 26 ROCm 7.2.0 failure, where one sample came back one 256-token checkpoint short.",
+   "status": "back after 5 days (last seen Dec 26 22:18); today 1 job in 1 run. `[FACT]` In [PR Test (AMD), Dec 31 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52876364792), the Slurm job of [`base-c-test-large-8-gpu-amd-mi35x (rocm10, 0)`](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:16), submitted at 01:10 UTC, [started at 02:37](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:17), leaving about 24 of the step's 110 minutes. `test_kimi_k25_mxfp4.py` [passed](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:6263); `test_glm52_dcp4_hicache_amd.py` had run 13 minutes without an error (it took 833 s on Dec 30) when the [step timed out](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:11398), and 14 smaller files never ran. This is not the file's Dec 26 ROCm 7.2.0 failure, where one sample came back one 256-token checkpoint short.",
    "suspect": null,
    "title": "GLM-5.2 MXFP4 DCP4 MTP HiCache test (`test_glm52_dcp4_hicache_amd.py`) cut off on Dec 31 by the MI35x Spur job's 110-minute step limit, after 86 minutes in the Slurm queue",
    "triage": "Re-run the job, or check it in the Dec 31 13:08 PR Test (AMD) run. If long queue waits recur, keep them out of the test budget: raise the step's `timeout-minutes: 110` in `pr-test-amd.yml` to a queue allowance plus the Slurm job's own `TIME_LIMIT` (default 1:30:00 in `scripts/ci/slurm/launch_amd_ci_mi35x.sh`), or have the launcher fail with a clear 'not started within N minutes' message so the wait does not read as a test timeout."
@@ -659,19 +659,19 @@
    "triage": "On an MI355X, call `torch.topk` twice on a tied score block like the test's (2\u00d78 rows, 549 keys, `-inf` past each length) and compare the picks. If they differ, change the test in radixark/miles to use untied (seeded random) inputs, or to run only the `canonical` backend on ROCm. If only this file fails, nothing on the SGLang side needs to change."
   },
   "R603": {
-   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open, blocked and unchanged since Dec 8 (checked 21:35 UTC Dec 31), far behind Miles main. It changes only `docker/amd/prebuild_aiter_jit.py`, sizing the ninja jobs itself instead of calling the removed function. It needs a rebase, a review and a merge before the Jan 1 build (about 11:05 UTC).",
+   "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open, blocked and unchanged since Dec 8 (checked 22:35 UTC Dec 31), far behind Miles main. It changes only `docker/amd/prebuild_aiter_jit.py`, sizing the ninja jobs itself instead of calling the removed function. It needs a rebase, a review and a merge before the Jan 1 build (about 11:05 UTC).",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. That the v1.0.0 image's aiter dropped the function is read from the `AttributeError`, not from aiter's history. The one green build with the fix ([Release Docker Images Nightly Miles ROCm10 (AMD), Dec 8 01:46](https://github.com/sgl-project/sglang/actions/runs/47965333147)) built Miles as it was then; that branch is now far behind Miles main.",
     "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker`. Only the rocm10-mi30x variant runs the prebuild (`AITER_PREBUILD_JIT=1`), and the prebuild still calls the function at `prebuild_aiter_jit.py:150`. `[FACT]` #5130 is the only commit touching `docker/Dockerfile.rocm` or `docker/build.py` between the last green build (Dec 3) and the first failing one (Dec 4). A build from [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)'s branch passed on Dec 8."
    },
    "jobs": [
-    163605045896,
-    163605046232,
-    163605046512,
-    163605046514,
-    163605046601,
-    163947571852
+    163947571852,
+    164257467055,
+    164257467313,
+    164257467328,
+    164257467356,
+    164257467485
    ],
    "keys": [
     "sgl-project/sglang::job:publish (rocm10-mi30x)::step Build image via miles docker/build.py and tag with date",
@@ -682,12 +682,12 @@
     "sgl-project/sglang::job:test-miles-mi30x (nightly-stage-c-8-gpu-mi350, part 2/2)::step Resolve newest miles ROCm 10 MI30X image"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-31T21:34:09Z",
-   "status": "failing since Dec 4 11:17 (27 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` The Dec 31 build failed the same way: [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/52953176297/job/163947571852#step:6:1601) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 31 11:05](https://github.com/sgl-project/sglang/actions/runs/52953176297) built Miles main [`16b558dc82`](https://github.com/radixark/miles/commit/16b558dc8249c598d6c16dbebba42d1b76901ce5), which still [calls the function at line 150](https://github.com/radixark/miles/blob/16b558dc8249c598d6c16dbebba42d1b76901ce5/docker/amd/prebuild_aiter_jit.py#L150), as Miles main [`b172f060d4`](https://github.com/radixark/miles/commit/b172f060d457f98d347e5609fd88c66ed1add77f) (20:33 UTC) still does. No MI30X image was built by hand: the newest MI30X tag on Docker Hub is still `miles-rocm10-mi30x-20261208` (checked 21:35 UTC), outside the nightly's 7-day lookback, so tonight's MI30X nightly (about 22:08 UTC) stops at the image lookup again.",
+   "noted_at": "2026-12-31T22:34:51Z",
+   "status": "failing since Dec 4 11:17 (27 days); today 6 jobs in 2 runs of 2 workflows. `[FACT]` All 5 `test-miles-mi30x` jobs of [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 31 22:09](https://github.com/sgl-project/sglang/actions/runs/53046235219) stopped at the [image lookup](https://github.com/sgl-project/sglang/actions/runs/53046235219/job/164257467485#step:5:26) at 22:09\u201322:11 UTC: the newest MI30X tag on Docker Hub is still `miles-rocm10-mi30x-20261208` (checked 22:35 UTC), outside the 7-day lookback. The Dec 31 image failed the same way at 11:16 UTC in [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/52953176297/job/163947571852#step:6:1601) of [Release Docker Images Nightly Miles ROCm10 (AMD), Dec 31 11:05](https://github.com/sgl-project/sglang/actions/runs/52953176297), building Miles main [`16b558dc82`](https://github.com/radixark/miles/commit/16b558dc8249c598d6c16dbebba42d1b76901ce5); Miles main [`b172f060d4`](https://github.com/radixark/miles/commit/b172f060d457f98d347e5609fd88c66ed1add77f), the head at 22:35 UTC, still calls the function at line 150.",
    "suspect": {
     "cluster": "R603",
     "confidence": "HIGH",
-    "evidence": "Every scheduled Miles MI30X image build since Dec 4, Dec 31 included, fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`docker/amd/prebuild_aiter_jit.py:150`). This PR moved the base image to SGLang v1.0.0, whose aiter removed that function, and it is the only change to the image's Dockerfile or build script between the last green build and th",
+    "evidence": "Since Dec 4, every Miles MI30X image build fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`prebuild_aiter_jit.py:150`). This PR moved the base image to SGLang v1.0.0, whose aiter dropped that function; it is the only change to the image's Dockerfile or build script between the last green build (Dec 3) and the first failing one (Dec 4).",
     "first_fail_sha": "22de66fe8db743394708bd49879035460de06ff8",
     "fix_pr": null,
     "last_pass_sha": "5b0ffc8c56f21a7a319359236dde1513fd09508a",
