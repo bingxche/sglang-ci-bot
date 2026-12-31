@@ -1,5 +1,5 @@
 {
- "at": "2026-12-31T18:35:46Z",
+ "at": "2026-12-31T19:42:17Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -174,11 +174,11 @@
    "triage": "No action unless it repeats. If a server test stalls in `AsyncCompile` again on AMD, take py-spy stacks of the `torch/_inductor/compile_worker` processes before the watchdog fires; options to weigh then are `TORCHINDUCTOR_COMPILE_THREADS=1` in the AMD CI container (compile in-process) or not compiling `_assert_nonneg_and_invalidate` on HIP. In-flight fix: \u274c none found."
   },
   "R10561": {
-   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `quota mi355x`, `disk quota` and `pit2` at 12:40 UTC Dec 31. [#58701](https://github.com/sgl-project/sglang/pull/58701) ([`938ad790ed`](https://github.com/sgl-project/sglang/commit/938ad790edf068e41786b9e37b05b964b8f26e6e), merged Dec 29) took `.git` out of each leg's staging, but the quota filled again at \u2026)",
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `disk quota`, `mi355x quota`, `pit2` and `runner_disk_preflight` at 19:40 UTC Dec 31. [#58701](https://github.com/sgl-project/sglang/pull/58701) ([`938ad790ed`](https://github.com/sgl-project/sglang/commit/938ad790edf068e41786b9e37b05b964b8f26e6e), merged Dec 29) took `.git` out of each leg's staging, but the quota filled again on Dec 30 and Dec 31.)",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the quota. No single consumer is established. The failing leg's preflight found no leftover scratch from its own runner, and each leg's staging has left out `.git` since Dec 29. The rest (the two runner installs, their full-history checkouts, the other runner's scratch) was not measured.",
-    "text": "Infrastructure, not an sglang change. Both pit2 runners (`pit2-sglang-mi355x-di-01` and `-02`, on one VM) keep their installs, workspaces and each leg's staging in one NFS home, `/home/bingxche@\u200bamd.com`. Its per-user quota (about 12.7 GiB, per the Dec 29 staging fix) was full. The disagg preflight cannot see that limit: `quota` [reports none](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163905128411#step:4:23) and `df` [shows 1.7 TB free](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163905128411#step:4:29). Its 8 MiB write probe passed 13 s before staging failed. The logs do not show what filled the quota."
+    "disconfirming": "None against the quota. No single consumer is established. The failing legs' preflight found no leftover scratch from their own runner, and each leg's staging has left out `.git` since Dec 29. The two runner installs, their checkouts and the other runner's scratch were not measured.",
+    "text": "Infrastructure, not an sglang change. Both pit2 runners (`pit2-sglang-mi355x-di-01` and `-02`, on one VM) keep their installs, workspaces and each leg's staging in one NFS home directory. Its per-user quota (about 12.7 GiB, per the Dec 29 staging fix) is full. The disagg preflight cannot see that limit: `quota` [reports none](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163905128411#step:4:23) and `df` [shows 1.7 TB free](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163905128411#step:4:29). `[LOW]` The runners' checkouts, which fetch every branch and tag ([`fetch-depth: 0`](https://github.com/sgl-project/sglang/blob/bddc76c2af401a7b18745da3f744b44cb686e2a7/.github/workflows/nightly-amd-mi355x-disagg.yml#L184-L187)), may be the largest consumer, but no log shows what filled the quota."
    },
    "jobs": [
     163905128396,
@@ -262,11 +262,11 @@
     "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...)::step Set up job"
    ],
    "kind": "back",
-   "noted_at": "2026-12-31T12:33:17Z",
-   "status": "back after 2 days (last seen Dec 28 18:59); today 26 jobs in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 31 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52898990907) the 4-node legs run one at a time. `nightly-mi355x-4n` [dsv4pro-fp8-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163905128411#step:5:302) passed the disk preflight at 11:25:41 UTC. 13 s later it hit `Disk quota exceeded` while copying its checkout into `~/.mi355x_ci`. The 8 legs queued behind it failed in `Set up job` within 3 s each (11:29:13\u201353), and a by-hand re-run of the MTP leg failed the same way at 11:43. A by-hand re-run of `nightly-mi355x-4n` [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163977237942) at 12:10 got past checkout and the preflight and is still running, so the home had room again. Attempts 2 and 3 carry the other failures over, so most legs are listed three times.",
+   "noted_at": "2026-12-31T19:34:23Z",
+   "status": "back after 3 days (last seen Dec 28 18:59); today 26 jobs in 1 run. `[FACT]` [Nightly Test (AMD MI355X Disagg), Dec 31 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52898990907) finished at 17:55 UTC after 14 attempts. All 9 four-node legs that hit the quota from 11:25 UTC passed on re-runs. The home stayed near full: three re-runs of `nightly-mi355x-4n` glm51-fp4-1k1k-2p1d-ep16-mtp hit it again, [16:05 on `-di-02`](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/164092014238), [17:05 on `-di-01`](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/164115823624#step:5:302) while staging its checkout, and [17:09 on `-di-01`](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/164121847210#step:2:59). That last one could not write `.git/index.lock`, deleted the checkout, fetched it again and failed writing the working tree at 17:18. The [17:26 re-run on `-di-02`](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/164131047567) passed.",
    "suspect": null,
-   "title": "MI355X disagg legs fail on `Disk quota exceeded` when the NFS home the two pit2 runners share fills its quota: 9 four-node legs on Dec 31, as on Dec 6 and Dec 27\u201330",
-   "triage": "Before the Jan 1 disagg nightly (about 04:08 UTC), measure what is using the home: `du -sh` of each runner's `_work` and of `~/.mi355x_ci`, and `git count-objects -vH` in each runner's `_work/sglang/sglang`. `[LOW]` That checkout fetches every branch and tag with auto-gc off, so it may grow with every leg. Then have `runner_disk_preflight.py` compare `du -s ~` with the real limit, since `quota` and `df` never show it. Optionally, once the home has room and the running re-run ends, dispatch the workflow from main with `configs` set to the other 8 four-node legs to get today's results."
+   "title": "MI355X disagg legs fail on `Disk quota exceeded` when the NFS home the two pit2 runners share fills its quota: 9 four-node legs on Dec 31 (all passed on re-runs), as on Dec 6 and Dec 27\u201330",
+   "triage": "Before the Jan 1 disagg nightly (about 04:08 UTC), measure what uses the home: `du -sh` of each runner's `_work` and of `~/.mi355x_ci`, and `git count-objects -vH` in each runner's `_work/sglang/sglang`. If the full-history checkouts dominate, check whether any leg needs that history; if not, a shallow fetch would shrink them. Then have `runner_disk_preflight.py` compare `du -s ~` with the real limit, since `quota` and `df` never show it."
   },
   "R11187": {
    "fix": "\u2705 [radixark/miles#5697](https://github.com/radixark/miles/pull/5697) (merged) \u2014 Merged 07:42:46 UTC Dec 31 as [`18d2bcb6ef`](https://github.com/radixark/miles/commit/18d2bcb6efd203bae630095a6c62b4dac0f2de98), as part of a gpu-delta PR. `get_param_name_remap` now imports the function from `deepseek_v4_names` and falls back to the class attribute on older SGLang \u2026",
@@ -303,42 +303,6 @@
    "title": "Miles DeepSeek-V4 tests stop in `fp8_cast_bf16.py`: Miles read the DeepSeek-V4 name map off the model class, which v1.0.1 `sglang-miles` moved; fixed on Miles main 07:43 UTC Dec 31",
    "triage": "Check the three DeepSeek-V4 files in tonight's Miles ROCm 10 nightly (about 22:10 UTC), in `test-miles-mi35x (nightly-stage-c-4-gpu-mi350, part 1/2)` and `test-miles-mi35x (nightly-stage-c-4-gpu-mi350, part 2/2)`: they should get past `fp8_cast_bf16.py`. If they still stop there, check that the image build's `Building from radixark/miles@\u200bmain (\u2026)` line shows [`18d2bcb6ef`](https://github.com/radixark/miles/commit/18d2bcb6efd203bae630095a6c62b4dac0f2de98) or later."
   },
-  "R11327": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431) (merged; changes `test_glm53_flash_server.py` and 1 more of its files) \u2014 Merged 20:04:57 UTC Dec 30 as [`d6e1632ae2`](https://github.com/sgl-project/sgl-amd-mono/commit/d6e1632ae215d6579be6d7283fc3fe7b4c3a40f6); the GLM-5.3 MTP check passed with it in the Dec 31 nightly. [sgl-project/sgl-amd-mono#454](https://github.com/sgl-project/sgl-amd-mono/pull/454), which code found, only speeds up the GLM-5.3 tests and is not this fix.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None against the endpoint cause. On image 20261227 the same call [returned 200](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52241360747/job/161554932749#step:4:4891), and with `/server_info` the GLM-5.3 MTP check passed on Dec 31. GLM-5.3-Flash's checks have not run with the fix yet.",
-    "text": "[#62110](https://github.com/sgl-project/sglang/pull/62110) ([`c19eb5a94c`](https://github.com/sgl-project/sglang/commit/c19eb5a94c714e12f3701f3986c339a50231a3ed)) removed the deprecated `/get_server_info` alias; it merged 09:23 UTC Dec 27 and first shipped in image 20261228. sgl-amd-mono's GLM-5.3 MTP checks still called it ([`test_glm53_server.py:156`](https://github.com/sgl-project/sgl-amd-mono/blob/b81eae29f51c7e8b6b3d180a54ad28a4d5ea1a4c/test/e2e/test_glm53_server.py#L156), [`test_glm53_flash_server.py:144`](https://github.com/sgl-project/sgl-amd-mono/blob/b81eae29f51c7e8b6b3d180a54ad28a4d5ea1a4c/test/e2e/test_glm53_flash_server.py#L144) and `:253`) until [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431). `/server_info` returns the same `internal_states`, so the tests needed the change, not SGLang."
-   },
-   "jobs": [
-    163504004458
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_on_the_kernels #pr410",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_flash_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_on_the_kernels #pr414",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelHiddenStates.test_returned_hidden_states_give_the_sampled_tokens",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width #pr410",
-    "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelMtp.test_gsm8k_and_accept_length_past_the_largest_width #pr418"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-31T08:32:18Z",
-   "status": "failing since Dec 29 07:11 (2 days); today 1 job in 1 run. `[FACT]` The fix passed its first nightly: in [sgl-amd-mono Nightly (AMD), Dec 31 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936), [`nightly (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936/job/163797953417#step:4:143) passed the MTP check, whose [`GET /server_info` answered 200](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936/job/163797953417#step:4:5034), and the hidden-states case. GLM-5.3-Flash's checks have not run since the fix: `nightly (glm53_flash)` is queued in a [Nightly (AMD) started by hand from main](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52910915293). The last failure was in [`test (glm53)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52818074623/job/163504004458#step:4:1675) of a PR test at 18:56 UTC Dec 30, before the fix merged.",
-   "suspect": {
-    "cluster": "R11327",
-    "confidence": "HIGH",
-    "evidence": "sgl-amd-mono's GLM-5.3 and GLM-5.3-Flash MTP checks read the accept length from `GET /get_server_info`, which this PR removed. From image 20261228 the server answered 404, and five jobs (one nightly, four PR tests) failed with `KeyError: 'internal_states'`. Nothing in the PR needs to change: [sgl-project/sgl-amd-mono#431](https://github.com/sgl-project/sgl-amd-mono/pull/431) moved the tests to `/s",
-    "first_fail_sha": "2b9bb09cff94382bc54706a8a9db4c4589f80730",
-    "fix_pr": null,
-    "last_pass_sha": "399cf01aa2bb486ea9d051e5d4f9aad699807075",
-    "pr": 62110,
-    "related_prs": [],
-    "repo": "sgl-project/sglang",
-    "sha": "c19eb5a94c714e12f3701f3986c339a50231a3ed"
-   },
-   "title": "sgl-amd-mono's GLM-5.3 and GLM-5.3-Flash MTP checks called `/get_server_info`, which SGLang removed on Dec 27; fixed on sgl-amd-mono main, GLM-5.3 passed in the Dec 31 nightly",
-   "triage": "Read `nightly (glm53_flash)` in the [Nightly (AMD) started by hand from main](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52910915293) once it runs; the Flash MTP check has not yet run with the fix. Rebase open GLM-5.3 PRs onto main before their PR tests. [sgl-project/sgl-amd-mono#149](https://github.com/sgl-project/sgl-amd-mono/pull/149) still adds a `/get_server_info` call and should use `/server_info`."
-  },
   "R11330": {
    "fix": "\u274c none found (No fix PR: searched open sgl-amd-mono PRs for `ergo` and `ergo kl` at 04:45 UTC Dec 31.)",
    "hypothesis": {
@@ -373,7 +337,6 @@
     "text": "A race in sgl-amd-mono's PR-test workflow, not the PRs' code. The `gate` job reads the PR's labels live ([`pr-test-amd.yml:96-99`](https://github.com/sgl-project/sgl-amd-mono/blob/4cb773c2a23fa42af0fea826ba5ad3abab3ecfa8/.github/workflows/pr-test-amd.yml#L96-L99)). The runners' job-start hook ([`job_started_hook.sh:49-53`](https://github.com/sgl-project/sgl-amd-mono/blob/4cb773c2a23fa42af0fea826ba5ad3abab3ecfa8/scripts/ci/job_started_hook.sh#L49-L53)) and the concurrency group ([`pr-test-amd.yml:54-64`](https://github.com/sgl-project/sgl-amd-mono/blob/4cb773c2a23fa42af0fea826ba5ad3abab3ecfa8/.github/workflows/pr-test-amd.yml#L54-L64)) read the labels in the event payload. A push whose payload lacks `run-ci` passes the gate, fails the hook, and is not cancelled by the labeled run."
    },
    "jobs": [
-    163496765889,
     163788210805
    ],
    "keys": [
@@ -383,7 +346,7 @@
    ],
    "kind": "continuing",
    "noted_at": "2026-12-31T05:32:20Z",
-   "status": "failing since Dec 30 03:28 (1 day); today 2 jobs in 2 runs (PR tests of [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), [sgl-project/sgl-amd-mono#451](https://github.com/sgl-project/sgl-amd-mono/pull/451)). `[FACT]` A third time, on [sgl-project/sgl-amd-mono#451](https://github.com/sgl-project/sgl-amd-mono/pull/451) at 04:56 UTC Dec 31: `run-ci`, on since 04:53, was taken off and put back at 04:56:07\u201308 as a commit was pushed. The push's run passed the gate on `synchronize`, and `mono-ci-r3` [refused its `test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52904826381/job/163788210805#step:2:4) at 05:15:20, then passed the labeled run's seconds later. Its report set the commit's `AMD PR test` status to failure over the labeled run's pending one. The Dec 30 cases on [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) (label 6 s after a push) and [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) (1 s after a force-push) went the same way.",
+   "status": "failing since Dec 30 03:28 (1 day); today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410), [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418), [sgl-project/sgl-amd-mono#451](https://github.com/sgl-project/sgl-amd-mono/pull/451)). `[FACT]` A third time, on [sgl-project/sgl-amd-mono#451](https://github.com/sgl-project/sgl-amd-mono/pull/451) at 04:56 UTC Dec 31: `run-ci`, on since 04:53, was taken off and put back at 04:56:07\u201308 as a commit was pushed. The push's run passed the gate on `synchronize`, and `mono-ci-r3` [refused its `test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52904826381/job/163788210805#step:2:4) at 05:15:20, then passed the labeled run's seconds later. Its report set the commit's `AMD PR test` status to failure over the labeled run's pending one. The Dec 30 cases on [sgl-project/sgl-amd-mono#410](https://github.com/sgl-project/sgl-amd-mono/pull/410) (label 6 s after a push) and [sgl-project/sgl-amd-mono#418](https://github.com/sgl-project/sgl-amd-mono/pull/418) (1 s after a force-push) went the same way.",
    "suspect": null,
    "title": "sgl-amd-mono PR test: when `run-ci` is put on seconds after a push, the push's run passes the label gate and is then refused by the GPU runner's job-start hook",
    "triage": "Nothing to redo for the three PRs: each labeled run tested the same head. In sgl-amd-mono, for any event other than `labeled`, have the gate also require `run-ci` (or `run-ci-extra`) in `github.event.pull_request.labels`, as the hook and concurrency group do, and end with `run=false` and no failed status when only the live labels have it, since the `labeled` event starts its own run. Until then, a push needs no re-label: the label stays and each push re-runs the test."
