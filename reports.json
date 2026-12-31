@@ -1,5 +1,5 @@
 {
- "at": "2026-12-31T11:38:18Z",
+ "at": "2026-12-31T12:47:19Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -172,6 +172,101 @@
    "suspect": null,
    "title": "AWQ Mixtral MMLU test (`test_awq.py`) on PR Test (AMD) MI300: the scheduler stalled over 5 minutes in a torch.compile of a CI-only assertion, and the watchdog killed the server",
    "triage": "No action unless it repeats. If a server test stalls in `AsyncCompile` again on AMD, take py-spy stacks of the `torch/_inductor/compile_worker` processes before the watchdog fires; options to weigh then are `TORCHINDUCTOR_COMPILE_THREADS=1` in the AMD CI container (compile in-process) or not compiling `_assert_nonneg_and_invalidate` on HIP. In-flight fix: \u274c none found."
+  },
+  "R10561": {
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `quota mi355x`, `disk quota` and `pit2` at 12:40 UTC Dec 31. [#58701](https://github.com/sgl-project/sglang/pull/58701) ([`938ad790ed`](https://github.com/sgl-project/sglang/commit/938ad790edf068e41786b9e37b05b964b8f26e6e), merged Dec 29) took `.git` out of each leg's staging, but the quota filled again at \u2026)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "None against the quota. No single consumer is established. The failing leg's preflight found no leftover scratch from its own runner, and each leg's staging has left out `.git` since Dec 29. The rest (the two runner installs, their full-history checkouts, the other runner's scratch) was not measured.",
+    "text": "Infrastructure, not an sglang change. Both pit2 runners (`pit2-sglang-mi355x-di-01` and `-02`, on one VM) keep their installs, workspaces and each leg's staging in one NFS home, `/home/bingxche@\u200bamd.com`. Its per-user quota (about 12.7 GiB, per the Dec 29 staging fix) was full. The disagg preflight cannot see that limit: `quota` [reports none](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163905128411#step:4:23) and `df` [shows 1.7 TB free](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163905128411#step:4:29). Its 8 MiB write probe passed 13 s before staging failed. The logs do not show what filled the quota."
+   },
+   "jobs": [
+    163905128396,
+    163905128411,
+    163905128413,
+    163905128427,
+    163905128441,
+    163905128466,
+    163905128471,
+    163905128491,
+    163905130744,
+    163964919210,
+    163964920050,
+    163964920071,
+    163964920085,
+    163964921210,
+    163964921363,
+    163964921434,
+    163964921613,
+    163964921636,
+    163977238935,
+    163977239084,
+    163977239151,
+    163977239286,
+    163977239304,
+    163977240046,
+    163977240290,
+    163977240314
+   ],
+   "keys": [
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp4-1k1k-1p1d, dsv4flash-fp4-mi355x-sglang, deepseek-ai/DeepSeek-V4-...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp4-1k1k-1p1d-dp8ep8, dsv4flash-fp4-mi355x-dp8ep8-sglang, deepseek-a...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp4-1k1k-1p1d-dp8ep8-mtp, dsv4flash-fp4-mi355x-dp8ep8-mtp-sglang, de...)::cancelled",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp4-1k1k-1p1d-mooncake, dsv4flash-fp4-mi355x-mooncake-sglang, deepse...)::step Launch MI355X benchmark",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp4-1k1k-1p1d-mtp, dsv4flash-fp4-mi355x-mtp-sglang, deepseek-ai/Deep...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp8-1k1k-1p1d, dsv4flash-fp8-mi355x-sglang, sgl-project/DeepSeek-V4-...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp8-1k1k-1p1d, dsv4flash-fp8-mi355x-sglang, sgl-project/DeepSeek-V4-...)::step Launch MI355X benchmark",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp8-1k1k-1p1d-dp8ep8, dsv4flash-fp8-mi355x-dp8ep8-sglang, sgl-projec...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp8-1k1k-1p1d-dp8ep8-mtp, dsv4flash-fp8-mi355x-dp8ep8-mtp-sglang, sg...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4flash-fp8-1k1k-1p1d-mtp, dsv4flash-fp8-mi355x-mtp-sglang, sgl-project/Deep...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp4-1k1k-1p1d, dsv4pro-fp4-mi355x-sglang, deepseek-ai/DeepSeek-V4-Pro, ...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp4-1k1k-1p1d, dsv4pro-fp4-mi355x-sglang, deepseek-ai/DeepSeek-V4-Pro, ...)::step Launch MI355X benchmark",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp4-1k1k-1p1d-dp8ep8, dsv4pro-fp4-mi355x-dp8ep8-sglang, deepseek-ai/De...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp4-1k1k-1p1d-dp8ep8-mtp, dsv4pro-fp4-mi355x-dp8ep8-mtp-sglang, deepse...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp4-1k1k-1p1d-dp8ep8-mtp, dsv4pro-fp4-mi355x-dp8ep8-mtp-sglang, deepse...)::step Launch MI355X benchmark",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp4-1k1k-1p1d-mtp, dsv4pro-fp4-mi355x-mtp-sglang, deepseek-ai/DeepSeek...)::cancelled",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp8-1k1k-1p1d, dsv4pro-fp8-mi355x-sglang, sgl-project/DeepSeek-V4-Pro-...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp8-1k1k-1p1d, dsv4pro-fp8-mi355x-sglang, sgl-project/DeepSeek-V4-Pro-...)::step Launch MI355X benchmark",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp8-1k1k-1p1d-dp8ep8, dsv4pro-fp8-mi355x-dp8ep8-sglang, sgl-project/De...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp8-1k1k-1p1d-dp8ep8-mtp, dsv4pro-fp8-mi355x-dp8ep8-mtp-sglang, sgl-pr...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsv4pro-fp8-1k1k-1p1d-mtp, dsv4pro-fp8-mi355x-mtp-sglang, sgl-project/DeepSeek...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (glm51-fp4-1k1k-1p1d, glm51-fp4-mi355x-sglang, amd/GLM-5.1-MXFP4, glm51, fp4, 1...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-dp8ep8, glm51-fp4-mi355x-dp8ep8-sglang, amd/GLM-5.1-MXFP4, ...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-dp8ep8-mtp, glm51-fp4-mi355x-dp8ep8-mtp-sglang, amd/GLM-5....)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-dp8ep8-mtp, glm51-fp4-mi355x-dp8ep8-mtp-sglang, amd/GLM-5....)::step Launch MI355X benchmark",
+    "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::cancelled",
+    "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d-mtp, kimik26-fp8-mi355x-mtp-sglang, moonshotai/Kimi-K2.6...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16, dsv4flash-fp4-mi355x-ep16-sglang, deepseek-ai/De...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16, dsv4flash-fp4-mi355x-ep16-sglang, deepseek-ai/De...)::step Set up job",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16-mtp, dsv4flash-fp4-mi355x-ep16-mtp-sglang, deepse...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp4-1k1k-2p1d-ep16-mtp, dsv4flash-fp4-mi355x-ep16-mtp-sglang, deepse...)::step Set up job",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4flash-fp8-1k1k-2p1d-ep16, dsv4flash-fp8-mi355x-ep16-sglang, sgl-project/De...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16, dsv4pro-fp4-mi355x-ep16-sglang, deepseek-ai/DeepSe...)::step Launch MI355X benchmark",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16, dsv4pro-fp4-mi355x-ep16-sglang, deepseek-ai/DeepSe...)::step Set up job",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16-mtp, dsv4pro-fp4-mi355x-ep16-mtp-sglang, deepseek-a...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16-mtp, dsv4pro-fp4-mi355x-ep16-mtp-sglang, deepseek-a...)::step Launch MI355X benchmark",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp4-1k1k-2p1d-ep16-mtp, dsv4pro-fp4-mi355x-ep16-mtp-sglang, deepseek-a...)::step Set up job",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16, dsv4pro-fp8-mi355x-ep16-sglang, sgl-project/DeepSe...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::step Post Checkout code",
+    "sgl-project/sglang::job:nightly-mi355x-4n (dsv4pro-fp8-1k1k-2p1d-ep16-mtp, dsv4pro-fp8-mi355x-ep16-mtp-sglang, sgl-projec...)::step Set up job",
+    "sgl-project/sglang::job:nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16, glm51-fp4-mi355x-ep16-sglang, amd/GLM-5.1-MXFP4, glm...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16, glm51-fp4-mi355x-ep16-sglang, amd/GLM-5.1-MXFP4, glm...)::step Set up job",
+    "sgl-project/sglang::job:nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16-mtp, glm51-fp4-mi355x-ep16-mtp-sglang, amd/GLM-5.1-MX...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16-mtp, glm51-fp4-mi355x-ep16-mtp-sglang, amd/GLM-5.1-MX...)::step Set up job",
+    "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mtp-mxfp4, kimik26-mxfp4-mi355x-ep16-mtp-sglang, ...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mtp-mxfp4, kimik26-mxfp4-mi355x-ep16-mtp-sglang, ...)::step Launch MI355X benchmark",
+    "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mtp-mxfp4, kimik26-mxfp4-mi355x-ep16-mtp-sglang, ...)::step Set up job",
+    "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...)::runner-lost",
+    "sgl-project/sglang::job:nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...)::step Set up job"
+   ],
+   "kind": "back",
+   "noted_at": "2026-12-31T12:33:17Z",
+   "status": "back after 2 days (last seen Dec 28 18:59); today 26 jobs in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 31 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52898990907) the 4-node legs run one at a time. `nightly-mi355x-4n` [dsv4pro-fp8-1k1k-2p1d-ep16-mtp](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163905128411#step:5:302) passed the disk preflight at 11:25:41 UTC. 13 s later it hit `Disk quota exceeded` while copying its checkout into `~/.mi355x_ci`. The 8 legs queued behind it failed in `Set up job` within 3 s each (11:29:13\u201353), and a by-hand re-run of the MTP leg failed the same way at 11:43. A by-hand re-run of `nightly-mi355x-4n` [dsv4flash-fp4-1k1k-2p1d-ep16](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163977237942) at 12:10 got past checkout and the preflight and is still running, so the home had room again. Attempts 2 and 3 carry the other failures over, so most legs are listed three times.",
+   "suspect": null,
+   "title": "MI355X disagg legs fail on `Disk quota exceeded` when the NFS home the two pit2 runners share fills its quota: 9 four-node legs on Dec 31, as on Dec 6 and Dec 27\u201330",
+   "triage": "Before the Jan 1 disagg nightly (about 04:08 UTC), measure what is using the home: `du -sh` of each runner's `_work` and of `~/.mi355x_ci`, and `git count-objects -vH` in each runner's `_work/sglang/sglang`. `[LOW]` That checkout fetches every branch and tag with auto-gc off, so it may grow with every leg. Then have `runner_disk_preflight.py` compare `du -s ~` with the real limit, since `quota` and `df` never show it. Optionally, once the home has room and the running re-run ends, dispatch the workflow from main with `configs` set to the other 8 four-node legs to get today's results."
   },
   "R11114": {
    "fix": "\u26a0\ufe0f possible: [#58734](https://github.com/sgl-project/sglang/pull/58734) (merged; it names or changes a failing test file; no agent named it) \u2014 No fix PR. [#62422](https://github.com/sgl-project/sglang/pull/62422), found by code, changes gfx1250 attention defaults and touches neither the TreeCore build nor the scripted server's timeout.",
@@ -693,26 +788,28 @@
    "triage": "Before the MI30X nightly at about 22:08 UTC, run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x`, `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` (rebase the branch first), as on Dec 8, so the nightly finds a dated tag. Then rebase and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) before the Jan 1 build (about 11:05 UTC). Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without changing the script."
   },
   "R629": {
-   "fix": "\u2705 [#56005](https://github.com/sgl-project/sglang/pull/56005) (merged) \u2014 Merged 08:14:51 UTC Dec 31 as [`144028dae`](https://github.com/sgl-project/sglang/commit/144028daed02ac62810978dbfc4f120f58097644), after the Dec 31 leg had checked out. The leg reinstalls the run's sglang checkout ([`launch_mi355x.sh:753`](https://github.com/sgl-project/sglang/blob/b57aaa8a164e55cb1c982896d6b3d7ac356f7f20/scripts/ci/slurm/launch_mi355x.sh#L753)), so the Jan 1 disagg nightly \u2026",
+   "fix": "\u2705 [#56005](https://github.com/sgl-project/sglang/pull/56005) (merged) \u2014 Merged 08:14:51 UTC Dec 31 as [`144028dae`](https://github.com/sgl-project/sglang/commit/144028daed02ac62810978dbfc4f120f58097644), after this run's checkout. The leg reinstalls sglang from the run's checkout ([`launch_mi355x.sh:753`](https://github.com/sgl-project/sglang/blob/b57aaa8a164e55cb1c982896d6b3d7ac356f7f20/scripts/ci/slurm/launch_mi355x.sh#L753)), so the Jan 1 disagg nightly (about \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "That A/B patched the kernel rather than reverting Triton. The Triton PR reached the leg only through the image: it predates the last passing run's checkout [`1c8db10c3f`](https://github.com/sgl-project/sglang/commit/1c8db10c3fe29490bb3d5e80ef67727d4f895e4b). That checkout also moved 92 commits between the Dec 4 pass and the Dec 5 failure, and not all are ruled out. The fix has not yet run in the \u2026",
-    "text": "[#48400](https://github.com/sgl-project/sglang/pull/48400) ([`67d808988b`](https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75)) put Triton 3.9 in the MI355X ROCm 10 image ([`docker/rocm.Dockerfile:353`](https://github.com/sgl-project/sglang/blob/34b9b94ef1ebd29d44ba0782a754db7bde6fe450/docker/rocm.Dockerfile#L353)). The leg [passed in 45 minutes](https://github.com/sgl-project/sglang/actions/runs/47264317328/job/144811265906#step:5:22) on image 20261203, built before the PR merged. It has run out of its hour on every image since 20261204, 20261230 included. Its INT4 W4A16 experts run in the Triton `fused_moe_kernel_gptq_awq`, which [#56005](https://github.com/sgl-project/sglang/pull/56005) measured 3.3\u00d7 slower on gfx950 under Triton 3.9. In a targeted run of this leg, that PR raised concurrency-64 throughput from 334 to 1,378 tok/s, and all 7 points finished within the hour."
+    "disconfirming": "The targeted run patched the kernel rather than reverting Triton. The Triton PR reached the leg only through the image: it predates the last passing run's checkout [`1c8db10c3f`](https://github.com/sgl-project/sglang/commit/1c8db10c3fe29490bb3d5e80ef67727d4f895e4b). The checkout also moved 92 commits between the Dec 4 pass and the Dec 5 failure, and not all of them are ruled out. The fix has not \u2026",
+    "text": "[#48400](https://github.com/sgl-project/sglang/pull/48400) ([`67d808988b`](https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75)) put Triton 3.9 in the MI355X ROCm 10 image ([`docker/rocm.Dockerfile:353`](https://github.com/sgl-project/sglang/blob/34b9b94ef1ebd29d44ba0782a754db7bde6fe450/docker/rocm.Dockerfile#L353)). The leg [passed in 45 minutes](https://github.com/sgl-project/sglang/actions/runs/47264317328/job/144811265906#step:5:22) on image 20261203, built before the PR merged. It has run out of its hour on every image since 20261204. Its INT4 W4A16 experts run in the Triton `fused_moe_kernel_gptq_awq`, which [#56005](https://github.com/sgl-project/sglang/pull/56005) measured as 3.3\u00d7 slower on gfx950 under Triton 3.9. In a targeted run of this leg, that PR raised concurrency-64 throughput from 334 to 1,378 tok/s."
    },
    "jobs": [
-    163769079872
+    163769079872,
+    163964916462,
+    163977234590
    ],
    "keys": [
     "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::step Launch MI355X benchmark",
     "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::step Process results::ZeroDivisionError: float division by zero @ slurm/process_result.py"
    ],
    "kind": "continuing",
-   "noted_at": "2026-12-31T08:32:18Z",
-   "status": "failing since Dec 5 08:22 (26 days); today 1 job in 1 run. `[FACT]` In [Nightly Test (AMD MI355X Disagg), Dec 31 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52898990907), on image `lmsysorg/sglang-rocm-nightly:v1.0.1-rocm10-mi35x-20261230` at [`b57aaa8a16`](https://github.com/sgl-project/sglang/commit/b57aaa8a164e55cb1c982896d6b3d7ac356f7f20), the leg's Slurm job [hit `JobState=TIMEOUT`](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163769079872#step:5:3051) after 61 minutes. As on Dec 30, [6 of 7 concurrency points](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163769079872#step:5:3800) were done (256 missing), and GSM8K passed at [0.937](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163769079872#step:5:3649). The leg checked out main at 07:12 UTC, an hour before [#56005](https://github.com/sgl-project/sglang/pull/56005) merged. Every run of this leg since Dec 5 has failed.",
+   "noted_at": "2026-12-31T12:33:17Z",
+   "status": "failing since Dec 5 08:22 (26 days); today 3 jobs in 1 run. `[FACT]` This is one failure on Dec 31, listed three times: attempts 2 and 3 of [Nightly Test (AMD MI355X Disagg), Dec 31 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52898990907) re-ran other legs by hand and carry it over unchanged. On image `v1.0.1-rocm10-mi35x-20261230` at [`b57aaa8a16`](https://github.com/sgl-project/sglang/commit/b57aaa8a164e55cb1c982896d6b3d7ac356f7f20), the leg's Slurm job [hit `JobState=TIMEOUT`](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163769079872#step:5:3051) after 61 minutes. [6 of 7 concurrency points](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163769079872#step:5:3800) were done, and GSM8K scored [0.937](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163769079872#step:5:3649). That commit does not contain [#56005](https://github.com/sgl-project/sglang/pull/56005), so re-running this run cannot test the fix. Every run of this leg since Dec 5 has failed.",
    "suspect": {
     "cluster": "R629",
     "confidence": "HIGH",
-    "evidence": "The leg takes Triton from the image and its sglang Python from the run's checkout. It passed in 45 minutes on image 20261203, built before this PR merged. On every image since 20261204, the first with Triton 3.9, it has hit its 1-hour Slurm limit, including Dec 31 on image 20261230. [#56005](https://github.com/sgl-project/sglang/pull/56005), merged Dec 31, restores the INT4 W4A16 `fused_moe_kernel",
+    "evidence": "The leg takes Triton from the image and its sglang Python from the run's checkout. It passed in 45 minutes on image 20261203, built before this PR merged. On every image since 20261204, the first with Triton 3.9, it hits its 1-hour Slurm limit, Dec 31 included. [#56005](https://github.com/sgl-project/sglang/pull/56005), merged Dec 31, restores the INT4 W4A16 `fused_moe_kernel_gptq_awq` speed under",
     "first_fail_sha": "fd42f76c3dddea5387e58e8045846c8fd6304980",
     "fix_pr": null,
     "last_pass_sha": "1c8db10c3fe29490bb3d5e80ef67727d4f895e4b",
@@ -721,8 +818,8 @@
     "repo": "sgl-project/sglang",
     "sha": "67d808988b41726a2d17cdab546c19ae06e6fa75"
    },
-   "title": "MI355X disagg Kimi-K2.6 FP8 1P1D leg (INT4 experts) runs past its 1-hour Slurm limit every night since Triton 3.9 entered the MI355X image; fix merged 08:14 UTC Dec 31",
-   "triage": "In the Jan 1 MI355X disagg nightly, check that this leg's checkout includes [`144028dae`](https://github.com/sgl-project/sglang/commit/144028daed02ac62810978dbfc4f120f58097644) and that it finishes all 7 concurrency points within its hour, with GSM8K above 0.92. If it still times out, compare its concurrency-64 throughput with the 334 tok/s that #56005 measured without the fix before looking elsewhere. Raising `TIME_LIMIT` would only hide the slowdown."
+   "title": "MI355X disagg Kimi-K2.6 FP8 1P1D leg (INT4 experts) runs past its 1-hour Slurm limit every night since Triton 3.9 entered the MI355X image; fix merged 08:14 UTC Dec 31, first run Jan 1",
+   "triage": "In the Jan 1 MI355X disagg nightly, check that this leg's checkout includes [`144028dae`](https://github.com/sgl-project/sglang/commit/144028daed02ac62810978dbfc4f120f58097644). It should finish all 7 concurrency points within its hour, with GSM8K above 0.92. If it still times out, first compare its concurrency-64 throughput with the 334 tok/s that [#56005](https://github.com/sgl-project/sglang/pull/56005) measured without the fix. Raising `TIME_LIMIT` would only hide the slowdown."
   },
   "R718": {
    "fix": "\u274c none found (No fix PR in radixark/miles (searched `nvme_stream`, `test_nvme_optimizer_streamed_grads` and `page cache`, 01:45 UTC Dec 31).)",
