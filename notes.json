@@ -671,56 +671,49 @@
  ],
  "day": {
   "ask": [
-   "**Free the quota of the NFS home the two pit2 MI355X disagg runners share, before the Jan 1 disagg nightly** (about 04:08 UTC). On Dec 31, 9 four-node legs hit `Disk quota exceeded` and passed only on re-runs. Measure `du -sh` of each runner's `_work` and of `~/.mi355x_ci`, run `git count-objects -vH` in each runner's checkout, then have `runner_disk_preflight.py` check `du -s ~` against the real limit.",
-   "**Open a PR with the tested kv-canary scratch-lifetime test patch [`ee37c1cf`](https://github.com/sgl-project/sglang/commit/ee37c1cf128df92d62eb99b821c421e1b3fa67eb)** (3 lines in `test_self_unit_backend_scratch_lifetime.py`, from [#57776](https://github.com/sgl-project/sglang/pull/57776)), ideally before the Jan 1 01:09 UTC PR Test (AMD) run: the test fails `extra-a-test-1-gpu-small-amd (rocm10, 2)` in every PR Test (AMD) run on main, and the patch [passed that shard](https://github.com/sgl-project/sglang/actions/runs/52994219305/job/164084233925#step:5:13813).",
-   "**Get [#56410](https://github.com/sgl-project/sglang/pull/56410) onto `sglang-miles` and pin `tml-renderers==0.4.2` in radixark/miles `docker/Dockerfile.rocm` before the Jan 1 Miles image build** (about 11:05 UTC), so the Miles Qwen3.5 BF16 and Inkling-Small tests can pass. No PR is open for either. As a stopgap, `SGLANG_ROCM_GDN_ONLINE_MXFP4=0` in the Miles ROCm test environment turns off the GDN swap.",
-   "**Rebase and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) before the Jan 1 Miles image build** (about 11:05 UTC), so the Miles MI30X image builds again; no MI30X Miles test has run since Dec 14, and the Dec 31 22:09 nightly stopped at the image lookup again. To test sooner, build the image by hand from the PR's branch (Release Docker Images Nightly Miles ROCm10 (AMD), `variant=rocm10-mi30x`), then start Nightly Test Miles (AMD ROCm 10 MI30X) by hand.",
-   "**Check whether [#57772](https://github.com/sgl-project/sglang/pull/57772)'s compare-and-swap loop in `record_violation` makes the kv-canary verify benchmark hang** (`bench_verify.py`, `nightly-test-1-gpu-kernel (rocm10)`): time one `e2e_decode_steady` launch on an MI300 at [`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) with and without the loop. No fix PR is open.",
-   "**Check the Kimi-K2.6 FP8 1P1D leg of the Jan 1 MI355X disagg nightly** (about 04:10 UTC), the first run with [#56005](https://github.com/sgl-project/sglang/pull/56005) ([`144028da`](https://github.com/sgl-project/sglang/commit/144028daed02ac62810978dbfc4f120f58097644)): it should finish all 7 concurrency points within its hour.",
-   "**Review and merge [#55471](https://github.com/sgl-project/sglang/pull/55471)** (open since Dec 4, no approval yet): on six days this month, Dec 31 included, the ROCm 7.2 image build lost an arch to the pypi.amd.com `triton-kernels` lookup. The PR retries the install and prints the HTTP error pip otherwise hides.",
-   "**Settle the Ergo server KL check** (`test_ergo_server.py`), over its 0.03 bound in 5 of 10 sgl-amd-mono PR runs on PRs that leave Ergo alone: run it by hand twice on image 20261229 and twice on 20261230; if it is noise, fit the bound to the single-request spread.",
-   "**Close the sgl-amd-mono PR-test label race**: for events other than `labeled`, have the `gate` job also require `run-ci` in the event's labels, as the runner hook does, and skip without a failed status otherwise.",
-   "**Pin the NCCL ports of the Mori PD test** (`test_mori_transfer_engine_e2e.py`): pass `cls.prefill_nccl_port` and `cls.decode_nccl_port`, shifted by `port_delta`, as the [shared PD fixture does](https://github.com/sgl-project/sglang/blob/cdd0349d0aa61e7c3dd82a289d0523d3938bd4a6/python/sglang/test/server_fixtures/disaggregation_fixture.py#L91-L96)."
+   "**Fix the kv-canary scratch-lifetime test on ROCm**: give the fake `model_config` in `_make_real_triton_backend` a `context_len`, and give its `PretrainedConfig` an `architectures` list (or skip the test on HIP). It has failed `extra-a-test-1-gpu-small-amd (rocm10, 2)` in every PR Test (AMD) run since [#57776](https://github.com/sgl-project/sglang/pull/57776) merged, and no fix PR is open.",
+   "**Time the kv-canary verify benchmark on an MI300** at [`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389), with and without the compare-and-swap loop [#57772](https://github.com/sgl-project/sglang/pull/57772) added to `record_violation`. Then run `nightly-test-1-gpu-kernel (rocm10)` by hand.",
+   "**Before the Jan 1 Miles image build (about 11:05 UTC)**: for the Miles Qwen3.5 BF16 weight sync, cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) into `sglang-miles` (still at [`a0a957ab42`](https://github.com/sgl-project/sglang/commit/a0a957ab4265fbc20baebc7c3ba52e13b8905010)). For the Miles Inkling-Small tests, pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Miles main [`b172f060d4`](https://github.com/radixark/miles/commit/b172f060d457f98d347e5609fd88c66ed1add77f) still pins 0.1.0).",
+   "**Rebase, review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)**: the Miles MI30X image has failed to build every night since Dec 4, so no MI30X Miles test has run since Dec 14.",
+   "**Measure the pit2 runners' NFS home before the Jan 1 MI355X disagg nightly (about 04:08 UTC)**: run `du -sh` on each runner's `_work` and on `~/.mi355x_ci`, so the disk-quota failures stop needing re-runs by hand."
   ],
-  "better": "[Nightly Test (AMD MI355X Disagg), Dec 31 04:08](https://github.com/sgl-project/sglang/actions/runs/52898990907) ended with every four-node leg passed (on re-runs). [Nightly Benchmark (AMD), Dec 31 14:05](https://github.com/sgl-project/sglang/actions/runs/52978399304) and sgl-amd-mono's scheduled [Nightly (AMD), Dec 31 05:20](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936) passed every job. sgl-amd-mono's GLM-5.3-Flash rework, GLM-5.3 TP2 MTP numerics and DeepSeek-V4 span import error are settled on main.",
+  "better": "[sgl-amd-mono Nightly (AMD), Dec 31 05:20](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936) passed every job (Qwen3.8-Flash-Next, DeepSeek-V4.1, GLM-5.3, common), after 2 to 5 failed jobs on each of the six nights before. Two fixes are on their first run. [#56005](https://github.com/sgl-project/sglang/pull/56005) fixes the Kimi-K2.6 FP8 disagg leg and first runs in the Jan 1 disagg nightly (about 04:08 UTC). [radixark/miles#5697](https://github.com/radixark/miles/pull/5697) fixes the Miles DeepSeek-V4 tests and is in the Dec 31 Miles MI35X image, built from Miles \u2026",
   "more": [
-   "Not tracked by the ledger (a run started by hand): [sgl-amd-mono Nightly (AMD), Dec 31 05:46, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52910915293) failed [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52910915293/job/163853742271#step:4:18134) on its GSM8K check (monokernels on: 10 questions lost, 2 gained, p=0.019; the scheduled 05:20 run passed that job) and [`nightly (qwen4_35b_a3b)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52910915293/job/163853742280), whose speed check lost its server.",
-   "`[FACT]` `rocm/sgl-dev:v1.0.1-rocm724-mi30x-20261231` is still not on Docker Hub (404 at 22:35 UTC) and its build was not re-run, so MI30X ROCm 7.2.4 jobs use `-20261230` until the Jan 1 build (about 10:08 UTC).",
-   "The MI35X 8-GPU runners are the bottleneck tonight: Nightly Test (AMD)'s jobs for them waited from 16:07 UTC (the first started at 18:23), and the Miles MI35X nightly's 5 jobs now wait for the same runners."
+   "There were too few MI35X 8-GPU runners from the afternoon of Dec 31. In [Nightly Test (AMD), Dec 31 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/52996428994), [`nightly-8-gpu-mi35x-muse-spark (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52996428994/job/164091568887) and [`nightly-8-gpu-mi35x-deepseek-r1-mxfp4-kv-fp8 (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52996428994/job/164091569485) were still queued after 8 h, and \u2026",
+   "No MI30X ROCm 7.2.4 image for Dec 31: [`publish (gfx942-rocm724, all)`](https://github.com/sgl-project/sglang/actions/runs/52945316160/job/163921329206) could not get the pinned `triton-kernels` wheel from pypi.amd.com, and nobody re-ran it. `[FACT]` `v1.0.1-rocm724-mi30x-20261231` still returns 404 on Docker Hub at 00:40 UTC Jan 1, so CI uses `-20261230`. The retry PR [#55471](https://github.com/sgl-project/sglang/pull/55471) is still unreviewed.",
+   "The NFS home shared by the two pit2 MI355X runners hit its quota again: 9 four-node disagg legs failed on `Disk quota exceeded` on Dec 31, and all passed on re-runs. Nobody has measured what fills it."
   ],
-  "new": "Nothing new since 21:45 UTC. Today's new problems: the kv-canary verify benchmark (`bench_verify.py`) timeout on MI300, where `[MEDIUM]` candidate [#57772](https://github.com/sgl-project/sglang/pull/57772) ([`a53ed8d7`](https://github.com/sgl-project/sglang/commit/a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd)) turned the kernel's violation counter into a compare-and-swap retry loop; the kv-canary scratch-lifetime test from [#57776](https://github.com/sgl-project/sglang/pull/57776), failing on ROCm in both PR Test (AMD) runs since it landed (a test defect); and five sgl-amd-mono PR-test problems (two one-offs, runs cancelled on purpose after their PRs merged, an import error fixed within its PR, a fault test slowed by GPU core dumps, now off).",
+  "new": "Two kv-canary problems on main, both from commits merged at 22:37 UTC Dec 30. First, the scratch-lifetime unit test that [#57776](https://github.com/sgl-project/sglang/pull/57776) ([`79147f74`](https://github.com/sgl-project/sglang/commit/79147f743593535a6d9611f69ccaf2666a813291)) added errors on ROCm in both PR Test (AMD) runs (`[HIGH]` its fake model runner lacks the `context_len` that the ROCm Triton backend reads). Second, the kv-canary verify benchmark on MI300 ran past its 900 s limit after taking 15 s on Dec 30 (`[MEDIUM]` [#57772](https://github.com/sgl-project/sglang/pull/57772) ([`a53ed8d7`](https://github.com/sgl-project/sglang/commit/a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd)) made `record_violation` a compare-and-swap loop). Neither is fixed on main as of 00:29 UTC Jan 1.",
   "since_last": [
-   "`[FACT]` As expected, [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 31 22:09](https://github.com/sgl-project/sglang/actions/runs/53046235219) failed all 5 `test-miles-mi30x` jobs at the [image lookup](https://github.com/sgl-project/sglang/actions/runs/53046235219/job/164257467485#step:5:26) (22:09\u201322:11 UTC): the newest MI30X Miles tag on Docker Hub is still `miles-rocm10-mi30x-20261208` (checked 22:35 UTC), and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) is unchanged since Dec 8.",
-   "[Nightly Test Miles (AMD ROCm 10), Dec 31 22:10](https://github.com/sgl-project/sglang/actions/runs/53046286724) (MI35X): all 5 `test-miles-mi35x` jobs still wait for `linux-mi35x-gpu-8` runners at 22:35 UTC. Its image `miles-rocm10-mi35x-20261231` has `tml-renderers` 0.1.0 and `sglang-miles` [`a0a957ab42`](https://github.com/sgl-project/sglang/commit/a0a957ab4265fbc20baebc7c3ba52e13b8905010) without [#56410](https://github.com/sgl-project/sglang/pull/56410), so expect the Qwen3.5 BF16, Inkling-Small and Kimi-K3 files to fail again; the DeepSeek-V4 files get their first run with the name-map \u2026",
-   "[Nightly Test (AMD), Dec 31 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/52996428994): the MI35X 8-GPU jobs are moving. Since 21:45 UTC [`nightly-8-gpu-mi35x-grok1-int4 (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52996428994/job/164091569204), [`nightly-8-gpu-mi35x-qwen35-triton-dcp (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52996428994/job/164091569456), [`nightly-8-gpu-mi35x-qwen35 (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/52996428994/job/164091569126) and \u2026",
-   "`[FACT]` No fix PR was opened or merged since 21:45 UTC for any problem (checked 22:35 UTC): `sglang-miles` is still at [`a0a957ab42`](https://github.com/sgl-project/sglang/commit/a0a957ab4265fbc20baebc7c3ba52e13b8905010), [#55471](https://github.com/sgl-project/sglang/pull/55471) is still open, and the kv-canary scratch-lifetime patch [`ee37c1cf`](https://github.com/sgl-project/sglang/commit/ee37c1cf128df92d62eb99b821c421e1b3fa67eb) is still in no PR."
+   "First summary of this issue: it covers the runs of Dec 31, up to 00:33 UTC Jan 1.",
+   "`[IN-FLIGHT, partial data]` [Nightly Test Miles (AMD ROCm 10), Dec 31 22:10, rocm10](https://github.com/sgl-project/sglang/actions/runs/53046286724) is still running. Its jobs got MI35X runners only at 00:01\u201300:22 UTC and two are still queued, so we don't yet know whether the Dec 31 Miles image fixes the Miles DeepSeek-V4 tests. [Nightly Test (AMD), Dec 31 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/52996428994) still has 3 MI35X 8-GPU model jobs to run.",
+   "[Nightly Test (AMD MI355X Disagg), Dec 31 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52898990907) finished at 17:55 UTC after 14 attempts. Every leg passed on a re-run except the Kimi-K2.6 FP8 1P1D leg, which ran before its fix merged."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Dec 31 04:08 finished at 17:55 UTC (attempt 14; one leftover job record still reads running): 34 of 35 legs passed, the 9 four-node legs that hit the pit2 home quota all on re-runs. Only the Kimi-K2.6 FP8 1P1D leg failed; its fix first runs Jan 1",
-   "nightly-benchmark-amd.yml": "Dec 30 14:10 passed all 48 jobs; Dec 31 14:05 (odd day: fixed-length benches only) passed all 6. The AgentX curves next run Jan 2",
-   "nightly-test-amd-miles-rocm10-mi30x.yml": "Dec 31 22:09: all 5 jobs stopped at the image lookup again: no MI30X Miles image newer than Dec 8, and the Dec 31 image build failed in its aiter JIT prebuild",
-   "nightly-test-amd-miles-rocm10.yml": "Dec 30 22:09: all 5 jobs failed on known causes. Dec 31 22:10 (Dec 31 image, which fixes only the DeepSeek-V4 name map): all 5 jobs still wait for MI35X 8-GPU runners at 22:35 UTC",
-   "nightly-test-amd.yml": "Dec 31 16:06, still running: 36 jobs passed; `nightly-test-1-gpu-kernel (rocm10)` failed on a 900 s timeout of the kv-canary verify benchmark; 3 MI35X 8-GPU jobs running and 6 queued at 22:35 UTC (queued since 16:07). Dec 30 passed all 46 jobs",
-   "pr-test-amd.yml": "Dec 31 13:08 finished at 16:00 UTC: 41 jobs passed; the kv-canary scratch-lifetime test and the Mori PD port clash failed. Next scheduled run Jan 1 01:09 UTC",
-   "release-docker-amd-miles-rocm10-nightly.yml": "Dec 31 11:05: the rocm10-mi30x image failed in its aiter JIT prebuild again. The rocm10-mi35x image built with the DeepSeek-V4 fix, but without the Qwen3.5 GDN fix or the `tml-renderers` 0.4.2 pin; no image built by hand since",
-   "release-docker-amd-rocm720-nightly.yml": "Dec 31 10:08: 3 of 4 images pushed. The MI30X ROCm 7.2.4 build failed when pip could not get the pinned `triton-kernels` wheel from pypi.amd.com; not re-run, tag still missing at 22:35 UTC"
+   "nightly-amd-mi355x-disagg.yml": "finished after 14 attempts; only the Kimi-K2.6 FP8 1P1D leg still failed",
+   "nightly-test-amd-miles-rocm10-mi30x.yml": "no MI30X Miles image since Dec 8: all 5 jobs stop at the image lookup",
+   "nightly-test-amd-miles-rocm10.yml": "Dec 31 jobs waited about 2 h for MI35X runners; still running",
+   "nightly-test-amd.yml": "3 MI35X 8-GPU model jobs still waiting for a runner 8 h after the start",
+   "pr-test-amd.yml": "the new kv-canary scratch-lifetime test failed in both runs",
+   "release-docker-amd-miles-rocm10-nightly.yml": "the MI30X build has failed in its aiter prebuild every night since Dec 4",
+   "release-docker-amd-rocm720-nightly.yml": "no MI30X ROCm 7.2.4 image for Dec 31 (`triton-kernels` download failed)",
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "every job passed, the first clean night this week",
+   "sgl-project/sgl-amd-mono/pr-test-amd.yml": "no failure traced to a PR's code"
   }
  },
- "day_at": "2026-12-31T22:34:51Z",
+ "day_at": "2027-01-01T00:33:41Z",
  "failures": {
   "ids": []
  },
  "inputs": [
-  "2026-12-31",
+  "2027-01-01",
   "R11365:163801019368",
   "R11365:163806819671",
   "R11365:163802955525",
   "R11365:163806826558",
   "R11360:163694255840",
   "R11360:164004491863",
-  "R11358:163635773353",
-  "R11359:163671086090",
   "R11362:163749282390",
   "R11363:163746837086",
   "R11378:164091569023",
@@ -752,7 +745,6 @@
   "R10561:163964919210",
   "R438:163921329206",
   "R10345:163694180446",
-  "R10369:163605541795",
   "R10483:163694179563",
   "R11377:164004403607",
   "R603:163947571852",
@@ -761,21 +753,16 @@
   "R603:164257467328",
   "R603:164257467055",
   "R603:164257467485",
-  "R10126:163605541795",
-  "R10126:163605542154",
-  "R10126:163605542137",
-  "R10126:163605542375",
   "R629:163977234590",
   "R629:163769079872",
   "R629:163964916462",
-  "R10250:163605542154",
-  "R10250:163605542174",
-  "R11187:163605542154",
-  "R11187:163605542174",
+  "R10126:163605542137",
+  "R10126:163605542375",
   "R503:163605542375",
-  "R272:163605542154",
+  "R10250:163605542174",
   "R10132:163605542137",
   "R718:163605542375",
+  "R11187:163605542174",
   "R11330:163746837028",
   "R11339:163788210805"
  ],
@@ -784,28 +771,24 @@
   "R10132": "continuing",
   "R10250": "continuing",
   "R10345": "back",
-  "R10369": "back",
   "R10483": "back",
   "R10561": "back",
   "R11187": "continuing",
   "R11330": "continuing",
   "R11339": "continuing",
-  "R11358": "new",
-  "R11359": "new",
   "R11360": "new",
   "R11362": "new",
   "R11363": "new",
   "R11365": "new",
   "R11377": "back",
   "R11378": "new",
-  "R272": "continuing",
   "R438": "back",
   "R503": "continuing",
   "R603": "continuing",
   "R629": "continuing",
   "R718": "continuing"
  },
- "notes_at": "2026-12-31T22:34:51Z",
+ "notes_at": "2027-01-01T00:33:41Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -1976,27 +1959,6 @@
    "status": "`[FACT]` [PR Test (AMD), Dec 27 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/52036036866) failed `[True]` at line 195 in [`multimodal-gen-test-1-gpu-amd (rocm10, 3)`](https://github.com/sgl-project/sglang/actions/runs/52036036866/job/160893684929#step:11:3747) and [on the retry](https://github.com/sgl-project/sglang/actions/runs/52036036866/job/160893684929#step:11:3855), where it again ran first. That is the third run in a row on the `rocm10-mi30x-20261226` image whose retry failed; with the Z-Image QK-norm tests it is one of two reasons that shard failed.",
    "title": "Wan FP8 fused-QKV unit test's bit-exact CPU check fails on its unseeded input; since Dec 26 13:07 its retry fails too",
    "triage": "Review and merge [#61507](https://github.com/sgl-project/sglang/pull/61507). The retry no longer saves the case, so once [#61595](https://github.com/sgl-project/sglang/pull/61595) removes the Z-Image failures it will still fail `multimodal-gen-test-1-gpu-amd (rocm10, 3)` on its own."
-  },
-  "R11246": {
-   "at": "2026-12-25T01:28:38Z",
-   "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083#step:8:108148",
-    "https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083#step:8:108156",
-    "https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083#step:8:108283",
-    "https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083#step:8:108711",
-    "https://github.com/radixark/miles/blob/de8d34868ad3a0044e2e823724f9f89f8c01070f/tests/e2e/short/test_qwen2.5_0.5B_external_rollout.py#L210-L226"
-   ],
-   "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "One failure only, and without the engine log a crash (a GPU fault, say) can't be ruled out. Between the passing image and this one, `sglang-miles` moved from [`a0f2d89236`](https://github.com/sgl-project/sglang/commit/a0f2d89236fc73f5dbc928cf22922ee5be596019) to [`bbf96c0a5b`](https://github.com/sgl-project/sglang/commit/bbf96c0a5b8b8eccef76fc963609f0fcb81aa573) (two commits, Anthropic endpoint \u2026",
-    "text": "A one-off hang of the test's own external SGLang engine, not a code change: it stopped answering about 20 s into the first rollout and was gone about 6 minutes later, which fits SGLang's default 300 s watchdog ending a stuck batch. What stalled can't be read from the job: the test sends each engine's output to `/tmp/miles_external_engine_<port>.log` in the container and prints it only when the engines fail to start ([test](https://github.com/radixark/miles/blob/de8d34868ad3a0044e2e823724f9f89f8c01070f/tests/e2e/short/test_qwen2.5_0.5B_external_rollout.py#L210-L226))."
-   },
-   "jobs": [
-    159739082083
-   ],
-   "status": "`[FACT]` First failure; it passed on Dec 23 on image 20261223 (173 s). In [`test-miles-mi35x (nightly-stage-c-4-gpu-mi350, part 2/2)`](https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083) on image `miles-rocm10-mi35x-20261224`, the first weight update reached both engines, then the rollout [stalled at 20 of 32 samples](https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083#step:8:108148), the engine on port 32001 [stopped answering `/health`](https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083#step:8:108156) at 23:58 UTC and [reset connections](https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083#step:8:108283) at 00:04, and the second update failed on [`ConnectError`](https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083#step:8:108711). The 10 files after it in the same job passed.",
-   "title": "Miles Qwen2.5-0.5B external-rollout test: one of its two external SGLang engines stopped answering mid-rollout, so the next weight update could not connect",
-   "triage": "Re-run [`test-miles-mi35x (nightly-stage-c-4-gpu-mi350, part 2/2)`](https://github.com/sgl-project/sglang/actions/runs/51675839068/job/159739082083) once the run ends, or watch the Dec 25 nightly: a pass points to a one-off. In radixark/miles, have the test also print the tail of `/tmp/miles_external_engine_*.log` when training fails, so a repeat shows why the engine stopped."
   },
   "R11247": {
    "at": "2026-12-25T21:28:56Z",
@@ -4128,9 +4090,6 @@
    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCache.test_multiturn_logprobs_match",
    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCacheEvicted.test_gsm8k"
   ],
-  "R10369": [
-   "sgl-project/sglang::tests/e2e/ft/test_trainer_with_failure__kill_train__dp4_cp2__fake_rollout__moe_5layer.py"
-  ],
   "R10483": [
    "sgl-project/sglang::test/registered/e2e/quantization/test_awq.py",
    "sgl-project/sglang::test/registered/e2e/quantization/test_awq.py::TestAWQ.setUpClass"
@@ -4204,55 +4163,6 @@
    "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr418",
    "sgl-project/sgl-amd-mono::job:test (common)::step Set up runner #pr451"
   ],
-  "R11358": [
-   "sgl-project/sgl-amd-mono::test/e2e/test_glm53_server.py::TestMonokernelDecode.test_covered_steps_match_prefill #pr435"
-  ],
-  "R11359": [
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_layer_launch_cross_layer.py::test_the_kernels_line_of_the_templates_own_hosts #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_bindings.py::test_a_span_binds_the_tensors_stock_reads[pre_r128] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_bindings.py::test_a_span_binds_the_tensors_stock_reads[pre_r4] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_fault.py::test_a_fault_build_is_its_own_kernel #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_fault.py::test_a_fault_build_of_a_hand_written_launch_is_its_own_kernel #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_launch_reads_no_tensor_the_guard_does_not_hold[post@1-r128-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_launch_reads_no_tensor_the_guard_does_not_hold[post@1-r128-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_launch_reads_no_tensor_the_guard_does_not_hold[post@1-r4-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_launch_reads_no_tensor_the_guard_does_not_hold[post@1-r4-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_launch_reads_no_tensor_the_guard_does_not_hold[pre@1-r128-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_launch_reads_no_tensor_the_guard_does_not_hold[pre@1-r128-h1-first] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_launch_reads_no_tensor_the_guard_does_not_hold[pre@1-r128-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_launch_reads_no_tensor_the_guard_does_not_hold[pre@1-r4-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_launch_reads_no_tensor_the_guard_does_not_hold[pre@1-r4-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_span_is_built_bound_and_gives_what_the_glue_reads[post@1-r128-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_span_is_built_bound_and_gives_what_the_glue_reads[post@1-r128-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_span_is_built_bound_and_gives_what_the_glue_reads[post@1-r4-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_span_is_built_bound_and_gives_what_the_glue_reads[post@1-r4-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_span_is_built_bound_and_gives_what_the_glue_reads[pre@1-r128-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_span_is_built_bound_and_gives_what_the_glue_reads[pre@1-r128-h1-first] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_span_is_built_bound_and_gives_what_the_glue_reads[pre@1-r128-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_span_is_built_bound_and_gives_what_the_glue_reads[pre@1-r4-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_a_span_is_built_bound_and_gives_what_the_glue_reads[pre@1-r4-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_every_variant_of_a_family_fits_the_state_k1_makes_for_it #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack.py::test_the_guards_table_holds_no_tensor_no_launch_reads #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_launch_of_two_requests_reads_no_tensor_the_guard_does_not_hold[post@2-r128-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_launch_of_two_requests_reads_no_tensor_the_guard_does_not_hold[post@2-r128-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_launch_of_two_requests_reads_no_tensor_the_guard_does_not_hold[post@2-r4-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_launch_of_two_requests_reads_no_tensor_the_guard_does_not_hold[post@2-r4-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_launch_of_two_requests_reads_no_tensor_the_guard_does_not_hold[pre@2-r128-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_launch_of_two_requests_reads_no_tensor_the_guard_does_not_hold[pre@2-r128-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_launch_of_two_requests_reads_no_tensor_the_guard_does_not_hold[pre@2-r4-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_launch_of_two_requests_reads_no_tensor_the_guard_does_not_hold[pre@2-r4-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_row_counts_launches_hold_nothing_of_the_other_row_counts #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_span_of_two_requests_is_built_bound_and_gives_what_the_glue_reads[post@2-r128-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_span_of_two_requests_is_built_bound_and_gives_what_the_glue_reads[post@2-r128-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_span_of_two_requests_is_built_bound_and_gives_what_the_glue_reads[post@2-r4-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_span_of_two_requests_is_built_bound_and_gives_what_the_glue_reads[post@2-r4-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_span_of_two_requests_is_built_bound_and_gives_what_the_glue_reads[pre@2-r128-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_span_of_two_requests_is_built_bound_and_gives_what_the_glue_reads[pre@2-r128-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_span_of_two_requests_is_built_bound_and_gives_what_the_glue_reads[pre@2-r4-h0] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_a_span_of_two_requests_is_built_bound_and_gives_what_the_glue_reads[pre@2-r4-h1] #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_the_post_launchs_copies_are_held_for_the_build #pr438",
-   "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_span_stack_two_requests.py::test_the_pre_binders_of_two_requests_are_of_the_groups_and_layers_it_builds #pr438"
-  ],
   "R11360": [
    "sgl-project/sglang::test/registered/kv_canary/test_self_unit_backend_scratch_lifetime.py::TestTwoLaunchBackendScratchLifetime.test_real_triton_builder_buffer_identity_ordering_and_unsafe_control"
   ],
@@ -4274,23 +4184,6 @@
   ],
   "R11378": [
    "sgl-project/sglang::test/registered/kernels/benchmark/kv_canary/bench_verify.py"
-  ],
-  "R272": [
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/attention/test_usp_masked_varlen_backends.py::test_sp_tail_pad_routes_to_attn_impl[12]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/attention/test_usp_masked_varlen_backends.py::test_sp_tail_pad_routes_to_attn_impl[16]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/memory/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mixed]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/memory/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mmap-room]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/memory/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[pinned]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[dtype]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mixed]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mmap-room]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[pageable]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_qwen3_5_encoder.py::test_native_hybrid_encoder_matches_hf[1-left-17]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_qwen3_5_encoder.py::test_native_hybrid_encoder_matches_hf[1-right-17]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_qwen3_5_encoder.py::test_native_hybrid_encoder_matches_hf[2-left-17]",
-   "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_qwen3_5_encoder.py::test_native_hybrid_encoder_matches_hf[2-right-17]",
-   "sgl-project/sglang::test/registered/kernels/ops/attention/test_dcp_owned_asm_gfx95.py::test_asm_sparse_mla_matches_triton[24]",
-   "sgl-project/sglang::tests/e2e/precision/test_dsv4_bshd_thd_rollout_parity.py"
   ],
   "R438": [
    "sgl-project/sglang::job:publish (gfx942-rocm720, all)::step Build and Push to rocm/sgl-dev",
