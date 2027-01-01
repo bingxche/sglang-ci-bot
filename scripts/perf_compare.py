@@ -50,6 +50,16 @@ SHORT_CHIP_NAMES = {"sn50": "SN50", "trn3": "Trn3", "jalapeno": "Jalapeño"}
 ENGINE_FAMILIES = (("vllm", "vLLM"), ("sglang", "SGLang"), ("trt", "TRTLLM"), ("atom", "ATOM"),
                    ("tokenspeed", "TokenSpeed"))
 SGLANG = "sglang"
+# SGLang on an AMD chip against SGLang and vLLM on the NVIDIA chips of its generation.
+SAME_GENERATION = (("mi355x", "MI355X", (("b300", "B300"), ("gb300", "GB300"))),
+                   ("mi455x", "MI455X", (("vr200", "VR200"),)))
+RIVAL_ENGINES = (("sglang", "SGLang"), ("vllm", "vLLM"))
+OTHER_ENGINES = "other"
+# Models whose engines use different speculative drafters, which InferenceX calls not comparable.
+DIFFERENT_DRAFTERS = ("Kimi-K3.1-Pro",)
+# Interactivity values two engines are compared at, log-spaced over the range both were measured in.
+POSITION_SAMPLES = 64
+GAPS_SHOWN = 3
 # What InferenceX marks as a preview that may still change: these chips, and engines whose key ends so.
 PREVIEW_CHIPS = ("vr200", "tpuv7", "trn3", "jalapeno", "ascend950pr")
 PREVIEW_ENGINE_SUFFIX = "gpt-ada"
@@ -59,6 +69,8 @@ STALE_DAYS = 14
 CHANGE_MIN_PCT = 2.0
 # The page's default other chips, drawn as their best-engine envelope.
 DEFAULT_RIVALS = ("b200", "b300")
+# The other chips of a screenshot, every SGLang and vLLM line of theirs: MI355X's generation.
+SHOT_RIVALS = ("b300", "gb300")
 # Interactivity values an envelope is sampled at, log-spaced, besides each line's own points.
 ENVELOPE_SAMPLES = 32
 SHOT_VIEWPORT = {"width": 1100, "height": 760}
@@ -232,6 +244,120 @@ def preview_names(rows: list[tuple[dict, dict]], labels: dict) -> list[str]:
                 name += f" ({family_label(family(line['engine']), labels)})"
             if name not in out:
                 out.append(name)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# SGLang's position
+# ---------------------------------------------------------------------------
+
+def measured_best(lines: list[dict], x: float) -> float | None:
+    """The highest throughput at *x* among *lines* measured there (never a bound)."""
+    return max((value_at(line["front"], x)[0] for line in lines
+                if line["front"] and line["front"][0][0] <= x <= line["front"][-1][0]), default=None)
+
+
+def range_ratio(num: list[dict], den: list[dict]) -> dict | None:
+    """How the best of *num*'s lines compares with the best of *den*'s: the geometric mean of the
+    throughput ratio at ``POSITION_SAMPLES`` interactivity values over the range both were
+    measured in (``lo``, ``hi``). None when the ranges do not meet."""
+    num, den = [line for line in num if line["front"]], [line for line in den if line["front"]]
+    if not num or not den:
+        return None
+    lo = max(min(line["front"][0][0] for line in side) for side in (num, den))
+    hi = min(max(line["front"][-1][0] for line in side) for side in (num, den))
+    if hi < lo or lo <= 0:
+        return None
+    step = (math.log(hi) - math.log(lo)) / (POSITION_SAMPLES - 1)
+    xs = [lo] if hi == lo else [lo, *(math.exp(math.log(lo) + step * i) for i in range(1, POSITION_SAMPLES - 1)), hi]
+    logs = [math.log(a / b) for x in xs if (a := measured_best(num, x)) and (b := measured_best(den, x))]
+    return {"ratio": math.exp(sum(logs) / len(logs)), "lo": lo, "hi": hi} if logs else None
+
+
+def _scales(lines: list[dict]) -> set[str]:
+    """How *lines* are deployed: on one node, or over more (multi-node, disaggregated)."""
+    return {"node" if d == "single-node" else "rack" for line in lines for d in line["deploy"] if d != "offload"}
+
+
+def nearest(mine: list[dict], others: list[dict]) -> tuple[list[dict], str]:
+    """Of *others*, the lines nearest to *mine* like for like: of the same precision if there are
+    any, then of the same scale (``_scales()``). With what still differs, in words."""
+    precisions = {line["precision"] for line in mine}
+    same = [line for line in others if line["precision"] in precisions]
+    notes = [] if same else ["/".join(sorted({line["precision"].upper() for line in others}))]
+    others = same or others
+    scales = _scales(mine)
+    same = [line for line in others if not scales or _scales([line]) & scales]
+    if not same and others:
+        notes.append("multi-node" if "rack" in _scales(others) else "single-node")
+    return same or others, ", ".join(notes)
+
+
+def sglang_position(model: str, lines: dict[str, dict], before: dict | None, labels: dict) -> list[dict]:
+    """SGLang's standing on each chip of ``SAME_GENERATION`` that has a result of *model*, a row
+    per precision: against the fastest other engine on the chip (``OTHER_ENGINES``) and against
+    each of ``RIVAL_ENGINES`` on each NVIDIA chip of the generation, the ``nearest()`` lines. A
+    cell is its ``range_ratio()`` with a ``note`` and, when it moved ``CHANGE_MIN_PCT`` or more,
+    the last report's (``was``). *before*: the ``sglang`` part of that one's ``compare_record()``."""
+    rows, before = [], before or {}
+    for chip, name, rivals in SAME_GENERATION:
+        on_chip = [line for line in lines.values() if line["chip"] == chip]
+        mine = [line for line in on_chip if family(line["engine"]) == SGLANG]
+        for precision in sorted({line["precision"] for line in mine}):
+            sgl = [line for line in mine if line["precision"] == precision]
+            cells = {}
+            other = [line for line in on_chip if family(line["engine"]) != SGLANG and line["precision"] == precision]
+            against = [(OTHER_ENGINES, other, "")]
+            for rival, _ in rivals:
+                for fam, _ in RIVAL_ENGINES:
+                    found, note = nearest(sgl, [line for line in lines.values()
+                                                if line["chip"] == rival and family(line["engine"]) == fam])
+                    against.append((f"{rival}|{fam}", found, note))
+            for key, found, note in against:
+                r = range_ratio(sgl, found)
+                if not r:
+                    continue
+                was = before.get(f"{chip}|{precision}|{key}")
+                moved = was and abs(r["ratio"] / was - 1) * 100 >= CHANGE_MIN_PCT
+                cells[key] = {**r, "note": note, "was": was if moved else None}
+            rows.append({"model": model, "chip": chip, "chip_name": name, "precision": precision,
+                         "precision_name": labels.get("precision", {}).get(precision) or precision.upper(),
+                         "drafters": model in DIFFERENT_DRAFTERS, "cells": cells})
+    return rows
+
+
+def position_record(rows: list[dict]) -> dict[str, float]:
+    """What a snapshot keeps of ``sglang_position()``'s rows: each ratio."""
+    return {f"{r['chip']}|{r['precision']}|{key}": round(c["ratio"], 4) for r in rows for key, c in r["cells"].items()}
+
+
+def position_name(row: dict, rows: list[dict]) -> str:
+    """The row's model, with its precision when the chip has the model in several."""
+    several = sum(r["model"] == row["model"] and r["chip"] == row["chip"] for r in rows) > 1
+    return f"{row['model']} {row['precision_name']}" if several else row["model"]
+
+
+def position_summary(rows: list[dict], missing: list[str]) -> list[str]:
+    """SGLang on MI355X in a few sentences: how often it leads the other engines there, where it
+    is strongest, its largest gaps, and the models it has no result of (*missing*)."""
+    mine = [r for r in rows if r["chip"] == AMD_CHIP and OTHER_ENGINES in r["cells"]]
+    ranked = sorted(mine, key=lambda r: -r["cells"][OTHER_ENGINES]["ratio"])
+    leads = [r for r in ranked if r["cells"][OTHER_ENGINES]["ratio"] >= 1]
+    trails = [r for r in reversed(ranked) if r["cells"][OTHER_ENGINES]["ratio"] < 1]
+
+    def names(some: list[dict]) -> str:
+        return ", ".join(f"{position_name(r, rows)} ({r['cells'][OTHER_ENGINES]['ratio']:.2f}x)" for r in some)
+
+    out = []
+    if mine:
+        out.append(f"Against the other engines on MI355X: SGLang leads in {len(leads)} of {len(mine)} "
+                   f"comparisons and trails in {len(trails)}.")
+    if leads:
+        out.append(f"Strongest: {names(leads[:GAPS_SHOWN])}.")
+    if trails:
+        out.append(f"Largest gaps: {names(trails[:GAPS_SHOWN])}.")
+    if missing:
+        out.append(f"No SGLang result on MI355X yet: {', '.join(missing)}.")
     return out
 
 
@@ -519,8 +645,9 @@ def render_page(data: dict, template: str | None = None) -> str:
 
 
 def shot_state(model: str) -> str:
-    """The page state a model's screenshot shows (the default other chips, controls hidden)."""
-    return f"m={quote(model, safe='')}&shot=1"
+    """The page state a model's screenshot shows: SGLang and vLLM on ``SHOT_RIVALS``, on a log
+    scale, controls hidden."""
+    return f"m={quote(model, safe='')}&c={','.join(SHOT_RIVALS)}&e=sv&y=log&shot=1"
 
 
 def plan_shots(data: dict, template: str) -> list[dict]:
@@ -548,9 +675,9 @@ def compare_report(models: list[str], lines: dict[str, dict], before: dict[str, 
     (*before*, ``compare_record()`` by model): the table's ``rows`` (models with an MI355X
     result), the *Since last time* ``bullets``, the preview results shown (``previews``), the
     ``page`` data (models with a result on an AMD chip), the newest result's date
-    (``data_date``), and the ``record`` the day's snapshot keeps (a model not read today keeps
-    its last one)."""
-    rows, bullets, shown, pages, record = [], [], [], [], {}
+    (``data_date``), the ``record`` the day's snapshot keeps (a model not read today keeps its
+    last one), and SGLang's ``position`` (``sglang_position()``) with its ``position_summary``."""
+    rows, bullets, shown, pages, record, position, missing = [], [], [], [], {}, [], []
     vendors = labels.get("vendor", {})
     for name in models:
         mine, old = lines.get(name), before.get(name)
@@ -562,6 +689,11 @@ def compare_report(models: list[str], lines: dict[str, dict], before: dict[str, 
         had_amd = any(k.startswith(AMD_CHIP + "|") for k in (old or {}).get("lines") or {})
         record[name] = compare_record(name, mine, vendors, old.get("x") if had_amd else None)
         x = record[name]["x"]
+        standing = sglang_position(name, mine, (old or {}).get("sglang"), labels)
+        record[name]["sglang"] = position_record(standing)
+        position += standing
+        if mine and not any(r["chip"] == AMD_CHIP for r in standing):
+            missing.append(name)
         if any(is_amd(line["chip"], vendors) for line in mine.values()):
             pages.append(model_page_data(name, x, mine, (old or {}).get("lines"), labels))
         if not has_amd_result(mine):
@@ -573,4 +705,5 @@ def compare_report(models: list[str], lines: dict[str, dict], before: dict[str, 
         shown.append((row, mine))
     dates = [line["date"] for mine in lines.values() for line in mine.values() if line["date"]]
     return {"rows": rows, "bullets": bullets, "previews": preview_names(shown, labels),
-            "page": page_data(pages, labels, day), "data_date": max(dates)[:10] if dates else "", "record": record}
+            "page": page_data(pages, labels, day), "data_date": max(dates)[:10] if dates else "", "record": record,
+            "position": position, "position_summary": position_summary(position, missing)}

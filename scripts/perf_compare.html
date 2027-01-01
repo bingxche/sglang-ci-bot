@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>InferenceX: every engine on AMD chips</title>
 <!-- Written by scripts/perf_compare.py of sglang-ci-bot from SemiAnalysis InferenceX's public data. Self-contained:
-     no request leaves this page. State in the URL: #m=<model>&c=<chips>&p=<precisions>&e=best|all&shot=1 -->
+     no request leaves this page. State in the URL: #m=<model>&c=<chips>&p=<precisions>&e=best|all|sv&y=log&shot=1 -->
 <style>
 body{margin:12px;font:14px/1.4 "Liberation Sans",Arial,Helvetica,sans-serif;color:#1f2328;background:#fff}
 #bar{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:0 0 10px}
@@ -56,6 +56,8 @@ body.shot #figure{flex:none;width:1068px;max-width:none;padding:0}
     <h4>Other chips as</h4>
     <label><input type="radio" name="mode" value="best"> their best engine</label>
     <label><input type="radio" name="mode" value="all"> every engine</label>
+    <label><input type="radio" name="mode" value="sv"> SGLang and vLLM</label>
+    <label><input type="checkbox" id="log"> Log scale</label>
     <div id="chips"></div>
   </div>
 </div>
@@ -77,7 +79,7 @@ const D = /*DATA*/null;
   const chipStyle = c => CHIP_STYLE.get(c) || ['#616161', '8 4'];
   const DASHES = ['7 4', '2 3', '10 3 2 3', '4 4', '12 4'];
   const SHAPES = ['circle', 'square', 'diamond', 'triangle'];
-  const S = {m: '', c: new Set(), p: null, e: 'best', shot: false};
+  const S = {m: '', c: new Set(), p: null, e: 'best', log: false, shot: false};
   const $ = s => document.querySelector(s);
   const chip = k => D.chips[k] || [k.toUpperCase(), 'Other'];
   const engine = k => D.engines[k] || [k, k, k];
@@ -120,14 +122,16 @@ const D = /*DATA*/null;
     S.m = h.get('m') || '';
     S.c = new Set(h.has('c') ? h.get('c').split(',').filter(Boolean) : D.defaults);
     S.p = h.has('p') ? new Set(h.get('p').split(',').filter(Boolean)) : null;
-    S.e = h.get('e') === 'all' ? 'all' : 'best';
+    S.e = ['all', 'sv'].includes(h.get('e')) ? h.get('e') : 'best';
+    S.log = h.get('y') === 'log';
     S.shot = h.get('shot') === '1';
     document.body.classList.toggle('shot', S.shot);
   }
   function writeHash() {
     const h = new URLSearchParams({m: S.m, c: [...S.c].join(',')});
     if (S.p) h.set('p', [...S.p].join(','));
-    if (S.e === 'all') h.set('e', 'all');
+    if (S.e !== 'best') h.set('e', S.e);
+    if (S.log) h.set('y', 'log');
     if (S.shot) h.set('shot', '1');
     try { history.replaceState(null, '', '#' + h.toString()); } catch (e) { /* a file viewer may refuse it */ }
   }
@@ -170,7 +174,7 @@ const D = /*DATA*/null;
     }
     const rivals = [...new Set(M.lines.filter(L => !isAmd(L[0])).map(L => L[0]))], bounds = [];
     const precisionsOf = c => [...new Set(M.lines.filter(L => L[0] === c && on(L[3])).map(L => L[3]))].sort().join(',');
-    for (const c of ['mi355x', ...rivals.filter(c => S.c.has(c))]) {
+    for (const c of ['mi355x', ...rivals.filter(c => S.e !== 'sv' && S.c.has(c))]) {
       const b = (M.bounds[c] || {})[precisionsOf(c)];
       if (b) bounds.push({chip: c, x0: b[0], y: b[1], of: () => M.lines[b[2]],
         color: c === 'mi355x' ? look.get(lineKey(M.lines[b[2]])).color : chipStyle(c)[0]});
@@ -182,6 +186,12 @@ const D = /*DATA*/null;
         out.push({name: `${chip(c)[0]}, best engine`, date: mine.reduce((a, L) => L[4] > a ? L[4] : a, ''), deploy: [],
           preview: mine.some(L => L[6]), color, dash, width: 2.2, shape: 'none',
           pts: (M.envelopes[c] || {})[precisionsOf(c)] || [], chip: c, best: true, of: p => M.lines[p[2]]});
+      } else if (S.e === 'sv') {  // SGLang solid, vLLM dashed; one node filled, several open
+        for (const L of mine.filter(L => ['sglang', 'vllm'].includes(engine(L[1])[1]))) {
+          const sgl = engine(L[1])[1] === 'sglang', node = L[5].includes('single-node');
+          out.push({name: lineName(L), date: L[4], deploy: L[5], preview: L[6], color: sgl ? color : shade(color, 0.25),
+            dash: sgl ? '' : '7 4', width: 1.7, shape: node ? 'circle' : 'square', open: !node, pts: L[7], chip: c, of: () => L});
+        }
       } else {
         mine.forEach((L, i) => out.push({name: lineName(L), date: L[4], deploy: L[5], preview: L[6], color,
           dash: DASHES[i % DASHES.length], width: 1.8, shape: SHAPES[i % SHAPES.length], pts: L[7], chip: c, of: () => L}));
@@ -217,7 +227,14 @@ const D = /*DATA*/null;
     const pts = [...list.flatMap(s => s.pts.filter(Boolean)), ...bounds.map(b => [M.x, b.y])];
     const xa = axis(Math.max(M.x, ...pts.map(p => p[0]), 1) * 1.02, W < 600 ? 4 : 8), ya = axis(Math.max(...pts.map(p => p[1]), 1) * 1.04, 5);
     const w = W - PAD.l - PAD.r, h = H - PAD.t - PAD.b;
-    const X = v => PAD.l + v / xa.top * w, Y = v => PAD.t + h - v / ya.top * h;
+    const ys = pts.map(p => p[1]).filter(v => v > 0), y0 = ys.length ? Math.min(...ys) / 1.15 : 1, y1 = ys.length ? Math.max(...ys) * 1.15 : 10;
+    if (S.log) {
+      ya.ticks = [];
+      for (let e = Math.floor(Math.log10(y0)); e <= Math.log10(y1); e++)
+        for (const k of [1, 2, 5]) { const v = k * Math.pow(10, e); if (v >= y0 && v <= y1) ya.ticks.push(v); }
+    }
+    const X = v => PAD.l + v / xa.top * w;
+    const Y = v => PAD.t + h - (S.log ? Math.log(v / y0) / Math.log(y1 / y0) : v / ya.top) * h;
     for (const v of xa.ticks) {
       svg.append(el('line', {x1: X(v), x2: X(v), y1: PAD.t, y2: PAD.t + h, stroke: '#eaeef2'}));
       svg.append(el('text', {x: X(v), y: PAD.t + h + 17, 'text-anchor': 'middle', 'font-size': 12}, fmt(v)));
@@ -319,6 +336,7 @@ const D = /*DATA*/null;
     $('#precisions').querySelectorAll('input').forEach(i => { i.checked = !S.p || S.p.has(i.dataset.p); });
     $('#chips').querySelectorAll('input').forEach(i => { i.checked = S.c.has(i.dataset.c); });
     document.querySelectorAll('input[name=mode]').forEach(i => { i.checked = i.value === S.e; });
+    $('#log').checked = S.log;
   }
 
   function render() {
@@ -329,13 +347,14 @@ const D = /*DATA*/null;
     sync();
     const shown = rivals.filter(c => S.c.has(c)).map(c => chip(c)[0]);
     $('#title').textContent = `${M.name} · Agentic · Token Throughput per Chip vs. P90 Interactivity`;
-    $('#subtitle').textContent = 'Every engine on AMD chips' + (shown.length ? ` vs. ${shown.join(', ')} (${S.e === 'best' ? 'best engine' : 'every engine'})` : '');
+    $('#subtitle').textContent = 'Every engine on AMD chips' + (shown.length ? ` vs. ${shown.join(', ')} (${{best: 'best engine', all: 'every engine', sv: 'SGLang and vLLM'}[S.e]})` : '');
     draw(M, out, bounds);
     legend(M, out, bounds);
     $('#foot').textContent = 'A line is one chip, engine, speculative decoding and precision, its single-node, multi-node and '
       + 'disaggregated results together, Pareto best points only, straight in log-log between them; MI355X in bold, other AMD '
-      + 'chips light, other vendors dashed (a best-engine line: the highest of the chip\'s engines measured at each '
-      + 'interactivity, so it steps where one\'s range begins or ends); thin dashed with open markers: the last report\'s '
+      + 'chips light, ' + (S.e === 'sv' ? 'other vendors\' SGLang solid and vLLM dashed, filled markers on a single node and open ones '
+      + 'on several; thin' : 'other vendors dashed (a best-engine line: the highest of the chip\'s engines measured at each '
+      + 'interactivity, so it steps where one\'s range begins or ends); thin')+ ' dashed with open markers: the last report\'s '
       + 'MI355X result where it changed. Data: SemiAnalysis InferenceX; drawn by sglang-ci-bot from InferenceX\'s data, not by '
       + 'InferenceX.';
     writeHash();
@@ -346,6 +365,7 @@ const D = /*DATA*/null;
   $('#day').textContent = `InferenceX's data as the report of ${D.day} read it`;
   document.title += ` (${D.day})`;
   document.querySelectorAll('input[name=mode]').forEach(i => { i.onchange = () => { S.e = i.value; render(); }; });
+  $('#log').onchange = e => { S.log = e.target.checked; render(); };
   $('#model').onchange = e => { S.m = e.target.value; S.p = null; render(); };
   $('#plot').addEventListener('mousemove', ev => {
     const svg = $('#plot'), box = svg.getBoundingClientRect(), k = W / box.width;

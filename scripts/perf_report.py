@@ -1176,6 +1176,46 @@ def _cell(text: str) -> str:
     return "<br>".join(_esc(line) for line in text.split("\n"))
 
 
+def _position_cell(c: dict | None) -> str:
+    if not c:
+        return "—"
+    more = [t for t in (c["note"], f"was {c['was']:.2f}x" if c["was"] else "") if t]
+    return f"**{c['ratio']:.2f}x**" + (f" ({_esc('; '.join(more))})" if more else "")
+
+
+def render_position(rep: dict) -> list[str]:
+    """SGLang on AMD chips (``perf_compare.sglang_position()``): the summary, then for each chip
+    SGLang there against the chip's other engines and against SGLang and vLLM on the NVIDIA chips
+    of its generation. ``perf_alert.py`` reads this section back."""
+    lines = ["## SGLang on MI355X", ""]
+    lines += [f"- {_esc(t, line_start=True)}" for t in rep["position_summary"]] or ["No result to compare."]
+    lines.append("")
+    for chip, name, rivals in perf_compare.SAME_GENERATION:
+        rows = [r for r in rep["position"] if r["chip"] == chip]
+        if not rows:
+            if chip != AMD_GPU:
+                lines += [f"{name} vs. {_and([n for _, n in rivals])}: InferenceX has no SGLang result on {name} yet.", ""]
+            continue
+        keys = [f"{k}|{fam}" for k, _ in rivals for fam, _ in perf_compare.RIVAL_ENGINES]
+        heads = [f"{name} SGLang", f"vs. other engines<br>on {name}",
+                 *(f"vs. {n}<br>{engine}" for _, n in rivals for _, engine in perf_compare.RIVAL_ENGINES)]
+        lines += ["| " + " | ".join(heads) + " |", "|" + "---|" * len(heads)]
+        for r in rows:
+            cells = [_esc(f"{r['model']} {r['precision_name']}") + (" †" if r["drafters"] else ""),
+                     *(_position_cell(r["cells"].get(k)) for k in (perf_compare.OTHER_ENGINES, *keys))]
+            lines.append("| " + " | ".join(cells) + " |")
+        lines.append("")
+    if rep["position"]:
+        lines += ["**How to read it:** agentic workload, token throughput per chip of SGLang on the AMD chip ÷ the other's, as "
+                  "the geometric mean over the P90 interactivity range both were measured in. Above 1.00x SGLang on the AMD "
+                  "chip is ahead. *Other engines*: the fastest of them at each interactivity, same precision. NVIDIA chips: "
+                  "the nearest like-for-like results, same precision and number of nodes where there are any; what differs is "
+                  "in brackets. —: no result to compare with."
+                  + (" †: InferenceX calls this model's engines not comparable, as they use different speculative drafters."
+                     if any(r["drafters"] for r in rep["position"]) else ""), ""]
+    return lines
+
+
 def render_compare(day: date, compare: dict, since: str, unread: list[str]) -> list[str]:
     """The every-engine comparison (``perf_compare.compare_report()``, in *compare* ``report``):
     what is new since the baseline's day *since*, MI355X against every other chip, every engine
@@ -1224,8 +1264,8 @@ def render_compare(day: date, compare: dict, since: str, unread: list[str]) -> l
               (f"**[Open the interactive chart]({compare['page_url']})**: click *Download raw file* there and open the "
                "file in a browser, on a computer or a phone, to pick the model and add chips of other vendors."
                if compare.get("page_url") else "The interactive chart is not kept: a dry run without --out keeps no file."), "",
-              "Below, each model's MI355X lines by engine, other AMD chips in light colours, and B200 and B300 as the "
-              "best of their engines; a thin dashed line with open markers is the last report's MI355X result where it "
+              "Below, each model's MI355X lines by engine, other AMD chips in light colours, and the SGLang (solid) and "
+              "vLLM (dashed) lines of B300 and GB300, on a log scale; a thin dashed line with open markers is the last report's MI355X result where it "
               "changed. An open triangle at the compared interactivity is a value the table has only as a lower bound: "
               "the engine was only measured from where the dotted line ends.", ""]
     for shot in compare["shots"]:
@@ -1280,6 +1320,8 @@ def render_report(day: date, data: dict, baseline: dict, found: list[dict], vs: 
         lines += ["> [!WARNING]", "> InferenceX did not answer for " + ", ".join(data["unread"])
                   + ": its curves are as in the last report.", ""]
 
+    if compare is not None:
+        lines += render_position(compare["report"])
     lines += render_impact(events(found, vs, vs_before, key), analysis, labels, multi)
     if compare is not None:
         lines += render_compare(day, compare, since, data["unread"])
@@ -2100,6 +2142,9 @@ def compare_part(store, day: date, data: dict, baseline: dict, *, out_dir: Path 
     # The comparison lists the models in InferenceX's own order, as the hand-made one did.
     names = sorted((m["name"] for m in data["models"]), key=data["listed"].index)
     rep = perf_compare.compare_report(names, data["lines"], before, day, data["labels"])
+    # SGLang's position is in the AMD team's order of priority instead, TRACKED_FAMILIES'.
+    priority = [m["name"] for m in data["models"]]
+    rep["position"].sort(key=lambda r: priority.index(r["model"]))
     template = perf_compare.TEMPLATE.read_text(encoding="utf-8")
     html = perf_compare.render_page(rep["page"], template).encode("utf-8")
     page_path = f"compare/{hashlib.sha256(html).hexdigest()[:16]}.html"

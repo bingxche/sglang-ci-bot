@@ -1,22 +1,23 @@
 #!/usr/bin/env python3
-"""Teams alert of the day's InferenceX Daily Report: what moved MI355X, and where it stands
-against B200 and B300, as one Adaptive Card in the AMD CI alert chat.
+"""Teams alert of the day's InferenceX Daily Report: what moved MI355X, and where SGLang
+on it stands against the other engines and B300 and GB300, as one Adaptive Card in the AMD CI alert chat.
 
 The alert reads the day's ``[InferenceX Daily Report]`` issue, which ``perf_report.py`` wrote, and
 nothing else, so it can never say something the report does not:
 
 1. finds the day's issue (``perf_report.find_report_issue()``) and reads its sections back
-   (``parse_report()``): the day's summary, the changes by priority, MI355X's ratios, the charts;
-2. builds the card (``build_card()``): changes first (high and medium one by one, low in short),
-   then every ratio (green: MI355X is ahead or level), then the charts of the most important
-   changes. A card over ``CARD_MAX_BYTES`` shows less of its lists, and says how much it left out;
+   (``parse_report()``): SGLang's position, the day's summary, the changes by priority, the charts;
+2. builds the card (``build_card()``): SGLang's position first (its summary, and every ratio: green,
+   SGLang on the AMD chip is ahead or level), then the changes (high and medium one by one, low in
+   short), then the charts of the changed models, else of the largest gaps. A card over ``CARD_MAX_BYTES`` shows less of its lists, and says how much it left out;
 3. keeps a copy of each chart Teams can show on the ``perf-report`` branch (``teams_image()``:
    Teams shows no image over 1024 px);
 4. posts it to the chat's webhook, once a day: a comment with ``MARKER`` on the issue says it went
    out.
 
 Nothing is sent unless ``PERF_REPORT_TEAMS`` is ``post``: by default the card is only written to
-``--out``. The card mentions nobody.
+``--out``. With ``pictures`` the charts' copies of step 3 are made too, for a sender elsewhere (the AMD
+team's internal repo posts the card with this module). The card mentions nobody.
 """
 
 import argparse
@@ -38,7 +39,7 @@ from utils import GH_RETRY_DELAYS, GH_RETRY_STATUSES, gh_get, gh_headers, post_c
 
 log = logging.getLogger("perf_alert")
 
-MODES = ("dry-run", "post", "off")
+MODES = ("dry-run", "pictures", "post", "off")
 MARKER = "<!-- perf-report-teams: {day} -->"
 # Who may say the alert went out: anyone can comment on a public repo's issue.
 MARKER_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
@@ -134,6 +135,35 @@ def _rows(section: str) -> list[dict]:
     return rows
 
 
+def _position(body: str) -> dict | None:
+    """The *SGLang on MI355X* section (``perf_report.render_position()``): its summary's sentences,
+    and each table's column heads and rows. None for a report from before it had one."""
+    section = _section(body, "SGLang on MI355X")
+    if not section:
+        return None
+    summary = [plain(line[2:]) for line in section.splitlines() if line.startswith("- ")]
+    tables: list[dict] = []
+    for line in section.splitlines():
+        if not line.startswith("| "):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split(" | ")]
+        if "<br>" in line:
+            tables.append({"heads": [plain(c.replace("<br>", " ")) for c in cells], "rows": []})
+            continue
+        ratios = []
+        for cell in cells[1:]:
+            m = re.fullmatch(r"\*\*(\d+\.\d+)x\*\*(?: \((.+)\))?", cell)
+            if not m and cell != "—":
+                raise AlertError(f"cannot read {cell!r} in the SGLang on MI355X table")
+            ratios.append({"ratio": float(m[1]), "text": f"{m[1]}x", "more": plain(m[2] or "")} if m else None)
+        if not tables or len(cells) != len(tables[-1]["heads"]):
+            raise AlertError("the SGLang on MI355X table's layout is not the one this script reads")
+        tables[-1]["rows"].append({"name": plain(cells[0]), "ratios": ratios})
+    if not summary:
+        raise AlertError("the SGLang on MI355X section has no summary")
+    return {"summary": summary, "tables": tables, "drafters": "†" in section}
+
+
 def parse_report(body: str) -> dict:
     """The report issue's body as data. Raises ``AlertError`` when it is not a finished report
     (a new issue holds one line until its report is written) or its layout is not the one
@@ -159,14 +189,28 @@ def parse_report(body: str) -> dict:
         if m["image"] and len(parts) == 4:
             charts.append({"title": m["title"], "key": (parts[0], f"{parts[1]} {parts[2]}", parts[3]),
                            "image": m["image"], "url": m["url"]})
-    return {"since": since[1], "today": plain(today[1]) if today else "", "events": events, "rows": rows,
+    compared = [{"title": f"{m[1]} · SGLang and vLLM", "model": plain(m[1]), "image": m[2], "url": m[2]}
+                for m in re.finditer(r"^### (.+?) · compared at [^\n]+\n\n!\[[^\]]*\]\((\S+)\)",
+                                     _section(body, "Every engine on AMD chips"), re.M)]
+    return {"position": _position(body), "compared": compared, "since": since[1], "today": plain(today[1]) if today else "", "events": events, "rows": rows,
             "charts": charts, "unread": plain(unread[1]) if unread else "",
             "agent_failed": "**The Claude Code agent did not work**" in impact}
 
 
 def pick_charts(report: dict) -> list[dict]:
-    """The charts to show: those of the changed curves, highest priority first; on a day without a
-    change, ``QUIET_DAY_MODEL``'s first, else the report's first."""
+    """The charts to show: of the changed curves' models, highest priority first, then of SGLang's
+    largest gaps, each MI355X's engines against SGLang and vLLM on the NVIDIA chips. A report
+    without those charts shows InferenceX's of the changed curves, else ``QUIET_DAY_MODEL``'s."""
+    if report["position"] and report["compared"]:
+        by_model = {c["model"]: c for c in report["compared"]}
+        changed = [m["model"] for e in report["events"] if (m := _CURVE_RE.match(e["curve"]))]
+        gaps = [(r["ratios"][0]["ratio"], r["name"]) for t in report["position"]["tables"][:1] for r in t["rows"]
+                if r["ratios"][0]]
+        # A row's name is its model and precision.
+        names = changed + [next((m for m in by_model if name.startswith(m + " ")), "") for _, name in sorted(gaps)]
+        picked = [by_model[n] for n in dict.fromkeys(names) if n in by_model]
+        if picked:
+            return picked[:CHARTS_MAX]
     charts = {c["key"]: c for c in reversed(report["charts"])}
     picked = []
     for e in report["events"]:
@@ -186,9 +230,9 @@ def _text(text: str, **more) -> dict:
     return {"type": "TextBlock", "text": text, "wrap": True, **more}
 
 
-def _row(cells: list[dict], **more) -> dict:
+def _row(cells: list[dict], widths: tuple = (5, 5, 3, 3), **more) -> dict:
     return {"type": "ColumnSet", "spacing": "Small", **more,
-            "columns": [{"type": "Column", "width": w, "items": [c]} for w, c in zip((5, 5, 3, 3), cells)]}
+            "columns": [{"type": "Column", "width": w, "items": [c]} for w, c in zip(widths, cells)]}
 
 
 def _ratio_cell(r: dict | None) -> dict:
@@ -209,14 +253,46 @@ def _event_text(n: int, e: dict) -> str:
     return "\n\n".join(lines)
 
 
+def _position_blocks(position: dict, limit: int, issue_url: str) -> list[dict]:
+    """SGLang's position: the summary, then a table per AMD chip."""
+    blocks = [_text(f"- **{t}**" if t.startswith(("Against", "Largest", "No SGLang")) else f"- {t}", spacing="Small")
+              for t in position["summary"]]
+    for table in position["tables"]:
+        rows = table["rows"][:limit]
+        if not rows:
+            continue
+        widths = (5, *[3] * (len(table["heads"]) - 1))
+        blocks.append(_row([_text(h, size="Small", weight="Bolder") for h in table["heads"]], widths, spacing="Large"))
+        for r in rows:
+            cells = [_text(r["name"], size="Small", weight="Bolder")]
+            for x in r["ratios"]:
+                cells.append(_text("—", size="Small", isSubtle=True) if not x else
+                             _text(f"**{x['text']}**" + (f" ({x['more']})" if x["more"] else ""), size="Small",
+                                   color="Good" if x["ratio"] >= 1 else "Attention"))
+            blocks.append(_row(cells, widths, separator=True))
+        if len(rows) < len(table["rows"]):
+            blocks.append(_text(f"{len(table['rows']) - len(rows)} more in the [full report]({issue_url})", size="Small",
+                                isSubtle=True))
+    if limit and position["tables"]:
+        blocks.append(_text("Throughput per chip of SGLang on the AMD chip ÷ the other's, over the interactivity range both "
+                            "cover; nearest like-for-like result, what differs in brackets. Green: SGLang on the AMD chip is "
+                            "ahead or level." + (" †: engines use different speculative drafters." if position["drafters"] else ""),
+                            size="Small", isSubtle=True))
+    return blocks
+
+
 def _card(day: date, report: dict, issue_url: str, images: list[dict], show: dict) -> dict:
     events, rows = report["events"], report["rows"]
     tiers = {p: [e for e in events if e["priority"] == p] for p in PRIORITY_MARKS}
     counts = " · ".join(f"{len(t)} {p} priority" for p, t in tiers.items() if t)
     changed = f"{len(events)} curve{'s' * (len(events) != 1)} changed since {report['since']}: {counts}" if events else \
         f"No tracked curve changed since {report['since']}"
-    body = [_text(f"📈 InferenceX daily — MI355X vs B200 / B300 · {day}", size="Large", weight="Bolder"),
+    position = report["position"]
+    about = "SGLang on MI355X vs B300 / GB300" if position else "MI355X vs B200 / B300"
+    body = [_text(f"📈 InferenceX daily — {about} · {day}", size="Large", weight="Bolder"),
             _text(changed, spacing="None", isSubtle=True)]
+    if position:
+        body += _position_blocks(position, show["table"], issue_url)
     if report["unread"]:
         body.append(_text(f"⚠️ InferenceX did not answer for {report['unread']}: its numbers are the last report's.",
                           color="Warning"))
@@ -237,7 +313,7 @@ def _card(day: date, report: dict, issue_url: str, images: list[dict], show: dic
         if len(shown) < len(tier):
             body.append(_text(f"{len(tier) - len(shown)} more in the [full report]({issue_url})", size="Small",
                               spacing="Small", isSubtle=True))
-    if show["table"]:
+    if show["table"] and not position:
         body += [_text("MI355X vs B200 / B300", weight="Bolder", spacing="Large"),
                  _text("Throughput per GPU at equal interactivity, on the same framework. Green: MI355X is ahead or level.",
                        size="Small", isSubtle=True, spacing="None"),
@@ -249,12 +325,12 @@ def _card(day: date, report: dict, issue_url: str, images: list[dict], show: dic
                               *(_ratio_cell(x) for x in r["ratios"])],
                              separator=r["model"] != last))
             last = r["model"]
-    if len(rows) > show["table"]:
+    if len(rows) > show["table"] and not position:
         body.append(_text(f"{len(rows) - show['table']} more comparisons in the [full report]({issue_url})", size="Small",
                           isSubtle=True))
     for c in images:
         body += [_text(f"{c['title']} · [open the chart]({c['url']})", weight="Bolder", size="Small", spacing="Large"),
-                 {"type": "Image", "url": c["image"], "altText": f"InferenceX chart: {c['title']}", "size": "Stretch",
+                 {"type": "Image", "url": c["image"], "altText": f"Chart: {c['title']}", "size": "Stretch",
                   "spacing": "Small", "msteams": {"allowExpand": True}}]
     return {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json", "type": "AdaptiveCard", "version": "1.4",
             "msteams": {"width": "Full"}, "body": body,
@@ -314,8 +390,9 @@ def teams_image(chart: dict, store: GitHubReportStore, out: Path | None, write: 
     *write* the copy only goes to *out*, and the card names the address it would have. None, with
     a warning, when there is no such image: the alert goes out without it."""
     try:
-        prefix = store.url("images/")
-        name = chart["image"].removeprefix(prefix)
+        name = chart["image"]
+        for kept in ("images/", "compare/"):
+            name = name.removeprefix(store.url(kept))
         if not re.fullmatch(r"[0-9a-f]+\.png", name):
             raise ValueError(f"not an image of the {BRANCH} branch")
         path = f"teams/{name}"
@@ -327,7 +404,7 @@ def teams_image(chart: dict, store: GitHubReportStore, out: Path | None, write: 
             if out:
                 (out / name).write_bytes(small)
             if write:
-                store.put_bytes(path, small, f"Teams copy of images/{name}")
+                store.put_bytes(path, small, f"Teams copy of {name}")
         if write and not _served(store.url(path)):
             raise ValueError("GitHub does not serve the copy yet")
         return {**chart, "image": store.url(path)}
@@ -395,13 +472,14 @@ def run(token: str, repo: str, day: date, mode: str, webhook: str, out: Path | N
     if out:
         out.mkdir(parents=True, exist_ok=True)
     store = GitHubReportStore(token, repo)
-    images = [i for c in pick_charts(report) if (i := teams_image(c, store, out, write=post))]
+    images = [i for c in pick_charts(report)
+              if (i := teams_image(c, store, out, write=mode in ("post", "pictures")))]
     card = build_card(day, report, f"https://github.com/{repo}/issues/{number}", images)
     if out:
         (out / "teams-card.json").write_text(json.dumps(card, indent=1, ensure_ascii=False), encoding="utf-8")
     size = f"{card_bytes(card):,} bytes, {len(images)} charts"
     if not post:
-        return f"dry run: the card of issue {number} ({size}) was not sent"
+        return f"{mode}: the card of issue {number} ({size}) was not sent"
     send(webhook, card)
     try:
         post_comment(token, repo, number, f"{MARKER.format(day=day)}\nSent to the AMD CI alert chat in Teams.")

@@ -1853,6 +1853,60 @@ class TestCompareReport(unittest.TestCase):
         self.assertEqual(rep["page"]["models"][0]["previous"], [["mi355x", "vllm", "mtp", "fp4", "2026-12-20", [[100, 9]]]])
 
 
+class TestSglangPosition(unittest.TestCase):
+    """SGLang on an AMD chip against its other engines and the NVIDIA chips of its generation."""
+    def rows(self, *lines, before=None, model="GLM-9"):
+        return pc.sglang_position(model, clines(*lines), before, CLABELS)
+
+    def test_the_ratio_is_over_the_range_both_were_measured_in(self):
+        r = pc.range_ratio([cline("mi355x", "sglang", [[50, 100], [200, 100]])],
+                           [cline("mi355x", "vllm", [[100, 50], [400, 50]]), cline("mi355x", "atom", [[10, 9], [60, 9]])])
+        self.assertEqual((round(r["lo"]), round(r["hi"])), (50, 200))
+        self.assertTrue(2 < r["ratio"] < 11.2)  # a stretch no engine was measured in does not count
+        self.assertIsNone(pc.range_ratio([cline("a", "x", [[1, 1], [2, 1]])], [cline("a", "y", [[3, 1], [4, 1]])]))
+        self.assertIsNone(pc.range_ratio([], [cline("a", "y", [[3, 1]])]))
+
+    def test_the_nearest_result_same_precision_then_same_scale(self):
+        mine = [cline("mi355x", "sglang", [[50, 9]])]
+        node, fp8 = cline("b300", "sglang", [[50, 8]]), cline("b300", "sglang", [[50, 7]], "fp8")
+        rack = {**cline("b300", "dynamo-sglang", [[50, 99]]), "deploy": ["disagg", "multi-node", "offload"]}
+        self.assertEqual(pc.nearest(mine, [rack, fp8, node]), ([node], ""))
+        self.assertEqual(pc.nearest(mine, [rack, fp8]), ([rack], "multi-node"))
+        self.assertEqual(pc.nearest(mine, [fp8]), ([fp8], "FP8"))
+        self.assertEqual(pc.nearest(mine, [])[0], [])
+
+    def test_a_row_per_precision_and_what_moved_since_the_last_report(self):
+        lines = (cline("mi355x", "sglang", [[50, 100], [200, 50]]), cline("mi355x", "sglang", [[50, 40], [200, 20]], "fp8"),
+                 cline("mi355x", "atom", [[50, 200], [200, 100]]), cline("b300", "vllm", [[50, 80], [200, 40]]))
+        fp4, fp8 = self.rows(*lines, before={"mi355x|fp4|other": 0.4, "mi355x|fp4|b300|vllm": 1.249})
+        self.assertEqual((round(fp4["cells"]["other"]["ratio"], 2), fp4["cells"]["other"]["was"]), (0.5, 0.4))
+        self.assertEqual((round(fp4["cells"]["b300|vllm"]["ratio"], 2), fp4["cells"]["b300|vllm"]["was"]), (1.25, None))
+        self.assertNotIn("b300|sglang", fp4["cells"])
+        self.assertNotIn("other", fp8["cells"])  # no other engine at FP8
+        self.assertEqual(fp8["cells"]["b300|vllm"]["note"], "FP4")
+        self.assertEqual(pc.position_record([fp4]), {"mi355x|fp4|other": 0.5, "mi355x|fp4|b300|vllm": 1.25})
+
+    def test_mi455x_is_compared_with_vr200_once_it_has_results(self):
+        (r,) = self.rows(cline("mi455x", "sglang", [[50, 100]]), cline("vr200", "vllm", [[50, 200]]), cline("b300", "vllm", [[50, 1]]))
+        self.assertEqual((r["chip_name"], {k: c["ratio"] for k, c in r["cells"].items()}), ("MI455X", {"vr200|vllm": 0.5}))
+
+    def test_the_summary_and_the_section(self):
+        lines = {"A": clines(cline("mi355x", "sglang", [[50, 120]]), cline("mi355x", "atom", [[50, 100]])),
+                 "Kimi-K3.1-Pro": clines(cline("mi355x", "sglang", [[50, 50]]), cline("mi355x", "atom", [[50, 100]]),
+                                         cline("gb300", "sglang", [[50, 100]])),
+                 "C": clines(cline("mi355x", "vllm", [[50, 1]]))}
+        rep = pc.compare_report(["A", "Kimi-K3.1-Pro", "C", "D"], lines, {}, date(2026, 12, 24), CLABELS)
+        self.assertEqual(rep["position_summary"], [
+            "Against the other engines on MI355X: SGLang leads in 1 of 2 comparisons and trails in 1.",
+            "Strongest: A (1.20x).", "Largest gaps: Kimi-K3.1-Pro (0.50x).", "No SGLang result on MI355X yet: C."])
+        self.assertEqual(rep["record"]["A"]["sglang"], {"mi355x|fp4|other": 1.2})
+        text = "\n".join(pr.render_position(rep))
+        self.assertIn("| A FP4 | **1.20x** | — | — | — | — |", text)
+        self.assertIn("| Kimi-K3.1-Pro FP4 † | **0.50x** | — | — | **0.50x** | — |", text)
+        self.assertIn("InferenceX has no SGLang result on MI455X yet", text)
+        self.assertIn("different speculative drafters", text)
+
+
 class TestComparePage(unittest.TestCase):
     def page(self, title="GLM-9", front=((50, 9), (200, 5)), before=None):
         lines = clines(cline("mi355x", "sglang", front), cline("b200", "vllm", [[50, 8], [100, 7]]),
@@ -1914,7 +1968,7 @@ class TestComparePage(unittest.TestCase):
         self.assertNotEqual(path(self.page(), "t2"), a)
         with mock.patch("perf_compare.SHOT_VIEWPORT", {"width": 1, "height": 1}):
             self.assertNotEqual(path(self.page()), a)
-        self.assertEqual(pc.plan_shots(self.page(title="GLM 9&x"), "t")[0]["state"], "m=GLM%209%26x&shot=1")
+        self.assertEqual(pc.plan_shots(self.page(title="GLM 9&x"), "t")[0]["state"], "m=GLM%209%26x&c=b300,gb300&e=sv&y=log&shot=1")
 
 
 class TestCompareLines(unittest.TestCase):
@@ -1997,7 +2051,7 @@ class TestCompareRun(unittest.TestCase):
             body = out["body"]
             heads = [h for h in body.splitlines() if h.startswith(("# ", "## "))]
             self.assertEqual(heads, [
-                "# InferenceX Daily Report — 2026-12-21", "## Perf impact", "## Since last time (12-20)",
+                "# InferenceX Daily Report — 2026-12-21", "## SGLang on MI355X", "## Perf impact", "## Since last time (12-20)",
                 "## MI355X vs. other chips", "## Every engine on AMD chips", "## InferenceX news (last 7 days, AMD or SGLang)",
                 "## Changes since 2026-12-20", "## MI355X vs B200 / B300", "## Charts"])
             self.assertIn("- Muse-Spark-Open: new MI355X ATOM results (12-21)", body)
@@ -2011,6 +2065,13 @@ class TestCompareRun(unittest.TestCase):
             (page,) = Path(d, "compare").glob("*.html")
             self.assertIn(f"]({page.resolve().as_uri()})", body)
             self.assertEqual((out["compare_errors"], out["compare_tried"]), ({}, 1))
+
+    def test_sglangs_position_is_in_the_teams_order_of_priority(self):
+        both = {"Kimi-K3.1-Pro": [row(1, model="kimik3.1", x=100, y=100)], "Muse-Spark-Open": [row(2, x=100, y=100)]}
+        with tempfile.TemporaryDirectory() as d:
+            body = self.go(pr.LocalReportStore(d), date(2026, 12, 21), rows=both)[0]["body"]
+        part = body.split("## SGLang on MI355X")[1].split("\n## ")[0]
+        self.assertLess(part.index("| Muse-Spark-Open"), part.index("| Kimi-K3.1-Pro"))  # InferenceX lists Kimi first
 
     def test_the_next_day_compares_with_the_saved_record_and_takes_no_unchanged_chart(self):
         with tempfile.TemporaryDirectory() as d:

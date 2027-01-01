@@ -11,7 +11,8 @@ name: InferenceX Daily Report
 # (R1): the chart images, our chart page and the last reports' snapshots to this repo's
 # `perf-report` branch, the report to the day's `[InferenceX Daily Report]` issue. The alert job
 # then reads that issue and posts it as a card to the AMD CI alert chat in Teams
-# (scripts/perf_alert.py), once a day, when the PERF_REPORT_TEAMS variable is `post`. The `day` job
+# (scripts/perf_alert.py), once a day, when the PERF_REPORT_TEAMS variable is `post`; by default it only
+# makes the charts' Teams copies, for the AMD team's internal repo, which posts the card. The `day` job
 # fixes the report's day once, so every job works on the same day when the agent, a queue or a re-run
 # crosses midnight UTC.
 
@@ -227,7 +228,7 @@ jobs:
       - name: Alert
         env:
           PERF_REPORT_TOKEN: ${{ github.token }}
-          PERF_REPORT_TEAMS: ${{ vars.PERF_REPORT_TEAMS || 'dry-run' }}
+          PERF_REPORT_TEAMS: ${{ vars.PERF_REPORT_TEAMS || 'pictures' }}
           TEAMS_WEBHOOK_URL: ${{ secrets.TEAMS_WEBHOOK_URL }}
           BOT_REPO: ${{ github.repository }}
           REPORT_DATE: ${{ needs.day.outputs.day }}
