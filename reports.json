@@ -1,5 +1,5 @@
 {
- "at": "2027-01-01T07:47:31Z",
+ "at": "2027-01-01T08:40:37Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -540,40 +540,6 @@
    },
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter JIT prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
    "triage": "Rebase, review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) before the Jan 1 image build (about 11:05 UTC). To test sooner, run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x`, `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` (rebase the branch first), as on Dec 8, then start Nightly Test Miles (AMD ROCm 10 MI30X) by hand. Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without changing the script."
-  },
-  "R629": {
-   "fix": "\u2705 [#56005](https://github.com/sgl-project/sglang/pull/56005) (merged) \u2014 Merged 08:14:51 UTC Dec 31 as [`144028dae`](https://github.com/sgl-project/sglang/commit/144028daed02ac62810978dbfc4f120f58097644), after this run's checkout. The leg reinstalls sglang from the run's checkout ([`launch_mi355x.sh:753`](https://github.com/sgl-project/sglang/blob/b57aaa8a164e55cb1c982896d6b3d7ac356f7f20/scripts/ci/slurm/launch_mi355x.sh#L753)), so the Jan 1 disagg nightly (about \u2026",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "The targeted run patched the kernel rather than reverting Triton. The Triton PR reached the leg only through the image: it predates the last passing run's checkout [`1c8db10c3f`](https://github.com/sgl-project/sglang/commit/1c8db10c3fe29490bb3d5e80ef67727d4f895e4b). The checkout also moved 92 commits between the Dec 4 pass and the Dec 5 failure, and not all of them are ruled out. The fix has not \u2026",
-    "text": "[#48400](https://github.com/sgl-project/sglang/pull/48400) ([`67d808988b`](https://github.com/sgl-project/sglang/commit/67d808988b41726a2d17cdab546c19ae06e6fa75)) put Triton 3.9 in the MI355X ROCm 10 image ([`docker/rocm.Dockerfile:353`](https://github.com/sgl-project/sglang/blob/34b9b94ef1ebd29d44ba0782a754db7bde6fe450/docker/rocm.Dockerfile#L353)). The leg [passed in 45 minutes](https://github.com/sgl-project/sglang/actions/runs/47264317328/job/144811265906#step:5:22) on image 20261203, built before the PR merged. It has run out of its hour on every image since 20261204. Its INT4 W4A16 experts run in the Triton `fused_moe_kernel_gptq_awq`, which [#56005](https://github.com/sgl-project/sglang/pull/56005) measured as 3.3\u00d7 slower on gfx950 under Triton 3.9. In a targeted run of this leg, that PR raised concurrency-64 throughput from 334 to 1,378 tok/s."
-   },
-   "jobs": [
-    163769079872,
-    163964916462,
-    163977234590
-   ],
-   "keys": [
-    "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::step Launch MI355X benchmark",
-    "sgl-project/sglang::job:nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...)::step Process results::ZeroDivisionError: float division by zero @ slurm/process_result.py"
-   ],
-   "kind": "continuing",
-   "noted_at": "2026-12-31T12:33:17Z",
-   "status": "failing since Dec 5 08:22 (26 days); today 3 jobs in 1 run. `[FACT]` This is one failure on Dec 31, listed three times: attempts 2 and 3 of [Nightly Test (AMD MI355X Disagg), Dec 31 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/52898990907) re-ran other legs by hand and carry it over unchanged. On image `v1.0.1-rocm10-mi35x-20261230` at [`b57aaa8a16`](https://github.com/sgl-project/sglang/commit/b57aaa8a164e55cb1c982896d6b3d7ac356f7f20), the leg's Slurm job [hit `JobState=TIMEOUT`](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163769079872#step:5:3051) after 61 minutes. [6 of 7 concurrency points](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163769079872#step:5:3800) were done, and GSM8K scored [0.937](https://github.com/sgl-project/sglang/actions/runs/52898990907/job/163769079872#step:5:3649). That commit does not contain [#56005](https://github.com/sgl-project/sglang/pull/56005), so re-running this run cannot test the fix. Every run of this leg since Dec 5 has failed.",
-   "suspect": {
-    "cluster": "R629",
-    "confidence": "HIGH",
-    "evidence": "The leg takes Triton from the image and its sglang Python from the run's checkout. It passed in 45 minutes on image 20261203, built before this PR merged. On every image since 20261204, the first with Triton 3.9, it hits its 1-hour Slurm limit, Dec 31 included. [#56005](https://github.com/sgl-project/sglang/pull/56005), merged Dec 31, restores the INT4 W4A16 `fused_moe_kernel_gptq_awq` speed under",
-    "first_fail_sha": "fd42f76c3dddea5387e58e8045846c8fd6304980",
-    "fix_pr": null,
-    "last_pass_sha": "1c8db10c3fe29490bb3d5e80ef67727d4f895e4b",
-    "pr": 48400,
-    "related_prs": [],
-    "repo": "sgl-project/sglang",
-    "sha": "67d808988b41726a2d17cdab546c19ae06e6fa75"
-   },
-   "title": "MI355X disagg Kimi-K2.6 FP8 1P1D leg (INT4 experts) runs past its 1-hour Slurm limit every night since Triton 3.9 entered the MI355X image; fix merged 08:14 UTC Dec 31, first run Jan 1",
-   "triage": "In the Jan 1 MI355X disagg nightly, check that this leg's checkout includes [`144028dae`](https://github.com/sgl-project/sglang/commit/144028daed02ac62810978dbfc4f120f58097644). It should finish all 7 concurrency points within its hour, with GSM8K above 0.92. If it still times out, first compare its concurrency-64 throughput with the 334 tok/s that [#56005](https://github.com/sgl-project/sglang/pull/56005) measured without the fix. Raising `TIME_LIMIT` would only hide the slowdown."
   }
  },
  "version": 1
