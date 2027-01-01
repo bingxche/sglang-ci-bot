@@ -679,39 +679,42 @@
  ],
  "day": {
   "ask": [
-   "**Review and merge [#63825](https://github.com/sgl-project/sglang/pull/63825)** to fix the kv-canary scratch-lifetime test on ROCm. It failed all four scheduled PR Test (AMD) runs since Dec 31. The next scheduled run is about 01:08 UTC Jan 2.",
-   "**Land the two Miles MI355X fixes, then rebuild the Miles image by hand before the Miles ROCm 10 nightly (about 22:10 UTC).** For the Miles Qwen3.5 BF16 weight sync (7 files), cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) ([`d470851ee7`](https://github.com/sgl-project/sglang/commit/d470851ee754346973536b9ce58a489baf59714a)) into `sglang-miles`. For the Miles Inkling-Small tests (2 files), pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm`. Then run Release Docker Images Nightly Miles ROCm10 (AMD) with `variant=rocm10-mi35x`.",
-   "**Review and merge [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) and [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461).** They fix sgl-amd-mono's DeepSeek-V4 drift check and its Ergo and Qwen3.8-Flash-Next KL checks, and both passed their AMD PR tests. Then run Nightly (AMD) by hand (`workflow_dispatch`).",
-   "**Time the kv-canary verify benchmark on an MI300** at [`fdcc10c123`](https://github.com/sgl-project/sglang/commit/fdcc10c123002d529252840d190e0f2f3b0f255a), once as it is and once without the compare-and-swap loop that [#57772](https://github.com/sgl-project/sglang/pull/57772) ([`a53ed8d7`](https://github.com/sgl-project/sglang/commit/a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd)) added to `record_violation`. It timed out again at 16:25 UTC today, on the same kv-canary code as Dec 31.",
-   "**Re-run [`publish (gfx942-rocm724, all)`](https://github.com/sgl-project/sglang/actions/runs/53123544616/job/164504004387)** of [Release Docker Images Nightly ROCm7.2 (AMD), Jan 1 10:08](https://github.com/sgl-project/sglang/actions/runs/53123544616) (about 3 hours) before Saturday's ROCm 7.2.4 runs at 04:00 UTC Jan 2. There has been no MI30X ROCm 7.2.4 image since Dec 30. Also get [#55471](https://github.com/sgl-project/sglang/pull/55471) reviewed, so that the next miss retries and logs the HTTP error.",
-   "**Rebase, review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** to fix the Miles MI30X image build, which has failed every night since Dec 4. Then build `variant=rocm10-mi30x` by hand before the MI30X Miles nightly (about 22:09 UTC).",
-   "**Give the scripted-runtime core test's first start on MI300 more room.** Either raise `LISTENER_ACCEPT_TIMEOUT_S` ([`http_server.py:37`](https://github.com/sgl-project/sglang/blob/fdcc10c123002d529252840d190e0f2f3b0f255a/python/sglang/test/scripted_runtime/http_server.py#L37)), or cache the Rust TreeCore's Cargo target across AMD jobs as the CUDA CI does. On Jan 1 13:08 it missed by 2 s."
+   "**Review and merge [#63825](https://github.com/sgl-project/sglang/pull/63825)** before the PR Test (AMD) at about 01:00 UTC Jan 2. It fixes the kv-canary scratch-lifetime test on ROCm, which failed all four scheduled runs since Dec 31.",
+   "**Re-run [`publish (gfx942-rocm724, all)`](https://github.com/sgl-project/sglang/actions/runs/53123544616/job/164504004387)** of [Release Docker Images Nightly ROCm7.2 (AMD), Jan 1 10:08](https://github.com/sgl-project/sglang/actions/runs/53123544616) now. It takes about 3 hours, and Saturday's ROCm 7.2.4 runs (04:00 and 06:00 UTC Jan 2) need a fresh MI30X ROCm 7.2.4 image; the newest is from Dec 30. Also get [#55471](https://github.com/sgl-project/sglang/pull/55471) reviewed, so that the next `triton-kernels` miss retries.",
+   "**Land the two Miles MI355X fixes before the 11:00 UTC Jan 2 Miles image build.** For the Miles Qwen3.5 BF16 weight sync (7 files), cherry-pick [#56410](https://github.com/sgl-project/sglang/pull/56410) ([`d470851ee7`](https://github.com/sgl-project/sglang/commit/d470851ee754346973536b9ce58a489baf59714a)) into `sglang-miles`. For the Miles Inkling-Small tests (2 files), pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm`.",
+   "**Review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)** before the same 11:00 UTC build. It fixes the Miles MI30X image build, which has failed every night since Dec 4, and it merges cleanly but has no reviewer. The MI30X Miles nightly stopped at the image lookup again at 22:08 UTC.",
+   "**Review and merge [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) and [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461)** before the next sgl-amd-mono Nightly (AMD). They fix sgl-amd-mono's DeepSeek-V4 drift check and its Ergo and Qwen3.8-Flash-Next KL checks, and both passed their AMD PR tests.",
+   "**Time the kv-canary verify benchmark on an MI300** at [`fdcc10c123`](https://github.com/sgl-project/sglang/commit/fdcc10c123002d529252840d190e0f2f3b0f255a), once as it is and once without the compare-and-swap loop that [#57772](https://github.com/sgl-project/sglang/pull/57772) ([`a53ed8d7`](https://github.com/sgl-project/sglang/commit/a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd)) added to `record_violation`. It timed out on Dec 31 and again on Jan 1.",
+   "**Give the scripted-runtime core test's first start on MI300 more room.** Either raise `LISTENER_ACCEPT_TIMEOUT_S` ([`http_server.py:37`](https://github.com/sgl-project/sglang/blob/fdcc10c123002d529252840d190e0f2f3b0f255a/python/sglang/test/scripted_runtime/http_server.py#L37)), or cache the Rust TreeCore's Cargo target across AMD jobs. On Jan 1 13:08 it missed by 2 s."
   ],
-  "better": "`[FACT]` [Nightly Test (AMD MI355X Disagg), Jan 1 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/53086443803) is fully green, with 37 of 37 jobs passed.",
+  "better": "Nothing got better since the last update. [Nightly Benchmark (AMD), Jan 1 14:05](https://github.com/sgl-project/sglang/actions/runs/53149183097) finished green, as it has every day since Dec 27.",
   "more": [
-   "Both Miles ROCm 10 nightlies have failed all 5 legs on each of the last 7 nights. Tonight's MI355X Miles image (`miles-rocm10-mi35x-20270101`) has neither the Qwen3.5 BF16 weight-sync fix nor the Inkling `tml-renderers` pin. No MI30X Miles image has been built since Dec 8. Unless the images are rebuilt first, both nightlies (about 22:10 UTC) will fail the same way.",
-   "On Saturday, PR Test (AMD) runs on ROCm 7.2.4 at 04:00 UTC Jan 2 and Nightly Test (AMD) at 06:00 UTC. Their MI300 jobs will use `v1.0.1-rocm724-mi30x-20261230` unless the failed `publish (gfx942-rocm724, all)` job is re-run. The Qwen3.5 encoder's padded 17-token cases are expected to fail there again until [#50942](https://github.com/sgl-project/sglang/pull/50942) lands (unchanged since Nov 18)."
+   "Both Miles ROCm 10 nightlies have failed all 5 legs on each of the last 7 nights, and no MI30X Miles test has run since Dec 14. The next Miles image build (11:00 UTC Jan 2) builds Miles main and `sglang-miles` as they are then, so it fixes nothing unless the fixes land first.",
+   "On Saturday Jan 2, ROCm 7.2.4 runs: PR Test (AMD) at 04:00 UTC and Nightly Test (AMD) at 06:00 UTC. Their MI300 jobs will use `v1.0.1-rocm724-mi30x-20261230`, the newest on Docker Hub at 22:35 UTC, unless [`publish (gfx942-rocm724, all)`](https://github.com/sgl-project/sglang/actions/runs/53123544616/job/164504004387) is re-run. The Qwen3.5 encoder's padded 17-token cases are expected to fail there until [#50942](https://github.com/sgl-project/sglang/pull/50942) lands.",
+   "The next rocm10 PR Test (AMD), at about 01:00 UTC Jan 2, will fail the kv-canary scratch-lifetime test again unless [#63825](https://github.com/sgl-project/sglang/pull/63825) merges first."
   ],
-  "new": "No new problem since the last update. The only new failure is a known problem: the kv-canary verify benchmark timed out for the second night in a row.",
+  "new": "No new problem since the last update.",
   "since_last": [
-   "`[IN-FLIGHT, partial data]` [Nightly Test (AMD), Jan 1 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/53163370459) at [`fdcc10c123`](https://github.com/sgl-project/sglang/commit/fdcc10c123002d529252840d190e0f2f3b0f255a): 16 jobs passed, 1 failed, 9 running and 20 queued (16:39 UTC). The one failure is the kv-canary verify benchmark. In [`nightly-test-1-gpu-kernel (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53163370459/job/164628778095#step:7:191) it \u2026",
-   "`[FACT]` [Nightly Test (AMD MI355X Disagg), Jan 1 04:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/53086443803) finished at 16:31 UTC with all 37 jobs passed. That includes the last five four-node legs: Kimi-K2.6 MXFP4, DeepSeek-V4-Pro FP4 and GLM-5.1 FP4.",
-   "`[FACT]` [PR Test (AMD), Jan 1 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/53142888893) finished at 15:20 UTC: 41 jobs passed and 2 failed. Both failures are known problems: the kv-canary scratch-lifetime test and the scripted-runtime core test.",
-   "`[FACT]` No fix moved (checked 16:40 UTC). [#63825](https://github.com/sgl-project/sglang/pull/63825) has no approving review. [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) and [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) are mergeable but nobody has reviewed them. [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) has not changed since Dec 8. `sglang-miles` is still at [`a0a957ab42`](https://github.com/sgl-project/sglang/commit/a0a957ab4265fbc20baebc7c3ba52e13b8905010)."
+   "`[FACT]` [Nightly Test Miles (AMD ROCm 10 MI30X), Jan 1 22:08](https://github.com/sgl-project/sglang/actions/runs/53207062250) failed all 5 legs at the [image lookup](https://github.com/sgl-project/sglang/actions/runs/53207062250/job/164767096705#step:5:26) by 22:10 UTC. This was expected: the Jan 1 MI30X Miles image build failed again, nobody built one by hand, and the newest MI30X Miles image on Docker Hub is still `miles-rocm10-mi30x-20261208` (checked 22:35 UTC).",
+   "`[IN-FLIGHT, partial data]` [Nightly Test Miles (AMD ROCm 10), Jan 1 22:09](https://github.com/sgl-project/sglang/actions/runs/53207215643): all 5 legs were still queued at 22:31 UTC. Its image, `miles-rocm10-mi35x-20270101`, was not rebuilt, and neither fix has landed. `sglang-miles` is still at [`a0a957ab42`](https://github.com/sgl-project/sglang/commit/a0a957ab4265fbc20baebc7c3ba52e13b8905010), so the Qwen3.5 BF16 weight-sync fix is missing. Miles main [`f65e1f0fe6`](https://github.com/radixark/miles/commit/f65e1f0fe66fe609a0213b51aeb530ad04508f6c) (21:53 UTC) still pins \u2026",
+   "`[IN-FLIGHT, partial data]` [Nightly Test (AMD), Jan 1 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/53163370459): 42 jobs passed and 1 failed (the kv-canary verify benchmark, a known problem). Three MI355X jobs have been queued since 16:06 UTC: [`nightly-4-gpu-mi35x-minimax-m3 (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53163370459/job/164628778295), [`nightly-8-gpu-mi35x-qwen38-mxfp4 (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53163370459/job/164628778357) and \u2026",
+   "`[FACT]` [Nightly Benchmark (AMD), Jan 1 14:05](https://github.com/sgl-project/sglang/actions/runs/53149183097) finished at 18:15 UTC with all 6 jobs passed.",
+   "`[FACT]` No fix moved (checked 22:35 UTC). [#63825](https://github.com/sgl-project/sglang/pull/63825) still has no approving review. [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) and [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) are mergeable, but nobody has reviewed them. [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) merges cleanly but has no reviewer requested. The failed `publish (gfx942-rocm724, all)` job was not re-run."
   ],
   "status": "RED",
   "workflows": {
    "nightly-amd-mi355x-disagg.yml": "Jan 1 04:08 finished at 16:31 UTC with all 37 jobs passed",
-   "nightly-benchmark-amd.yml": "Jan 1 14:05 (still running): 3 jobs passed, 3 running, none failed",
-   "nightly-test-amd-miles-rocm10-mi30x.yml": "All 5 legs stop at the image lookup: no MI30X Miles image has been built since Dec 8",
-   "nightly-test-amd-miles-rocm10.yml": "Dec 31: all 5 legs failed on known problems. Tonight's image has neither the Qwen3.5 fix nor the Inkling fix",
-   "nightly-test-amd.yml": "Jan 1 16:06 (still running): 16 jobs passed. The kv-canary verify benchmark timed out at 900 s again, on the same kernel code as Dec 31",
-   "pr-test-amd.yml": "Jan 1 13:08 finished at 15:20 UTC: 41 jobs passed. The two failures are known problems: the kv-canary scratch-lifetime test (fix [#63825](https://github.com/sgl-project/sglang/pull/63825) not yet reviewed) and the scripted-runtime core test's 300 s start limit",
-   "release-docker-amd-miles-rocm10-nightly.yml": "Jan 1 11:04: MI35X image pushed, still without the Qwen3.5 and Inkling fixes. MI30X failed its aiter JIT prebuild, as every night since Dec 4",
-   "release-docker-amd-rocm720-nightly.yml": "Jan 1 10:08: as on Dec 31, `publish (gfx942-rocm724, all)` could not get the pinned `triton-kernels` wheel, so there has been no MI30X ROCm 7.2.4 image since Dec 30"
+   "nightly-benchmark-amd.yml": "Jan 1 14:05 finished at 18:15 UTC with all 6 jobs passed",
+   "nightly-test-amd-miles-rocm10-mi30x.yml": "Jan 1 22:08: all 5 legs stopped at the image lookup again. No MI30X Miles image has been built since Dec 8",
+   "nightly-test-amd-miles-rocm10.yml": "Jan 1 22:09: all 5 legs queued (22:31 UTC) on image `miles-rocm10-mi35x-20270101`, which has neither the Qwen3.5 fix nor the Inkling fix",
+   "nightly-test-amd.yml": "Jan 1 16:06 (still running): 42 jobs passed. The one failure is the kv-canary verify benchmark's 900 s timeout. Three MI355X jobs have been queued since 16:06 UTC",
+   "pr-test-amd.yml": "Jan 1 13:08: 41 jobs passed. The two failures are known problems: the kv-canary scratch-lifetime test (fix [#63825](https://github.com/sgl-project/sglang/pull/63825) not yet reviewed) and the scripted-runtime core test's 300 s start limit",
+   "release-docker-amd-miles-rocm10-nightly.yml": "Jan 1 11:04: the MI35X image was pushed, still without the Qwen3.5 and Inkling fixes. MI30X failed its aiter JIT prebuild, as every night since Dec 4",
+   "release-docker-amd-rocm720-nightly.yml": "Jan 1 10:08: as on Dec 31, `publish (gfx942-rocm724, all)` could not get the pinned `triton-kernels` wheel. It was not re-run, so there has been no MI30X ROCm 7.2.4 image since Dec 30",
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Jan 1 05:22: `nightly (common)`, `nightly (ergo)` and `nightly (qwen38_flash_next)` failed on the DeepSeek-V4 drift check and two KL checks. Both fix PRs await review"
   }
  },
- "day_at": "2027-01-01T16:34:40Z",
+ "day_at": "2027-01-01T22:31:35Z",
  "failures": {
   "ids": []
  },
@@ -726,12 +729,12 @@
   "R10165:164411635662",
   "R11114:164564505944",
   "R11287:164411635677",
-  "R603:164257467356",
-  "R603:164257467313",
-  "R603:164257467328",
-  "R603:164257467055",
-  "R603:164257467485",
   "R603:164522547823",
+  "R603:164767096553",
+  "R603:164767096682",
+  "R603:164767096529",
+  "R603:164767096277",
+  "R603:164767096705",
   "R10126:164257649715",
   "R10126:164257650079",
   "R10126:164257650104",
@@ -765,7 +768,7 @@
   "R503": "continuing",
   "R603": "continuing"
  },
- "notes_at": "2027-01-01T16:34:40Z",
+ "notes_at": "2027-01-01T22:31:35Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -3666,13 +3669,12 @@
    "triage": "Review [#51487](https://github.com/sgl-project/sglang/pull/51487) (or pick [#58513](https://github.com/sgl-project/sglang/pull/58513) and close the other), run `test_hicache_page_first_write_back.py` from its branch on the `rocm720` or `rocm724` MI300 image, and merge it. Until then it fails one `base-a-jit-kernel-unit-test-amd` shard in every ROCm 7.2 run."
   },
   "R603": {
-   "at": "2027-01-01T11:34:45Z",
+   "at": "2027-01-01T22:31:35Z",
    "evidence": [
     "https://github.com/sgl-project/sglang/actions/runs/53129498907/job/164522547823#step:6:1637",
-    "https://github.com/sgl-project/sglang/actions/runs/53129498907/job/164522547823#step:3:5",
-    "https://github.com/sgl-project/sglang/actions/runs/53046235219/job/164257467485#step:5:26",
+    "https://github.com/sgl-project/sglang/actions/runs/53207062250/job/164767096705#step:5:26",
     "https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c",
-    "https://github.com/radixark/miles/blob/89b9b3eb9b91540249f8535b6fb52cbd24776eb3/docker/amd/prebuild_aiter_jit.py#L150",
+    "https://github.com/radixark/miles/blob/f65e1f0fe66fe609a0213b51aeb530ad04508f6c/docker/amd/prebuild_aiter_jit.py#L150",
     "https://github.com/sgl-project/sglang/actions/runs/47965333147",
     "https://github.com/radixark/miles/pull/5222"
    ],
@@ -3680,25 +3682,25 @@
     "number": 5222,
     "repo": "radixark/miles"
    },
-   "fix_note": "Open, blocked and unchanged since Dec 8 (checked 11:37 UTC Jan 1), far behind Miles main; it did not land before the Jan 1 build. It changes only `docker/amd/prebuild_aiter_jit.py`, sizing the ninja jobs itself instead of calling the removed function. It needs a rebase, a review and a merge.",
+   "fix_note": "Open and unchanged since Dec 8 (checked 22:35 UTC Jan 1). It merges cleanly into Miles main, though it is 246 commits behind, but it is blocked: no approving review and no reviewer requested. It changes only `docker/amd/prebuild_aiter_jit.py` (+16/\u22123), sizing the ninja jobs itself instead of calling the removed function. It needs a review and a merge before the 11:00 UTC Jan 2 image build.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. That the v1.0.0 image's aiter dropped the function is read from the `AttributeError`, not from aiter's history. The one green build with the fix ([Release Docker Images Nightly Miles ROCm10 (AMD), Dec 8 01:46](https://github.com/sgl-project/sglang/actions/runs/47965333147)) built Miles as it was then; that branch is now far behind Miles main.",
-    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker`. Only the rocm10-mi30x variant runs the prebuild (`AITER_PREBUILD_JIT=1`), and the prebuild still calls the function at `prebuild_aiter_jit.py:150`. `[FACT]` It is the only commit touching `docker/Dockerfile.rocm` or `docker/build.py` between the last green build (Dec 3) and the first failing one (Dec 4). A build from [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)'s branch passed on Dec 8."
+    "disconfirming": "None against the cause. That the v1.0.0 image's aiter dropped the function is read from the `AttributeError`, not from aiter's history. The one green build with the fix ([Release Docker Images Nightly Miles ROCm10 (AMD), Dec 8 01:46](https://github.com/sgl-project/sglang/actions/runs/47965333147)) built Miles as it was then; that branch is now 246 commits behind Miles main.",
+    "text": "[radixark/miles#5130](https://github.com/radixark/miles/pull/5130) ([`777715600f`](https://github.com/radixark/miles/commit/777715600f9251e52bcfeec2afe1f0f923786a7c)) moved the Miles base image to `lmsysorg/sglang:v1.0.0-rocm10-mi30x`, whose aiter no longer has `check_and_set_ninja_worker`. Only the rocm10-mi30x variant runs the prebuild (`AITER_PREBUILD_JIT=1`), and [`prebuild_aiter_jit.py:150`](https://github.com/radixark/miles/blob/f65e1f0fe66fe609a0213b51aeb530ad04508f6c/docker/amd/prebuild_aiter_jit.py#L150) still calls it. `[FACT]` It is the only commit touching `docker/Dockerfile.rocm` or `docker/build.py` between the last green build (Dec 3) and the first failing one (Dec 4). A build from [radixark/miles#5222](https://github.com/radixark/miles/pull/5222)'s branch passed on Dec 8."
    },
    "jobs": [
-    164257467356,
-    164257467313,
-    164257467328,
-    164257467055,
-    164257467485,
-    164522547823
+    164522547823,
+    164767096553,
+    164767096682,
+    164767096529,
+    164767096277,
+    164767096705
    ],
-   "status": "`[FACT]` Failed again at 11:15 UTC Jan 1 in [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/53129498907/job/164522547823#step:6:1637) of [Release Docker Images Nightly Miles ROCm10 (AMD), Jan 1 11:04](https://github.com/sgl-project/sglang/actions/runs/53129498907), building Miles main [`89b9b3eb9b`](https://github.com/radixark/miles/commit/89b9b3eb9b91540249f8535b6fb52cbd24776eb3): `prebuild_aiter_jit.py:150` still calls the function. The run's MI35X image was pushed. The newest MI30X tag on Docker Hub is still `miles-rocm10-mi30x-20261208` (11:37 UTC), outside the 7-day lookback, so all 5 `test-miles-mi30x` jobs of [Nightly Test Miles (AMD ROCm 10 MI30X), Dec 31 22:09](https://github.com/sgl-project/sglang/actions/runs/53046235219) stopped at the [image lookup](https://github.com/sgl-project/sglang/actions/runs/53046235219/job/164257467485#step:5:26); tonight's run will too unless an MI30X image is built first.",
+   "status": "`[FACT]` On Jan 1 the image build failed again at 11:15 UTC in [`publish (rocm10-mi30x)`](https://github.com/sgl-project/sglang/actions/runs/53129498907/job/164522547823#step:6:1637), building Miles main [`89b9b3eb9b`](https://github.com/radixark/miles/commit/89b9b3eb9b91540249f8535b6fb52cbd24776eb3). Nobody built it by hand, so the newest MI30X tag on Docker Hub is still `miles-rocm10-mi30x-20261208` (checked 22:35 UTC). At 22:08\u201322:10 UTC all 5 `test-miles-mi30x` jobs of [Nightly Test Miles (AMD ROCm 10 MI30X), Jan 1 22:08](https://github.com/sgl-project/sglang/actions/runs/53207062250) stopped at the [image lookup](https://github.com/sgl-project/sglang/actions/runs/53207062250/job/164767096705#step:5:26). Miles main is now [`f65e1f0fe6`](https://github.com/radixark/miles/commit/f65e1f0fe66fe609a0213b51aeb530ad04508f6c) and still calls the function, so the 11:00 UTC Jan 2 build will fail the same way unless the fix merges first.",
    "suspect": {
     "cluster": "R603",
     "confidence": "HIGH",
-    "evidence": "Since Dec 4, every scheduled Miles MI30X image build fails in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`prebuild_aiter_jit.py:150`), again on Jan 1. This PR moved the base image to SGLang v1.0.0, whose aiter dropped that function; it is the only change to the image's Dockerfile or build script between the last green build (Dec 3) and the first ",
+    "evidence": "Since Dec 4, every scheduled Miles MI30X image build has failed in its aiter JIT prebuild with `module 'jit.core' has no attribute 'check_and_set_ninja_worker'` (`docker/amd/prebuild_aiter_jit.py:150`), again on Jan 1. This PR moved the base image to SGLang v1.0.0, whose aiter no longer has that function. It is the only change to the image's Dockerfile or build script between the last green build ",
     "first_fail_sha": "22de66fe8db743394708bd49879035460de06ff8",
     "fix_pr": null,
     "last_pass_sha": "5b0ffc8c56f21a7a319359236dde1513fd09508a",
@@ -3708,7 +3710,7 @@
     "sha": "777715600f9251e52bcfeec2afe1f0f923786a7c"
    },
    "title": "Miles ROCm 10 MI30X image fails to build: its aiter JIT prebuild calls `check_and_set_ninja_worker`, which aiter removed; no MI30X Miles test has run since Dec 14",
-   "triage": "Rebase, review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x` before the MI30X Miles nightly (about 22:00 UTC). To test before it merges, run it with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs` (rebase the branch first), as on Dec 8. Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without changing the script."
+   "triage": "Get [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) reviewed and merged before the scheduled 11:00 UTC Jan 2 Miles image build. If it merges later, run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x` before the MI30X Miles nightly (about 22:08 UTC). To test before it merges, rebase the branch and run that workflow with `miles_repo=michaelzhang-ai/miles` and `miles_ref=michael/fix-aiter-prebuild-max-jobs`, as on Dec 8. Don't merge [radixark/miles#5243](https://github.com/radixark/miles/pull/5243) first: it turns the prebuild on for `rocm10-mi35x` without changing the script."
   },
   "R622": {
    "at": "2026-12-28T03:29:36Z",
