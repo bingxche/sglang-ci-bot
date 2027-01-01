@@ -14,8 +14,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import perf_alert as pa  # noqa: E402
+import perf_compare as pc  # noqa: E402
 import perf_report as pr  # noqa: E402
-from test_perf_report import KIMI, LABELS, MUSE, curve  # noqa: E402
+from test_perf_report import CLABELS, KIMI, LABELS, MUSE, cline, clines, curve  # noqa: E402
 
 DAY = date(2026, 12, 24)
 REPO = "o/bot"
@@ -24,7 +25,7 @@ RAW = f"https://raw.githubusercontent.com/{REPO}/perf-report"
 ISSUE = f"https://github.com/{REPO}/issues/7"
 
 
-def body_of(old: list[dict], new: list[dict], analysis=None, unread=()) -> str:
+def body_of(old: list[dict], new: list[dict], analysis=None, unread=(), compare=None) -> str:
     """A report as render_report() writes it, so a change of its layout fails here."""
     before = {"|".join((c["model"], c["framework"], c["spec"], c["precision"], c["gpu"])): c for c in old}
     after = {"|".join((c["model"], c["framework"], c["spec"], c["precision"], c["gpu"])): c for c in new}
@@ -37,7 +38,19 @@ def body_of(old: list[dict], new: list[dict], analysis=None, unread=()) -> str:
     if callable(analysis):
         analysis = analysis(pr.events(found, vs, vs_before, pr._order(models)))
     return pr.render_report(DAY, data, {"date": "2026-12-23", "source": "report"}, found, vs, vs_before, charts, {}, urls,
-                            analysis=analysis)
+                            analysis=analysis, compare=compare)
+
+
+def compared() -> dict:
+    """compare_part()'s result: SGLang trails on Kimi and leads on Muse."""
+    lines = {"Muse-Spark-Open": clines(cline("mi355x", "sglang", [[50, 120]]), cline("mi355x", "atom", [[50, 100]]),
+                                       cline("b300", "sglang", [[50, 100]], "fp8")),
+             "Kimi-K3.1-Pro": clines(cline("mi355x", "sglang", [[50, 50]]), cline("mi355x", "atom", [[50, 100]]),
+                                     cline("gb300", "vllm", [[50, 100]]))}
+    before = {"Kimi-K3.1-Pro": {"x": 100, "lines": {}, "rivals": {}, "sglang": {"mi355x|fp4|other": 0.8}}}
+    rep = pc.compare_report(list(lines), lines, before, DAY, CLABELS)
+    shots = [{"model": m, "x": 100, "url": f"{RAW}/compare/{i:016x}.png"} for i, m in enumerate(lines)]
+    return {"report": rep, "page_url": None, "shots": shots, "news": []}
 
 
 def pts(k: float) -> list[tuple]:
@@ -107,6 +120,40 @@ class TestParse(unittest.TestCase):
     def test_shorten_keeps_sentences(self):
         self.assertEqual(pa.shorten("One is here. Two is longer than that.", 20), "One is here. …")
         self.assertEqual(pa.shorten("short", 20), "short")
+
+
+class TestPosition(unittest.TestCase):
+    def test_read_back(self):
+        p = pa.parse_report(body_of(OLD, NEW, compare=compared()))["position"]
+        self.assertEqual(p["summary"][0], "Against the other engines on MI355X: SGLang leads in 1 of 2 comparisons and trails in 1.")
+        (table,) = p["tables"]
+        self.assertEqual(table["heads"][:3], ["MI355X SGLang", "vs. other engines on MI355X", "vs. B300 SGLang"])
+        muse, kimi = table["rows"]
+        self.assertEqual((muse["name"], muse["ratios"][1]), ("Muse-Spark-Open FP4", {"ratio": 1.2, "text": "1.20x", "more": "FP8"}))
+        self.assertEqual((kimi["name"], kimi["ratios"][0]["more"]), ("Kimi-K3.1-Pro FP4 †", "was 0.80x"))
+        self.assertIsNone(pa.parse_report(body_of(OLD, NEW))["position"])
+
+    def test_a_changed_layout_is_an_error(self):
+        body = body_of(OLD, NEW, compare=compared())
+        for bad in (body.replace("**1.20x**", "1.20x"), body.replace("- Against", "* Against").replace("- Str", "* Str")
+                    .replace("- Largest", "* Largest")):
+            with self.assertRaises(pa.AlertError):
+                pa.parse_report(bad)
+
+    def test_charts_of_the_changed_models_then_of_the_largest_gaps(self):
+        quiet = pa.pick_charts(pa.parse_report(body_of(OLD, OLD, compare=compared())))
+        self.assertEqual([c["model"] for c in quiet], ["Kimi-K3.1-Pro", "Muse-Spark-Open"])
+        moved = pa.pick_charts(pa.parse_report(body_of(OLD, NEW, compare=compared())))
+        self.assertEqual([c["model"] for c in moved], ["Muse-Spark-Open", "Kimi-K3.1-Pro"])
+        self.assertTrue(moved[0]["image"].startswith(f"{RAW}/compare/"))
+
+    def test_the_card_leads_with_it(self):
+        card = pa.build_card(DAY, pa.parse_report(body_of(OLD, NEW, compare=compared())), ISSUE, [])
+        text = json.dumps(card, ensure_ascii=False)
+        self.assertIn("SGLang on MI355X vs B300 / GB300", card["body"][0]["text"])
+        self.assertLess(text.index("SGLang leads in 1 of 2"), text.index("High priority"))
+        cells = [c["items"][0] for b in card["body"] if b["type"] == "ColumnSet" for c in b["columns"]]
+        self.assertEqual([c["color"] for c in cells if "color" in c], ["Good", "Good", "Attention", "Attention"])
 
 
 class TestCard(unittest.TestCase):
@@ -215,6 +262,16 @@ class TestRun(unittest.TestCase):
         for call in (self.sent, self.comment, self.put):
             call.assert_not_called()
 
+    def test_pictures_makes_the_copies_and_sends_nothing(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow is not installed")
+        self.assertIn("was not sent", self.go(mode="pictures", webhook="", body=body_of(OLD, NEW, compare=compared())))
+        self.assertEqual([c.args[0] for c in self.put.call_args_list], [f"teams/{i:016x}.png" for i in (0, 1)])
+        self.sent.assert_not_called()
+        self.comment.assert_not_called()
+
     def test_errors(self):
         for kw in ({"webhook": ""}, {"issue": None}, {"body": "The report follows."}):
             with self.assertRaises(pa.AlertError):
@@ -250,6 +307,7 @@ class TestMain(unittest.TestCase):
 
     def test_modes(self):
         for mode, argv, code, used in (("", (), 0, "dry-run"), ("post", (), 0, "post"), ("post", ("--dry-run",), 0, "dry-run"),
+                                       ("pictures", (), 0, "pictures"),
                                        ("off", (), 0, None), ("on", (), 1, None)):
             with self.subTest(mode=mode, argv=argv):
                 got, run = self.main(mode, *argv)
