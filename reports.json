@@ -1,5 +1,5 @@
 {
- "at": "2027-01-01T06:40:50Z",
+ "at": "2027-01-01T07:47:31Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -73,6 +73,45 @@
    },
    "title": "Miles Kimi-K3 4-layer tests (full and LoRA) time out: their TP8 rollout engines abort at load when the Kimi-K3 LL communicator's `hipIpcGetMemHandle` fails under the memory saver",
    "triage": "Start a TP8 Kimi-K3 4-layer server with `--enable-memory-saver` on an MI355X from image `miles-rocm10-mi35x-20261231`. If it aborts the same way, create the LL communicator outside the memory saver's region, or skip it when the memory saver is on. Meanwhile, `--disable-custom-all-reduce` in the two Miles tests makes `_ll_comm` return None ([`moe.py:794`](https://github.com/sgl-project/sglang/blob/a0a957ab4265fbc20baebc7c3ba52e13b8905010/python/sglang/srt/models/kimi_k3_amd/moe.py#L794)) and would give the 8-GPU leg back an hour each night."
+  },
+  "R10165": {
+   "fix": "\u274c none found (No fix PR. [sgl-project/sgl-amd-mono#458](https://github.com/sgl-project/sgl-amd-mono/pull/458), which code linked, only skips other tests of this file on the fast PR gate. Searched sgl-amd-mono PRs for `covered_steps`, `KL_BOUND`, `kl_div` and `qwen38_flash_next kl` at 07:40 UTC Jan 1.)",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "0.56 is five times the largest prompt score of the last six runs, and it came on the first run with SGLang image 20261231, 186 commits after [`45c7377395`](https://github.com/sgl-project/sglang/commit/45c7377395d6df1b2a5f53868b037524be3e2dd7); that window was not bisected. After the last pass, on \u2026",
+    "text": "One outlier prompt; no change identified. The check draws new LongBench prompts every run, cut to a random 1,500 to 4,500 tokens ([`kl_test_utils.py:100-101`](https://github.com/sgl-project/sglang/blob/7ea45bc4fe807276b7729af2cd73d3f72151521f/python/sglang/test/kl_test_utils.py#L100-L101)), so each night tests other inputs. The other seven prompts matched earlier nights, and the file's eager check of every verify step against SGLang's forward passed."
+   },
+   "jobs": [
+    164411635662
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-accuracy",
+    "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-speed",
+    "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed.",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr164",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr165",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr166",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr167",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr169",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr170",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr171",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr266",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr292",
+    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr298",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelCheck.test_the_weights_and_every_step_are_within_the_bounds",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelFault.test_a_stalled_wait_stops_the_server_without_tokens",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_a_the_tested_batches_run_the_monokernels",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_c_covered_steps_match_prefill",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_d_passkey_deep_in_a_long_prompt",
+    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_e_gsm8k_and_accept_length",
+    "sgl-project/sglang::test/registered/amd/accuracy/test_qwen38_flash_next_fp8_eval.py::TestQwen38FlashNextFP8AMD.test_gsm8k_accuracy"
+   ],
+   "kind": "back",
+   "noted_at": "2027-01-01T07:34:13Z",
+   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635662#step:4:211) on image `v1.0.1-rocm10-mi35x-20261231`, seven prompts scored 0.017 to 0.070 and one 0.561: an average of 0.1039, or 0.0385 without it. The file's other five tests, the 73 kernel tests and GSM8K (0.9773 off, 0.9757 on, p=0.377) passed. In the six runs from Dec 27 to Dec 31, the check averaged 0.030 to 0.047 and no prompt scored above 0.111, e.g. 0.0444 in [sgl-amd-mono Nightly (AMD), Dec 31 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936/job/163797953336#step:4:525).",
+   "suspect": null,
+   "title": "Qwen3.8-Flash-Next verify-vs-prefill KL check (`test_c_covered_steps_match_prefill`) in sgl-amd-mono's nightly: 0.104 against its 0.1 bound on Jan 1, all from one of eight random prompts at 0.56",
+   "triage": "Run `nightly (qwen38_flash_next)` by hand (Nightly (AMD), `workflow_dispatch`) to see whether new prompts pass. To make the next outlier replayable, seed `random` in the test before the helper draws its prompts, or log each prompt's length beside its KL; then replay any prompt above 0.2 on images 20261230 and 20261231 to tell an image regression from a prompt-specific verify/prefill mismatch."
   },
   "R10250": {
    "fix": "\u274c none found (No fix PR. Miles main [`b172f060d4`](https://github.com/radixark/miles/commit/b172f060d457f98d347e5609fd88c66ed1add77f) (20:33 UTC Dec 31) is still the head at 03:45 UTC Jan 1 and installs `tml-renderers==0.1.0`; no open radixark/miles PR mentions `tml-renderers`, `tml_renderers` or `H200kBaseChatTokenizer`.)",
@@ -243,7 +282,7 @@
    ],
    "kind": "back",
    "noted_at": "2027-01-01T05:36:26Z",
-   "status": "back after 1 day (last seen Dec 30 06:56); today 1 job in 1 run. `[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677) on SGLang [`7ea45bc4fe`](https://github.com/sgl-project/sglang/commit/7ea45bc4fe807276b7729af2cd73d3f72151521f) (image 20261231), both cases failed [on sgl-amd-mono main](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677#step:4:32968) and [in the baked copy](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677#step:4:16293). On Dec 31, on SGLang [`45c7377395`](https://github.com/sgl-project/sglang/commit/45c7377395d6df1b2a5f53868b037524be3e2dd7) (image 20261230), both [passed on main](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936/job/163797953378#step:4:18037), after [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) re-pinned the Dec 27 changes.",
+   "status": "back after 2 days (last seen Dec 30 06:56); today 1 job in 1 run. `[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677) on SGLang [`7ea45bc4fe`](https://github.com/sgl-project/sglang/commit/7ea45bc4fe807276b7729af2cd73d3f72151521f) (image 20261231), both cases failed [on sgl-amd-mono main](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677#step:4:32968) and [in the baked copy](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677#step:4:16293). On Dec 31, on SGLang [`45c7377395`](https://github.com/sgl-project/sglang/commit/45c7377395d6df1b2a5f53868b037524be3e2dd7) (image 20261230), both [passed on main](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936/job/163797953378#step:4:18037), after [sgl-project/sgl-amd-mono#359](https://github.com/sgl-project/sgl-amd-mono/pull/359) re-pinned the Dec 27 changes.",
    "suspect": {
     "cluster": "R11287",
     "confidence": "HIGH",
@@ -364,6 +403,26 @@
    "suspect": null,
    "title": "Not a failure: a passing sgl-amd-mono CI-harness test printed `check kernel-tests: fail: detail`, which was read as a failed `kernel-tests` check",
    "triage": "Nothing to do. The job's real failure is the sgl-amd-mono DeepSeek-V4 drift check."
+  },
+  "R11383": {
+   "fix": "\u274c none found (No fix PR: searched sgl-amd-mono PRs for `test_ergo_server`, `ergo kl`, `ergo threshold` and `kl_div` at 07:40 UTC Jan 1.)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "Why the value moves is not established: the test does not show whether two passes' greedy outputs match, so a nondeterministic Ergo verify launch is not ruled out. No run before Dec 29 was read. [sgl-project/sgl-amd-mono#440](https://github.com/sgl-project/sgl-amd-mono/pull/440) ([`f5099e6d69`](https://github.com/sgl-project/sgl-amd-mono/commit/f5099e6d69415df846794fea4c8c6cc536131e9d)) failed \u2026",
+    "text": "A flaky bound, not a regression. Each pass scores one greedy 256-token answer to one prompt against 0.03, and that prompt's batch-1 KL ranged 0.005 to 0.046 over nine runs, with unrelated sgl-amd-mono changes and four SGLang images. It also moves within one server: 0.013, then 0.038 for the same prompt in [PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743218#step:4:1023). Jan 1's 0.041 is inside that spread."
+   },
+   "jobs": [
+    164411635680
+   ],
+   "keys": [
+    "sgl-project/sgl-amd-mono::test/e2e/test_ergo_server.py::TestErgoServer.test_route_and_logprobs"
+   ],
+   "kind": "new",
+   "noted_at": "2027-01-01T07:34:13Z",
+   "status": "first seen Jan 1 07:22 UTC; today 1 job in 1 run. `[FACT]` Ergo's first nightly ([sgl-project/sgl-amd-mono#458](https://github.com/sgl-project/sgl-amd-mono/pull/458) added it on Dec 31): in [`nightly (ergo)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635680#step:4:183), on image `v1.0.1-rocm10-mi35x-20261231`, the first batch-1 pass scored 0.0412; startup, kernel tests and GSM8K passed. From Dec 29 to 31, `test (ergo)` failed the check in 4 of 8 sgl-amd-mono PR tests, e.g. [PR Test (AMD), Dec 30 20:52, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52837644908/job/163576472701#step:4:222) at 0.0456, and passed the others, e.g. [PR Test (AMD), Dec 31 02:37, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52887716217/job/163783621795#step:4:919) at 0.0069, on SGLang images 20261228 to 20261230.",
+   "suspect": null,
+   "title": "Ergo verify-vs-prefill KL check (`test_ergo_server.py`) in sgl-amd-mono fails about half its runs: one prompt's KL moves between 0.005 and 0.046 against a 0.03 bound",
+   "triage": "On one Ergo server, run the batch-1 pass about ten times. If the 256 output ids change between passes, the greedy path itself is nondeterministic (look at the Ergo verify launches' reductions); if they stay the same while the KL moves, only the verify numerics are. Then set the bound from the measured spread, or score all four passes together (the Qwen3.8 check averages eight prompts), so one pass cannot fail the job."
   },
   "R272": {
    "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17, unchanged since Nov 18 and blocked (checked 02:40 UTC Jan 1). It runs the masked SDPA under MATH on ROCm 7.2 for the head dims the efficient kernel gets wrong. It waits for a rebase, answers to the review bot and a maintainer's review. The PR code linked, [radixark/miles#5315](https://github.com/radixark/miles/pull/5315), fixed the Miles DeepSeek-V4 parity test's `KeyError: \u2026",
