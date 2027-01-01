@@ -12,6 +12,12 @@ the failed jobs are re-run, never the whole workflow:
 - exactly one of several failed jobs is transient: ``POST /jobs/{id}/rerun``
 - otherwise nothing is re-run
 
+One failure is transient only with evidence from the same run: pip's "No
+matching distribution found for <req>" counts when another job of the run
+installed that same <req> (the package index served it to one job and not
+the other, as pypi.amd.com did on 2026-12-04). Without such a job it is
+taken for a wrong pin and left alone.
+
 A run is re-run at most once (first attempt only), only for ``schedule``
 runs, and only while the run finished less than ``RERUN_WINDOW_HOURS`` ago.
 Every decision is kept in the monitor state, keyed by run and attempt, so a
@@ -28,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 
 import requests
 
-from utils import GH_TIMEOUT, REPO, download_job_logs, gh_headers
+from utils import GH_TIMEOUT, REPO, download_job_logs, get_run_jobs, gh_headers
 
 log = logging.getLogger("ci-monitor")
 
@@ -67,6 +73,12 @@ TRANSIENT_PATTERNS: list[tuple[str, re.Pattern]] = [
 # The job ran its checks and they failed: re-running would not help.
 NOT_TRANSIENT_RE = re.compile(r"AssertionError|FAILED \(failures=")
 
+# pip could not find a pinned requirement on its index. Usually a bad pin,
+# so this is transient only if a passing job of the same run installed it.
+INDEX_MISS_RE = re.compile(r"No matching distribution found for (\S+)")
+# Passing jobs whose logs are searched for that install, per run.
+MAX_SIBLING_LOGS = 3
+
 _TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?")
 
 
@@ -104,6 +116,37 @@ def transient_cause(raw_log: str) -> str | None:
             end = tail.find("\n", m.end())
             line = tail[start:end if end != -1 else None].strip()
             return f"{label}: {line[:200]}"
+    return None
+
+
+def index_miss(raw_log: str) -> str | None:
+    """The requirement pip could not find, if that is how the log ends."""
+    tail = error_tail(raw_log)
+    if NOT_TRANSIENT_RE.search(tail):
+        return None
+    matches = INDEX_MISS_RE.findall(tail)
+    return matches[-1] if matches else None
+
+
+def installed_by_sibling(
+    token: str, run_id: int, requirement: str, sibling_logs: dict,
+) -> str | None:
+    """Name of a passing job of the run that installed *requirement*.
+
+    *sibling_logs* caches the passing jobs' logs (job name -> log) across
+    the run's failed jobs, so each is downloaded once.
+    """
+    if not sibling_logs:
+        passing = [
+            j for j in get_run_jobs(token, run_id) if j.get("conclusion") == "success"
+        ]
+        for job in passing[:MAX_SIBLING_LOGS]:
+            sibling_logs[job["name"]] = download_job_logs(token, job["id"])
+        sibling_logs.setdefault("", "")  # mark as fetched, even with none
+    needle = f"Collecting {requirement}"
+    for name, raw in sibling_logs.items():
+        if name and needle in raw:
+            return name
     return None
 
 
@@ -178,10 +221,20 @@ def consider_run(
         return None
 
     transient: list[dict] = []
+    sibling_logs: dict[str, str] = {}
     for job in failed_jobs:
         if job.get("conclusion") != "failure":
             continue
-        cause = transient_cause(download_job_logs(token, job["id"]))
+        raw_log = download_job_logs(token, job["id"])
+        cause = transient_cause(raw_log)
+        requirement = None if cause else index_miss(raw_log)
+        if requirement:
+            sibling = installed_by_sibling(token, run["id"], requirement, sibling_logs)
+            if sibling:
+                cause = (
+                    f"package index miss: {requirement} not found, "
+                    f"but {sibling} installed it"
+                )[:250]
         if cause:
             transient.append({"id": job["id"], "name": job["name"], "cause": cause})
 
