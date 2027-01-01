@@ -1,5 +1,5 @@
 {
- "at": "2027-01-01T13:43:58Z",
+ "at": "2027-01-01T14:45:09Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -168,6 +168,35 @@
    "title": "Miles kill-train fault-tolerance test (dp4, cp2) fails in changing ways: Adam state differs between cells after a retried step (Dec 17, 24, 30); on Dec 31 one rank hung before any kill",
    "triage": "Take both failure types to the Miles fault-tolerance owners. For the hang, look in `/node_public/dumps/270101-025109-pqpd/trainer_with_failure_kill_train__dp4_cp2__fake_rollout__moe_5layer/` for the NCCL flight-recorder dump rank 6 wrote at 03:13, and add a stack dump of hung ranks (e.g. `py-spy dump`) that runs before the watchdog fires. For the mismatches, compare cells 0 and 3's `optimizer_hashes` for `state.2` around the rollout-3 healing in the Dec 30 dump. Nothing is needed on the SGLang side; if only this file fails, re-running the leg is enough."
   },
+  "R11114": {
+   "fix": "\u26a0\ufe0f possible: [#58734](https://github.com/sgl-project/sglang/pull/58734) (merged; it names or changes a failing test file; no agent named it) \u2014 No fix PR: searched open sglang PRs for `LISTENER_ACCEPT_TIMEOUT`, `ScriptedHttpServer`, `scripted runtime`, `CARGO_TARGET_DIR` and `radix-tree AMD CI` at 14:38 UTC Jan 1. [#62422](https://github.com/sgl-project/sglang/pull/62422), found by code, changes gfx1250 attention defaults and is not a fix.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "Why the AITER build took 92 s rather than 55\u201361 s is not established; the same shard's later build of a sibling `mha_batch_prefill` kernel took 54 s as before, which does not point at the new image. The problem's earlier failures (Dec 3\u201319, other test files) were not re-read and may have other causes.",
+    "text": "Cold-start time against a fixed 300 s limit, not a code change. On a fresh MI300 runner the first server [builds the Rust TreeCore](https://github.com/sgl-project/sglang/actions/runs/53142888893/job/164564505944#step:5:401) (`sglang-radix-tree`, twice, about 108 s) and AITER `pa_ragged` kernels (30 s), then JIT-builds AITER `mha_batch_prefill` during warmup. That build [took 91.7 s](https://github.com/sgl-project/sglang/actions/runs/53142888893/job/164564505944#step:5:572) on Jan 1 13:08, against 55.0 s and [60.8 s](https://github.com/sgl-project/sglang/actions/runs/53067092294/job/164325700932#step:5:598) in the passing Dec 31 13:08 and Jan 1 01:09 runs, which [warmed up](https://github.com/sgl-project/sglang/actions/runs/53067092294/job/164325700932#step:5:606) with about 36\u201340 s to spare. No commit between the Jan 1 01:09 and 13:08 runs touched the test, its server, the TreeCore or `scripts/ci/amd/`."
+   },
+   "jobs": [
+    164564505944
+   ],
+   "keys": [
+    "sgl-project/sglang::job:base-a-jit-kernel-benchmark-test-amd (rocm10)::step Run ./.github/actions/setup-amd-ci",
+    "sgl-project/sglang::job:base-b-test-1-gpu-small-amd (rocm10)::step Run ./.github/actions/setup-amd-ci",
+    "sgl-project/sglang::test/registered/chunked_prefill/test_scripted_core_1gpu.py::TestScriptedCore.setUpClass",
+    "sgl-project/sglang::test/registered/dllm/test_dllm_batching_fdfo.py::TestBatchingFDFO.setUpClass",
+    "sgl-project/sglang::test/registered/dllm/test_llada2_mini_amd.py::TestLLaDA2MiniAMD.setUpClass",
+    "sgl-project/sglang::test/registered/hicache/test_hicache_variants.py",
+    "sgl-project/sglang::test/registered/hicache/test_hicache_variants.py::TestHiCacheMLA.setUpClass",
+    "sgl-project/sglang::test/registered/kernels/ops/kvcache/test_hicache.py",
+    "sgl-project/sglang::test/registered/kernels/ops/kvcache/test_masked_set_kv_buffer_strided.py",
+    "sgl-project/sglang::test/registered/scripted_runtime/test_scripted_runtime_core.py::TestScriptedRuntimeCore.setUpClass"
+   ],
+   "kind": "back",
+   "noted_at": "2027-01-01T14:34:44Z",
+   "status": "back after 2 days (last seen Dec 30 13:33); today 1 job in 1 run. `[FACT]` Back after passing in the Dec 31 13:08 and Jan 1 01:09 runs. In [`base-b-test-1-gpu-small-amd (rocm10, 1)`](https://github.com/sgl-project/sglang/actions/runs/53142888893/job/164564505944) of [PR Test (AMD), Jan 1 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/53142888893), the first run on image `v1.0.1-rocm10-mi30x-20270101` (digest `sha256:8e75e18f\u2026`), `TestScriptedRuntimeCore.setUpClass` [timed out](https://github.com/sgl-project/sglang/actions/runs/53142888893/job/164564505944#step:5:600) at 13:16:17 UTC and the server's [warmup finished](https://github.com/sgl-project/sglang/actions/runs/53142888893/job/164564505944#step:5:581) 2 s later. The shard's other 23 files passed.",
+   "suspect": null,
+   "title": "Scripted-runtime core test (`test_scripted_runtime_core.py`) on MI300: its server's cold start (Rust radix-tree and AITER JIT builds) can outrun the 300 s handshake; missed by 2 s on Jan 1",
+   "triage": "Give the first start headroom: raise `LISTENER_ACCEPT_TIMEOUT_S` ([`http_server.py:37`](https://github.com/sgl-project/sglang/blob/fdcc10c123002d529252840d190e0f2f3b0f255a/python/sglang/test/scripted_runtime/http_server.py#L37)) on ROCm, or keep the Rust TreeCore build out of the first test by caching its Cargo target across AMD jobs, as `setup_cargo_cache` does for CUDA ([`ci_install_dependency.sh:445`](https://github.com/sgl-project/sglang/blob/fdcc10c123002d529252840d190e0f2f3b0f255a/scripts/ci/cuda/ci_install_dependency.sh#L445-L470)), which would save about 108 s. A re-run of the shard will likely pass."
+  },
   "R11287": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) (open; changes `test_deepseek_v4_forward_drift.py`) \u2014 Open since 10:17 UTC Jan 1, ready for review, two reviewers requested, no conflict (10:34 UTC). It adds `81cb28c921cfeba5` and `01b759ef48dfcf2a` next to the old digests, with a comment naming each SGLang PR, and changes no plugin code; its AMD PR test passed. The baked copy stays red until an image bakes in an sgl-amd-mono with this commit.",
    "hypothesis": {
@@ -206,25 +235,26 @@
    "triage": "Review and merge [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460), then run Nightly (AMD) `nightly (common)` by hand (`workflow_dispatch`) to confirm the check on main. The baked copy passes once an image includes that commit."
   },
   "R11360": {
-   "fix": "\u2705 [#63825](https://github.com/sgl-project/sglang/pull/63825) (open; changes `test_self_unit_backend_scratch_lifetime.py`) \u2014 Open since 09:53 UTC Jan 1, blocked on review (two reviewers requested; checked 10:34 UTC). Test-only: it sets `context_len` to the pool's row width and `architectures` to `LlamaForCausalLM`. PR Test (AMD) has not run on it (skipped because the run predates the label); a `/rerun-test` of the file on MI300 passed. Unless it merges first, the next scheduled PR Test (AMD) (about 13:08 UTC) fails the \u2026",
+   "fix": "\u2705 [#63825](https://github.com/sgl-project/sglang/pull/63825) (open; changes `test_self_unit_backend_scratch_lifetime.py`) \u2014 Open since 09:53 UTC Jan 1 with two reviewers requested and no approving review (checked 14:38 UTC). Test-only: it sets `context_len` to the pool's row width and `architectures` to `LlamaForCausalLM`; a `/rerun-test` of the file on MI300 passed. It missed the 13:08 UTC PR Test (AMD); the next scheduled run is about 01:08 UTC Jan 2.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. [#57780](https://github.com/sgl-project/sglang/pull/57780) ([`cf4b57a0`](https://github.com/sgl-project/sglang/commit/cf4b57a0634ae3e26e6288e1df2f5445276251f8)) also changed `triton_backend.py` in the window, but not the ROCm init the traceback goes through.",
-    "text": "[#57776](https://github.com/sgl-project/sglang/pull/57776) ([`79147f74`](https://github.com/sgl-project/sglang/commit/79147f743593535a6d9611f69ccaf2666a813291)) added this test and registered it for AMD's `extra-a-test-1-gpu-small-amd`. Its `_make_real_triton_backend` fakes a runner whose `model_config` has no `context_len` and whose `hf_config` is a bare `PretrainedConfig()` without `architectures`. On ROCm, `TritonAttnBackend.__init__` calls `init_inkling2_state`, which reads both ([`triton_backend_hip.py:83` and `:99`](https://github.com/sgl-project/sglang/blob/ba6e8bf73d16ab9ced50b048ce0d6cf17f5dfc2a/python/sglang/srt/layers/attention/triton_backend_hip.py#L78-L99)). A test defect, not a backend regression: those reads predate the PR."
+    "disconfirming": "None against the cause. [#57780](https://github.com/sgl-project/sglang/pull/57780) ([`cf4b57a0`](https://github.com/sgl-project/sglang/commit/cf4b57a0634ae3e26e6288e1df2f5445276251f8)) and [#63432](https://github.com/sgl-project/sglang/pull/63432) ([`91f07da2`](https://github.com/sgl-project/sglang/commit/91f07da244874a8eefcf7947ddc65c8d79d84e02)) also changed `triton_backend.py` since, but not \u2026",
+    "text": "[#57776](https://github.com/sgl-project/sglang/pull/57776) ([`79147f74`](https://github.com/sgl-project/sglang/commit/79147f743593535a6d9611f69ccaf2666a813291)) added this test and registered it for AMD's `extra-a-test-1-gpu-small-amd`. Its `_make_real_triton_backend` fakes a runner whose `model_config` has no `context_len` and whose `hf_config` is a bare `PretrainedConfig()` without `architectures`. On ROCm, `TritonAttnBackend.__init__` calls `init_inkling2_state`, which reads both ([`triton_backend_hip.py:83` and `:99`](https://github.com/sgl-project/sglang/blob/fdcc10c123002d529252840d190e0f2f3b0f255a/python/sglang/srt/layers/attention/triton_backend_hip.py#L78-L99)). A test defect, not a backend regression: `[FACT]` both reads are in the file at the PR's parent."
    },
    "jobs": [
-    164325738679
+    164325738679,
+    164564548754
    ],
    "keys": [
     "sgl-project/sglang::test/registered/kv_canary/test_self_unit_backend_scratch_lifetime.py::TestTwoLaunchBackendScratchLifetime.test_real_triton_builder_buffer_identity_ordering_and_unsafe_control"
    ],
    "kind": "continuing",
-   "noted_at": "2027-01-01T10:34:02Z",
-   "status": "failing since Dec 31 01:43 (1 day); today 1 job in 1 run. `[FACT]` Failed the same way in all three PR Test (AMD) runs since it landed, last in [PR Test (AMD), Jan 1 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/53067092294) at [`ba6e8bf7`](https://github.com/sgl-project/sglang/commit/ba6e8bf73d16ab9ced50b048ce0d6cf17f5dfc2a): [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/53067092294/job/164325738679#step:5:13805) raised `AttributeError` in the `eager_same_stream` case on image `v1.0.1-rocm10-mi30x-20261231`; the shard's other 16 files passed. With [#63825](https://github.com/sgl-project/sglang/pull/63825)'s two-line change, the file [passed](https://github.com/sgl-project/sglang/actions/runs/53122034740/job/164499315904#step:5:21) on MI300 at 10:09 UTC Jan 1 (the eager case ran; the two graph cases were skipped by the test's own check).",
+   "noted_at": "2027-01-01T14:34:44Z",
+   "status": "failing since Dec 31 01:43 (1 day); today 2 jobs in 2 runs. `[FACT]` Failed again in [PR Test (AMD), Jan 1 13:08, rocm10](https://github.com/sgl-project/sglang/actions/runs/53142888893) at [`fdcc10c123`](https://github.com/sgl-project/sglang/commit/fdcc10c123002d529252840d190e0f2f3b0f255a) on image `v1.0.1-rocm10-mi30x-20270101`: [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/53142888893/job/164564548754#step:5:13697) raised the same `AttributeError` in the `eager_same_stream` case, and the shard's other 15 files passed. That makes all four scheduled PR Test (AMD) runs since the test landed (Dec 31 01:09 to Jan 1 13:08). With [#63825](https://github.com/sgl-project/sglang/pull/63825)'s two-line change the file [passed](https://github.com/sgl-project/sglang/actions/runs/53122034740/job/164499315904#step:5:21) on MI300 at 10:09 UTC Jan 1.",
    "suspect": {
     "cluster": "R11360",
     "confidence": "HIGH",
-    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` and whose `PretrainedConfig()` has no `architectures`. On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` in all three PR Test (AMD) runs since the merge.",
+    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` and whose `PretrainedConfig()` has no `architectures`. On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` in all four PR Test (AMD) runs since the merge.",
     "first_fail_sha": "fadba3274166037c9af1e2683ea2274bda65405d",
     "fix_pr": null,
     "last_pass_sha": null,
@@ -366,6 +396,28 @@
    "suspect": null,
    "title": "Qwen3.5 native text encoder differs from HF on padded 17-token inputs on the ROCm 7.2 images (masked efficient SDPA kernel); ROCm 10 passes",
    "triage": "Get [#50942](https://github.com/sgl-project/sglang/pull/50942) rebased and reviewed, then run its PR Test (AMD) on a ROCm 7.2 lane: the four padded `[*-17]` cases should pass. Until it lands, they fail `multimodal-gen-test-1-gpu-amd` shard 0 in every ROCm 7.2 run (AMD AITER Scout and the ROCm 7.2 PR Test (AMD) runs)."
+  },
+  "R438": {
+   "fix": "\u2705 [#55471](https://github.com/sgl-project/sglang/pull/55471) (open) \u2014 Open since Dec 4, unchanged since Dec 5, no approving review (checked 14:38 UTC Jan 1). It retries the install three times (30 s and 60 s apart) and prints pip's `Could not fetch URL` line: it works around the index rather than fixing it. The Dec 31 and Jan 1 builds ran without it.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "It hit `publish (gfx942-rocm724, all)` two days running (on different runners), which chance explains less well than the earlier scattered misses. pip hides the HTTP status, so a fault on the build runners' side (proxy, DNS) is not ruled out; the bot's own fetch of the index page at about 14:37 UTC listed the wheel, but from outside the build network.",
+    "text": "Infrastructure, not an sglang change: pypi.amd.com now and then fails to serve its `triton-kernels` index page to a build. pip logs that only at debug level and falls back to PyPI's unrelated `triton-kernels` 0.1.0, hence `No matching distribution found`. The wheel is pure Python (`py3-none-any`), so nothing in it depends on the arch, and another arch got it from the same index within minutes on both Dec 31 and Jan 1; the lookup also failed on Dec 2, 4, 16, 17 and 27. It does not follow download speed: the Jan 1 [`publish (gfx942-rocm720, all)`](https://github.com/sgl-project/sglang/actions/runs/53123544616/job/164504004171#step:7:47427) pulled the `triton` wheel at 13.7 MB/s and still got `triton-kernels`."
+   },
+   "jobs": [
+    164504004387
+   ],
+   "keys": [
+    "sgl-project/sglang::job:publish (gfx942-rocm720, all)::step Build and Push to rocm/sgl-dev",
+    "sgl-project/sglang::job:publish (gfx942-rocm724, all)::step Build and Push to rocm/sgl-dev",
+    "sgl-project/sglang::job:publish (gfx950-rocm720, all)::step Build and Push to rocm/sgl-dev"
+   ],
+   "kind": "continuing",
+   "noted_at": "2027-01-01T14:34:44Z",
+   "status": "failing since Dec 2 12:48 (30 days); today 1 job in 1 run. `[FACT]` In [Release Docker Images Nightly ROCm7.2 (AMD), Jan 1 10:08](https://github.com/sgl-project/sglang/actions/runs/53123544616), [`publish (gfx942-rocm724, all)`](https://github.com/sgl-project/sglang/actions/runs/53123544616/job/164504004387#step:7:42642) failed as on Dec 31: after 2 h 43 min it [downloaded the pinned `triton` wheel](https://github.com/sgl-project/sglang/actions/runs/53123544616/job/164504004387#step:7:42636) from pypi.amd.com, then saw only PyPI's `triton-kernels` 0.1.0 and stopped at 13:44:54 UTC. At 13:55 [`publish (gfx950-rocm724, all)`](https://github.com/sgl-project/sglang/actions/runs/53123544616/job/164504004370#step:7:42835) got `triton-kernels` from the same index. On Docker Hub (14:35 UTC) both Jan 1 ROCm 7.2.0 images and `v1.0.1-rocm724-mi35x-20270101` (14:05) are present; `v1.0.1-rocm724-mi30x-20270101` and `-20261231` are 404, so MI30X ROCm 7.2.4 CI falls back to `-20261230`. The failed job was not re-run.",
+   "suspect": null,
+   "title": "ROCm 7.2 nightly image builds lose an arch when pip can't get the pinned `triton-kernels` wheel from pypi.amd.com: no MI30X ROCm 7.2.4 image for Dec 31 or Jan 1",
+   "triage": "Re-run the failed job of [Release Docker Images Nightly ROCm7.2 (AMD), Jan 1 10:08](https://github.com/sgl-project/sglang/actions/runs/53123544616) (about 3 hours) for a Jan 1 MI30X ROCm 7.2.4 image; until then CI uses `-20261230`. Get [#55471](https://github.com/sgl-project/sglang/pull/55471) reviewed and merged, then send the HTTP error a failed attempt prints to pypi.amd.com's owners."
   },
   "R503": {
    "fix": "\u274c none found (No fix PR in radixark/miles: searched `test_dsv41_indexer_select`, `indexer_select`, `bypasses_token_replay` and `candidate_selection` at 04:40 UTC Jan 1. The test file has not changed since [radixark/miles#4488](https://github.com/radixark/miles/pull/4488) ([`794491185a`](https://github.com/radixark/miles/commit/794491185a9e2e02489555e39a1e2c80c60d4115)) on Dec 1.)",
