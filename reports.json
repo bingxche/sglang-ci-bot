@@ -1,5 +1,5 @@
 {
- "at": "2027-01-02T09:37:37Z",
+ "at": "2027-01-02T10:39:47Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -340,7 +340,6 @@
     "text": "A race in sgl-amd-mono's PR-test workflow, not a code change. Opening a PR and adding `run-ci` seconds later starts two runs. The `opened` run's `gate` reads the PR's labels live ([`pr-test-amd.yml:107-114`](https://github.com/sgl-project/sgl-amd-mono/blob/c3a0bb8cc4881c95628c14259b5c8ef5f38f8875/.github/workflows/pr-test-amd.yml#L107-L114)), finds `run-ci` and sends the tests on; the runners' job-start hook reads the labels in the event, which had none, and refuses them. The concurrency group is also built from the event's labels ([lines 57-76](https://github.com/sgl-project/sgl-amd-mono/blob/c3a0bb8cc4881c95628c14259b5c8ef5f38f8875/.github/workflows/pr-test-amd.yml#L57-L76)), so the labelled run does not cancel the first."
    },
    "jobs": [
-    164507213232,
     164523681208,
     164523681237,
     164523681303
@@ -351,9 +350,9 @@
     "sgl-project/sgl-amd-mono::job:test (ergo)::step Set up runner #pr461",
     "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::step Set up runner #pr461"
    ],
-   "kind": "new",
+   "kind": "continuing",
    "noted_at": "2027-01-01T11:34:45Z",
-   "status": "first seen Jan 1 10:17 UTC; today 4 jobs in 2 runs (PR tests of [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460), [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461)). `[FACT]` Twice on Jan 1, each a PR labelled 5 s after opening: [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) at 10:17 UTC ([`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53124527740/job/164507213232#step:2:4) refused) and [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) at 11:07, where `gate` [saw the label](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129819774/job/164523559123#step:2:29) and [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129819774/job/164523681208#step:2:4), [`test (ergo)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129819774/job/164523681237) and [`test (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129819774/job/164523681303) were refused. Both labelled runs passed ([#461's](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129827148)).",
+   "status": "failing since Jan 1 10:17 (1 day); today 3 jobs in 1 run (PR tests of [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460), [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461)). `[FACT]` Twice on Jan 1, each a PR labelled 5 s after opening: [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) at 10:17 UTC ([`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53124527740/job/164507213232#step:2:4) refused) and [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) at 11:07, where `gate` [saw the label](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129819774/job/164523559123#step:2:29) and [`test (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129819774/job/164523681208#step:2:4), [`test (ergo)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129819774/job/164523681237) and [`test (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129819774/job/164523681303) were refused. Both labelled runs passed ([#461's](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129827148)).",
    "suspect": null,
    "title": "Not a test failure: sgl-amd-mono PRs labelled `run-ci` seconds after opening get a second AMD PR test, which the GPU runners' start hook refuses; the labelled runs passed",
    "triage": "Nothing to re-run: both labelled runs passed and both PRs' status is green. To stop the double run, have the `gate` job also require the label in the event (`github.event.pull_request.labels`), as the hook and the concurrency group do, and end with `run=false` and no failure status when only the live PR has it, since the `labeled` event's run tests the same head."
@@ -392,10 +391,10 @@
    "triage": "Rebase [#50942](https://github.com/sgl-project/sglang/pull/50942), get it reviewed and through PR Test (AMD), then check `test_native_hybrid_encoder_matches_hf` in the ROCm 7.2 `multimodal-gen-test-1-gpu-amd` shards; the ROCm 7.2.0 lane on Sunday Jan 3 will fail it again until then. Report the masked memory-efficient SDPA error to PyTorch ROCm with the PR's bare-SDPA reproduction."
   },
   "R11389": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) (open) \u2014 Open since 04:15 UTC Jan 2, one reviewer requested. It reads the helper's signature and passes `(N, K)` when SGLang takes K, so it works on both images, and adds a CPU test for both signatures. Its `test (common)` passed, and `test (qwen38_flash_next)` was still running at 04:40 UTC. It does not change the Kimi-K3 loader's call at `kimi_k3/spec.py:562`.",
+   "fix": "\u2705 [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) (open) \u2014 Open since 04:15 UTC Jan 2, one reviewer requested, no approval (checked 10:31 UTC). Its [`test (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705) and `test (common)` passed at 04:58 UTC. It reads the helper's signature and passes `(N, K)` when SGLang takes K, so it works on both images, and adds a CPU test for both signatures. It does not \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "Only one run so far. `kimi_k3/spec.py:562` makes the same call but has not failed yet. sgl-amd-mono's contract pins name only the function and its `output_size` parameter, and both still exist, which would explain why `test (common)` passed.",
+    "disconfirming": "Only one failed run so far. `kimi_k3/spec.py:562` makes the same call but has not failed yet. sgl-amd-mono's contract pins name only the function and its `output_size` parameter, and both still exist, which would explain why `test (common)` passed.",
     "text": "[#59381](https://github.com/sgl-project/sglang/pull/59381) ([`789c0374cb`](https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b)), merged Dec 31 14:29 UTC, made `input_size` a required argument of `use_aiter_bpreshuffle_gemm` and updated SGLang's own callers. sgl-amd-mono still passes only N ([`weights.py:374-377`](https://github.com/sgl-project/sgl-amd-mono/blob/c3a0bb8cc4881c95628c14259b5c8ef5f38f8875/sgl_amd_mono/qwen38_flash_next/gfx950/weights.py#L374-L377)). `[FACT]` Image 20261231's SGLang [`7ea45bc4fe`](https://github.com/sgl-project/sglang/commit/7ea45bc4fe807276b7729af2cd73d3f72151521f) predates it and served the same code in the Jan 1 nightly; image 20270101's [`fe237874a9`](https://github.com/sgl-project/sglang/commit/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e) is 76 commits past it."
    },
    "jobs": [
@@ -405,7 +404,7 @@
     "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_a_the_tested_batches_run_the_monokernels #pr271"
    ],
    "kind": "new",
-   "noted_at": "2027-01-02T04:34:57Z",
+   "noted_at": "2027-01-02T10:31:58Z",
    "status": "first seen Jan 2 03:00 UTC; today 1 job in 1 run (PR tests of [sgl-project/sgl-amd-mono#271](https://github.com/sgl-project/sgl-amd-mono/pull/271)). `[FACT]` In the AMD PR test of [sgl-project/sgl-amd-mono#271](https://github.com/sgl-project/sgl-amd-mono/pull/271) at 02:53 UTC, on sgl-amd-mono main [`c3a0bb8cc4`](https://github.com/sgl-project/sgl-amd-mono/commit/c3a0bb8cc4881c95628c14259b5c8ef5f38f8875), the server of [`test (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53238501453/job/164868134158#step:4:649) died at load with `TypeError: use_aiter_bpreshuffle_gemm() missing 1 required positional argument: 'input_size'` from `qwen38_flash_next/gfx950/weights.py:374`, so the kernel checks did not run. It was the first sgl-amd-mono test of this model on image `v1.0.1-rocm10-mi35x-20270101` (SGLang [`fe237874a9`](https://github.com/sgl-project/sglang/commit/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e)). [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) opened at 04:15 UTC.",
    "suspect": {
     "cluster": "R11389",
@@ -420,14 +419,14 @@
     "sha": "789c0374cb7893132116e02f4310cf4f73fa4f6b"
    },
    "title": "sgl-amd-mono's Qwen3.8-Flash-Next monokernel can't load on SGLang image 20270101: it calls `use_aiter_bpreshuffle_gemm` with one argument, but SGLang made it take two on Dec 31",
-   "triage": "Review and merge [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) once its `test (qwen38_flash_next)` passes, ideally before the 05:22 UTC Nightly (AMD) on image 20270101. Then check `nightly (qwen38_flash_next)`. Give [`kimi_k3/spec.py:562`](https://github.com/sgl-project/sgl-amd-mono/blob/c3a0bb8cc4881c95628c14259b5c8ef5f38f8875/sgl_amd_mono/kimi_k3/spec.py#L562) the same change. Nothing in [sgl-project/sgl-amd-mono#271](https://github.com/sgl-project/sgl-amd-mono/pull/271) needs to change."
+   "triage": "Review and merge [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464). [sgl-amd-mono Nightly (AMD), Jan 2 05:19](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127) tests main without it, so its queued `weekly (qwen38_flash_next)` will likely fail the same way; after the merge, run that job by hand. Give [`kimi_k3/spec.py:562`](https://github.com/sgl-project/sgl-amd-mono/blob/c3a0bb8cc4881c95628c14259b5c8ef5f38f8875/sgl_amd_mono/kimi_k3/spec.py#L562) the same change. Nothing in [sgl-project/sgl-amd-mono#271](https://github.com/sgl-project/sgl-amd-mono/pull/271) needs to change."
   },
   "R11390": {
-   "fix": "\u274c none found (No fix PR: searched radixark/miles PRs for `special_token_count`, `endoftext` and `test_session_server_multi_role` at 04:40 UTC Jan 2. The open [radixark/miles#5834](https://github.com/radixark/miles/pull/5834) reclassifies text after a sampled special token, but a turn ended by `<|endoftext|>` still fails the check.)",
+   "fix": "\u274c none found (No fix PR. [radixark/miles#5834](https://github.com/radixark/miles/pull/5834), merged at 10:20 UTC Jan 2 as [`55e4acfcae`](https://github.com/radixark/miles/commit/55e4acfcae0b2d2161f5d2f895deb60b04806cb8), reclassifies text after a sampled special token, but its description says a reply that ends with `<|endoftext|>` still fails the gate. Searched radixark/miles PRs for `special_token_count`, \u2026)",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "One failure only. No earlier failure of this file on ROCm is in the ledger, so the rate is unknown. Whether ROCm sampling makes `<|endoftext|>` likelier than on CUDA was not checked. The per-session payload stayed in the job's container and was not read, and whether the Qwen3.6 mismatches were also `<|endoftext|>` turns is not recorded.",
-    "text": "A sampled stop token, not a code change. Qwen3 can end a turn with its second EOS, `<|endoftext|>`, which the chat template never renders. Stop-token replacement is off for `--tito-model qwen3`, so the session keeps that token and the check fails. Miles' Qwen3.6 session test already tolerates one `special_token_count` mismatch per rollout (`special_token_count_threshold=0.05`, since one \"intermittently fails nightly and passes on rerun\"); `test_qwen3.py` tolerates none."
+    "text": "A sampled stop token, not a code change. Qwen3 can end a turn with its second EOS, `<|endoftext|>`, which the chat template never renders. Stop-token replacement is off for `--tito-model qwen3`, so the session keeps that token and the check fails. Miles' Qwen3.6 session test already tolerates one `special_token_count` mismatch per rollout (`special_token_count_threshold=0.05`, since one 'intermittently fails nightly and passes on rerun'); `test_qwen3.py` tolerates none."
    },
    "jobs": [
     164767586509
@@ -436,7 +435,7 @@
     "sgl-project/sglang::tests/e2e/sglang/test_session_server_multi_role/test_qwen3.py"
    ],
    "kind": "new",
-   "noted_at": "2027-01-02T04:34:57Z",
+   "noted_at": "2027-01-02T10:31:58Z",
    "status": "first seen Jan 2 03:52 UTC; today 1 job in 1 run. `[FACT]` In [`test-miles-mi35x (nightly-stage-c-2-gpu-mi350)`](https://github.com/sgl-project/sglang/actions/runs/53207215643/job/164767586509#step:8:56554) of [Nightly Test Miles (AMD ROCm 10), Jan 1 22:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/53207215643), image `miles-rocm10-mi35x-20270101`, the first pass (session server v1) stopped at `special_token_count=0.0312 exceeds 0.0`: in the [one mismatching session](https://github.com/sgl-project/sglang/actions/runs/53207215643/job/164767586509#step:8:56399), an assistant turn ends in `<|endoftext|>` where the template renders `<|im_end|>`. It [passed](https://github.com/sgl-project/sglang/actions/runs/53046286724/job/164257650104#step:8:60904) on Dec 31. Both images run `sglang-miles` [`a0a957ab42`](https://github.com/sgl-project/sglang/commit/a0a957ab4265fbc20baebc7c3ba52e13b8905010), and the two Miles commits between them change only LoRA MoE and CI registration.",
    "suspect": null,
    "title": "Miles session-server Qwen3 test (`test_qwen3.py`): one of 32 sessions ended a turn with Qwen3's second EOS, `<|endoftext|>`, which Miles' strict token check fails",
@@ -496,10 +495,10 @@
    "triage": "Nothing to re-run: the retry passes and no job fails on it. In the test, also stub `PROCESS_GROUP.KV_GATHER_PG`, `_CFG_SP_OUTER_PG` and `_FSDP_EXTRA_PGS` (to `None` and an empty list), as it does for the Ulysses and Ring groups."
   },
   "R11393": {
-   "fix": "\u2705 [#64047](https://github.com/sgl-project/sglang/pull/64047) (open; changes `test_qwen35_gdn_packed_fp8_in_proj.py`) \u2014 Open since 04:06 UTC Jan 2; PR Test and PR Test (AMD) passed at 06:34 UTC; one reviewer requested, no approval yet (checked 06:40 UTC). It passes the input width in both calls (4096 in the test, the validated input size in the model) and changes nothing else. It needs to merge before the 13:08 UTC PR Test (AMD), whose ROCm 10 MI35X job runs this file.",
+   "fix": "\u2705 [#64047](https://github.com/sgl-project/sglang/pull/64047) (merged; changes `test_qwen35_gdn_packed_fp8_in_proj.py`) \u2014 Merged at 10:10 UTC Jan 2 as [`3493c665a9`](https://github.com/sgl-project/sglang/commit/3493c665a9ddd00a1acd813c12734f2d845f4ee9), after PR Test and PR Test (AMD) passed on it. It passes the input width in both calls (4096 in the test, the validated input size in the model) and changes nothing else. The 13:08 UTC PR Test (AMD) is the first scheduled run with it.",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. One failed job so far, and the last pass was on the ROCm 10 lane, but a Python `TypeError` does not depend on the ROCm version. The serving path has not run in CI.",
+    "disconfirming": "None against the cause. One failed job, and the last pass was on the ROCm 10 lane, but a Python `TypeError` does not depend on the ROCm version. The serving path has not run in CI.",
     "text": "[#62298](https://github.com/sgl-project/sglang/pull/62298) ([`ebe60f3b63`](https://github.com/sgl-project/sglang/commit/ebe60f3b63fc639b72ed3965685d2e6acd76595c)), merged 01:47 UTC Jan 2, added `use_aiter_bpreshuffle_gemm(64)` to the test's `setUpClass` ([line 57](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/test/registered/amd/test_qwen35_gdn_packed_fp8_in_proj.py#L53-L58)) and `use_aiter_bpreshuffle_gemm(padded_width)` to the model ([`qwen3_5.py:833`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/python/sglang/srt/models/qwen3_5.py#L831-L834)). It was opened on Dec 28, before [#59381](https://github.com/sgl-project/sglang/pull/59381) ([`789c0374cb`](https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b)) made `input_size` required on Dec 31. `[MEDIUM]` From the code, loading a Quark per-channel FP8 Qwen3.5 checkpoint with aiter reaches the same call."
    },
    "jobs": [
@@ -509,7 +508,7 @@
     "sgl-project/sglang::test/registered/amd/test_qwen35_gdn_packed_fp8_in_proj.py::TestQwen35GDNPackedFP8InProj.setUpClass"
    ],
    "kind": "new",
-   "noted_at": "2027-01-02T06:32:41Z",
+   "noted_at": "2027-01-02T10:31:58Z",
    "status": "first seen Jan 2 05:50 UTC; today 1 job in 1 run. `[FACT]` In [`base-b-test-1-gpu-small-amd-mi35x (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893497697#step:6:11900) of [PR Test (AMD), Jan 2 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/53246427216), at [`e880845e45`](https://github.com/sgl-project/sglang/commit/e880845e45441ae0f4792d5c06c115fb260178fd) on image `v1.0.1-rocm724-mi35x-20270101`, `setUpClass` raised `TypeError: use_aiter_bpreshuffle_gemm() missing 1 required positional argument: 'input_size'`, so none of the file's tests ran. The same job [passed](https://github.com/sgl-project/sglang/actions/runs/53227462260/job/164832491289) on ROCm 10 at 01:09 UTC on [`139fc500f8`](https://github.com/sgl-project/sglang/commit/139fc500f8fe11ef40c0a19b97292aa991e479f1), before the change merged, and [passed](https://github.com/sgl-project/sglang/actions/runs/53246026875/job/164915401877) again with [#64047](https://github.com/sgl-project/sglang/pull/64047).",
    "suspect": {
     "cluster": "R11393",
@@ -526,7 +525,7 @@
     "sha": "ebe60f3b63fc639b72ed3965685d2e6acd76595c"
    },
    "title": "Qwen3.5 packed-FP8 GDN projection test (`test_qwen35_gdn_packed_fp8_in_proj.py`) errors in setup: a new call gives `use_aiter_bpreshuffle_gemm` one argument, but it takes two since Dec 31",
-   "triage": "Review and merge [#64047](https://github.com/sgl-project/sglang/pull/64047) before 13:08 UTC, then check `test_qwen35_gdn_packed_fp8_in_proj.py` in `base-b-test-1-gpu-small-amd-mi35x (rocm10)` of that run. It fixes the only two one-argument callers left on main. Nothing else in [#62298](https://github.com/sgl-project/sglang/pull/62298) needs to change."
+   "triage": "Check `test_qwen35_gdn_packed_fp8_in_proj.py` in `base-b-test-1-gpu-small-amd-mi35x (rocm10)` of the 13:08 UTC PR Test (AMD). No other one-argument call is left in SGLang at [`3493c665a9`](https://github.com/sgl-project/sglang/commit/3493c665a9ddd00a1acd813c12734f2d845f4ee9); sgl-amd-mono's is fixed separately by [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464). Nothing else in [#62298](https://github.com/sgl-project/sglang/pull/62298) needs to change."
   },
   "R11394": {
    "fix": "\u274c none found (No fix PR, and none is needed in code: the checkpoints have to be copied to the nodes. Searched open sglang PRs for `musespark`, `Muse Spark disagg`, `Muse-Spark-Open-816B` and `model_coverage` at 09:33 UTC Jan 2.)",
