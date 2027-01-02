@@ -1,5 +1,5 @@
 {
- "at": "2027-01-02T06:47:33Z",
+ "at": "2027-01-02T07:52:41Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -73,45 +73,6 @@
    },
    "title": "Miles Kimi-K3 4-layer tests (full and LoRA) time out: their TP8 rollout engines abort at load when the Kimi-K3 LL communicator's `hipIpcGetMemHandle` fails under the memory saver",
    "triage": "Start a TP8 Kimi-K3 4-layer server with `--enable-memory-saver` on an MI355X from image `miles-rocm10-mi35x-20270101`. If it aborts the same way, create the LL communicator outside the memory saver's region, or skip it when the memory saver is on. Meanwhile, adding `--disable-custom-all-reduce` to the two Miles tests makes `_ll_comm` return None ([`moe.py:794`](https://github.com/sgl-project/sglang/blob/a0a957ab4265fbc20baebc7c3ba52e13b8905010/python/sglang/srt/models/kimi_k3_amd/moe.py#L794)), which would give the 8-GPU leg back an hour each night."
-  },
-  "R10165": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) (open; changes `test_qwen38_flash_next_server.py`) \u2014 Open since 11:07 UTC Jan 1, ready for review since 11:34. Test-only: the 0.1 bound stays, applied to 4 batches of 8 prompts instead of 1, and it checks that the prefill scored the decoded tokens; its labelled AMD PR test passed at 0.0375. It does not address why SGLang's prefill does not repeat on this checkpoint. \u2026",
-   "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "0.56 is five times the largest prompt score of the six runs before, and it came on the first run with SGLang image 20261231, 186 commits after [`45c7377395`](https://github.com/sgl-project/sglang/commit/45c7377395d6df1b2a5f53868b037524be3e2dd7); that window was not bisected, and the PR's diagnostic ran only on image 20261231, so a wider spread on the new image is not ruled out.",
-    "text": "One outlier prompt; no change identified. The check draws new LongBench prompts every run, cut to a random 1,500 to 4,500 tokens ([`kl_test_utils.py:100-101`](https://github.com/sgl-project/sglang/blob/7ea45bc4fe807276b7729af2cd73d3f72151521f/python/sglang/test/kl_test_utils.py#L100-L101)), so each night tests other inputs. The diagnostic in [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) found single prompts of the test's documents on image 20261231 scoring up to 0.44 with the monokernels on and 0.31 off, and SGLang's own prefill scoring the same tokens differently on a second pass."
-   },
-   "jobs": [
-    164411635662
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-accuracy",
-    "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-speed",
-    "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed.",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr164",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr165",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr166",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr167",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr169",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr170",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr171",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr266",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr292",
-    "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr298",
-    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelCheck.test_the_weights_and_every_step_are_within_the_bounds",
-    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelFault.test_a_stalled_wait_stops_the_server_without_tokens",
-    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_a_the_tested_batches_run_the_monokernels",
-    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_c_covered_steps_match_prefill",
-    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_d_passkey_deep_in_a_long_prompt",
-    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_e_gsm8k_and_accept_length",
-    "sgl-project/sglang::test/registered/amd/accuracy/test_qwen38_flash_next_fp8_eval.py::TestQwen38FlashNextFP8AMD.test_gsm8k_accuracy"
-   ],
-   "kind": "back",
-   "noted_at": "2027-01-01T11:34:45Z",
-   "status": "back after more than two weeks; today 1 job in 1 run. `[FACT]` In [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635662#step:4:211) on image `v1.0.1-rocm10-mi35x-20261231`, seven prompts scored 0.017 to 0.070 and one 0.561: an average of 0.1039, or 0.0385 without it. The file's other five tests, the 73 kernel tests and GSM8K passed. In the six runs from Dec 27 to Dec 31 the check averaged 0.030 to 0.047, e.g. 0.0444 in [sgl-amd-mono Nightly (AMD), Dec 31 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936/job/163797953336#step:4:525). With [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461)'s 4 batches of 8, the same image averaged [0.0375](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129827148/job/164523706952#step:4:700) at 11:17 UTC Jan 1.",
-   "suspect": null,
-   "title": "Qwen3.8-Flash-Next verify-vs-prefill KL check (`test_c_covered_steps_match_prefill`) in sgl-amd-mono's nightly: 0.104 against its 0.1 bound on Jan 1, from one of eight prompts at 0.56",
-   "triage": "Review and merge [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461), then check `nightly (qwen38_flash_next)` in the next Nightly (AMD). To tell an image regression from the checkpoint's own noise, run the same prompts on images 20261230 and 20261231 and compare the per-prompt spread."
   },
   "R10250": {
    "fix": "\u274c none found (No fix PR. Miles main [`f7ea1ac044`](https://github.com/radixark/miles/commit/f7ea1ac0441c500622b73d7ecc7742fab7316f4b) (03:25 UTC Jan 2) still installs `tml-renderers==0.1.0`. No radixark/miles PR mentions `H200kBaseChatTokenizer`, and none has changed the pin since [radixark/miles#4670](https://github.com/radixark/miles/pull/4670) added it on Nov 4 (searched 03:45 UTC Jan 2).)",
@@ -285,6 +246,27 @@
    "title": "gfx950 Gluon GDN chunk-prefill test fails on the ROCm 7.2 MI35X images: now that the kernel launches, Triton 3.7 leaves stale LDS in its masked copies and the output is wrong",
    "triage": "Review [#62573](https://github.com/sgl-project/sglang/pull/62573) and run `test_gdn_prefill_gfx950.py` from its branch in the `v1.0.1-rocm724-mi35x-20270101` image (or PR Test (AMD) with a ROCm 7.2 `rocm_version`), then merge it. Check the file in `base-b-test-1-gpu-small-amd-mi35x (rocm720)` on Sunday Jan 3."
   },
+  "R11276": {
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `deepseek_v4_flash_fp8_mi30x`, `DeepSeek-V4-Flash MI300`, `memory access fault deepseek` and `dsv4 mi30x` at 07:40 UTC Jan 2.)",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "Not reproduced, and the faulting kernel is not named: the fault is asynchronous and the stack shows only `torch.cuda.synchronize` in `capture_one`. It failed 2 of the 19 nightlies since Dec 19, yet each failing job faulted on both launches, which could instead point at the state of that host's GPUs. No change was found; the 848 commits since the Dec 26 ROCm 7.2.4 pass were only partly read.",
+    "text": "An intermittent out-of-bounds access in a kernel this model runs during decode CUDA-graph capture, rather than one bad GPU or host: the fault has come on four hosts (`gpu902f` [Dec 14](https://github.com/sgl-project/sglang/actions/runs/49331013296/job/151799864548#step:7:22805), `gpu9147` [Dec 16](https://github.com/sgl-project/sglang/actions/runs/49841464406/job/153575948833#step:7:13658), `gpu90b6` [Dec 27](https://github.com/sgl-project/sglang/actions/runs/52067320145/job/160993848728#step:7:13713), `gpu9160` Jan 2), on GPU node-6 and node-8, on ROCm 10 and both ROCm 7.2 images. On Dec 27 and Jan 2 it came in the first shapes of the EAGLE draft's graph capture (batch 240\u2013248)."
+   },
+   "jobs": [
+    164929990079
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/amd/test_deepseek_v4_flash_fp8_mi30x.py",
+    "sgl-project/sglang::test/registered/amd/test_deepseek_v4_flash_fp8_mi30x.py::TestDeepseekV4FlashFp8Mi30x.setUpClass"
+   ],
+   "kind": "continuing",
+   "noted_at": "2027-01-02T07:32:16Z",
+   "status": "failing since Dec 5 20:51 (27 days); today 1 job in 1 run. `[FACT]` In [`nightly-8-gpu-deepseek-v4-flash (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/53257925200/job/164929990079#step:7:14284) of [Nightly Test (AMD), Jan 2 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/53257925200), image `v1.0.1-rocm724-mi30x-20261230`, host `gpu9160`, the TP8 EAGLE server hit `Memory access fault by GPU node-8` while capturing the draft's decode CUDA graphs at batch 240, and [again at the same point](https://github.com/sgl-project/sglang/actions/runs/53257925200/job/164929990079#step:7:20360) on its second launch; `setUpClass` then saw exit code -9. The job passed in all 14 ROCm 10 nightlies from Dec 19 to Jan 1 and on ROCm 7.2.4 on Dec 19 and 26; the MI35X DeepSeek-V4-Flash job passed today.",
+   "suspect": null,
+   "title": "DeepSeek-V4-Flash FP8 nightly on MI300 (`test_deepseek_v4_flash_fp8_mi30x.py`) dies on a GPU memory access fault in CUDA-graph capture: Dec 14, 16, 27 and Jan 2, on four hosts and both ROCm versions",
+   "triage": "A re-run of the job will likely pass. To name the kernel, run the file on an MI300 with `AMD_SERIALIZE_KERNEL=3` and read the last kernel launched before the fault; to test the large-batch draft capture, start the same server with `--cuda-graph-max-bs-decode 128` and see whether the fault goes away."
+  },
   "R11360": {
    "fix": "\u2705 [#63825](https://github.com/sgl-project/sglang/pull/63825) (open; changes `test_self_unit_backend_scratch_lifetime.py`) \u2014 Open since 09:53 UTC Jan 1, unchanged since 18:12 UTC Jan 1, two reviewers requested, no approval (checked 05:40 UTC Jan 2). Test-only: it sets `context_len` and `architectures` in the fake config; a `/rerun-test` of the file on MI300 passed. Its merge is blocked only by [`base-b-test-1-gpu-small (2)`](https://github.com/sgl-project/sglang/actions/runs/53123838536/job/164509683829) and \u2026",
    "hypothesis": {
@@ -350,26 +332,6 @@
    "title": "kv-canary verify benchmark (`bench_verify.py`) runs past its 900 s file limit without printing a line, three nights in a row and now on ROCm 7.2.4 too; it took 15 s on Dec 30",
    "triage": "Time one `e2e_decode_steady` launch of `bench_verify.py` on an MI300 at [`609672a935`](https://github.com/sgl-project/sglang/commit/609672a935c1a94cedc7e02317ac87f66f2141b2), then again with `record_violation` back on `atomicAdd`. If the loop accounts for it, keep the saturation check off the hot path (e.g. a plain read of the counter, then `atomicAdd`) or have the benchmark stamp valid labels so it times the clean path, then run `nightly-test-1-gpu-kernel (rocm10)` by hand. If not, bisect [`34b9b94e`](https://github.com/sgl-project/sglang/commit/34b9b94ef1ebd29d44ba0782a754db7bde6fe450)..[`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) with this file. The CUDA weekly run (Sunday Jan 3, 00:00 UTC) runs the same file."
   },
-  "R11383": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) (open; changes `test_ergo_server.py`) \u2014 Open since 11:07 UTC Jan 1, ready for review since 11:34 with reviewers requested. Test-only: the 0.03 bound stays, scored per batch size over 6 rounds of batch sizes 1, 2, 3, 1 (12 prompts or more each); its labelled AMD PR test passed on image 20261231.",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "Why one prompt's KL moves is not established. That diagnostic, whose numbers the bot took from the PR and did not re-read, shows it moving at least as much with the monokernels off, which argues against the Ergo verify launch but does not explain the spread. No run before Dec 29 was read.",
-    "text": "A flaky bound, not a regression. Each pass scores one greedy 256-token answer to one prompt against 0.03, and that prompt's batch-1 KL ranged 0.005 to 0.046 over nine runs, with unrelated sgl-amd-mono changes and four SGLang images. It also moves within one server: 0.013, then 0.038 for the same prompt in [PR Test (AMD), Dec 29 08:58, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52486412043/job/162378743218#step:4:1023). The diagnostic in [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) puts single prompts on image 20261231 at up to 0.054 with the monokernels on and 0.097 with them off, over 144 prompts each."
-   },
-   "jobs": [
-    164411635680
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::test/e2e/test_ergo_server.py::TestErgoServer.test_route_and_logprobs"
-   ],
-   "kind": "new",
-   "noted_at": "2027-01-01T11:34:45Z",
-   "status": "first seen Jan 1 07:22 UTC; today 1 job in 1 run. `[FACT]` Ergo's first nightly ([sgl-project/sgl-amd-mono#458](https://github.com/sgl-project/sgl-amd-mono/pull/458) added it on Dec 31): in [`nightly (ergo)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635680#step:4:183), on image `v1.0.1-rocm10-mi35x-20261231`, the first batch-1 pass scored 0.0412; startup, kernel tests and GSM8K passed. From Dec 29 to 31, `test (ergo)` failed the check in 4 of 8 sgl-amd-mono PR tests, e.g. [PR Test (AMD), Dec 30 20:52, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52837644908/job/163576472701#step:4:222) at 0.0456, and passed the others. With [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461)'s averaging, the same image scored [0.0133 to 0.0138](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129827148/job/164523707008#step:4:1154) per batch size at 11:14 UTC Jan 1.",
-   "suspect": null,
-   "title": "Ergo verify-vs-prefill KL check (`test_ergo_server.py`) in sgl-amd-mono fails about half its runs: one prompt's KL moves between 0.005 and 0.046 against a 0.03 bound",
-   "triage": "Review and merge [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461), then check `nightly (ergo)` in the next Nightly (AMD) or run it by hand (`workflow_dispatch`). Why one prompt's KL moves is still open: on one Ergo server, run the batch-1 pass about ten times and compare the 256 output ids between passes."
-  },
   "R11384": {
    "fix": "\u274c none found (No fix PR: searched sgl-amd-mono PRs for `run-ci`, `gate label`, `job_started_hook` and `labeled race` at 11:40 UTC Jan 1.)",
    "hypothesis": {
@@ -395,6 +357,39 @@
    "suspect": null,
    "title": "Not a test failure: sgl-amd-mono PRs labelled `run-ci` seconds after opening get a second AMD PR test, which the GPU runners' start hook refuses; the labelled runs passed",
    "triage": "Nothing to re-run: both labelled runs passed and both PRs' status is green. To stop the double run, have the `gate` job also require the label in the event (`github.event.pull_request.labels`), as the hook and the concurrency group do, and end with `run=false` and no failure status when only the live PR has it, since the `labeled` event's run tests the same head."
+  },
+  "R11388": {
+   "fix": "\u2705 [#50942](https://github.com/sgl-project/sglang/pull/50942) (open; changes `test_qwen3_5_encoder.py`) \u2014 Open since Nov 17, last updated Nov 18, with no human review; its tests never ran (89 of 132 checks skipped, `pr-test-finish` failed). It runs masked SDPA under MATH on ROCm 7.2 for head dims other than 16/64/80/128/256 and adds a unit test. [#61595](https://github.com/sgl-project/sglang/pull/61595), found by code, skipped CUDA-only diffusion tests on ROCm and does not touch this test.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The bot did not rerun that reproduction; it comes from the PR's description. Length 17 is the shortest case with any padding, so the test cannot show whether shorter masked calls are also wrong.",
+    "text": "A kernel bug in the ROCm 7.2 torch builds, not an SGLang change. With a padding mask, the encoder's attention takes `LocalAttention`'s masked branch, which calls `scaled_dot_product_attention` with an additive mask under torch's default backend choice ([`layer.py:1098-1135`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/python/sglang/multimodal_gen/runtime/layers/attention/layer.py#L1098-L1135)); without a mask the same cases pass. [#50942](https://github.com/sgl-project/sglang/pull/50942) reproduces the error with a bare SDPA call on the ROCm 7.2.4 image (bf16, head dim 32, 17\u201329 keys: off by 0.28 against MATH) and finds head dims 16/64/80/128/256 clean."
+   },
+   "jobs": [
+    164893496546
+   ],
+   "keys": [
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/attention/test_usp_masked_varlen_backends.py::test_sp_tail_pad_routes_to_attn_impl[12]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/attention/test_usp_masked_varlen_backends.py::test_sp_tail_pad_routes_to_attn_impl[16]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/memory/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mixed]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/memory/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mmap-room]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/memory/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[pinned]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[dtype]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mixed]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[mmap-room]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_residency.py::test_component_offload_does_not_retain_unbudgeted_host_weights[pageable]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_qwen3_5_encoder.py::test_native_hybrid_encoder_matches_hf[1-left-17]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_qwen3_5_encoder.py::test_native_hybrid_encoder_matches_hf[1-right-17]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_qwen3_5_encoder.py::test_native_hybrid_encoder_matches_hf[2-left-17]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_qwen3_5_encoder.py::test_native_hybrid_encoder_matches_hf[2-right-17]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/test_dcp_owned_asm_gfx95.py::test_asm_sparse_mla_matches_triton[24]"
+   ],
+   "kind": "continuing",
+   "noted_at": "2027-01-02T07:32:16Z",
+   "status": "failing since Dec 3 06:31 (30 days); today 1 job in 1 run. `[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm724, 3)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893496546#step:11:6809) of [PR Test (AMD), Jan 2 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/53246427216), `test_native_hybrid_encoder_matches_hf[{1,2}-{left,right}-17]` failed on both tries (up to 1.33 absolute error on 51\u201360% of elements) while its 20 other cases passed, including lengths 65 and 129 with padding. The same four cases failed on ROCm 7.2.4 on [Dec 19](https://github.com/sgl-project/sglang/actions/runs/50441752917/job/155639534921) and [Dec 26](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444850113#step:11:6872) and on ROCm 7.2.0 on Dec 27, and [passed](https://github.com/sgl-project/sglang/actions/runs/53227462260/job/164832490029#step:11:5090) on ROCm 10 at 01:09 UTC Jan 2.",
+   "suspect": null,
+   "title": "Qwen3.5 diffusion text-encoder test (`test_qwen3_5_encoder.py`) fails its padded length-17 cases on the ROCm 7.2 PR tests: the ROCm 7.2 torch builds get masked SDPA wrong; passes on ROCm 10",
+   "triage": "Rebase [#50942](https://github.com/sgl-project/sglang/pull/50942), get it reviewed and through PR Test (AMD), then check `test_native_hybrid_encoder_matches_hf` in the ROCm 7.2 `multimodal-gen-test-1-gpu-amd` shards; the ROCm 7.2.0 lane on Sunday Jan 3 will fail it again until then. Report the masked memory-efficient SDPA error to PyTorch ROCm with the PR's bare-SDPA reproduction."
   },
   "R11389": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) (open) \u2014 Open since 04:15 UTC Jan 2, one reviewer requested. It reads the helper's signature and passes `(N, K)` when SGLang takes K, so it works on both images, and adds a CPU test for both signatures. Its `test (common)` passed, and `test (qwen38_flash_next)` was still running at 04:40 UTC. It does not change the Kimi-K3 loader's call at `kimi_k3/spec.py:562`.",
@@ -533,6 +528,26 @@
    "title": "Qwen3.5 packed-FP8 GDN projection test (`test_qwen35_gdn_packed_fp8_in_proj.py`) errors in setup: a new call gives `use_aiter_bpreshuffle_gemm` one argument, but it takes two since Dec 31",
    "triage": "Review and merge [#64047](https://github.com/sgl-project/sglang/pull/64047) before 13:08 UTC, then check `test_qwen35_gdn_packed_fp8_in_proj.py` in `base-b-test-1-gpu-small-amd-mi35x (rocm10)` of that run. It fixes the only two one-argument callers left on main. Nothing else in [#62298](https://github.com/sgl-project/sglang/pull/62298) needs to change."
   },
+  "R135": {
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `gpt_oss_eval_mi35x` and `gpt-oss mi35x` at 07:40 UTC Jan 2.)",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "Both 120B checkpoints hit their lowest score of the eight runs read in this job, the ROCm 7.2.4 MI35X image changed since the lane's last run (aiter [`620fdaac5`](https://github.com/ROCm/aiter/commit/620fdaac5906eefd2f3f97294495d72708825673) to [`a889e0668`](https://github.com/ROCm/aiter/commit/a889e06685e7ecb13cb1d57d416f6f2dd1d34652), torch 2.11.0+rocm7.2 unchanged) and 848 SGLang commits \u2026",
+    "text": "Run-to-run spread against bars set close to the models' usual scores, with no code change identified: on 200 questions `gpt-oss-120b` has moved by 0.10 between runs, and 0.79 sits about 0.07 under its usual ~0.86; `gpt-oss-20b`'s 0.455 on Dec 29 was followed by four passes at 0.540\u20130.560."
+   },
+   "jobs": [
+    164929989711
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_gpt_oss_eval_mi35x.py::TestGptOssEvalMI35x.test_gpt_oss_accuracy"
+   ],
+   "kind": "continuing",
+   "noted_at": "2027-01-02T07:32:16Z",
+   "status": "failing since Dec 4 20:45 (28 days); today 1 job in 1 run. `[FACT]` In [`nightly-accuracy-8-gpu-mi35x (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/53257925200/job/164929989711#step:7:4639) of [Nightly Test (AMD), Jan 2 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/53257925200), image `v1.0.1-rocm724-mi35x-20270101`, `openai/gpt-oss-120b` scored 0.780 on 200 questions, 2 answers short of 0.79. In seven MI35X runs read from Dec 19 to Jan 1 it scored 0.810\u20130.910, [0.880](https://github.com/sgl-project/sglang/actions/runs/51906906795/job/160482977450#step:7:4568) on ROCm 7.2.4 on Dec 26. In the same job `gpt-oss-20b` passed at 0.550 (0.540\u20130.560 since Dec 30) and `amd/gpt-oss-120b-w-mxfp4-a-fp8` at 0.830, its lowest of the eight runs read.",
+   "suspect": null,
+   "title": "MI355X GPT-OSS GSM8K check (`test_gpt_oss_eval_mi35x.py`) fails on single low runs: `gpt-oss-120b` 0.780 against 0.79 on Jan 2 (ROCm 7.2.4), `gpt-oss-20b` 0.455 against 0.47 on Dec 29 (ROCm 10)",
+   "triage": "Re-run `nightly-accuracy-8-gpu-mi35x (rocm724)` when the nightly ends. If `gpt-oss-120b` stays under 0.80, run the file with `GSM8K_NUM_QUESTIONS=1319` on `v1.0.1-rocm724-mi35x-20270101` and `v1.0.1-rocm10-mi35x-20270101` to tell an image difference from noise; if it is noise, score more questions rather than lower the bar."
+  },
   "R207": {
    "fix": "\u26a0\ufe0f possible: [#62042](https://github.com/sgl-project/sglang/pull/62042) (open; it names or changes a failing test file; no agent named it) \u2014 No fix PR: searched open sglang PRs for `libtinfo`, `ld.so.conf`, `_nc_safe_fopen`, `torch.conf ldconfig` and `ffmpeg libtinfo` at 06:40 UTC Jan 2. [#60998](https://github.com/sgl-project/sglang/pull/60998), which code found, restored the old `model_overlay` module path for LTX-2.3 overlay scripts on Dec 24 and does not touch this.",
    "hypothesis": {
@@ -640,6 +655,27 @@
    "suspect": null,
    "title": "Miles DeepSeek-V4 BSHD/THD train log-prob parity test (`test_dsv4_bshd_thd_rollout_parity.py`): on some nights its worst token crosses the bound (1.517 against 1.5 on Jan 1)",
    "triage": "In radixark/miles, have the test print the index, token and both log-probs of its worst few tokens. Then either set the max bound from the spread seen so far (0.89 to 1.88 over six nights), or bound a high quantile such as p99.9 instead of the single worst of 4,096 tokens. The mean and p99 already show the two layouts agree. Nothing needs to change on the SGLang side."
+  },
+  "R368": {
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `test_score_api` and `score api rocm` at 07:40 UTC Jan 2.)",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "One run on one host (`gpu90bb`). The p95 rose about 10 ms while the average rose 4\u20136 ms, so a few slow requests and a slower ROCm 7.2.4 image are both possible, and the 848 commits between the two ROCm 7.2.4 runs were not read for the score path.",
+    "text": "A slow run against tight bars, with no code change identified: the MI300 bars ([`test_score_api.py:50`](https://github.com/sgl-project/sglang/blob/609672a935c1a94cedc7e02317ac87f66f2141b2/test/registered/basic_perf/test_score_api.py#L41-L51)) leave 4\u201310 ms over the usual 54\u201356 ms, and today's retry met the average but lost on a wider tail. Between the Dec 26 and Jan 2 ROCm 7.2.4 runs the image's aiter moved from [`620fdaac5`](https://github.com/ROCm/aiter/commit/620fdaac5906eefd2f3f97294495d72708825673) to [`a889e0668`](https://github.com/ROCm/aiter/commit/a889e06685e7ecb13cb1d57d416f6f2dd1d34652) with torch 2.11.0+rocm7.2 and Triton 3.7.0 unchanged; the ROCm 10 image with that aiter ran at 55 ms on Jan 1, 63 SGLang commits before this run."
+   },
+   "jobs": [
+    164929989546
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/basic_perf/test_score_api.py::TestScoreAPI.test_score_api_batch_scaling",
+    "sgl-project/sglang::test/registered/basic_perf/test_score_api.py::TestScoreAPI.test_score_api_latency_throughput"
+   ],
+   "kind": "continuing",
+   "noted_at": "2027-01-02T07:32:16Z",
+   "status": "failing since Dec 3 01:15 (30 days); today 1 job in 1 run. `[FACT]` In [`nightly-test-1-gpu-unit (rocm724) part 1`](https://github.com/sgl-project/sglang/actions/runs/53257925200/job/164929989546#step:7:10626) of [Nightly Test (AMD), Jan 2 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/53257925200), image `v1.0.1-rocm724-mi30x-20261230`, `test_score_api_batch_scaling` averaged 61.49 ms (p95 66.17) at batch 10, then [59.28 ms with p95 67.52](https://github.com/sgl-project/sglang/actions/runs/53257925200/job/164929989546#step:7:15618) on the retry. ROCm 7.2.4 measured [55.5/56.9 ms](https://github.com/sgl-project/sglang/actions/runs/51906906795/job/160482977308#step:7:10635) on Dec 26 (image 20261225) and 54.1/54.3 on Dec 19; ROCm 10 measured [55.1/55.8](https://github.com/sgl-project/sglang/actions/runs/53163370459/job/164628778255#step:7:10215) on Jan 1. The ROCm 7.2.0 image ran 60\u201363 ms in the AMD AITER Scout on Dec 19 and 26.",
+   "suspect": null,
+   "title": "Score API batch-10 latency bars on MI300 (60 ms average, 65 ms p95) sit a few ms above its usual speed: the ROCm 7.2.4 nightly ran 59\u201361.5 ms average and 66\u201367.5 ms p95 on Jan 2, after 54\u201356 ms",
+   "triage": "A re-run of the job will likely pass. If the next ROCm 7.2.4 nightly is also over the bars, time one batch-10 score request on `v1.0.1-rocm724-mi30x-20261230` against `v1.0.1-rocm724-mi30x-20261225` on the same MI300 to separate the image from SGLang. If it is noise, give the AMD batch-10 p95 bar the 10 ms over the average that batches 25 and 50 get (70 ms)."
   },
   "R438": {
    "fix": "\u2705 [#55471](https://github.com/sgl-project/sglang/pull/55471) (open) \u2014 Open since Dec 4, unchanged since Dec 5, no approving review (checked 14:38 UTC Jan 1). It retries the install three times (30 s and 60 s apart) and prints pip's `Could not fetch URL` line: it works around the index rather than fixing it. The Dec 31 and Jan 1 builds ran without it.",
