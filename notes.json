@@ -703,38 +703,37 @@
  ],
  "day": {
   "ask": [
-   "**Merge [#63825](https://github.com/sgl-project/sglang/pull/63825) before the 01:00 UTC Jan 3 PR Test (AMD)**: first re-run its two failed CUDA shards, `base-b-test-1-gpu-small` [2](https://github.com/sgl-project/sglang/actions/runs/53123838536/job/164509683829) \u00b7 [6](https://github.com/sgl-project/sglang/actions/runs/53123838536/job/164509683865), which both stopped in `Install dependencies` on runner `5090-sm4-runner-3`, whose NVIDIA driver exposed no usable CUDA device. The kv-canary scratch-lifetime test has failed all seven scheduled PR Test (AMD) runs since Dec 31, the 13:07 UTC one included.",
-   "**Fix sgl-amd-mono for the Dec 31 and Jan 1 SGLang changes, then move SGLang's pin**: extend [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), which already starts Qwen3.8-Flash-Next on image 20270101, to `kimi_k3/spec.py:562` and `test/kernels/test_kimi_k3_mla_pre.py:53` and merge it; merge [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) (DeepSeek-V4 MoE drift); re-pin `DSparkAttention.forward` after checking the draft stand-in against [#63442](https://github.com/sgl-project/sglang/pull/63442). Then move SGLang's `monokernels_hip` pin past them (the open bump [#63804](https://github.com/sgl-project/sglang/pull/63804) is at `c3a0bb8c`, without the fixes) so the next image's baked copy starts. Without this, `weekly (common)`, `weekly (kimi_k31)` and `weekly (qwen38_flash_next)` fail again in the next nightly.",
-   "**Review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x` before the 22:08 UTC MI30X Miles nightly**: every scheduled MI30X Miles image build since Dec 4 has failed in its aiter prebuild, Jan 2's included. For the MI35X Miles nightly, open a `[sglang-miles]` cherry-pick of [#56410](https://github.com/sgl-project/sglang/pull/56410) (Qwen3.5 BF16 weight sync) and pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling-Small rollout servers), then rebuild `rocm10-mi35x` by hand.",
-   "**Stage DeepSeek-R1-0528 and Muse Spark MXFP4 on every pit2 `amd-sglang` node before the 04:08 UTC Jan 3 disagg nightly**: the two disagg legs added on Jan 1 cannot start without them. Then run Nightly Test (AMD MI355X Disagg) by hand with `configs=dsr1-fp8-1k1k-1p1d-hicache,musespark-fp4-1k1k-1p1d,glm51-fp4-1k1k-2p1d-ep16`, the last to see whether the GLM-5.1 MoRI segfault comes back.",
-   "**Unblock the ROCm 7.2 fixes before Sunday's ROCm 7.2.0 lane (04:00 and 06:00 UTC Jan 3)**: review [#50942](https://github.com/sgl-project/sglang/pull/50942) (Qwen3.5 text-encoder masked SDPA), [#62573](https://github.com/sgl-project/sglang/pull/62573) (gfx950 Gluon GDN prefill) and [#51487](https://github.com/sgl-project/sglang/pull/51487) (HIP batch-copy shim segfault); push the lint fix to [#54081](https://github.com/sgl-project/sglang/pull/54081) (QSA fused KV-prepare compile); open a PR that keeps torch's `lib` out of `/etc/ld.so.conf.d` so ffmpeg and ffprobe load on the ROCm 7.2.4 images; rebase [#55471](https://github.com/sgl-project/sglang/pull/55471) (ROCm 7.2 `triton-kernels` install retry) onto the reorganized `rocm.Dockerfile`.",
-   "**Time the kv-canary verify benchmark with `record_violation` back on `atomicAdd`**: it has timed out every night since Dec 31, on both ROCm versions, and will likely do so again at 16:00 UTC. Re-run the other three failed jobs of [Nightly Test (AMD), Jan 2 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/53257925200) (DeepSeek-V4-Flash MI300 memory fault, score API p95, `gpt-oss-120b` GSM8K); none has been re-run yet."
+   "**Merge [#63825](https://github.com/sgl-project/sglang/pull/63825) before the 01:00 UTC Jan 3 PR Test (AMD)** (kv-canary scratch-lifetime unit test on ROCm): first re-run its two failed CUDA shards, `base-b-test-1-gpu-small` [2](https://github.com/sgl-project/sglang/actions/runs/53123838536/job/164509683829) \u00b7 [6](https://github.com/sgl-project/sglang/actions/runs/53123838536/job/164509683865), which stopped in `Install dependencies` on runner `5090-sm4-runner-3`. The test has failed all seven scheduled PR Test (AMD) runs since Dec 31.",
+   "**Fix sgl-amd-mono for SGLang's Dec 31 and Jan 1 changes, then move SGLang's pin** (one-argument `use_aiter_bpreshuffle_gemm` calls, DSpark and DeepSeek-V4 drift checks): extend [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) to `kimi_k3/spec.py:562` and `test/kernels/test_kimi_k3_mla_pre.py:53` and merge it; merge [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460); re-pin `DSparkAttention.forward` after checking the draft stand-in against [#63442](https://github.com/sgl-project/sglang/pull/63442). Then move the `monokernels_hip` pin past them (the open bump [#63804](https://github.com/sgl-project/sglang/pull/63804) is at `c3a0bb8c`, without the fixes), or `weekly (common)`, `weekly (kimi_k31)` and `weekly (qwen38_flash_next)` fail again.",
+   "**Review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x` before the 22:08 UTC MI30X Miles nightly** (Miles MI30X image build): every scheduled build since Dec 4 has failed in its aiter prebuild. For the MI35X Miles nightly, open a `[sglang-miles]` cherry-pick of [#56410](https://github.com/sgl-project/sglang/pull/56410) (Qwen3.5 BF16 weight sync) and pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling-Small rollout servers), then rebuild `rocm10-mi35x` by hand.",
+   "**Stage DeepSeek-R1-0528 and Muse Spark MXFP4 on every pit2 `amd-sglang` node before the 04:08 UTC Jan 3 disagg nightly** (two new disagg legs without checkpoints), then run Nightly Test (AMD MI355X Disagg) by hand with `configs=dsr1-fp8-1k1k-1p1d-hicache,musespark-fp4-1k1k-1p1d,glm51-fp4-1k1k-2p1d-ep16`, the last to see whether the GLM-5.1 MoRI segfault comes back.",
+   "**Unblock the ROCm 7.2 fixes before Sunday's ROCm 7.2.0 lane (04:00 and 06:00 UTC Jan 3)**: review [#50942](https://github.com/sgl-project/sglang/pull/50942) (Qwen3.5 text-encoder masked SDPA), [#62573](https://github.com/sgl-project/sglang/pull/62573) (gfx950 Gluon GDN prefill) and [#51487](https://github.com/sgl-project/sglang/pull/51487) (HIP batch-copy shim segfault); push the lint fix to [#54081](https://github.com/sgl-project/sglang/pull/54081) (QSA fused KV-prepare compile); open a PR that keeps torch's `lib` out of `/etc/ld.so.conf.d` so ffmpeg and ffprobe load on the ROCm 7.2.4 images; rebase [#55471](https://github.com/sgl-project/sglang/pull/55471) (`triton-kernels` install retry).",
+   "**Time the kv-canary verify benchmark with `record_violation` back on `atomicAdd`** (no fix PR): it has timed out in all four AMD nightlies since Dec 31, the 16:06 UTC ROCm 10 run included, and the NVIDIA weekly runs it at 00:00 UTC Jan 3. Re-run the other three failed jobs of [Nightly Test (AMD), Jan 2 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/53257925200) (DeepSeek-V4-Flash MI300 memory fault, score API p95, `gpt-oss-120b` GSM8K); none has been re-run."
   ],
-  "better": "`[FACT]` With [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), Qwen3.8-Flash-Next starts on image 20270101 and its KL check averaged [0.036](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:721) against 0.1 in the PR's own test. The Qwen3.5 packed-FP8 GDN projection test passes on main with [#64047](https://github.com/sgl-project/sglang/pull/64047) ([`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068553327#step:6:15716)). In the disagg nightly \u2026",
+  "better": "`[FACT]` The Qwen3.5 packed-FP8 GDN projection test passes on main with [#64047](https://github.com/sgl-project/sglang/pull/64047) ([`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068553327#step:6:15716)). With [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), Qwen3.8-Flash-Next starts on image 20270101 and its KL check averaged [0.036](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:721) against 0.1 in the PR's own test. All four ROCm 7.2 image \u2026",
   "more": [
-   "Later today: Nightly Test (AMD) on ROCm 10 at 16:00 UTC, where the kv-canary verify benchmark will likely time out a fourth night (no fix PR); the Miles nightlies at about 22:00 UTC on `miles-rocm10-mi35x-20270102`, built without the `tml-renderers` pin or the Qwen3.5 BF16 weight-sync fix. Sunday Jan 3: PR Test (AMD) ROCm 10 at 01:00 UTC, the ROCm 7.2.0 PR Test (04:00) and Nightly Test (06:00), the disagg nightly at 04:08, and the sgl-amd-mono nightly, likely on an image that still requires `input_size` and bakes sgl-amd-mono `3c3d6343`.",
+   "Later today: the Miles nightlies at about 22:00 UTC on `miles-rocm10-mi35x-20270102`, built without the `tml-renderers` pin or the Qwen3.5 BF16 weight-sync fix. Sunday Jan 3: the NVIDIA weekly at 00:00 UTC (the first CUDA run of the kv-canary verify benchmark since its compare-and-swap loop), PR Test (AMD) ROCm 10 at 01:00, the disagg nightly at 04:08, the ROCm 7.2.0 PR Test (04:00) and Nightly Test (06:00), and the sgl-amd-mono nightly, likely on an image that still requires `input_size` and bakes sgl-amd-mono `3c3d6343`.",
    "[#51226](https://github.com/sgl-project/sglang/pull/51226) ([`76b9c59e84`](https://github.com/sgl-project/sglang/commit/76b9c59e844edd01c630418b19f585d5392c9234)) reorganized `docker/rocm.Dockerfile` at 06:44 UTC; today's four ROCm 7.2 builds, the first with it, all passed. It kept the single, unretried `triton-kernels` install, and the retry fix [#55471](https://github.com/sgl-project/sglang/pull/55471) edits a branch of the file that no longer exists, so it needs a rebase."
   ],
-  "new": "One since the last update (14:39 UTC): the MI355X disagg GLM-5.1 MXFP4 2P1D EP16 leg's MoRI segfault, in one run. The `weekly (qwen38_flash_next)` failures, its image-baked startup check included, are the known sgl-amd-mono one-argument `use_aiter_bpreshuffle_gemm` problem and are grouped with it. Today's eight new problems also include sgl-amd-mono's DSpark draft drift check flagging [#63442](https://github.com/sgl-project/sglang/pull/63442), the two disagg legs without checkpoints, the Qwen3.5 packed-FP8 setup error (fixed on main by [#64047](https://github.com/sgl-project/sglang/pull/64047)), and three single-run failures: decode retraction-backup stream timing and the diffusion parallel-runtime destroy test on ROCm 7.2.4, and one Miles Qwen3 session ending in `<|endoftext|>`.",
+  "new": "Nothing new since the last update (15:46 UTC). Today's eight new problems: sgl-amd-mono's one-argument `use_aiter_bpreshuffle_gemm` calls and its DSpark draft drift check, both broken by SGLang image 20270101; two MI355X disagg legs whose checkpoints are not on the nodes; a MoRI segfault in the GLM-5.1 MXFP4 2P1D EP16 disagg leg; the Qwen3.5 packed-FP8 GDN setup error, fixed on main by [#64047](https://github.com/sgl-project/sglang/pull/64047); and three single-run failures: decode retraction-backup stream timing and the diffusion parallel-runtime destroy test on ROCm 7.2.4, and one Miles Qwen3 session ending in `<|endoftext|>`.",
   "since_last": [
-   "`[FACT]` [Nightly Test (AMD MI355X Disagg), Jan 2 04:08](https://github.com/sgl-project/sglang/actions/runs/53246148396) finished at 15:06 UTC with 34 of 37 legs passed. New: in [`nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16, glm51-fp4-mi355x-ep16-sglang, amd/GLM-5.1-MXFP4, glm...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065663#step:5:914) a prefill rank segfaulted inside MoRI's GPU\u2013NIC topology lookup during GSM8K, while \u2026",
-   "`[FACT]` In [sgl-amd-mono Nightly (AMD), Jan 2 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127), [`weekly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:514) failed at 14:48 UTC as expected: every monokernel server, from sgl-amd-mono main and from the image's baked copy, stopped at load on the one-argument `use_aiter_bpreshuffle_gemm` call; the monokernels-off server ran the accuracy and speed checks. \u2026",
-   "`[FACT]` [PR Test (AMD), Jan 2 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/53301609532) finished at 15:27 UTC with one failed job, the kv-canary scratch-lifetime test in [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068576872#step:5:13716); all six multimodal-gen jobs passed.",
-   "Nothing moved on the fix PRs (checked 15:40 UTC): [#63825](https://github.com/sgl-project/sglang/pull/63825), [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) have no new commit or review."
+   "`[FACT]` [Nightly Test (AMD), Jan 2 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/53322034079) (still running) failed [`nightly-test-1-gpu-kernel (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53322034079/job/165132780390#step:7:209) at 16:24 UTC: the kv-canary verify benchmark timed out again, the fourth AMD nightly in a row and the first on image `v1.0.1-rocm10-mi30x-20270102`, at [`e55e8c6865`](https://github.com/sgl-project/sglang/commit/e55e8c6865cb10ccfbe46444c37b1142bc28eee2). At 16:31 UTC 16 of its 46 jobs had passed and the rest were still running \u2026",
+   "Nothing moved on the fix PRs (checked 16:35 UTC): [#63825](https://github.com/sgl-project/sglang/pull/63825), [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) have no new commit or review, and no open PR changes the kv-canary `record_violation` loop.",
+   "[Nightly Benchmark (AMD), Jan 2 14:08](https://github.com/sgl-project/sglang/actions/runs/53308290476) is still running (4 jobs running, 35 queued) with no failed job so far; in [sgl-project/sgl-amd-mono Nightly (AMD), Jan 2 05:19](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127), `weekly (glm53_mxfp4_tp2)` has been running since 08:28 UTC."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Jan 2 04:08 finished at 15:06 UTC: 34 of 37 legs passed; the two legs added Jan 1 lack their checkpoints, and the GLM-5.1 MXFP4 2P1D EP16 leg lost a prefill rank to a MoRI segfault (its MTP twin passed on the same nodes)",
-   "nightly-benchmark-amd.yml": "Jan 2 14:08: still running (4 jobs running, 37 queued)",
+   "nightly-amd-mi355x-disagg.yml": "Jan 2 04:08: 34 of 37 legs passed; the two legs added Jan 1 lack their checkpoints, and the GLM-5.1 MXFP4 2P1D EP16 leg lost a prefill rank to a MoRI segfault (its MTP twin passed on the same nodes)",
+   "nightly-benchmark-amd.yml": "Jan 2 14:08: still running (4 jobs running, 35 queued), none failed so far",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "All 5 jobs stop at the image lookup: no MI30X Miles image newer than `miles-rocm10-mi30x-20261208`",
    "nightly-test-amd-miles-rocm10.yml": "Jan 1 22:09: all 5 jobs failed on `miles-rocm10-mi35x-20270101`; tonight's image `-20270102` has neither the Qwen3.5 BF16 weight-sync nor the `tml-renderers` fix",
-   "nightly-test-amd.yml": "Jan 2 06:05 rocm724: 4 failed jobs (DeepSeek-V4-Flash MI300 memory fault, score API p95, `gpt-oss-120b` GSM8K, kv-canary verify benchmark timeout), none re-run; next ROCm 10 run at 16:00 UTC",
-   "pr-test-amd.yml": "Jan 2 13:07 rocm10 finished at 15:27 UTC with one failed job, the kv-canary scratch-lifetime test (fix not merged); Jan 2 04:10 rocm724: 11 failed jobs, none re-run",
-   "release-docker-amd-miles-rocm10-nightly.yml": "Jan 2 11:04: MI35X image pushed at 11:24 UTC; MI30X failed in its aiter prebuild again",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Jan 2 05:19: `weekly (common)`, `weekly (kimi_k31)` and `weekly (qwen38_flash_next)` failed on SGLang's Dec 31 and Jan 1 changes; 7 model jobs passed, `weekly (deepseek_v41)` last at 15:02 UTC; `weekly (glm53_mxfp4_tp2)` still running"
+   "nightly-test-amd.yml": "Jan 2 16:06 rocm10 (still running): `nightly-test-1-gpu-kernel (rocm10)` failed on the kv-canary verify benchmark timeout, fourth night in a row; Jan 2 06:05 rocm724: 4 failed jobs, none re-run",
+   "pr-test-amd.yml": "Jan 2 13:07 rocm10: one failed job, the kv-canary scratch-lifetime test (fix not merged); Jan 2 04:10 rocm724: 11 failed jobs, none re-run",
+   "release-docker-amd-miles-rocm10-nightly.yml": "Jan 2 11:04: MI35X image pushed; MI30X failed in its aiter prebuild again",
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Jan 2 05:19: `weekly (common)`, `weekly (kimi_k31)` and `weekly (qwen38_flash_next)` failed on SGLang's Dec 31 and Jan 1 changes; `weekly (glm53_mxfp4_tp2)` still running, 8 hours after it started at 08:28 UTC"
   }
  },
- "day_at": "2027-01-02T15:33:08Z",
+ "day_at": "2027-01-02T16:31:53Z",
  "failures": {
   "ids": []
  },
@@ -772,8 +771,8 @@
   "R11360:165068576872",
   "R10250:164767586369",
   "R10250:164767586391",
-  "R11378:164628778095",
   "R11378:164929989463",
+  "R11378:165132780390",
   "R503:164767586509",
   "R10165:164915424323",
   "R368:164929989546",
@@ -828,7 +827,7 @@
   "R686": "continuing",
   "R718": "back"
  },
- "notes_at": "2027-01-02T15:33:08Z",
+ "notes_at": "2027-01-02T16:31:53Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -3306,29 +3305,31 @@
    "triage": "No re-run needed: the MI35x leg passed the file in the same run. To keep it from coming back, have `MoriTransferEngineBase.start_prefill` and `start_decode` ([lines 106\u2013148](https://github.com/sgl-project/sglang/blob/cdd0349d0aa61e7c3dd82a289d0523d3938bd4a6/test/registered/amd/disaggregation/test_mori_transfer_engine_e2e.py#L106-L148)) pass `--nccl-port` with `cls.prefill_nccl_port` and `cls.decode_nccl_port`, shifted by `port_delta` in `_shift_ports` like the other ports, as the shared fixture's launchers do; then check the job on both runner legs."
   },
   "R11378": {
-   "at": "2027-01-02T06:32:41Z",
+   "at": "2027-01-02T16:31:53Z",
    "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/53322034079/job/165132780390#step:7:209",
     "https://github.com/sgl-project/sglang/actions/runs/53257925200/job/164929989463#step:7:123",
     "https://github.com/sgl-project/sglang/actions/runs/53163370459/job/164628778095#step:7:191",
     "https://github.com/sgl-project/sglang/actions/runs/52787848232/job/163393079109#step:7:289",
     "https://github.com/sgl-project/sglang/commit/a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd",
-    "https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/python/sglang/kernels/jit/csrc/kv_canary/canary_common.cuh#L93-L108"
+    "https://github.com/sgl-project/sglang/blob/e55e8c6865cb10ccfbe46444c37b1142bc28eee2/python/sglang/kernels/jit/csrc/kv_canary/canary_common.cuh#L93-L108",
+    "https://github.com/sgl-project/sglang/blob/e55e8c6865cb10ccfbe46444c37b1142bc28eee2/python/sglang/kernels/jit/csrc/kv_canary/canary_verify.cuh#L21-L22"
    ],
-   "fix_note": "No fix PR: searched open sglang PRs for `bench_verify`, `record_violation`, `kv-canary atomic`, `kv-canary benchmark` and `kv_canary timeout` at 06:40 UTC Jan 2. The open [#57778](https://github.com/sgl-project/sglang/pull/57778), the next PR of the same stack, does not change the loop (checked Jan 1).",
+   "fix_note": "No fix PR: searched open sglang PRs for `bench_verify`, `record_violation`, `kv-canary atomicCAS`, `kv-canary benchmark`, `kv_canary timeout` and `canary_common` at 16:35 UTC Jan 2; none of the open kv-canary PRs ([#57778](https://github.com/sgl-project/sglang/pull/57778), [#57782](https://github.com/sgl-project/sglang/pull/57782), [#57775](https://github.com/sgl-project/sglang/pull/57775)) \u2026",
    "hypothesis": {
     "confidence": "MEDIUM",
-    "disconfirming": "Not reproduced or timed; the file prints nothing until its first table, so where it stalls is unknown. The regression window [`34b9b94e`](https://github.com/sgl-project/sglang/commit/34b9b94ef1ebd29d44ba0782a754db7bde6fe450)..[`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) holds 205 commits, 12 of them kv-canary, e.g. \u2026",
-    "text": "[#57772](https://github.com/sgl-project/sglang/pull/57772) ([`a53ed8d7`](https://github.com/sgl-project/sglang/commit/a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd)) replaced `record_violation`'s single `atomicAdd` with a compare-and-swap retry loop on one counter ([`canary_common.cuh:93-108`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/python/sglang/kernels/jit/csrc/kv_canary/canary_common.cuh#L93-L108)). The benchmark verifies all-zero labels ([`bench_verify.py:95-108`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/test/registered/kernels/benchmark/kv_canary/bench_verify.py#L95-L108)), so nearly every entry records a violation, about a million per launch in its 1M-entry decode cases. A wavefront's same-address `atomicAdd` can be merged into one atomic, but in a CAS loop only one lane succeeds per round, so every increment is serialised."
+    "disconfirming": "Not reproduced or timed, and the file prints nothing until its first table, so where it stalls is unknown. The window [`34b9b94e`](https://github.com/sgl-project/sglang/commit/34b9b94ef1ebd29d44ba0782a754db7bde6fe450)..[`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) holds 205 commits, 12 of them kv-canary; the only one that touched \u2026",
+    "text": "[#57772](https://github.com/sgl-project/sglang/pull/57772) ([`a53ed8d7`](https://github.com/sgl-project/sglang/commit/a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd)) replaced `record_violation`'s single `atomicAdd` with a compare-and-swap retry loop on one counter ([`canary_common.cuh:93-108`](https://github.com/sgl-project/sglang/blob/e55e8c6865cb10ccfbe46444c37b1142bc28eee2/python/sglang/kernels/jit/csrc/kv_canary/canary_common.cuh#L93-L108)). The benchmark verifies all-zero labels, so nearly every entry is a violation: about a million per launch in its 1M-entry decode cases, from the kernel's 64 \u00d7 512 threads. Same-address `atomicAdd`s can be combined per wavefront; in a CAS loop only one contender wins each round, so the increments are serialised with many failed retries each, by estimate seconds per launch against 163 \u00b5s before."
    },
    "jobs": [
-    164628778095,
-    164929989463
+    164929989463,
+    165132780390
    ],
-   "status": "`[FACT]` In [`nightly-test-1-gpu-kernel (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/53257925200/job/164929989463#step:7:123) of [Nightly Test (AMD), Jan 2 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/53257925200) (still running), at [`609672a935`](https://github.com/sgl-project/sglang/commit/609672a935c1a94cedc7e02317ac87f66f2141b2) on MI300 image `v1.0.1-rocm724-mi30x-20261230` (digest `sha256:8c1c977c\u2026`, matching Docker Hub), the file printed nothing from 06:12:31 to 06:27:31 UTC and was killed; `bench_plan.py` (21 s) and `bench_canary_info.py` (9 s) passed. It failed the same way on ROCm 10 on Dec 31 (image 20261231) and [Jan 1](https://github.com/sgl-project/sglang/actions/runs/53163370459/job/164628778095#step:7:191) (image 20270101). Three images on two ROCm versions now fail with code from after Dec 30, so the image is an unlikely cause.",
+   "status": "`[FACT]` Fourth night in a row. In [`nightly-test-1-gpu-kernel (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53322034079/job/165132780390#step:7:209) of [Nightly Test (AMD), Jan 2 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/53322034079), at [`e55e8c6865`](https://github.com/sgl-project/sglang/commit/e55e8c6865cb10ccfbe46444c37b1142bc28eee2) on the new MI300 image `v1.0.1-rocm10-mi30x-20270102` (digest `sha256:743dc28c\u2026`, matching Docker Hub), the file printed nothing from 16:09:06 to 16:24:06 UTC and was killed; `bench_canary_info.py` (8 s) and `bench_plan.py` (22 s) passed. Same on ROCm 7.2.4 at 06:05 UTC and on ROCm 10 on Dec 31 and Jan 1. On [Dec 30](https://github.com/sgl-project/sglang/actions/runs/52787848232/job/163393079109#step:7:289) the whole file took 15 s, 163 \u00b5s per launch in its 1M-entry decode cases.",
    "suspect": {
     "cluster": "R11378",
     "confidence": "MEDIUM",
-    "evidence": "`bench_verify.py` in the AMD nightly kernel suite (MI300) took 15 s on Dec 30, then hit its 900 s limit with no output on Dec 31, Jan 1 and Jan 2, on ROCm 10 and ROCm 7.2.4 images. Its all-zero labels make nearly every verify entry a violation. This PR turned `record_violation`'s `atomicAdd` into a compare-and-swap retry loop on one counter, which serialises about a million violations per launch. ",
+    "evidence": "`bench_verify.py` in the AMD nightly kernel suite (MI300) took 15 s on Dec 30, then hit its 900 s limit with no output in all four nightlies since (Dec 31 to Jan 2, ROCm 10 and 7.2.4 images). Its all-zero labels make nearly every verify entry a violation, and this PR turned `record_violation`'s `atomicAdd` into a compare-and-swap retry loop on one counter, which serialises about a million violatio",
     "first_fail_sha": "87bd20ad88e249c6ea34b3e1fc262e8bc0777389",
     "fix_pr": null,
     "last_pass_sha": "34b9b94ef1ebd29d44ba0782a754db7bde6fe450",
@@ -3337,8 +3338,8 @@
     "repo": "sgl-project/sglang",
     "sha": "a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd"
    },
-   "title": "kv-canary verify benchmark (`bench_verify.py`) runs past its 900 s file limit without printing a line, three nights in a row and now on ROCm 7.2.4 too; it took 15 s on Dec 30",
-   "triage": "Time one `e2e_decode_steady` launch of `bench_verify.py` on an MI300 at [`609672a935`](https://github.com/sgl-project/sglang/commit/609672a935c1a94cedc7e02317ac87f66f2141b2), then again with `record_violation` back on `atomicAdd`. If the loop accounts for it, keep the saturation check off the hot path (e.g. a plain read of the counter, then `atomicAdd`) or have the benchmark stamp valid labels so it times the clean path, then run `nightly-test-1-gpu-kernel (rocm10)` by hand. If not, bisect [`34b9b94e`](https://github.com/sgl-project/sglang/commit/34b9b94ef1ebd29d44ba0782a754db7bde6fe450)..[`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) with this file. The CUDA weekly run (Sunday Jan 3, 00:00 UTC) runs the same file."
+   "title": "kv-canary verify benchmark (`bench_verify.py`) runs past its 900 s file limit without printing a line in every AMD nightly since Dec 31, on ROCm 10 and 7.2.4; it took 15 s on Dec 30",
+   "triage": "Time one `e2e_decode_steady` launch of `bench_verify.py` on an MI300 from image `v1.0.1-rocm10-mi30x-20270102`, then again with `record_violation` back on `atomicAdd`. If the loop accounts for it, take the saturation check off the contended path (e.g. a plain read of the counter, then `atomicAdd` with a margin below `INT32_MAX`) or have the benchmark stamp valid labels so it times the clean path, and run `nightly-test-1-gpu-kernel (rocm10)` by hand. If not, bisect [`34b9b94e`](https://github.com/sgl-project/sglang/commit/34b9b94ef1ebd29d44ba0782a754db7bde6fe450)..[`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) with this file. The NVIDIA weekly (00:00 UTC Jan 3) runs the same file, its first CUDA run since the change."
   },
   "R11379": {
    "at": "2027-01-02T11:32:13Z",
@@ -3700,54 +3701,6 @@
    "status": "`[FACT]` In [`nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16, glm51-fp4-mi355x-ep16-sglang, amd/GLM-5.1-MXFP4, glm...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065663#step:5:914) on image `v1.0.1-rocm10-mi35x-20270101`, at 14:32:41 UTC with GSM8K 87% done, one scheduler on prefill node `pit2-p03-g16` hit `Segfault encountered` in `mori::application::TopoSystemPci::Path`, reached from `TopoSystem::MatchGpuAndNic` while `RdmaBackend::CreateSession` opened a session for a KV `BatchWrite`. DP0's gloo gather then read `Connection reset by peer`, the prefill server exited, and no benchmark result was written. The [MTP twin](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987067297#step:5:1262) passed next on the same four nodes, image and commit (GSM8K 0.945).",
    "title": "MI355X disagg GLM-5.1 MXFP4 2P1D EP16 leg: a prefill rank segfaulted inside MoRI's GPU\u2013NIC topology lookup midway through GSM8K, once",
    "triage": "Re-run the leg: Nightly Test (AMD MI355X Disagg) by hand with `configs=glm51-fp4-1k1k-2p1d-ep16` (with the two legs waiting for checkpoints, once staged). If it segfaults again, take the native stack from `prefill_pit2-p03-g16.log` in the run's artifact `mi355x-glm51-fp4-1k1k-2p1d-ep16-53246148396` to the MoRI owners with the pin `f39fa765`, noting whether the same node crashed."
-  },
-  "R11405": {
-   "at": "2027-01-02T15:33:08Z",
-   "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:47",
-    "https://github.com/sgl-project/sglang/blob/8875737d736acb301684d2c37c4961bb737b819f/python/pyproject_other.toml#L127",
-    "https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/464",
-    "https://github.com/sgl-project/sglang/pull/63804"
-   ],
-   "fix": {
-    "number": 464,
-    "repo": "sgl-project/sgl-amd-mono"
-   },
-   "fix_note": "[sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) fixes the call (open since 04:15 UTC Jan 2, no review). For this check it must also reach the image: SGLang's `monokernels_hip` pin has to move past it and a new ROCm 10 MI35X image be built; the open daily pin bump [#63804](https://github.com/sgl-project/sglang/pull/63804) is at `c3a0bb8c`, which does not \u2026",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "none found",
-    "text": "[#59381](https://github.com/sgl-project/sglang/pull/59381) ([`789c0374cb`](https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b)), merged Dec 31, made `input_size` a required argument of `use_aiter_bpreshuffle_gemm`. The baked sgl-amd-mono, like sgl-amd-mono main, still calls it with the output size only at `qwen38_flash_next/gfx950/weights.py:374`: the sgl-amd-mono one-argument-call problem, seen through the image's own copy."
-   },
-   "jobs": [],
-   "status": "`[FACT]` In [`weekly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:47) of [sgl-amd-mono Nightly (AMD), Jan 2 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127), the server built from the sgl-amd-mono copy inside image `v1.0.1-rocm10-mi35x-20270101` did not start: `TypeError: use_aiter_bpreshuffle_gemm() missing 1 required positional argument: 'input_size'`. SGLang pins that copy at `3c3d6343` ([`python/pyproject_other.toml:127`](https://github.com/sgl-project/sglang/blob/8875737d736acb301684d2c37c4961bb737b819f/python/pyproject_other.toml#L127)), in the Jan 2 images too.",
-   "title": "sgl-amd-mono's image-baked Qwen3.8-Flash-Next startup check fails on SGLang image 20270101: the baked copy (`3c3d6343`) calls `use_aiter_bpreshuffle_gemm` with one argument",
-   "triage": "After [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) (with the Kimi-K3 calls added) merges, let the daily pin bump move SGLang's pin to a commit with it and merge that, so the next ROCm 10 MI35X image bakes a copy that starts. Until then this check fails every night."
-  },
-  "R11406": {
-   "at": "2027-01-02T15:33:08Z",
-   "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:92",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:514",
-    "https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:101",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/464"
-   ],
-   "fix": {
-    "number": 464,
-    "repo": "sgl-project/sgl-amd-mono"
-   },
-   "fix_note": "Fixes exactly this call, reading the helper's signature so old and new images both work; its PR test on image 20270101 started the server and passed the monokernel and KL checks. Open since 04:15 UTC Jan 2, no review, mergeable (checked 15:40 UTC).",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "None against the cause: with [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464)'s fix to that line, its [PR test](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:101) started the server on image 20270101.",
-    "text": "[#59381](https://github.com/sgl-project/sglang/pull/59381) ([`789c0374cb`](https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b)), merged Dec 31, made `input_size` a required argument of `use_aiter_bpreshuffle_gemm`; sgl-amd-mono still passes only the output size at `qwen38_flash_next/gfx950/weights.py:374`. It is in image 20270101's SGLang and not in 20261231's."
-   },
-   "jobs": [],
-   "status": "`[FACT]` In [`weekly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:92), the TP1 monokernel server from sgl-amd-mono main (`c3a0bb8c`) [stopped at load](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:514) in `proj_params` at `weights.py:374`. Every monokernels-on server of the job's server tests, accuracy and speed checks failed the same way; the monokernels-off server started and ran them. On Jan 1, on image 20261231 with the same sgl-amd-mono commit, the server [started](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635662#step:4:211).",
-   "title": "sgl-amd-mono's Qwen3.8-Flash-Next `server-startup` check fails on SGLang image 20270101: `qwen38_flash_next/gfx950/weights.py:374` calls `use_aiter_bpreshuffle_gemm` with one argument",
-   "triage": "Merge [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) (with the Kimi-K3 calls added), then run sgl-amd-mono Nightly (AMD) by hand for `qwen38_flash_next`."
   },
   "R12": {
    "at": "2026-12-27T05:03:26Z",
