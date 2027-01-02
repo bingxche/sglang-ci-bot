@@ -1,5 +1,5 @@
 {
- "at": "2027-01-02T07:52:41Z",
+ "at": "2027-01-02T08:38:47Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -527,6 +527,26 @@
    },
    "title": "Qwen3.5 packed-FP8 GDN projection test (`test_qwen35_gdn_packed_fp8_in_proj.py`) errors in setup: a new call gives `use_aiter_bpreshuffle_gemm` one argument, but it takes two since Dec 31",
    "triage": "Review and merge [#64047](https://github.com/sgl-project/sglang/pull/64047) before 13:08 UTC, then check `test_qwen35_gdn_packed_fp8_in_proj.py` in `base-b-test-1-gpu-small-amd-mi35x (rocm10)` of that run. It fixes the only two one-argument callers left on main. Nothing else in [#62298](https://github.com/sgl-project/sglang/pull/62298) needs to change."
+  },
+  "R11394": {
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `dsr1-fp8-mi355x-hicache`, `DeepSeek-R1-0528 mi355x`, `dsr1 hicache`, `hicache mi355x` and `model_coverage` at 08:35 UTC Jan 2. The fix is to stage the checkpoint on the nodes, not a code change.)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The check stops at the first node without the snapshot, so it is unknown whether `pit2-p03-g11` and the other pit2 nodes have it. It is also unknown whether it was staged once and then wiped. The job logs cannot show what is in the node-local caches.",
+    "text": "DeepSeek-R1-0528 was never staged into the pit2 nodes' local model cache; this is not a code regression. Each node loads checkpoints from `HF_CACHE=/var/tmp/sglang-ci/model_coverage` ([workflow](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/.github/workflows/nightly-amd-mi355x-disagg.yml#L157-L160)), which is filled by hand outside CI. The launcher stops when a node lacks the snapshot ([`launch_mi355x.sh:1438-1475`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/scripts/ci/slurm/launch_mi355x.sh#L1438-L1475)). `[FACT]` This is the first MI355X disagg config on DeepSeek-R1-0528. No script reads its `model_path: /it-share/...` line ([`nightly-configs.yaml:359`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/scripts/ci/slurm/nightly-configs.yaml#L356-L359)), and its pre-merge run used other nodes (g29, g53)."
+   },
+   "jobs": [
+    164892607099
+   ],
+   "keys": [
+    "sgl-project/sglang::job:nightly-mi355x-2n (dsr1-fp8-1k1k-1p1d-hicache, dsr1-fp8-mi355x-hicache-sglang, deepseek-ai/DeepSe...)::step Launch MI355X benchmark"
+   ],
+   "kind": "new",
+   "noted_at": "2027-01-02T08:31:58Z",
+   "status": "first seen Jan 2 08:01 UTC; today 1 job in 1 run. `[FACT]` First night of the leg, on `pit2-p03-g02` (prefill) and `pit2-p03-g11` (decode). A minute in, at 07:53 UTC, the driver stopped at the [snapshot check](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892607099#step:5:549): `pit2-p03-g02 has no snapshot of /var/tmp/sglang-ci/model_coverage/models--deepseek-ai--DeepSeek-R1-0528`. No server started. The job then waited 60 s for each of the 7 result files and failed at 08:00. The same node pair passed [`nightly-mi355x-2n (kimik26-fp8-1k1k-1p1d, kimik26-fp8-mi355x-sglang, moonshotai/Kimi-K2.6, kimik2...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892607021) just before and [`nightly-mi355x-2n (glm51-fp4-1k1k-1p1d-mtp, glm51-fp4-mi355x-mtp-sglang, amd/GLM-5.1-MXFP4, glm51...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892607007) just after.",
+   "suspect": null,
+   "title": "New MI355X disagg DeepSeek-R1-0528 FP8 HiCache leg can't start: the checkpoint is not in the node-local model cache of its prefill node `pit2-p03-g02`",
+   "triage": "Before the 04:08 UTC nightly, stage `deepseek-ai/DeepSeek-R1-0528` into `/var/tmp/sglang-ci/model_coverage` on every pit2 `amd-sglang` node, with the same revision under `refs/main` and `snapshots/`. At least `pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16` and `pit2-p03-g26` need it. Then run Nightly Test (AMD MI355X Disagg) by hand with `configs=dsr1-fp8-1k1k-1p1d-hicache` and check the GSM8K gate (>0.93). Check `amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4` too: its new leg ([#51405](https://github.com/sgl-project/sglang/pull/51405)) is still queued. Until the checkpoint is staged, this leg will fail every night after about 13 minutes."
   },
   "R135": {
    "fix": "\u274c none found (No fix PR: searched open sglang PRs for `gpt_oss_eval_mi35x` and `gpt-oss mi35x` at 07:40 UTC Jan 2.)",
