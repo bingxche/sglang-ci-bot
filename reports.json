@@ -1,5 +1,5 @@
 {
- "at": "2027-01-02T04:47:53Z",
+ "at": "2027-01-02T05:53:43Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -148,6 +148,29 @@
    "title": "Miles Inkling-Small 6-layer tests (full and LoRA) time out: their rollout servers exit at startup because the Miles ROCm image pins `tml-renderers` 0.1.0, which lacks `H200kBaseChatTokenizer`",
    "triage": "Pin `tml-renderers==0.4.2`, the version the v1.0.1 `sglang-miles` requires, in Miles' `docker/Dockerfile.rocm`. Then rebuild the MI35X Miles image by hand (Release Docker Images Nightly Miles ROCm10 (AMD), `variant=rocm10-mi35x`) before the Miles ROCm 10 nightly (about 22:00 UTC), and check both Inkling files in that run. Separately, the tests could fail as soon as their rollout server exits instead of retrying for 30 to 37 minutes; the retries cost the two 4-GPU legs about an hour each night."
   },
+  "R10345": {
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `test_glm52_dcp4_hicache`, `glm52 dcp hicache` and `cached_tokens DCP MTP` at 05:40 UTC Jan 2.)",
+   "hypothesis": {
+    "confidence": "LOW",
+    "disconfirming": "Not reproduced; which request ends short, and whether it finished by length, was not read. The Dec 31 ROCm 10 failure was different: the Spur step's 110-minute limit ran out after [86 minutes in the Slurm queue](https://github.com/sgl-project/sglang/actions/runs/52876364792/job/163694180446#step:6:17).",
+    "text": "An intermittent decode-cache shortfall; no change identified. One request in a batch of four ends a turn with its last full 256-token page missing from the cache, without memory pressure, and the check allows no lag (`make_mamba_decode_assert(track_interval=WIDENED_PAGE)`, [lines 49-51](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/test/registered/dcp/test_glm52_dcp4_hicache_amd.py#L49-L51)). It has shown in 2 of the 4 ROCm 7.2 legs read and in none of the ROCm 10 legs read, too few to tie it to the ROCm version."
+   },
+   "jobs": [
+    164893497614
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py",
+    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCache.setUpClass",
+    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCache.test_multiturn_logprobs_match",
+    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCacheEvicted.test_gsm8k"
+   ],
+   "kind": "continuing",
+   "noted_at": "2027-01-02T05:33:10Z",
+   "status": "failing since Dec 4 11:16 (28 days); today 1 job in 1 run. `[FACT]` In [`base-c-test-large-8-gpu-amd-mi35x (rocm724, 0)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893497614#step:6:12363), image `v1.0.1-rocm724-mi35x-20270101`, `test_multiturn_logprobs_match` got `expected cached_tokens>=3840, got 3584` for turn 2, sample 2, and on its retry [`>=2816, got 2560`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893497614#step:6:12416) for turn 1, sample 2: one 256-token page (64 rows \u00d7 DCP4) short, at token usage 0.00 with no retraction. [AMD AITER Scout, Dec 26 20:09](https://github.com/sgl-project/sglang/actions/runs/52001929581/job/160784153901#step:5:7099) failed the same way on ROCm 7.2.0. It passed in [PR Test (AMD), Dec 27 04:08, rocm720](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953950782) and [PR Test (AMD), Jan 2 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/53227462260/job/164832491303#step:6:13598).",
+   "suspect": null,
+   "title": "GLM-5.2 DCP4 MTP HiCache test (`test_glm52_dcp4_hicache_amd.py`): on some ROCm 7.2 runs one sample's decode cache is one 256-token page short; Dec 31 was a Slurm queue timeout",
+   "triage": "Re-run the job. To find the cause, have the check print each sample's finish reason and output length, then run the file five times each on a ROCm 7.2.4 and a ROCm 10 MI35X node and compare which samples come back a page short."
+  },
   "R11114": {
    "fix": "\u26a0\ufe0f possible: [#58734](https://github.com/sgl-project/sglang/pull/58734) (merged; it names or changes a failing test file; no agent named it) \u2014 No fix PR: searched open sglang PRs for `LISTENER_ACCEPT_TIMEOUT`, `ScriptedHttpServer`, `scripted runtime`, `CARGO_TARGET_DIR` and `radix-tree AMD CI` at 14:38 UTC Jan 1. [#62422](https://github.com/sgl-project/sglang/pull/62422), found by code, changes gfx1250 attention defaults and is not a fix.",
    "hypothesis": {
@@ -177,45 +200,39 @@
    "title": "Scripted-runtime core test (`test_scripted_runtime_core.py`) on MI300: its server's cold start (Rust radix-tree and AITER JIT builds) can outrun the 300 s handshake; missed by 2 s on Jan 1",
    "triage": "Give the first start headroom: raise `LISTENER_ACCEPT_TIMEOUT_S` ([`http_server.py:37`](https://github.com/sgl-project/sglang/blob/fdcc10c123002d529252840d190e0f2f3b0f255a/python/sglang/test/scripted_runtime/http_server.py#L37)) on ROCm, or keep the Rust TreeCore build out of the first test by caching its Cargo target across AMD jobs, as `setup_cargo_cache` does for CUDA ([`ci_install_dependency.sh:445`](https://github.com/sgl-project/sglang/blob/fdcc10c123002d529252840d190e0f2f3b0f255a/scripts/ci/cuda/ci_install_dependency.sh#L445-L470)), which would save about 108 s. A re-run of the shard will likely pass."
   },
-  "R11287": {
-   "fix": "\u2705 [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) (open; changes `test_deepseek_v4_forward_drift.py`) \u2014 Open since 10:17 UTC Jan 1, ready for review, two reviewers requested, no conflict (10:34 UTC). It adds `81cb28c921cfeba5` and `01b759ef48dfcf2a` next to the old digests, with a comment naming each SGLang PR, and changes no plugin code; its AMD PR test passed. The baked copy stays red until an image bakes in an sgl-amd-mono with this commit.",
+  "R11118": {
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `test_muse_spark_dflash_context_projection`, `muse spark dflash ulp` and `dflash context projection` at 05:40 UTC Jan 2.)",
    "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "That a DeepSeek-V4 routed step runs the same statements is read from the diffs, not tested on a GPU. The window's third change to `deepseek_v2.py`, [#59785](https://github.com/sgl-project/sglang/pull/59785) ([`93967c1763`](https://github.com/sgl-project/sglang/commit/93967c1763deabf7cdf7979dcc296292431b7fff)), touched only `DeepseekV2MLP`, which the test does not pin.",
-    "text": "[#61415](https://github.com/sgl-project/sglang/pull/61415) ([`abfbe0ca76`](https://github.com/sgl-project/sglang/commit/abfbe0ca76357505d9da8e6630bb3a7a4bf5d267)) and [#63118](https://github.com/sgl-project/sglang/pull/63118) ([`07f371da6e`](https://github.com/sgl-project/sglang/commit/07f371da6ed60f93109217603ab9a71949f4177e)), merged Dec 31, changed source code that sgl-amd-mono pins by digest. `[FACT]` Recomputed the way the test does it: `forward_normal` goes from `3de55a9ba791649e` to `81cb28c921cfeba5` at #61415, and `MoEGate.forward` from `10552163574a1320` to `01b759ef48dfcf2a` at #63118; no other commit changed either function between the two images. A re-pin should be enough: #61415's GLM-5.x MoE front and striped shared slots stay off unless `SGLANG_HIP_GLM5_MOE_FRONT` (or `SGLANG_HIP_GLM5_SHARED_EP_FUSION`) is set, and #63118 only moves the Intel AMX branch under `_is_cpu`."
+    "confidence": "MEDIUM",
+    "disconfirming": "The log does not show how many elements miss the bound, by how much, or at what magnitude, so a wrong ROCm 7.2 GEMM result is not ruled out; not reproduced. That ROCm 10 orders both shapes alike is inferred from its pass.",
+    "text": "[#55140](https://github.com/sgl-project/sglang/pull/55140) ([`ec790cfa7d`](https://github.com/sgl-project/sglang/commit/ec790cfa7dc631be884f5539fea615b9a06fe31a)) added this test with a [bound of one BF16 ulp of each element's own magnitude](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/test/registered/amd/test_muse_spark_dflash_context_projection_tp4.py#L149-L173), which leaves almost no room where an output cancels to near zero. Both sides are `F.linear` on different shapes, so GEMMs that add the products in a different order can miss the bound. ROCm 10's BLAS apparently orders both alike and ROCm 7.2's does not. The model [accepts this rounding](https://github.com/sgl-project/sglang/blob/0cb2165c92f15e9bcbc1749ad066d3590ad5c6df/python/sglang/srt/models/dflash.py#L2249-L2253), so the check, not the projection, is the likely fault."
    },
    "jobs": [
-    164411635677
+    164893497614
    ],
    "keys": [
-    "sgl-project/sgl-amd-mono::job:nightly (common)::check unit-tests::AssertionError: DeepseekV2MoE.forward_no\u2026l (srt/models/deepseek_v2.py) changed (3de55a9ba791649e\\|dcc015421930338e\\|8b0229e30fda227f -> 81cb28c921cfeba5). In sgl_amd_mono/deepseek_v4, the post launch'",
-    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v2.py-DeepseekV2MoE.forward_normal]",
-    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v2.py-DeepseekV2MoE.forward_normal] @image-baked-mono-unit-tests",
-    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v2.py-MoEGate.forward]",
-    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_forward_drift.py::test_what_a_launch_stands_in_for_has_not_drifted[deepseek_v2.py-MoEGate.forward] @image-baked-mono-unit-tests"
+    "sgl-project/sglang::test/registered/amd/test_muse_spark_dflash_context_projection_tp4.py::test_token_sharded_projection_matches_the_unsharded_projection[2048]"
    ],
-   "kind": "back",
-   "noted_at": "2027-01-01T10:34:02Z",
-   "status": "back after 2 days (last seen Dec 30 06:56); today 1 job in 1 run. `[FACT]` In [`nightly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677) on SGLang [`7ea45bc4fe`](https://github.com/sgl-project/sglang/commit/7ea45bc4fe807276b7729af2cd73d3f72151521f) (image 20261231), both cases failed [on sgl-amd-mono main](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677#step:4:32968) and [in the baked copy](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677#step:4:16293); on Dec 31 (image 20261230) both [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936/job/163797953378#step:4:18037). With [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460)'s re-pin, both [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53124534269/job/164507220960#step:4:7740) on image 20261231 at 10:20 UTC Jan 1.",
+   "kind": "continuing",
+   "noted_at": "2027-01-02T05:33:10Z",
+   "status": "failing since Dec 19 05:03 (14 days); today 1 job in 1 run. `[FACT]` Failed again in [`base-c-test-large-8-gpu-amd-mi35x (rocm724, 0)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893497614#step:6:13567) of [PR Test (AMD), Jan 2 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/53246427216), the first run on image `v1.0.1-rocm724-mi35x-20270101`: `[2048]` misses the `_within_one_ulp` check at line 173 again, and pytest stops there, so `[4097]` and `[16384]` have still never run on ROCm 7.2. The same job on ROCm 10 [passed the file](https://github.com/sgl-project/sglang/actions/runs/53227462260/job/164832491303#step:6:13606) at 01:09 UTC.",
    "suspect": {
-    "cluster": "R11287",
-    "confidence": "HIGH",
-    "evidence": "sgl-amd-mono pins `DeepseekV2MoE.forward_normal` by a digest of its source text. This PR's GLM-5.x MoE-front branches changed that digest from `3de55a9ba791649e` to `81cb28c921cfeba5`, so sgl-amd-mono's DeepSeek-V4 drift test fails from SGLang image 20261231; [#63118](https://github.com/sgl-project/sglang/pull/63118) moved `MoEGate.forward`'s digest the same way. Nothing in the PR needs to change:",
-    "first_fail_sha": "7ea45bc4fe807276b7729af2cd73d3f72151521f",
+    "cluster": "R11118",
+    "confidence": "MEDIUM",
+    "evidence": "`test_token_sharded_projection_matches_the_unsharded_projection[2048]`, which this PR added, fails its first `_within_one_ulp` check on the ROCm 7.2.0 and 7.2.4 MI35X images (PR Test (AMD) and the AITER Scout since Dec 19, again on Jan 2 on image 20270101) and passes on ROCm 10. The check allows one BF16 ulp of each element's own magnitude, a bound two GEMMs that sum in a different order need not ",
+    "first_fail_sha": "4719299cab15377652c12d62253484f5166aa4e0",
     "fix_pr": null,
-    "last_pass_sha": "45c7377395d6df1b2a5f53868b037524be3e2dd7",
-    "pr": 61415,
-    "related_prs": [
-     63118
-    ],
+    "last_pass_sha": null,
+    "pr": 55140,
+    "related_prs": [],
     "repo": "sgl-project/sglang",
-    "sha": "abfbe0ca76357505d9da8e6630bb3a7a4bf5d267"
+    "sha": "ec790cfa7dc631be884f5539fea615b9a06fe31a"
    },
-   "title": "sgl-amd-mono's DeepSeek-V4 drift check fails again from SGLang image 20261231: two Dec 31 SGLang PRs changed the pinned `DeepseekV2MoE.forward_normal` and `MoEGate.forward`",
-   "triage": "Review and merge [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460), then run Nightly (AMD) `nightly (common)` by hand (`workflow_dispatch`) to confirm the check on main. The baked copy passes once an image includes that commit."
+   "title": "Muse Spark DFlash TP4 context-projection test (added Dec 17) fails its one-BF16-ulp check on the ROCm 7.2.0 and 7.2.4 MI35X images; it passes on ROCm 10",
+   "triage": "In a `rocm724` MI35X container, run all three cases without stopping at the first failure, count the `[2048]` elements over the bound and print their magnitudes. If all are near zero, give the bound an absolute floor (for instance one ulp of the row's RMS) or use `torch.testing.assert_close` at BF16 tolerances. If not, compare `F.linear` on the two shapes with `TORCH_BLAS_PREFER_HIPBLASLT=0`."
   },
   "R11360": {
-   "fix": "\u2705 [#63825](https://github.com/sgl-project/sglang/pull/63825) (open; changes `test_self_unit_backend_scratch_lifetime.py`) \u2014 Open since 09:53 UTC Jan 1 with two reviewers requested; no approving review and no change since 18:12 UTC Jan 1 (checked 02:35 UTC Jan 2). Test-only: it sets `context_len` to the pool's row width and `architectures` to `LlamaForCausalLM`; a `/rerun-test` of the file on MI300 passed. It missed the Jan 2 01:09 run; the next scheduled PR Test (AMD) is about 13:08 UTC.",
+   "fix": "\u2705 [#63825](https://github.com/sgl-project/sglang/pull/63825) (open; changes `test_self_unit_backend_scratch_lifetime.py`) \u2014 Open since 09:53 UTC Jan 1, unchanged since 18:12 UTC Jan 1, two reviewers requested, no approval (checked 05:40 UTC Jan 2). Test-only: it sets `context_len` and `architectures` in the fake config; a `/rerun-test` of the file on MI300 passed. Its merge is blocked only by [`base-b-test-1-gpu-small (2)`](https://github.com/sgl-project/sglang/actions/runs/53123838536/job/164509683829) and \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. The only other commit in the first-failure window that touched these files, [#57780](https://github.com/sgl-project/sglang/pull/57780) ([`cf4b57a0`](https://github.com/sgl-project/sglang/commit/cf4b57a0634ae3e26e6288e1df2f5445276251f8)), changed `triton_backend.py` but neither `init_inkling2_state` nor its call.",
@@ -223,18 +240,19 @@
    },
    "jobs": [
     164564548754,
-    164832530153
+    164832530153,
+    164893522481
    ],
    "keys": [
     "sgl-project/sglang::test/registered/kv_canary/test_self_unit_backend_scratch_lifetime.py::TestTwoLaunchBackendScratchLifetime.test_real_triton_builder_buffer_identity_ordering_and_unsafe_control"
    ],
    "kind": "continuing",
-   "noted_at": "2027-01-02T02:31:33Z",
-   "status": "failing since Dec 31 01:43 (2 days); today 2 jobs in 2 runs. `[FACT]` Failed again in [PR Test (AMD), Jan 2 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/53227462260) at [`139fc500f8`](https://github.com/sgl-project/sglang/commit/139fc500f8fe11ef40c0a19b97292aa991e479f1) on image `v1.0.1-rocm10-mi30x-20270101`: [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/53227462260/job/164832530153#step:5:13410) raised the same `AttributeError` at `triton_backend_hip.py:83`, and the shard's [other 16 files passed](https://github.com/sgl-project/sglang/actions/runs/53227462260/job/164832530153#step:5:13653). That is all five scheduled PR Test (AMD) runs since the test landed (Dec 31 01:09 to Jan 2 01:09). With [#63825](https://github.com/sgl-project/sglang/pull/63825)'s two-line change the file [passed](https://github.com/sgl-project/sglang/actions/runs/53122034740/job/164499315904#step:5:21) on MI300 at 10:09 UTC Jan 1.",
+   "noted_at": "2027-01-02T05:33:10Z",
+   "status": "failing since Dec 31 01:43 (2 days); today 3 jobs in 3 runs. `[FACT]` Failed again in [`extra-a-test-1-gpu-small-amd (rocm724, 2)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893522481#step:5:14211) of [PR Test (AMD), Jan 2 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/53246427216), its first ROCm 7.2.4 run, with the same `AttributeError` at `triton_backend_hip.py:83`; the shard's other 16 files passed. That makes all six scheduled PR Test (AMD) runs since the test landed (Dec 31 01:09 to Jan 2 04:10), as in [PR Test (AMD), Jan 2 01:09, rocm10](https://github.com/sgl-project/sglang/actions/runs/53227462260/job/164832530153#step:5:13410).",
    "suspect": {
     "cluster": "R11360",
     "confidence": "HIGH",
-    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` and whose `PretrainedConfig()` has no `architectures`. On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` in all five PR Test (AMD) runs since the merge. [#6",
+    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` and whose `PretrainedConfig()` has no `architectures`. On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` in all six scheduled PR Test (AMD) runs since the m",
     "first_fail_sha": "fadba3274166037c9af1e2683ea2274bda65405d",
     "fix_pr": null,
     "last_pass_sha": null,
@@ -244,7 +262,7 @@
     "sha": "79147f743593535a6d9611f69ccaf2666a813291"
    },
    "title": "kv-canary Triton scratch-lifetime unit test (`test_self_unit_backend_scratch_lifetime.py`) errors on ROCm: its fake model runner has no `context_len`, which the ROCm Triton backend reads at init",
-   "triage": "Review and merge [#63825](https://github.com/sgl-project/sglang/pull/63825) before the 13:08 UTC PR Test (AMD), then check `extra-a-test-1-gpu-small-amd (rocm10, 2)` in that run."
+   "triage": "Re-run the two failed CUDA shards of [#63825](https://github.com/sgl-project/sglang/pull/63825), review and merge it before the 13:08 UTC PR Test (AMD), then check `extra-a-test-1-gpu-small-amd (rocm10, 2)` in that run."
   },
   "R11378": {
    "fix": "\u274c none found (No fix PR: searched open sglang PRs for `bench_verify`, `record_violation`, `kv-canary atomicCAS`, `kv-canary saturating`, `kv_canary benchmark` and `kv-canary violation counter` at 16:40 UTC Jan 1. The open [#57778](https://github.com/sgl-project/sglang/pull/57778), the next PR of the same stack, keeps the same loop.)",
@@ -276,26 +294,6 @@
    },
    "title": "kv-canary verify benchmark (`bench_verify.py`) on MI300 runs past its 900 s file limit without printing a line, two nights in a row; it took 15 s on Dec 30",
    "triage": "Time one `e2e_decode_steady` launch of `bench_verify.py` on an MI300 at [`fdcc10c123`](https://github.com/sgl-project/sglang/commit/fdcc10c123002d529252840d190e0f2f3b0f255a), then again with `record_violation` back on `atomicAdd`. If the loop accounts for it, either keep the saturation check off the hot path (e.g. a plain read of the counter, then `atomicAdd`) or have the benchmark stamp valid labels so it times the clean path. Then run `nightly-test-1-gpu-kernel (rocm10)` by hand. If the loop does not account for it, bisect [`34b9b94e`](https://github.com/sgl-project/sglang/commit/34b9b94ef1ebd29d44ba0782a754db7bde6fe450)..[`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) with this file. The CUDA weekly run (Sunday Jan 3, 00:00 UTC) runs the same file."
-  },
-  "R11379": {
-   "fix": "\u274c none found (not needed: no kernel test failed.)",
-   "hypothesis": {
-    "confidence": "FACT",
-    "disconfirming": "none found",
-    "text": "Not a failure. The line is the captured stdout of [`test_ci_cpu_tests.py::test_run_speed_later_edge_cases[pr-prior-fail]`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677#step:4:17756), a CI-harness unit test that simulates a failing check. The test passed, and pytest's PASSES section [printed its output](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677#step:4:25836) inside the `unit-tests` step."
-   },
-   "jobs": [
-    164411635677
-   ],
-   "keys": [
-    "sgl-project/sgl-amd-mono::job:nightly (common)::check kernel-tests::detail"
-   ],
-   "kind": "new",
-   "noted_at": "2027-01-01T05:36:26Z",
-   "status": "first seen Jan 1 05:28 UTC; today 1 job in 1 run. `[FACT]` The job's own `kernel-tests` check [passed all 15 cases in 4 files](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677#step:4:35482) at 05:28 UTC. `nightly (common)` failed only on the DeepSeek-V4 drift cases.",
-   "suspect": null,
-   "title": "Not a failure: a passing sgl-amd-mono CI-harness test printed `check kernel-tests: fail: detail`, which was read as a failed `kernel-tests` check",
-   "triage": "Nothing to do. The job's real failure is the sgl-amd-mono DeepSeek-V4 drift check."
   },
   "R11383": {
    "fix": "\u2705 [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) (open; changes `test_ergo_server.py`) \u2014 Open since 11:07 UTC Jan 1, ready for review since 11:34 with reviewers requested. Test-only: the 0.03 bound stays, scored per batch size over 6 rounds of batch sizes 1, 2, 3, 1 (12 prompts or more each); its labelled AMD PR test passed on image 20261231.",
@@ -394,6 +392,146 @@
    "title": "Miles session-server Qwen3 test (`test_qwen3.py`): one of 32 sessions ended a turn with Qwen3's second EOS, `<|endoftext|>`, which Miles' strict token check fails",
    "triage": "Nothing to bisect; a re-run of the file will likely pass. If it fails again, give `test_qwen3.py` the Qwen3.6 tolerance in radixark/miles (`special_token_count_threshold=0.05`, [`test_qwen36.py:25-27`](https://github.com/radixark/miles/blob/89b9b3eb9b91540249f8535b6fb52cbd24776eb3/tests/e2e/sglang/test_session_server_multi_role/test_qwen36.py#L25-L27)). Keeping such turns a hard failure was a deliberate choice ([radixark/miles#3167](https://github.com/radixark/miles/pull/3167)), so the TITO owners should agree."
   },
+  "R11391": {
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `test_decode_retraction_backup`, `retraction backup HIP` and `retraction backup` at 05:40 UTC Jan 2.)",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "Not reproduced, and why ROCm 7.2 serializes the streams while ROCm 10 does not (for instance the number of hardware queues) was not checked. The staged-pool check that failed on Dec 26 and 27 passed on Jan 2.",
+    "text": "A stream-ordering flake of the test on the ROCm 7.2 images, not a regression in the backup. The check needs the earlier pages' copy to run on its copy stream while step N sleeps 2^30 cycles on another stream; if HIP runs the two streams in order, the copy reads step N's value instead. The file already skips a sibling check on HIP because HIP queue scheduling can starve the copy until step N ends ([#55536](https://github.com/sgl-project/sglang/pull/55536), [lines 820-823](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/test/registered/unit/mem_cache/test_decode_retraction_backup.py#L820-L823)). It failed in all three ROCm 7.2 PR tests read since Dec 26, in whichever timing check lost the race, and passes on ROCm 10."
+   },
+   "jobs": [
+    164893497335
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/unit/mem_cache/test_decode_retraction_backup.py::TestDecodeRetractionBackup.test_a_window_inside_the_step_n_page_copies_only_after_step_n"
+   ],
+   "kind": "new",
+   "noted_at": "2027-01-02T05:33:10Z",
+   "status": "first seen Jan 2 04:36 UTC; today 1 job in 1 run. `[FACT]` In [`base-b-test-1-gpu-small-amd (rocm724, 2)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893497335#step:5:6406) on image `v1.0.1-rocm724-mi30x-20261230`, `test_a_window_inside_the_step_n_page_copies_only_after_step_n` got the right copy plan (line 747), but the pages copied before step N did not hold their earlier value (line 755). The file [passed](https://github.com/sgl-project/sglang/actions/runs/53227462260/job/164832490757#step:5:5978) on ROCm 10 at 01:09 UTC. It also failed on ROCm 7.2.4 on [Dec 26](https://github.com/sgl-project/sglang/actions/runs/51894929318/job/160444850832#step:5:4658) and ROCm 7.2.0 on [Dec 27](https://github.com/sgl-project/sglang/actions/runs/52054761417/job/160953950366#step:5:5817), both times in `test_a_staged_pool_keeps_its_copies_on_one_stream`, whose fenced copy finished only after another stream's long sleep.",
+   "suspect": null,
+   "title": "Decode retraction-backup stream-timing tests (`test_decode_retraction_backup.py`) fail on the ROCm 7.2 images: a copy meant to overlap a slow step N runs after it",
+   "triage": "A re-run of the shard will likely pass. To confirm, run the file 20 times on an MI300 from image `v1.0.1-rocm724-mi30x-20261230`, then again with `GPU_MAX_HW_QUEUES=8`; if the failures stop, the streams were being serialized. Then skip the overlap checks on HIP as [#55536](https://github.com/sgl-project/sglang/pull/55536) did, or keep only the checks that do not need two streams to run at once."
+  },
+  "R11392": {
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `test_component_accuracy_parallel_runtime`, `KV_GATHER_PG` and `destroy_model_parallel diffusion` at 05:40 UTC Jan 2.)",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "Which earlier test leaves the group was not found. [#63241](https://github.com/sgl-project/sglang/pull/63241) ([`7cb598859c`](https://github.com/sgl-project/sglang/commit/7cb598859cf5ee862d65ad2faf12072e9c653fb8)) added `_CFG_SP_OUTER_PG` and `_FSDP_EXTRA_PGS` to the same loop at 02:49 UTC Jan 1, so today's extra group could be one of those; it merged after the Jan 1 01:09 failure, so it did not \u2026",
+    "text": "[#63236](https://github.com/sgl-project/sglang/pull/63236) ([`53c88651d1`](https://github.com/sgl-project/sglang/commit/53c88651d1f968eb2d9e76ecece161decb1b8297)) made `destroy_model_parallel` also destroy `PROCESS_GROUP.KV_GATHER_PG` ([`parallel_state.py:1264-1278`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/python/sglang/multimodal_gen/runtime/distributed/parallel_state.py#L1264-L1278)), which the single-rank topology sets to the world's device group. The test stubs only the Ulysses and Ring groups ([lines 117-146](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/python/sglang/multimodal_gen/test/unit/test_component_accuracy_parallel_runtime.py#L117-L146)), so a group an earlier test left there becomes a third `destroy_process_group` call; alone on retry, nothing is left. The failures began between the Dec 31 13:08 and Jan 1 01:09 runs, when #63236 merged (14:15 UTC Dec 31)."
+   },
+   "jobs": [
+    164893496307
+   ],
+   "keys": [
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_component_accuracy_parallel_runtime.py::test_destroy_releases_sequence_parallel_subgroups_after_partial_init"
+   ],
+   "kind": "new",
+   "noted_at": "2027-01-02T05:33:10Z",
+   "status": "first seen Jan 2 05:24 UTC; today 1 job in 1 run. `[FACT]` In [`multimodal-gen-test-1-gpu-amd (rocm724, 1)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893496307#step:11:1518) `destroy_model_parallel` destroyed a real `ProcessGroup` besides the two sentinel groups; the [retry passed](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893496307#step:11:6472) and the job failed on the video-encode tests instead. The same first-pass failure and retry pass came in `multimodal-gen-test-1-gpu-amd (rocm10, 0)` of the green ROCm 10 runs of [Jan 2 01:09](https://github.com/sgl-project/sglang/actions/runs/53227462260/job/164832490075#step:11:1471), Jan 1 13:08 and [Jan 1 01:09](https://github.com/sgl-project/sglang/actions/runs/53067092294/job/164325700144#step:11:1471); on [Dec 31 13:08](https://github.com/sgl-project/sglang/actions/runs/52970291826/job/164004402957#step:11:1491) it passed first time.",
+   "suspect": {
+    "cluster": "R11392",
+    "confidence": "MEDIUM",
+    "evidence": "`test_destroy_releases_sequence_parallel_subgroups_after_partial_init` stubs only the Ulysses and Ring groups, but since this PR `destroy_model_parallel` also destroys `PROCESS_GROUP.KV_GATHER_PG`, so a group an earlier test left there adds a third `destroy_process_group` call. It has failed its first pass in every AMD PR test since Jan 1 01:09 and passes when retried alone. The runtime change is ",
+    "first_fail_sha": "ba6e8bf73d16ab9ced50b048ce0d6cf17f5dfc2a",
+    "fix_pr": null,
+    "last_pass_sha": "cdd0349d0aa61e7c3dd82a289d0523d3938bd4a6",
+    "pr": 63236,
+    "related_prs": [
+     63241
+    ],
+    "repo": "sgl-project/sglang",
+    "sha": "53c88651d1f968eb2d9e76ecece161decb1b8297"
+   },
+   "title": "Diffusion parallel-runtime destroy test (`test_component_accuracy_parallel_runtime.py`) fails its first pass when an earlier test leaves a real process group; it passes on retry",
+   "triage": "Nothing to re-run: the retry passes and no job fails on it. In the test, also stub `PROCESS_GROUP.KV_GATHER_PG`, `_CFG_SP_OUTER_PG` and `_FSDP_EXTRA_PGS` (to `None` and an empty list), as it does for the Ulysses and Ring groups."
+  },
+  "R207": {
+   "fix": "\u26a0\ufe0f possible: [#62042](https://github.com/sgl-project/sglang/pull/62042) (open; it names or changes a failing test file; no agent named it) \u2014 No fix PR: searched open sglang PRs for `libtinfo`, `torch.conf`, `_nc_safe_fopen`, `ld.so.conf` and `ffmpeg rocm724` at 05:40 UTC Jan 2. [#60998](https://github.com/sgl-project/sglang/pull/60998), which code found, restored the old `model_overlay` module path for LTX-2.3 overlay scripts on Dec 24 and does not touch this.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "The line has been there since [#14626](https://github.com/sgl-project/sglang/pull/14626) (Jan 29), so what started the failures on Dec 3 (a torch wheel or base-image change) is not identified. The ref2va 400 is tied to ffprobe by the code path, not by a logged ffprobe error. Whether the ROCm 7.2.0 image has the same `libtinfo` was not checked.",
+    "text": "[`docker/rocm.Dockerfile:1121`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/docker/rocm.Dockerfile#L1121), at the end of the MoRI build, writes torch's `lib` directory to `/etc/ld.so.conf.d/torch.conf` and runs `ldconfig`, so every program in the container resolves `libtinfo.so.6` to torch's copy. The ROCm 7.2.4 image's `torch 2.11.0+rocm7.2` ships one without `_nc_safe_fopen`, so ffmpeg and ffprobe stop at load ([Jan 2](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893496307#step:11:5446)). The MiniMax-H3 ffprobe admission check ([`material_io.py:408-411`](https://github.com/sgl-project/sglang/blob/2723d52ae70610ab650f32620bcddf3a088fb090/python/sglang/multimodal_gen/runtime/pipelines_core/stages/model_specific_stages/minimax_h3/material_io.py#L408-L411)) turns that into the HTTP 400 on ref2va."
+   },
+   "jobs": [
+    164893496295,
+    164893496307,
+    164893496504
+   ],
+   "keys": [
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[ltx_2_3_two_stage_ti2v_2gpus]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[minimax_h3_ref2va_video_audio_2gpu_h100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[minimax_h3_t2va_2gpu_h100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[mova_360p_tp2]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[wan2_1_i2v_14b_480P_2gpu]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/server/test_server_2_gpu.py::TestDiffusionServerTwoGpu.test_diffusion_generation[wan2_1_i2v_14b_lora_2gpu]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_media.py::test_reference_pcm_limit_rejects_longer_clip_and_preserves_shorter_one",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[audio_codec]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[av_drift]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[frame_count]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[frame_rate]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[matroska]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[mono]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[pixel_format]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[sample_rate]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[silent]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[size]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[subtitle_stream]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[valid]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_each_fixture_trips_its_check[video_codec]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_falls_back_to_ffprobe_without_pyav",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[audio_codec]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[av_drift]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[frame_count]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[frame_rate]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[matroska]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[missing]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[mono]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[pixel_format]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[sample_rate]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[silent]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[size]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[subtitle_stream]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[truncated]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[valid]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_in_process_read_matches_ffprobe[video_codec]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_minimax_h3_output_validation.py::test_validation_spawns_no_process",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_ffmpeg[10-False]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_ffmpeg[10-True]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_ffmpeg[100-False]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_ffmpeg[100-True]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[13000-1-100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[13000-1-10]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[13000-3-100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[13000-3-10]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[13000-4-100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[13000-4-10]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[32000-1-100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[32000-1-10]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[32000-3-100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[32000-3-10]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[32000-4-100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[32000-4-10]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[None-1-100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[None-1-10]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[None-3-100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[None-3-10]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[None-4-100]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_materialized_video_uses_pyav[None-4-10]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_pyav_stamps_x264_preset_and_thread_cap",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_request_preset_reaches_the_encoder[slow-cpu]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_request_preset_reaches_the_encoder[slow-cuda]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_request_preset_reaches_the_encoder[ultrafast-cpu]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_request_preset_reaches_the_encoder[ultrafast-cuda]",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_saved_video_carries_the_configured_preset",
+    "sgl-project/sglang::python/sglang/multimodal_gen/test/unit/test_video_encode_preset.py::test_saved_video_decodes_to_every_frame"
+   ],
+   "kind": "continuing",
+   "noted_at": "2027-01-02T05:33:10Z",
+   "status": "failing since Dec 3 04:10 (30 days); today 3 jobs in 1 run. `[FACT]` In [PR Test (AMD), Jan 2 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/53246427216) on image `v1.0.1-rocm724-mi30x-20261230`, three jobs failed on it, on both pytest passes. In [`multimodal-gen-test-1-gpu-amd (rocm724, 1)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893496307#step:11:5446) ffmpeg stopped with `symbol lookup error: \u2026 undefined symbol: _nc_safe_fopen` and 29 `test_video_encode_preset.py` cases failed; in [`multimodal-gen-test-1-gpu-amd (rocm724, 0)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893496504#step:11:8207) `test_minimax_h3_media.py` got ffmpeg exit 127; in [`multimodal-gen-test-2-gpu-amd (rocm724, 0)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893496295#step:10:553) ref2va got HTTP 400. Every ROCm 10 diffusion shard passed at 01:09 UTC.",
+   "suspect": null,
+   "title": "ffmpeg and ffprobe can't load on the ROCm 7.2.4 images (torch's `libtinfo.so.6` shadows the system one), failing MiniMax-H3 media tests (HTTP 400 on ref2va) and video-encode tests",
+   "triage": "In `rocm/sgl-dev:v1.0.1-rocm724-mi30x-20261230`, confirm with `ldd $(which ffprobe) | grep tinfo`. Then, on a branch, build an image that keeps torch's `lib` out of `ld.so.conf.d` (for instance `LD_LIBRARY_PATH` only where MoRI needs it) or removes torch's `libtinfo.so.6`, and re-run the `multimodal-gen-test-1-gpu-amd (rocm724)` and `multimodal-gen-test-2-gpu-amd (rocm724)` shards."
+  },
   "R272": {
    "fix": "\u274c none found (No fix PR in radixark/miles: searched `bshd`, `dsv4_bshd_thd` and `rollout_parity` at 03:45 UTC Jan 2. The file's last substantive change was [radixark/miles#5315](https://github.com/radixark/miles/pull/5315) on Dec 10; [radixark/miles#5799](https://github.com/radixark/miles/pull/5799) only changed its CI labels on Jan 1.)",
    "hypothesis": {
@@ -436,6 +574,172 @@
    "title": "ROCm 7.2 nightly image builds lose an arch when pip can't get the pinned `triton-kernels` wheel from pypi.amd.com: no MI30X ROCm 7.2.4 image for Dec 31 or Jan 1",
    "triage": "Re-run the failed job of [Release Docker Images Nightly ROCm7.2 (AMD), Jan 1 10:08](https://github.com/sgl-project/sglang/actions/runs/53123544616) (about 3 hours) for a Jan 1 MI30X ROCm 7.2.4 image; until then CI uses `-20261230`. Get [#55471](https://github.com/sgl-project/sglang/pull/55471) reviewed and merged, then send the HTTP error a failed attempt prints to pypi.amd.com's owners."
   },
+  "R457": {
+   "fix": "\u2705 [#54081](https://github.com/sgl-project/sglang/pull/54081) (open; changes `fused_kv.py`) \u2014 Open since Nov 30 with one commit from that day; six reviewers requested, no approval. On Dec 30 the merge bot reported that its required Lint check failed on [`b67e35b5`](https://github.com/sgl-project/sglang/pull/54081/commits/b67e35b5c7bc309c6014979981ba241cfb779742), so it cannot merge until `pre-commit run --all-files` is pushed (checked 05:40 UTC Jan 2). It launches the kernel with \u2026",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "That Triton 3.8 carries the upstream fix comes from [#54081](https://github.com/sgl-project/sglang/pull/54081)'s description and was not checked here; the error itself names the pass and the line.",
+    "text": "Triton 3.7's AMD `CanonicalizePointers` pass emits an invalid `arith.select` for a `tl.where` over pointer tensors with a tensor condition, as at [`fused_kv.py:104`](https://github.com/sgl-project/sglang/blob/fa4acb859f1f79f4b2e7b807bd302ad08d1f64d5/python/sglang/srt/layers/attention/qsa/fused_kv.py#L104). Triton 3.8 fixed it, and the pass runs only with `use_buffer_ops` on. The kernel has never compiled on the ROCm 7.2 images."
+   },
+   "jobs": [
+    164893496309
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-1-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-2-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-2-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-2-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-3-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-3-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-3-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype0-4-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-1-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-2-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-2-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-2-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-3-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-3-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-3-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-False-dtype1-4-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-1-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-2-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-2-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-2-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-3-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-3-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-3-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype0-4-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-1-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-2-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-2-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-2-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-3-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-3-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-3-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[False-True-dtype1-4-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-1-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-2-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-2-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-2-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-3-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-3-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-3-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype0-4-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-1-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-2-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-2-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-2-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-3-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-3-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-3-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-False-dtype1-4-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-1-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-2-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-2-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-2-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-3-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-3-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-3-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype0-4-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-1-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-2-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-2-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-2-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-3-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-3-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-3-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion[True-True-dtype1-4-9]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion_writes_only_visible_pages[1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_block_expansion_writes_only_visible_pages[4]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype0-packed_dtype0-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype0-packed_dtype0-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype0-packed_dtype0-1-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype0-packed_dtype0-1-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype0-packed_dtype0-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype0-packed_dtype0-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype0-packed_dtype0-4-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype0-packed_dtype0-4-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype1-packed_dtype1-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype1-packed_dtype1-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype1-packed_dtype1-1-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype1-packed_dtype1-1-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype1-packed_dtype1-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype1-packed_dtype1-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype1-packed_dtype1-4-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype1-packed_dtype1-4-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype2-packed_dtype2-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype2-packed_dtype2-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype2-packed_dtype2-1-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype2-packed_dtype2-1-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype2-packed_dtype2-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype2-packed_dtype2-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype2-packed_dtype2-4-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[False-dtype2-packed_dtype2-4-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype0-packed_dtype0-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype0-packed_dtype0-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype0-packed_dtype0-1-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype0-packed_dtype0-1-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype0-packed_dtype0-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype0-packed_dtype0-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype0-packed_dtype0-4-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype0-packed_dtype0-4-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype1-packed_dtype1-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype1-packed_dtype1-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype1-packed_dtype1-1-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype1-packed_dtype1-1-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype1-packed_dtype1-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype1-packed_dtype1-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype1-packed_dtype1-4-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype1-packed_dtype1-4-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype2-packed_dtype2-1-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype2-packed_dtype2-1-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype2-packed_dtype2-1-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype2-packed_dtype2-1-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype2-packed_dtype2-4-128]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype2-packed_dtype2-4-1]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype2-packed_dtype2-4-3]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_fused_kv_prepare[True-dtype2-packed_dtype2-4-8]",
+    "sgl-project/sglang::test/registered/kernels/ops/attention/qsa/test_qsa_fused_kv_prepare.py::test_nonconsecutive_writes_keep_slot_matching"
+   ],
+   "kind": "continuing",
+   "noted_at": "2027-01-02T05:33:10Z",
+   "status": "failing since Dec 3 01:38 (30 days); today 1 job in 1 run. `[FACT]` In [`base-a-jit-kernel-unit-test-amd (rocm724, 2)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893496309#step:5:990) of [PR Test (AMD), Jan 2 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/53246427216), image `v1.0.1-rocm724-mi30x-20261230`, `fused_kv.py:104` again fails `'arith.select' op failed to verify`, with [147 failed, 27 passed](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893496309#step:5:60542), the same count as every ROCm 7.2 leg since Dec 19. ROCm 10 passes the file.",
+   "suspect": null,
+   "title": "Triton 3.7 on the ROCm 7.2 images can't compile the QSA fused KV-prepare kernel (`tl.where` over pointers)",
+   "triage": "Push the lint fix to [#54081](https://github.com/sgl-project/sglang/pull/54081) (or ask its author to), review and merge it, then check `test_qsa_fused_kv_prepare.py` in the next ROCm 7.2 PR Test (AMD) or AITER Scout."
+  },
   "R503": {
    "fix": "\u274c none found (No fix PR in radixark/miles: searched `test_dsv41_indexer_select` and `indexer_select` at 04:40 UTC Jan 2. Apart from its CI registration, the test file has not changed since [radixark/miles#4488](https://github.com/radixark/miles/pull/4488) ([`794491185a`](https://github.com/radixark/miles/commit/794491185a9e2e02489555e39a1e2c80c60d4115)) on Dec 1.)",
    "hypothesis": {
@@ -455,6 +759,26 @@
    "suspect": null,
    "title": "Miles DSv4.1 indexer test: the `torch` top-k case has never passed on ROCm; on its all-zero scores, identical rows pick different tied keys",
    "triage": "In radixark/miles, give [the test](https://github.com/radixark/miles/blob/89b9b3eb9b91540249f8535b6fb52cbd24776eb3/tests/fast-gpu/test_dsv41_indexer_select.py#L366-L431) untied inputs (seeded random `q`, `index_k` and `weights`), so both passes have one right answer. Or run this case only through the `canonical` backend on ROCm. To confirm first, call `torch.topk` twice on an MI355X over a tied score block like the test's (2\u00d78 rows, 549 keys, `-inf` past each length) and compare the picks. Nothing on the SGLang side needs to change."
+  },
+  "R554": {
+   "fix": "\u2705 [#51487](https://github.com/sgl-project/sglang/pull/51487) (open; changes `test_hicache_page_first_write_back.py`) \u2014 Ready for review since Nov 19 and unchanged since, no reviewer requested, no human review (checked 05:40 UTC Jan 2). Test-only: the shim falls back to the already loaded `libamdhip64` and aborts with a message instead of calling NULL. [#58513](https://github.com/sgl-project/sglang/pull/58513), a draft unchanged since Dec 16, fixes the same shim; only one of the two is needed.",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "Not reproduced here, and neither fix has run on a ROCm 7.2 CI image. Why the ROCm 10 image resolves the symbol was not checked.",
+    "text": "The bug is in the test's shim, not in the write-back. The shim forwards to `dlsym(RTLD_NEXT, 'hipMemcpyBatchAsync')` and calls the result without checking it. On the ROCm 7.2 images torch loads its bundled `libamdhip64` with `RTLD_LOCAL`, so the lookup returns NULL and the shim jumps to address 0. Two PRs reached this diagnosis independently: [#51487](https://github.com/sgl-project/sglang/pull/51487) from `LD_DEBUG` on these images, and [#58513](https://github.com/sgl-project/sglang/pull/58513) from a gdb backtrace (frame 0 `0x0` inside the shim)."
+   },
+   "jobs": [
+    164893496309
+   ],
+   "keys": [
+    "sgl-project/sglang::test/registered/kernels/ops/kvcache/test_hicache_page_first_write_back.py::test_hip_batch_copy_runtime_rejection"
+   ],
+   "kind": "continuing",
+   "noted_at": "2027-01-02T05:33:10Z",
+   "status": "failing since Dec 3 01:17 (30 days); today 1 job in 1 run. `[FACT]` Failed again in [`base-a-jit-kernel-unit-test-amd (rocm724, 2)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893496309#step:5:60862) of [PR Test (AMD), Jan 2 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/53246427216), image `v1.0.1-rocm724-mi30x-20261230`: the driver subprocess of `test_hip_batch_copy_runtime_rejection` segfaulted (`-11`) right after importing aiter, while the file's other 114 tests passed. All ROCm 10 jit-kernel shards passed at 01:09 UTC. It fails one `base-a-jit-kernel-unit-test-amd` shard in every ROCm 7.2 run.",
+   "suspect": null,
+   "title": "HIP batch-copy rejection test segfaults on the ROCm 7.2 images: its `LD_PRELOAD` shim calls a null `hipMemcpyBatchAsync`",
+   "triage": "Review [#51487](https://github.com/sgl-project/sglang/pull/51487) (or pick [#58513](https://github.com/sgl-project/sglang/pull/58513) and close the other), run `test_hicache_page_first_write_back.py` from its branch on the `rocm724` MI300 image, and merge it."
   },
   "R603": {
    "fix": "\u2705 [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) (open) \u2014 Open and unchanged since Dec 8 (checked 22:35 UTC Jan 1). It merges cleanly into Miles main, though it is 246 commits behind, but it is blocked: no approving review and no reviewer requested. It changes only `docker/amd/prebuild_aiter_jit.py` (+16/\u22123), sizing the ninja jobs itself instead of calling the removed function. It needs a review and a merge before the 11:00 UTC Jan 2 image build.",
