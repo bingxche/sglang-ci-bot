@@ -706,34 +706,35 @@
    "**Merge [#63825](https://github.com/sgl-project/sglang/pull/63825) before the 01:00 UTC Jan 3 PR Test (AMD)** (kv-canary scratch-lifetime unit test on ROCm): first re-run its two failed CUDA shards, `base-b-test-1-gpu-small` [2](https://github.com/sgl-project/sglang/actions/runs/53123838536/job/164509683829) \u00b7 [6](https://github.com/sgl-project/sglang/actions/runs/53123838536/job/164509683865), which stopped in `Install dependencies` on runner `5090-sm4-runner-3`. The test has failed all seven scheduled PR Test (AMD) runs since Dec 31.",
    "**Fix sgl-amd-mono for SGLang's Dec 31 and Jan 1 changes, then move SGLang's pin** (one-argument `use_aiter_bpreshuffle_gemm` calls, DSpark and DeepSeek-V4 drift checks): extend [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) to `kimi_k3/spec.py:562` and `test/kernels/test_kimi_k3_mla_pre.py:53` and merge it; merge [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460); re-pin `DSparkAttention.forward` after checking the draft stand-in against [#63442](https://github.com/sgl-project/sglang/pull/63442). Then move the `monokernels_hip` pin past them (the open bump [#63804](https://github.com/sgl-project/sglang/pull/63804) is at `c3a0bb8c`, without the fixes), or `weekly (common)`, `weekly (kimi_k31)` and `weekly (qwen38_flash_next)` fail again.",
    "**Review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x` before the 22:08 UTC MI30X Miles nightly** (Miles MI30X image build): every scheduled build since Dec 4 has failed in its aiter prebuild. For the MI35X Miles nightly, open a `[sglang-miles]` cherry-pick of [#56410](https://github.com/sgl-project/sglang/pull/56410) (Qwen3.5 BF16 weight sync) and pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling-Small rollout servers), then rebuild `rocm10-mi35x` by hand.",
-   "**Stage DeepSeek-R1-0528 and Muse Spark MXFP4 on every pit2 `amd-sglang` node before the 04:08 UTC Jan 3 disagg nightly** (two new disagg legs without checkpoints), then run Nightly Test (AMD MI355X Disagg) by hand with `configs=dsr1-fp8-1k1k-1p1d-hicache,musespark-fp4-1k1k-1p1d,glm51-fp4-1k1k-2p1d-ep16`, the last to see whether the GLM-5.1 MoRI segfault comes back.",
+   "**Stage DeepSeek-R1-0528 and Muse Spark MXFP4 on every pit2 `amd-sglang` node before the 04:08 UTC Jan 3 disagg nightly** (two new disagg legs without checkpoints), then run Nightly Test (AMD MI355X Disagg) by hand with `configs=dsr1-fp8-1k1k-1p1d-hicache,musespark-fp4-1k1k-1p1d`. The GLM-5.1 MXFP4 2P1D EP16 leg needs nothing for now: it passed its re-run.",
    "**Unblock the ROCm 7.2 fixes before Sunday's ROCm 7.2.0 lane (04:00 and 06:00 UTC Jan 3)**: review [#50942](https://github.com/sgl-project/sglang/pull/50942) (Qwen3.5 text-encoder masked SDPA), [#62573](https://github.com/sgl-project/sglang/pull/62573) (gfx950 Gluon GDN prefill) and [#51487](https://github.com/sgl-project/sglang/pull/51487) (HIP batch-copy shim segfault); push the lint fix to [#54081](https://github.com/sgl-project/sglang/pull/54081) (QSA fused KV-prepare compile); open a PR that keeps torch's `lib` out of `/etc/ld.so.conf.d` so ffmpeg and ffprobe load on the ROCm 7.2.4 images; rebase [#55471](https://github.com/sgl-project/sglang/pull/55471) (`triton-kernels` install retry).",
-   "**Time the kv-canary verify benchmark with `record_violation` back on `atomicAdd`** (no fix PR): it has timed out in all four AMD nightlies since Dec 31, the 16:06 UTC ROCm 10 run included, and the NVIDIA weekly runs it at 00:00 UTC Jan 3. Re-run the other three failed jobs of [Nightly Test (AMD), Jan 2 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/53257925200) (DeepSeek-V4-Flash MI300 memory fault, score API p95, `gpt-oss-120b` GSM8K); none has been re-run."
+   "**Time the kv-canary verify benchmark with `record_violation` back on `atomicAdd`** (no fix PR): it has timed out in all four AMD nightlies since Dec 31, the 16:06 UTC ROCm 10 run included, and the NVIDIA weekly runs it at 00:00 UTC Jan 3. Re-run the other three failed jobs of [Nightly Test (AMD), Jan 2 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/53257925200) (DeepSeek-V4-Flash MI300 memory fault, score API p95, `gpt-oss-120b` GSM8K); none has been re-run.",
+   "**Decide on InternVL2.5-2B's MMMU gate** (VLM MMMU nightly, no fix PR): its attempts have averaged 0.28 against a 0.29 gate since Dec 23 and pass only on retries. Lower the gate in `test_vlms_mmmu_eval_amd.py` or score the model on more than 100 samples, after checking what the CUDA weekly (gate 0.300) scores for it."
   ],
-  "better": "`[FACT]` The Qwen3.5 packed-FP8 GDN projection test passes on main with [#64047](https://github.com/sgl-project/sglang/pull/64047) ([`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068553327#step:6:15716)). With [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), Qwen3.8-Flash-Next starts on image 20270101 and its KL check averaged [0.036](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:721) against 0.1 in the PR's own test. All four ROCm 7.2 image \u2026",
+  "better": "`[FACT]` The GLM-5.1 MXFP4 2P1D EP16 disagg leg passed its re-run, so only the two legs without checkpoints still fail in the Jan 2 disagg run. The Qwen3.5 packed-FP8 GDN projection test passes on main with [#64047](https://github.com/sgl-project/sglang/pull/64047) ([`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068553327#step:6:15716)). With [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), Qwen3.8-Flash-Next starts on image 20270101 and its KL check averaged \u2026",
   "more": [
-   "Later today: the Miles nightlies at about 22:00 UTC on `miles-rocm10-mi35x-20270102`, built without the `tml-renderers` pin or the Qwen3.5 BF16 weight-sync fix. Sunday Jan 3: the NVIDIA weekly at 00:00 UTC (the first CUDA run of the kv-canary verify benchmark since its compare-and-swap loop), PR Test (AMD) ROCm 10 at 01:00, the disagg nightly at 04:08, the ROCm 7.2.0 PR Test (04:00) and Nightly Test (06:00), and the sgl-amd-mono nightly, likely on an image that still requires `input_size` and bakes sgl-amd-mono `3c3d6343`.",
+   "Later today: the Miles ROCm 10 nightly at about 22:00 UTC on `miles-rocm10-mi35x-20270102` (pushed 11:24 UTC), built while `sglang-miles` is still at [`a0a957ab42`](https://github.com/sgl-project/sglang/commit/a0a957ab4265fbc20baebc7c3ba52e13b8905010), without the Qwen3.5 BF16 weight-sync fix, and while Miles main still pins `tml-renderers==0.1.0`; the MI30X Miles nightly at 22:08 UTC will stop at its image lookup again (newest tag `miles-rocm10-mi30x-20261208`). Sunday Jan 3: the NVIDIA weekly at 00:00 UTC (the first CUDA run of the kv-canary verify benchmark since its compare-and-swap \u2026",
    "[#51226](https://github.com/sgl-project/sglang/pull/51226) ([`76b9c59e84`](https://github.com/sgl-project/sglang/commit/76b9c59e844edd01c630418b19f585d5392c9234)) reorganized `docker/rocm.Dockerfile` at 06:44 UTC; today's four ROCm 7.2 builds, the first with it, all passed. It kept the single, unretried `triton-kernels` install, and the retry fix [#55471](https://github.com/sgl-project/sglang/pull/55471) edits a branch of the file that no longer exists, so it needs a rebase."
   ],
-  "new": "Nothing new since the last update (15:46 UTC). Today's eight new problems: sgl-amd-mono's one-argument `use_aiter_bpreshuffle_gemm` calls and its DSpark draft drift check, both broken by SGLang image 20270101; two MI355X disagg legs whose checkpoints are not on the nodes; a MoRI segfault in the GLM-5.1 MXFP4 2P1D EP16 disagg leg; the Qwen3.5 packed-FP8 GDN setup error, fixed on main by [#64047](https://github.com/sgl-project/sglang/pull/64047); and three single-run failures: decode retraction-backup stream timing and the diffusion parallel-runtime destroy test on ROCm 7.2.4, and one Miles Qwen3 session ending in `<|endoftext|>`.",
+  "new": "Since the last update (16:39 UTC), only the InternVL2.5-2B MMMU gate failure, back after Dec 26. Today's eight new problems: sgl-amd-mono's one-argument `use_aiter_bpreshuffle_gemm` calls and its DSpark draft drift check, both broken by SGLang image 20270101; two MI355X disagg legs whose checkpoints are not on the nodes; a MoRI segfault in the GLM-5.1 MXFP4 2P1D EP16 disagg leg, gone on re-run; the Qwen3.5 packed-FP8 GDN setup error, fixed on main by [#64047](https://github.com/sgl-project/sglang/pull/64047); and three single-run failures: decode retraction-backup stream timing and the diffusion parallel-runtime destroy test on ROCm 7.2.4, and one Miles Qwen3 session ending in `<|endoftext|>`.",
   "since_last": [
-   "`[FACT]` [Nightly Test (AMD), Jan 2 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/53322034079) (still running) failed [`nightly-test-1-gpu-kernel (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53322034079/job/165132780390#step:7:209) at 16:24 UTC: the kv-canary verify benchmark timed out again, the fourth AMD nightly in a row and the first on image `v1.0.1-rocm10-mi30x-20270102`, at [`e55e8c6865`](https://github.com/sgl-project/sglang/commit/e55e8c6865cb10ccfbe46444c37b1142bc28eee2). At 16:31 UTC 16 of its 46 jobs had passed and the rest were still running \u2026",
-   "Nothing moved on the fix PRs (checked 16:35 UTC): [#63825](https://github.com/sgl-project/sglang/pull/63825), [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) have no new commit or review, and no open PR changes the kv-canary `record_violation` loop.",
-   "[Nightly Benchmark (AMD), Jan 2 14:08](https://github.com/sgl-project/sglang/actions/runs/53308290476) is still running (4 jobs running, 35 queued) with no failed job so far; in [sgl-project/sgl-amd-mono Nightly (AMD), Jan 2 05:19](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127), `weekly (glm53_mxfp4_tp2)` has been running since 08:28 UTC."
+   "`[FACT]` [Nightly Test (AMD), Jan 2 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/53322034079) failed a second job at 16:41 UTC, [`nightly-accuracy-2-gpu-vlm (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53322034079/job/165132780296#step:7:8916): `OpenGVLab/InternVL2_5-2B` scored 0.27, 0.26 and 0.27 on MMMU against its 0.29 gate, while the other seven VLMs passed. It has scored around that gate in every AMD nightly read since Dec 23 and last missed all three attempts on Dec 26. At 17:36 UTC 41 of the run's 46 jobs had passed, 2 had failed (this one and the \u2026",
+   "`[FACT]` The GLM-5.1 MXFP4 2P1D EP16 disagg leg [passed](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/165146682619#step:5:1512) when re-run by hand at 16:42 UTC (GSM8K 0.949), on the same four pit2 nodes, image and commit, so the morning's MoRI segfault did not repeat. The two legs waiting for their checkpoints were not re-run.",
+   "Nothing moved on the fix PRs (checked 17:36 UTC): [#63825](https://github.com/sgl-project/sglang/pull/63825), [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) have no new commit or review. [Nightly Benchmark (AMD), Jan 2 14:08](https://github.com/sgl-project/sglang/actions/runs/53308290476) is still running (4 jobs running, 32 queued) with no failed job, and `weekly (glm53_mxfp4_tp2)` of \u2026"
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Jan 2 04:08: 34 of 37 legs passed; the two legs added Jan 1 lack their checkpoints, and the GLM-5.1 MXFP4 2P1D EP16 leg lost a prefill rank to a MoRI segfault (its MTP twin passed on the same nodes)",
-   "nightly-benchmark-amd.yml": "Jan 2 14:08: still running (4 jobs running, 35 queued), none failed so far",
+   "nightly-amd-mi355x-disagg.yml": "Jan 2 04:08: the GLM-5.1 MXFP4 2P1D EP16 leg passed its 16:42 UTC re-run; only the two legs added Jan 1, whose checkpoints are not on the nodes, still fail",
+   "nightly-benchmark-amd.yml": "Jan 2 14:08: still running (4 jobs running, 32 queued), none failed so far",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "All 5 jobs stop at the image lookup: no MI30X Miles image newer than `miles-rocm10-mi30x-20261208`",
    "nightly-test-amd-miles-rocm10.yml": "Jan 1 22:09: all 5 jobs failed on `miles-rocm10-mi35x-20270101`; tonight's image `-20270102` has neither the Qwen3.5 BF16 weight-sync nor the `tml-renderers` fix",
-   "nightly-test-amd.yml": "Jan 2 16:06 rocm10 (still running): `nightly-test-1-gpu-kernel (rocm10)` failed on the kv-canary verify benchmark timeout, fourth night in a row; Jan 2 06:05 rocm724: 4 failed jobs, none re-run",
+   "nightly-test-amd.yml": "Jan 2 16:06 rocm10 (still running): 2 failed jobs, the kv-canary verify benchmark timeout (fourth night in a row) and InternVL2.5-2B's MMMU score under its gate; Jan 2 06:05 rocm724: 4 failed jobs, none re-run",
    "pr-test-amd.yml": "Jan 2 13:07 rocm10: one failed job, the kv-canary scratch-lifetime test (fix not merged); Jan 2 04:10 rocm724: 11 failed jobs, none re-run",
    "release-docker-amd-miles-rocm10-nightly.yml": "Jan 2 11:04: MI35X image pushed; MI30X failed in its aiter prebuild again",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Jan 2 05:19: `weekly (common)`, `weekly (kimi_k31)` and `weekly (qwen38_flash_next)` failed on SGLang's Dec 31 and Jan 1 changes; `weekly (glm53_mxfp4_tp2)` still running, 8 hours after it started at 08:28 UTC"
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Jan 2 05:19: `weekly (common)`, `weekly (kimi_k31)` and `weekly (qwen38_flash_next)` failed on SGLang's Dec 31 and Jan 1 changes; `weekly (glm53_mxfp4_tp2)` still running, 9 hours after it started at 08:28 UTC"
   }
  },
- "day_at": "2027-01-02T16:31:53Z",
+ "day_at": "2027-01-02T17:31:56Z",
  "failures": {
   "ids": []
  },
@@ -743,14 +744,17 @@
   "R11396:164915424346",
   "R11396:164915424349",
   "R11396:164915424323",
+  "R11394:165146679584",
   "R11394:164892607099",
   "R11394:164892608432",
+  "R11394:165146680417",
   "R11390:164767586509",
   "R11391:164893497335",
   "R11392:164893496307",
   "R11393:164893497697",
   "R11399:164915424346",
   "R11404:164987065663",
+  "R10404:165132780296",
   "R718:164767586509",
   "R603:164767096553",
   "R603:164767096682",
@@ -799,6 +803,7 @@
   "R10250": "continuing",
   "R10344": "continuing",
   "R10345": "continuing",
+  "R10404": "back",
   "R11118": "continuing",
   "R11261": "continuing",
   "R11276": "continuing",
@@ -827,33 +832,8 @@
   "R686": "continuing",
   "R718": "back"
  },
- "notes_at": "2027-01-02T16:31:53Z",
+ "notes_at": "2027-01-02T17:31:56Z",
  "problems": {
-  "R10009": {
-   "at": "2026-12-26T17:28:54Z",
-   "evidence": [
-    "https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19749",
-    "https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19761",
-    "https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19980",
-    "https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18930",
-    "https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18855",
-    "https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:6303",
-    "https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:8766",
-    "https://github.com/sgl-project/sglang/pull/61239"
-   ],
-   "fix_note": "No PR addresses it (searched `qwen38 agentx`, `too many resources requested`, `hipErrorLaunchOutOfResources`, `chunk_fwd_kernel_o` and `Qwen3.8-Flash-Next hicache`, 17:35 UTC Dec 26). Code found [#58969](https://github.com/sgl-project/sglang/pull/58969), but it fixed the GLM-5.2 points' `KV_OFFLOAD_DRAM_SIZE` error on Dec 18, not this crash.",
-   "hypothesis": {
-    "confidence": "MEDIUM",
-    "disconfirming": "One pass and one failure cannot tell a regression from a point that runs too close to the memory limit: the Dec 25 run already had only 0.18 GiB free. The point's PR warned that `tp1-c48` and `tp1-c80` may fail on some nights, but for the KV-pool-full abort of [#60276](https://github.com/sgl-project/sglang/issues/60276), which is a different error (here KV use was 19%). Memory alone does not \u2026",
-    "text": "Not tied to a change yet. The server used up the GPU's memory, and a kernel launch then failed for lack of it. It runs with `--mem-fraction-static 0.88`, which `SGLANG_AITER_HONOR_EXPLICIT_MEM_FRACTION` keeps as is. HIP and SGLang both report the device full at the crash: SGLang logged 0.80 GiB free at 15:46 and [0.00 GiB from 16:50](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18930). The PR's passing run on Dec 25 [kept 0.18 GiB free](https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:6303). What took the last 0.8 GiB is not known. Between the two runs are 186 SGLang commits (main from Dec 24 09:22 to Dec 26 14:05) and image 20261226, which brings a new aiter pin and FlyDSL 0.6.0."
-   },
-   "jobs": [
-    160647545119
-   ],
-   "status": "`[FACT]` This was the point's first scheduled night; [#61239](https://github.com/sgl-project/sglang/pull/61239) added it at 14:05 UTC. In [`qwen38-flash-next-agentx-mi35x tp1-c80`](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19749), HIP aborted the queue with `HSA_STATUS_ERROR_OUT_OF_RESOURCES ... Available Free mem : 0 MB`. The scheduler then died on [`Triton Error [HIP]: Code: 701, too many resources requested for launch`](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19761) in `chunk_fwd_kernel_o` (Triton GDN prefill, run as a break of the breakable prefill graph), 2.5 minutes into the measured hour. [20 of 80 requests failed](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:19980), over the 10% limit. KV use was only 19%. Warmup took [4,234 s](https://github.com/sgl-project/sglang/actions/runs/51958942596/job/160647545119#step:4:18855) against [794 s on Dec 25](https://github.com/sgl-project/sglang/actions/runs/51777837433/job/160070079618#step:4:8766), with 13 scheduler pauses of 1\u20136 minutes. `qwen38-flash-next-agentx-mi35x tp1-c12` passed; `qwen38-flash-next-agentx-mi35x tp1-c48` is still running.",
-   "title": "Qwen3.8-Flash-Next AgentX point `tp1-c80` (in the nightly since Dec 26): the server runs out of GPU memory mid-benchmark and a GDN prefill kernel can't launch",
-   "triage": "Dispatch Nightly Benchmark (AMD) with `qwen38_flash_next_point=tp1-c80` twice on the same image: once from main, once from the branch head [`507d98de97`](https://github.com/sgl-project/sglang/commit/507d98de97df01bb51c77a625b31c531eb37358c), which passed on Dec 25. If only main runs out of memory or stalls, bisect `44e8d20cc9..02dc91bd69`. Start with the Mamba checkpoint default change [#58280](https://github.com/sgl-project/sglang/pull/58280) ([`c05a797730`](https://github.com/sgl-project/sglang/commit/c05a797730205961c3becaf05358ccc6f7606906)): its new `hybrid_cache_checkpoint_policy=both` is the only cache-related difference in today's server arguments. If both runs fail, try a `--mem-fraction-static` below 0.88 for this point, and check whether `qwen38-flash-next-agentx-mi35x tp1-c48` crashes the same way when it finishes."
-  },
   "R10126": {
    "at": "2027-01-02T04:34:57Z",
    "evidence": [
@@ -1309,6 +1289,30 @@
    "status": "`[FACT]` [`nightly-8-gpu-grok1-int4 (rocm720)`](https://github.com/sgl-project/sglang/actions/runs/52067320145/job/160993848799#step:7:3352) of [Nightly Test (AMD), Dec 27 06:12, rocm720](https://github.com/sgl-project/sglang/actions/runs/52067320145) scored 0.790 on 200 questions, two answers short of 0.80; the job's performance test passed. The MI300 job scored 0.800\u20130.840 in the 11 nightlies from Dec 19 to Dec 26, including 0.800 in [Dec 20, rocm720](https://github.com/sgl-project/sglang/actions/runs/50589842640/job/156101152912) and [Dec 25, rocm10](https://github.com/sgl-project/sglang/actions/runs/51811875767/job/160178541137), and 0.825 in [Dec 26 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/51972670538/job/160690915470).",
    "title": "Grok-1 INT4 GSM8K accuracy on MI300 sits at its 0.80 bar: 0.790 on ROCm 7.2.0 on Dec 27",
    "triage": "Re-run `nightly-8-gpu-grok1-int4 (rocm720)` once. If it passes, consider more questions or one retry, since the bar sits at the model's usual score; if it fails again, compare with the ROCm 10 nightly at about 16:06 UTC."
+  },
+  "R10404": {
+   "at": "2027-01-02T17:31:56Z",
+   "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/53322034079/job/165132780296#step:7:8916",
+    "https://github.com/sgl-project/sglang/actions/runs/53322034079/job/165132780296#step:7:4917",
+    "https://github.com/sgl-project/sglang/actions/runs/53257925200/job/164929989704#step:7:9878",
+    "https://github.com/sgl-project/sglang/actions/runs/53163370459/job/164628778105#step:7:8749",
+    "https://github.com/sgl-project/sglang/actions/runs/51906906795/job/160482977296#step:7:9899",
+    "https://github.com/sgl-project/sglang/blob/e55e8c6865cb10ccfbe46444c37b1142bc28eee2/test/registered/amd/accuracy/mi30x/test_vlms_mmmu_eval_amd.py#L214-L225",
+    "https://github.com/sgl-project/sglang/blob/e55e8c6865cb10ccfbe46444c37b1142bc28eee2/test/registered/accuracy/models/test_vlms_mmmu_eval.py#L41"
+   ],
+   "fix_note": "No fix PR: searched open sglang PRs for `test_vlms_mmmu_eval_amd`, `InternVL2_5` and `MMMU threshold` at 17:35 UTC Jan 2. [#49946](https://github.com/sgl-project/sglang/pull/49946) edits the same file only to add MiniCPM-o.",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "Scores before Dec 23 were not read, so a slower drift from an earlier change is not excluded. The CUDA weekly gates the same model at 0.300 on the same 100 samples and 1,024 output tokens ([`test_vlms_mmmu_eval.py:41`](https://github.com/sgl-project/sglang/blob/e55e8c6865cb10ccfbe46444c37b1142bc28eee2/test/registered/accuracy/models/test_vlms_mmmu_eval.py#L41)); its current score was not checked, \u2026",
+    "text": "A gate at the model's usual score, not a regression. In the 14 AMD nightlies from Dec 23 to Jan 2 (ROCm 10 and 7.2 images), InternVL2.5-2B's 28 MMMU attempts averaged 0.28 (0.21 to 0.34); 11 of 14 first attempts were under 0.29, and the test passes only because it retries up to three times ([lines 214-225](https://github.com/sgl-project/sglang/blob/e55e8c6865cb10ccfbe46444c37b1142bc28eee2/test/registered/amd/accuracy/mi30x/test_vlms_mmmu_eval_amd.py#L214-L225)); 2 of the 14 runs missed all three. None of the 74 commits since the Jan 1 16:06 run touched InternVL or the MMMU eval, and the file holding the gate ([line 63](https://github.com/sgl-project/sglang/blob/e55e8c6865cb10ccfbe46444c37b1142bc28eee2/test/registered/amd/accuracy/mi30x/test_vlms_mmmu_eval_amd.py#L60-L65)) last changed on Nov 18."
+   },
+   "jobs": [
+    165132780296
+   ],
+   "status": "`[FACT]` In [`nightly-accuracy-2-gpu-vlm (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53322034079/job/165132780296#step:7:8916) of [Nightly Test (AMD), Jan 2 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/53322034079), on image `v1.0.1-rocm10-mi30x-20270102`, `OpenGVLab/InternVL2_5-2B` scored 0.27, 0.26 and [0.27](https://github.com/sgl-project/sglang/actions/runs/53322034079/job/165132780296#step:7:4917) in its three 100-sample MMMU attempts; the other seven VLMs passed. It passed on [ROCm 7.2.4 at 06:05 UTC](https://github.com/sgl-project/sglang/actions/runs/53257925200/job/164929989704#step:7:9878) (0.26, then 0.34) and on ROCm 10 on Jan 1 (0.24, then exactly 0.29). Its last failure, [Dec 26 06:05 on ROCm 7.2.4](https://github.com/sgl-project/sglang/actions/runs/51906906795/job/160482977296#step:7:9899), was the same model at 0.26, 0.28 and 0.28.",
+   "title": "VLM MMMU nightly (`test_vlms_mmmu_eval_amd.py`): InternVL2.5-2B scored 0.27, 0.26 and 0.27 against its 0.29 gate; it scores around that gate every night",
+   "triage": "Nothing to bisect; a re-run of the job will likely pass. To stop the noise, the AMD VLM test owners could lower InternVL2.5-2B's gate at [line 63](https://github.com/sgl-project/sglang/blob/e55e8c6865cb10ccfbe46444c37b1142bc28eee2/test/registered/amd/accuracy/mi30x/test_vlms_mmmu_eval_amd.py#L60-L65) to what the model scores on ROCm (its lowest attempt since Dec 23 was 0.21), or score it on more than 100 samples so one attempt decides. First compare with the score of the CUDA weekly's `test_vlms_mmmu_eval.py` for the same model, to rule out a ROCm accuracy gap."
   },
   "R10447": {
    "at": "2026-12-29T13:29:57Z",
@@ -3574,30 +3578,32 @@
    "triage": "Check `test_qwen35_gdn_packed_fp8_in_proj.py` in `base-b-test-1-gpu-small-amd-mi35x (rocm10)` of the 13:08 UTC PR Test (AMD). No other one-argument call is left in SGLang at [`3493c665a9`](https://github.com/sgl-project/sglang/commit/3493c665a9ddd00a1acd813c12734f2d845f4ee9); sgl-amd-mono's is fixed separately by [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464). Nothing else in [#62298](https://github.com/sgl-project/sglang/pull/62298) needs to change."
   },
   "R11394": {
-   "at": "2027-01-02T09:31:44Z",
+   "at": "2027-01-02T17:31:56Z",
    "evidence": [
     "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892607099#step:5:549",
     "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892608432#step:5:550",
-    "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892608432#step:5:545",
+    "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892608432#step:5:1045",
     "https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/scripts/ci/slurm/launch_mi355x.sh#L1438-L1475",
     "https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/.github/workflows/nightly-amd-mi355x-disagg.yml#L157-L160",
     "https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/scripts/ci/slurm/nightly-configs.yaml#L638-L651",
     "https://github.com/sgl-project/sglang/pull/51405",
     "https://github.com/sgl-project/sglang/pull/36236"
    ],
-   "fix_note": "No fix PR, and none is needed in code: the checkpoints have to be copied to the nodes. Searched open sglang PRs for `musespark`, `Muse Spark disagg`, `Muse-Spark-Open-816B` and `model_coverage` at 09:33 UTC Jan 2.",
+   "fix_note": "No fix PR, and none is needed in code: the checkpoints have to be copied to the nodes. Searched open sglang PRs for `musespark`, `Muse Spark disagg`, `model_coverage` and `DeepSeek-R1-0528 hicache 1P1D` at 17:35 UTC Jan 2.",
    "hypothesis": {
     "confidence": "FACT",
-    "disconfirming": "The check stops at the first node without the snapshot, prefill first, so whether `pit2-p03-g11` has DeepSeek-R1-0528 or `pit2-p03-g02` has Muse Spark is unknown, as is whether either checkpoint was staged once and then wiped. Neither leg has reached a server, so whether they pass once staged is untested (Muse Spark's 0.91 GSM8K gate is provisional).",
-    "text": "The two legs' checkpoints are missing from the node-local model cache every disagg leg loads from (`HF_CACHE=/var/tmp/sglang-ci/model_coverage`, [workflow](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/.github/workflows/nightly-amd-mi355x-disagg.yml#L157-L160)); this is not a code regression. The cache is filled by hand outside CI, and the launcher stops when an allocated node lacks `refs/main` or its snapshot ([`launch_mi355x.sh:1438-1475`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/scripts/ci/slurm/launch_mi355x.sh#L1438-L1475)). Both legs were added on Jan 1, by [#36236](https://github.com/sgl-project/sglang/pull/36236) and [#51405](https://github.com/sgl-project/sglang/pull/51405); #51405's description says its checkpoint must be staged on the disagg nodes and lists its by-hand dispatch run as not done."
+    "disconfirming": "The check stops at the first node without the snapshot, prefill first, so whether `pit2-p03-g11` has DeepSeek-R1-0528 or `pit2-p03-g02` has Muse Spark is unknown, as is whether either checkpoint was staged once and then wiped. #36236 was tried on nodes g29 and g53, and its config names `/it-share/model_coverage` as `model_path`, a key the MI355X launcher does not read. Neither leg has reached a \u2026",
+    "text": "The two legs' checkpoints are missing from the node-local model cache every disagg leg loads from (`HF_CACHE=/var/tmp/sglang-ci/model_coverage`, [workflow](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/.github/workflows/nightly-amd-mi355x-disagg.yml#L157-L160)); this is not a code regression. The cache is filled by hand outside CI, and the launcher stops when an allocated node lacks `refs/main` or its snapshot ([`launch_mi355x.sh:1438-1475`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/scripts/ci/slurm/launch_mi355x.sh#L1438-L1475)). No other MI355X disagg leg uses either model. Both legs were added on Jan 1, by [#36236](https://github.com/sgl-project/sglang/pull/36236) and [#51405](https://github.com/sgl-project/sglang/pull/51405); #51405's description says its checkpoint must be staged on the disagg nodes and lists its by-hand dispatch run as not done."
    },
    "jobs": [
+    165146679584,
     164892607099,
-    164892608432
+    164892608432,
+    165146680417
    ],
-   "status": "`[FACT]` First night of both legs; no server started in either. [`nightly-mi355x-2n (dsr1-fp8-1k1k-1p1d-hicache, dsr1-fp8-mi355x-hicache-sglang, deepseek-ai/DeepSe...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892607099#step:5:549) stopped at 07:53 UTC: `pit2-p03-g02 has no snapshot of \u2026/models--deepseek-ai--DeepSeek-R1-0528`. [`nightly-mi355x-2n (musespark-fp4-1k1k-1p1d, musespark-fp4-mi355x-sglang, amd/Muse-Spark-Open-816B...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892608432#step:5:550) stopped at 08:45 UTC: `pit2-p03-g16 has no snapshot of \u2026/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4`. Each job then waited 60 s for each of its 7 result files and failed about 13 minutes in. The run's other 23 two-node legs passed.",
+   "status": "`[FACT]` First night of both legs; no server started in either. [`nightly-mi355x-2n (dsr1-fp8-1k1k-1p1d-hicache, dsr1-fp8-mi355x-hicache-sglang, deepseek-ai/DeepSe...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892607099#step:5:549) stopped at 07:53 UTC: `pit2-p03-g02 has no snapshot of \u2026/models--deepseek-ai--DeepSeek-R1-0528`. [`nightly-mi355x-2n (musespark-fp4-1k1k-1p1d, musespark-fp4-mi355x-sglang, amd/Muse-Spark-Open-816B...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164892608432#step:5:550) stopped at 08:45 UTC: `pit2-p03-g16 has no snapshot of \u2026/models--amd--Muse-Spark-Open-816B-A42B-Quark-MXFP4`. Each then waited 60 s for each of its 7 result files and failed about 13 minutes in. The by-hand re-run at 16:42 UTC took only the GLM-5.1 MXFP4 2P1D EP16 leg; these two were not re-run, and the run's second attempt carries their morning failures unchanged.",
    "title": "New MI355X disagg legs added Jan 1 can't start: the DeepSeek-R1-0528 and Muse Spark MXFP4 checkpoints are missing from the pit2 nodes' local model cache",
-   "triage": "Stage `deepseek-ai/DeepSeek-R1-0528` and `amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4` (about 470 GB) into `/var/tmp/sglang-ci/model_coverage` on every pit2 `amd-sglang` node, with the same revision under `refs/main` and `snapshots/` on each, since the launcher requires one hash across the allocated nodes. Start with the three these legs drew (`pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16`). Then run Nightly Test (AMD MI355X Disagg) by hand with `configs=dsr1-fp8-1k1k-1p1d-hicache,musespark-fp4-1k1k-1p1d` and check the GSM8K gates (>0.93, and the provisional >0.91). Until then both legs fail every night after about 13 minutes."
+   "triage": "Stage `deepseek-ai/DeepSeek-R1-0528` and `amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4` (about 470 GB) into `/var/tmp/sglang-ci/model_coverage` on every pit2 `amd-sglang` node, with the same revision under `refs/main` and `snapshots/` on each, since the launcher requires one hash across the allocated nodes; start with `pit2-p03-g02`, `pit2-p03-g11` and `pit2-p03-g16`. Then run Nightly Test (AMD MI355X Disagg) by hand with `configs=dsr1-fp8-1k1k-1p1d-hicache,musespark-fp4-1k1k-1p1d` and check the GSM8K gates (>0.93, and the provisional >0.91). Until then both legs fail every night after about 13 minutes, next at 04:08 UTC Jan 3."
   },
   "R11396": {
    "at": "2027-01-02T15:33:08Z",
@@ -3680,27 +3686,27 @@
    "triage": "Read [#63442](https://github.com/sgl-project/sglang/pull/63442)'s change next to sgl-amd-mono's `draft_attn`; if the stand-in does not rely on SGLang padding the draft query to 64 heads, add `af4978d27692d3b3` next to `7d6d0dd1563170d0` in `test/unit/test_deepseek_v4_draft_drift.py` so both images pass, for instance in [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) with the MoE re-pin. Then run sgl-amd-mono Nightly (AMD) by hand for `common`."
   },
   "R11404": {
-   "at": "2027-01-02T15:33:08Z",
+   "at": "2027-01-02T17:31:56Z",
    "evidence": [
     "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065663#step:5:914",
     "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065663#step:5:984",
+    "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/165146682619#step:5:1512",
     "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987067297#step:5:1262",
     "https://github.com/sgl-project/sglang/actions/runs/53086443803/job/164493548670#step:5:1568",
-    "https://github.com/sgl-project/sglang/blob/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e/docker/rocm.Dockerfile#L519",
-    "https://github.com/sgl-project/sglang/pull/63561"
+    "https://github.com/sgl-project/sglang/blob/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e/docker/rocm.Dockerfile#L519"
    ],
-   "fix_note": "No fix PR: searched open sglang PRs for `mori segfault`, `mori topology`, `TopoSystem` and `MatchGpuAndNic` at 15:40 UTC Jan 2.",
+   "fix_note": "No fix PR, and none is needed unless it comes back: searched open sglang PRs for `mori segfault`, `mori topology`, `TopoSystem` and `MatchGpuAndNic` at 17:35 UTC Jan 2.",
    "hypothesis": {
-    "confidence": "MEDIUM",
-    "disconfirming": "Why `TopoSystemPci::Path` faulted was not found: the prefill log in the run's artifact holds only the native stack, and this is the leg's only night on image 20270101. Of the 93 SGLang commits between the Jan 1 and Jan 2 runs, the one under `disaggregation/`, [#63561](https://github.com/sgl-project/sglang/pull/63561), edits only `decode.py`, and \u2026",
-    "text": "A sporadic native crash in MoRI while it opened an RDMA session, not a regression in SGLang or the image. The MoRI pin is `f39fa765` in both images 20261231 and 20270101 ([Dockerfile](https://github.com/sgl-project/sglang/blob/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e/docker/rocm.Dockerfile#L519)); the leg [passed](https://github.com/sgl-project/sglang/actions/runs/53086443803/job/164493548670#step:5:1568) on Jan 1 on the same four nodes (GSM8K 0.943) and on 9 of the 10 nights read since Dec 21 (the other was the Dec 28 Spur outage); and its MTP twin passed on image 20270101."
+    "confidence": "HIGH",
+    "disconfirming": "Why `TopoSystemPci::Path` faulted was not found: the failed attempt's prefill log holds only the native stack, so a rare MoRI bug that will come back is not ruled out. One failure and one pass on the same inputs say little about how often it happens.",
+    "text": "A sporadic native crash in MoRI while it opened an RDMA session, not a regression in SGLang or the image. `[FACT]` The leg passed its re-run on the same nodes, image and commit ([`e880845e45`](https://github.com/sgl-project/sglang/commit/e880845e45441ae0f4792d5c06c115fb260178fd)); the MoRI pin is `f39fa765` in both images 20261231 and 20270101 ([Dockerfile](https://github.com/sgl-project/sglang/blob/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e/docker/rocm.Dockerfile#L519)); and the leg [passed](https://github.com/sgl-project/sglang/actions/runs/53086443803/job/164493548670#step:5:1568) on Jan 1 and on 9 of the 10 nights read since Dec 21 (the other was the Dec 28 Spur outage)."
    },
    "jobs": [
     164987065663
    ],
-   "status": "`[FACT]` In [`nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16, glm51-fp4-mi355x-ep16-sglang, amd/GLM-5.1-MXFP4, glm...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065663#step:5:914) on image `v1.0.1-rocm10-mi35x-20270101`, at 14:32:41 UTC with GSM8K 87% done, one scheduler on prefill node `pit2-p03-g16` hit `Segfault encountered` in `mori::application::TopoSystemPci::Path`, reached from `TopoSystem::MatchGpuAndNic` while `RdmaBackend::CreateSession` opened a session for a KV `BatchWrite`. DP0's gloo gather then read `Connection reset by peer`, the prefill server exited, and no benchmark result was written. The [MTP twin](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987067297#step:5:1262) passed next on the same four nodes, image and commit (GSM8K 0.945).",
-   "title": "MI355X disagg GLM-5.1 MXFP4 2P1D EP16 leg: a prefill rank segfaulted inside MoRI's GPU\u2013NIC topology lookup midway through GSM8K, once",
-   "triage": "Re-run the leg: Nightly Test (AMD MI355X Disagg) by hand with `configs=glm51-fp4-1k1k-2p1d-ep16` (with the two legs waiting for checkpoints, once staged). If it segfaults again, take the native stack from `prefill_pit2-p03-g16.log` in the run's artifact `mi355x-glm51-fp4-1k1k-2p1d-ep16-53246148396` to the MoRI owners with the pin `f39fa765`, noting whether the same node crashed."
+   "status": "`[FACT]` In [`nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16, glm51-fp4-mi355x-ep16-sglang, amd/GLM-5.1-MXFP4, glm...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065663#step:5:914) on image `v1.0.1-rocm10-mi35x-20270101`, at 14:32:41 UTC with GSM8K 87% done, one scheduler on prefill node `pit2-p03-g16` hit `Segfault encountered` in `mori::application::TopoSystemPci::Path`, reached from `TopoSystem::MatchGpuAndNic` while `RdmaBackend::CreateSession` opened a session for a KV `BatchWrite`; the prefill server exited and no benchmark result was written. Re-run by hand at 16:42 UTC on the same four nodes, image and commit, the leg [passed](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/165146682619#step:5:1512) with GSM8K 0.949, as its [MTP twin](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987067297#step:5:1262) had (0.945).",
+   "title": "MI355X disagg GLM-5.1 MXFP4 2P1D EP16 leg: a prefill rank segfaulted inside MoRI's GPU\u2013NIC topology lookup midway through GSM8K, once; the leg passed its re-run",
+   "triage": "Nothing to re-run: the re-run passed. If it segfaults again, take the native stack from `prefill_pit2-p03-g16.log` in the failed attempt's artifact `mi355x-glm51-fp4-1k1k-2p1d-ep16-53246148396` (the one uploaded at 14:40 UTC; the re-run uploaded a second one under the same name at 17:13) to the MoRI owners with the pin `f39fa765`, noting whether the same node crashed."
   },
   "R12": {
    "at": "2026-12-27T05:03:26Z",
@@ -4359,6 +4365,9 @@
    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCache.setUpClass",
    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCache.test_multiturn_logprobs_match",
    "sgl-project/sglang::test/registered/dcp/test_glm52_dcp4_hicache_amd.py::TestGLM52MXFP4DCP4MTPHiCacheEvicted.test_gsm8k"
+  ],
+  "R10404": [
+   "sgl-project/sglang::test/registered/amd/accuracy/mi30x/test_vlms_mmmu_eval_amd.py::TestNightlyVLMMmmuEvalAMD.test_mmmu_vlm_models"
   ],
   "R11118": [
    "sgl-project/sglang::test/registered/amd/test_muse_spark_dflash_context_projection_tp4.py::test_token_sharded_projection_matches_the_unsharded_projection[2048]"
