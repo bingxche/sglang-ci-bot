@@ -1,5 +1,5 @@
 {
- "at": "2027-01-02T15:46:51Z",
+ "at": "2027-01-02T16:39:33Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -349,26 +349,26 @@
    "triage": "Re-run the two failed CUDA shards of [#63825](https://github.com/sgl-project/sglang/pull/63825) on another runner, review and merge it before the 01:00 UTC Jan 3 PR Test (AMD), then check `extra-a-test-1-gpu-small-amd (rocm10, 2)` in that run."
   },
   "R11378": {
-   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `bench_verify`, `record_violation`, `kv-canary atomic`, `kv-canary benchmark` and `kv_canary timeout` at 06:40 UTC Jan 2. The open [#57778](https://github.com/sgl-project/sglang/pull/57778), the next PR of the same stack, does not change the loop (checked Jan 1).)",
+   "fix": "\u274c none found (No fix PR: searched open sglang PRs for `bench_verify`, `record_violation`, `kv-canary atomicCAS`, `kv-canary benchmark`, `kv_canary timeout` and `canary_common` at 16:35 UTC Jan 2; none of the open kv-canary PRs ([#57778](https://github.com/sgl-project/sglang/pull/57778), [#57782](https://github.com/sgl-project/sglang/pull/57782), [#57775](https://github.com/sgl-project/sglang/pull/57775)) \u2026)",
    "hypothesis": {
     "confidence": "MEDIUM",
-    "disconfirming": "Not reproduced or timed; the file prints nothing until its first table, so where it stalls is unknown. The regression window [`34b9b94e`](https://github.com/sgl-project/sglang/commit/34b9b94ef1ebd29d44ba0782a754db7bde6fe450)..[`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) holds 205 commits, 12 of them kv-canary, e.g. \u2026",
-    "text": "[#57772](https://github.com/sgl-project/sglang/pull/57772) ([`a53ed8d7`](https://github.com/sgl-project/sglang/commit/a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd)) replaced `record_violation`'s single `atomicAdd` with a compare-and-swap retry loop on one counter ([`canary_common.cuh:93-108`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/python/sglang/kernels/jit/csrc/kv_canary/canary_common.cuh#L93-L108)). The benchmark verifies all-zero labels ([`bench_verify.py:95-108`](https://github.com/sgl-project/sglang/blob/e880845e45441ae0f4792d5c06c115fb260178fd/test/registered/kernels/benchmark/kv_canary/bench_verify.py#L95-L108)), so nearly every entry records a violation, about a million per launch in its 1M-entry decode cases. A wavefront's same-address `atomicAdd` can be merged into one atomic, but in a CAS loop only one lane succeeds per round, so every increment is serialised."
+    "disconfirming": "Not reproduced or timed, and the file prints nothing until its first table, so where it stalls is unknown. The window [`34b9b94e`](https://github.com/sgl-project/sglang/commit/34b9b94ef1ebd29d44ba0782a754db7bde6fe450)..[`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) holds 205 commits, 12 of them kv-canary; the only one that touched \u2026",
+    "text": "[#57772](https://github.com/sgl-project/sglang/pull/57772) ([`a53ed8d7`](https://github.com/sgl-project/sglang/commit/a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd)) replaced `record_violation`'s single `atomicAdd` with a compare-and-swap retry loop on one counter ([`canary_common.cuh:93-108`](https://github.com/sgl-project/sglang/blob/e55e8c6865cb10ccfbe46444c37b1142bc28eee2/python/sglang/kernels/jit/csrc/kv_canary/canary_common.cuh#L93-L108)). The benchmark verifies all-zero labels, so nearly every entry is a violation: about a million per launch in its 1M-entry decode cases, from the kernel's 64 \u00d7 512 threads. Same-address `atomicAdd`s can be combined per wavefront; in a CAS loop only one contender wins each round, so the increments are serialised with many failed retries each, by estimate seconds per launch against 163 \u00b5s before."
    },
    "jobs": [
-    164628778095,
-    164929989463
+    164929989463,
+    165132780390
    ],
    "keys": [
     "sgl-project/sglang::test/registered/kernels/benchmark/kv_canary/bench_verify.py"
    ],
    "kind": "continuing",
-   "noted_at": "2027-01-02T06:32:41Z",
-   "status": "failing since Dec 31 16:25 (1 day); today 2 jobs in 2 runs. `[FACT]` In [`nightly-test-1-gpu-kernel (rocm724)`](https://github.com/sgl-project/sglang/actions/runs/53257925200/job/164929989463#step:7:123) of [Nightly Test (AMD), Jan 2 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/53257925200) (still running), at [`609672a935`](https://github.com/sgl-project/sglang/commit/609672a935c1a94cedc7e02317ac87f66f2141b2) on MI300 image `v1.0.1-rocm724-mi30x-20261230` (digest `sha256:8c1c977c\u2026`, matching Docker Hub), the file printed nothing from 06:12:31 to 06:27:31 UTC and was killed; `bench_plan.py` (21 s) and `bench_canary_info.py` (9 s) passed. It failed the same way on ROCm 10 on Dec 31 (image 20261231) and [Jan 1](https://github.com/sgl-project/sglang/actions/runs/53163370459/job/164628778095#step:7:191) (image 20270101). Three images on two ROCm versions now fail with code from after Dec 30, so the image is an unlikely cause.",
+   "noted_at": "2027-01-02T16:31:53Z",
+   "status": "failing since Dec 31 16:25 (2 days); today 2 jobs in 2 runs. `[FACT]` Fourth night in a row. In [`nightly-test-1-gpu-kernel (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53322034079/job/165132780390#step:7:209) of [Nightly Test (AMD), Jan 2 16:06, rocm10](https://github.com/sgl-project/sglang/actions/runs/53322034079), at [`e55e8c6865`](https://github.com/sgl-project/sglang/commit/e55e8c6865cb10ccfbe46444c37b1142bc28eee2) on the new MI300 image `v1.0.1-rocm10-mi30x-20270102` (digest `sha256:743dc28c\u2026`, matching Docker Hub), the file printed nothing from 16:09:06 to 16:24:06 UTC and was killed; `bench_canary_info.py` (8 s) and `bench_plan.py` (22 s) passed. Same on ROCm 7.2.4 at 06:05 UTC and on ROCm 10 on Dec 31 and Jan 1. On [Dec 30](https://github.com/sgl-project/sglang/actions/runs/52787848232/job/163393079109#step:7:289) the whole file took 15 s, 163 \u00b5s per launch in its 1M-entry decode cases.",
    "suspect": {
     "cluster": "R11378",
     "confidence": "MEDIUM",
-    "evidence": "`bench_verify.py` in the AMD nightly kernel suite (MI300) took 15 s on Dec 30, then hit its 900 s limit with no output on Dec 31, Jan 1 and Jan 2, on ROCm 10 and ROCm 7.2.4 images. Its all-zero labels make nearly every verify entry a violation. This PR turned `record_violation`'s `atomicAdd` into a compare-and-swap retry loop on one counter, which serialises about a million violations per launch. ",
+    "evidence": "`bench_verify.py` in the AMD nightly kernel suite (MI300) took 15 s on Dec 30, then hit its 900 s limit with no output in all four nightlies since (Dec 31 to Jan 2, ROCm 10 and 7.2.4 images). Its all-zero labels make nearly every verify entry a violation, and this PR turned `record_violation`'s `atomicAdd` into a compare-and-swap retry loop on one counter, which serialises about a million violatio",
     "first_fail_sha": "87bd20ad88e249c6ea34b3e1fc262e8bc0777389",
     "fix_pr": null,
     "last_pass_sha": "34b9b94ef1ebd29d44ba0782a754db7bde6fe450",
@@ -377,8 +377,8 @@
     "repo": "sgl-project/sglang",
     "sha": "a53ed8d72c0c248a15ea0716ac9ae597e8aff0bd"
    },
-   "title": "kv-canary verify benchmark (`bench_verify.py`) runs past its 900 s file limit without printing a line, three nights in a row and now on ROCm 7.2.4 too; it took 15 s on Dec 30",
-   "triage": "Time one `e2e_decode_steady` launch of `bench_verify.py` on an MI300 at [`609672a935`](https://github.com/sgl-project/sglang/commit/609672a935c1a94cedc7e02317ac87f66f2141b2), then again with `record_violation` back on `atomicAdd`. If the loop accounts for it, keep the saturation check off the hot path (e.g. a plain read of the counter, then `atomicAdd`) or have the benchmark stamp valid labels so it times the clean path, then run `nightly-test-1-gpu-kernel (rocm10)` by hand. If not, bisect [`34b9b94e`](https://github.com/sgl-project/sglang/commit/34b9b94ef1ebd29d44ba0782a754db7bde6fe450)..[`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) with this file. The CUDA weekly run (Sunday Jan 3, 00:00 UTC) runs the same file."
+   "title": "kv-canary verify benchmark (`bench_verify.py`) runs past its 900 s file limit without printing a line in every AMD nightly since Dec 31, on ROCm 10 and 7.2.4; it took 15 s on Dec 30",
+   "triage": "Time one `e2e_decode_steady` launch of `bench_verify.py` on an MI300 from image `v1.0.1-rocm10-mi30x-20270102`, then again with `record_violation` back on `atomicAdd`. If the loop accounts for it, take the saturation check off the contended path (e.g. a plain read of the counter, then `atomicAdd` with a margin below `INT32_MAX`) or have the benchmark stamp valid labels so it times the clean path, and run `nightly-test-1-gpu-kernel (rocm10)` by hand. If not, bisect [`34b9b94e`](https://github.com/sgl-project/sglang/commit/34b9b94ef1ebd29d44ba0782a754db7bde6fe450)..[`87bd20ad`](https://github.com/sgl-project/sglang/commit/87bd20ad88e249c6ea34b3e1fc262e8bc0777389) with this file. The NVIDIA weekly (00:00 UTC Jan 3) runs the same file, its first CUDA run since the change."
   },
   "R11379": {
    "fix": "\u274c none found (not needed: no kernel test failed.)",
