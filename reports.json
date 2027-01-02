@@ -1,5 +1,5 @@
 {
- "at": "2027-01-02T13:41:23Z",
+ "at": "2027-01-02T14:39:30Z",
  "notice": "",
  "problems": {
   "R10126": {
@@ -276,36 +276,39 @@
    "triage": "Review and merge [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460), ideally with the DSpark re-pin for [#63442](https://github.com/sgl-project/sglang/pull/63442), then run sgl-amd-mono Nightly (AMD) by hand for `common`. The `unit-tests` check stays red until the Kimi-K3 FP8 o_proj call is fixed as well."
   },
   "R11360": {
-   "fix": "\u2705 [#63825](https://github.com/sgl-project/sglang/pull/63825) (open; changes `test_self_unit_backend_scratch_lifetime.py`) \u2014 Open since 09:53 UTC Jan 1, unchanged since 18:12 UTC Jan 1, two reviewers requested, one comment and no approval (checked 13:35 UTC Jan 2). Test-only: it sets `context_len` and `architectures` in the fake config; a `/rerun-test` of the file on MI300 passed. ` \u2026",
+   "fix": "\u2705 [#63825](https://github.com/sgl-project/sglang/pull/63825) (open; changes `test_self_unit_backend_scratch_lifetime.py`) \u2014 Open since 09:53 UTC Jan 1, with no commit or review since 18:12 UTC Jan 1 (checked 14:30 UTC Jan 2): two reviewers requested, no approval, merge blocked. Test-only: it sets `context_len` and `architectures` in the fake config, and the file [passed](https://github.com/sgl-project/sglang/actions/runs/53122034740/job/164499315904) on MI300 with ROCm 10. Its only failed jobs are two CUDA shards, \u2026",
    "hypothesis": {
     "confidence": "HIGH",
     "disconfirming": "None against the cause. The only other commit in the first-failure window that touched these files, [#57780](https://github.com/sgl-project/sglang/pull/57780) ([`cf4b57a0`](https://github.com/sgl-project/sglang/commit/cf4b57a0634ae3e26e6288e1df2f5445276251f8)), changed `triton_backend.py` but neither `init_inkling2_state` nor its call.",
-    "text": "[#57776](https://github.com/sgl-project/sglang/pull/57776) ([`79147f74`](https://github.com/sgl-project/sglang/commit/79147f743593535a6d9611f69ccaf2666a813291)) added this test and registered it for AMD's `extra-a-test-1-gpu-small-amd`. Its `_make_real_triton_backend` fakes a runner whose `model_config` has no `context_len` and whose `hf_config` is a bare `PretrainedConfig()` without `architectures`. On ROCm, `TritonAttnBackend.__init__` calls `init_inkling2_state`, which reads both ([`triton_backend_hip.py:83` and `:99`](https://github.com/sgl-project/sglang/blob/139fc500f8fe11ef40c0a19b97292aa991e479f1/python/sglang/srt/layers/attention/triton_backend_hip.py#L78-L99)). A test defect, not a backend regression: `[FACT]` both reads are already in that file at the PR's parent."
+    "text": "[#57776](https://github.com/sgl-project/sglang/pull/57776) ([`79147f74`](https://github.com/sgl-project/sglang/commit/79147f743593535a6d9611f69ccaf2666a813291)) added this test and registered it for AMD's `extra-a-test-1-gpu-small-amd`. Its `_make_real_triton_backend` fakes a runner whose `model_config` has no `context_len` and whose `hf_config` is a bare `PretrainedConfig()` without `architectures`; on ROCm, `TritonAttnBackend.__init__` calls `init_inkling2_state`, which reads both ([`triton_backend_hip.py:83` and `:99`](https://github.com/sgl-project/sglang/blob/2711c6cf8380097b46d2f245642e5458fd5b6e40/python/sglang/srt/layers/attention/triton_backend_hip.py#L78-L99)). A test defect, not a backend regression: `[FACT]` the `context_len` read came with [#58953](https://github.com/sgl-project/sglang/pull/58953) on Dec 27, before the test was merged."
    },
    "jobs": [
     164832530153,
-    164893522481
+    164893522481,
+    165068576872
    ],
    "keys": [
     "sgl-project/sglang::test/registered/kv_canary/test_self_unit_backend_scratch_lifetime.py::TestTwoLaunchBackendScratchLifetime.test_real_triton_builder_buffer_identity_ordering_and_unsafe_control"
    ],
    "kind": "continuing",
-   "noted_at": "2027-01-02T13:31:35Z",
-   "status": "failing since Dec 31 01:43 (2 days); today 2 jobs in 2 runs. `[FACT]` Failed in all six scheduled PR Test (AMD) runs since the test landed (Dec 31 01:09 to Jan 2 04:10), last in [`extra-a-test-1-gpu-small-amd (rocm724, 2)`](https://github.com/sgl-project/sglang/actions/runs/53246427216/job/164893522481#step:5:14211) of [PR Test (AMD), Jan 2 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/53246427216), with the same `AttributeError` at `triton_backend_hip.py:83`; the shard's other 16 files passed. [PR Test (AMD), Jan 2 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/53301609532) started on [`2711c6cf83`](https://github.com/sgl-project/sglang/commit/2711c6cf8380097b46d2f245642e5458fd5b6e40) without the fix; `[IN-FLIGHT, partial data]` its [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068576872) is still running.",
+   "noted_at": "2027-01-02T14:31:46Z",
+   "status": "failing since Dec 31 01:43 (2 days); today 3 jobs in 3 runs. `[FACT]` Failed for the seventh scheduled PR Test (AMD) run in a row, in [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068576872#step:5:13716) of [PR Test (AMD), Jan 2 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/53301609532), on [`2711c6cf83`](https://github.com/sgl-project/sglang/commit/2711c6cf8380097b46d2f245642e5458fd5b6e40) without the fix: the same `AttributeError` at `triton_backend_hip.py:83`, while the shard's other 16 files passed. Every scheduled run since Dec 31 01:09 has failed it, on ROCm 10 and 7.2.4.",
    "suspect": {
     "cluster": "R11360",
     "confidence": "HIGH",
-    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` and whose `PretrainedConfig()` has no `architectures`. On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` in every scheduled PR Test (AMD) run since the merg",
+    "evidence": "`test_self_unit_backend_scratch_lifetime.py`, added by this PR and registered for AMD, builds `TritonAttnBackend` from a fake runner whose `model_config` has no `context_len` and whose `PretrainedConfig()` has no `architectures`. On ROCm the backend's init reads both (`triton_backend_hip.py:83` and `:99`), so the test errors with `AttributeError` in all seven scheduled PR Test (AMD) runs since the",
     "first_fail_sha": "fadba3274166037c9af1e2683ea2274bda65405d",
     "fix_pr": null,
     "last_pass_sha": null,
     "pr": 57776,
-    "related_prs": [],
+    "related_prs": [
+     58953
+    ],
     "repo": "sgl-project/sglang",
     "sha": "79147f743593535a6d9611f69ccaf2666a813291"
    },
    "title": "kv-canary Triton scratch-lifetime unit test (`test_self_unit_backend_scratch_lifetime.py`) errors on ROCm: its fake model runner has no `context_len`, which the ROCm Triton backend reads at init",
-   "triage": "Re-run the two failed CUDA shards of [#63825](https://github.com/sgl-project/sglang/pull/63825) on another runner, review and merge it before the 01:00 UTC Jan 3 PR Test (AMD), then check `extra-a-test-1-gpu-small-amd (rocm10, 2)` in that run. The 13:07 UTC run will likely fail the test a seventh time."
+   "triage": "Re-run the two failed CUDA shards of [#63825](https://github.com/sgl-project/sglang/pull/63825) on another runner, review and merge it before the 01:00 UTC Jan 3 PR Test (AMD), then check `extra-a-test-1-gpu-small-amd (rocm10, 2)` in that run."
   },
   "R11378": {
    "fix": "\u274c none found (No fix PR: searched open sglang PRs for `bench_verify`, `record_violation`, `kv-canary atomic`, `kv-canary benchmark` and `kv_canary timeout` at 06:40 UTC Jan 2. The open [#57778](https://github.com/sgl-project/sglang/pull/57778), the next PR of the same stack, does not change the loop (checked Jan 1).)",
@@ -739,28 +742,6 @@
    "suspect": null,
    "title": "Score API batch-10 latency bars on MI300 (60 ms average, 65 ms p95) sit a few ms above its usual speed: the ROCm 7.2.4 nightly ran 59\u201361.5 ms average and 66\u201367.5 ms p95 on Jan 2, after 54\u201356 ms",
    "triage": "A re-run of the job will likely pass. If the next ROCm 7.2.4 nightly is also over the bars, time one batch-10 score request on `v1.0.1-rocm724-mi30x-20261230` against `v1.0.1-rocm724-mi30x-20261225` on the same MI300 to separate the image from SGLang. If it is noise, give the AMD batch-10 p95 bar the 10 ms over the average that batches 25 and 50 get (70 ms)."
-  },
-  "R438": {
-   "fix": "\u2705 [#55471](https://github.com/sgl-project/sglang/pull/55471) (open) \u2014 Open since Dec 4, unchanged since Dec 5, one review comment and no approval (checked 13:35 UTC Jan 2). It retries the install three times and prints pip's `Could not fetch URL` line: it works around the index rather than fixing it. `[FACT]` It edits the `*rocm72*)` branch of `docker/rocm.Dockerfile`, which [#51226](https://github.com/sgl-project/sglang/pull/51226) \u2026",
-   "hypothesis": {
-    "confidence": "HIGH",
-    "disconfirming": "It hit `publish (gfx942-rocm724, all)` two days running (on different runners), which chance explains less well than the earlier scattered misses. pip hides the HTTP status, so a fault on the build runners' side (proxy, DNS) is not ruled out. Jan 2's pass, with the same install command, fits an intermittent fault but does not say where it lies.",
-    "text": "Infrastructure, not an sglang change: pypi.amd.com now and then fails to serve its `triton-kernels` index page to a build. pip logs that only at debug level and falls back to PyPI's unrelated `triton-kernels` 0.1.0, hence `No matching distribution found`. The wheel is pure Python (`py3-none-any`), so nothing in it depends on the arch, and another arch got it from the same index within minutes on both Dec 31 and Jan 1; the lookup also failed on Dec 2, 4, 16, 17 and 27. It does not follow download speed: the Jan 1 [`publish (gfx942-rocm720, all)`](https://github.com/sgl-project/sglang/actions/runs/53123544616/job/164504004171#step:7:47427) pulled the `triton` wheel at 13.7 MB/s and still got `triton-kernels`."
-   },
-   "jobs": [
-    164504004387
-   ],
-   "keys": [
-    "sgl-project/sglang::job:publish (gfx942-rocm720, all)::step Build and Push to rocm/sgl-dev",
-    "sgl-project/sglang::job:publish (gfx942-rocm724, all)::step Build and Push to rocm/sgl-dev",
-    "sgl-project/sglang::job:publish (gfx950-rocm720, all)::step Build and Push to rocm/sgl-dev"
-   ],
-   "kind": "continuing",
-   "noted_at": "2027-01-02T13:31:35Z",
-   "status": "failing since Dec 2 12:48 (31 days); today 1 job in 1 run. `[FACT]` In [Release Docker Images Nightly ROCm7.2 (AMD), Jan 2 10:07](https://github.com/sgl-project/sglang/actions/runs/53282460388), [`publish (gfx942-rocm724, all)`](https://github.com/sgl-project/sglang/actions/runs/53282460388/job/165008077109) downloaded `triton-kernels` `1.0.0+amd.rocm7.2.0.git89002410` from pypi.amd.com at 13:18 UTC and passed. Docker Hub has `v1.0.1-rocm724-mi30x-20270102` from 13:29 (digest `sha256:1658b6df\u2026`, the build's manifest list), the first MI30X ROCm 7.2.4 image since Dec 30; both ROCm 7.2.0 images for Jan 2 are out, and `publish (gfx950-rocm724, all)` is still running. On Dec 31 and Jan 1 the same job [saw only PyPI's `triton-kernels` 0.1.0](https://github.com/sgl-project/sglang/actions/runs/53123544616/job/164504004387#step:7:42642) and stopped.",
-   "suspect": null,
-   "title": "ROCm 7.2 nightly image builds lose an arch when pip can't get the pinned `triton-kernels` wheel from pypi.amd.com: no MI30X ROCm 7.2.4 image for Dec 31 or Jan 1 (Jan 2's is out)",
-   "triage": "Nothing to re-run: the Jan 2 build produced the missing MI30X ROCm 7.2.4 image. Rebase [#55471](https://github.com/sgl-project/sglang/pull/55471) onto the `wheel)` branch, get it reviewed and merged, then send the HTTP error a failed attempt prints to pypi.amd.com's owners."
   },
   "R457": {
    "fix": "\u2705 [#54081](https://github.com/sgl-project/sglang/pull/54081) (open; changes `fused_kv.py`) \u2014 Open since Nov 30 with one commit from that day; six reviewers requested, no approval. On Dec 30 the merge bot reported that its required Lint check failed on [`b67e35b5`](https://github.com/sgl-project/sglang/pull/54081/commits/b67e35b5c7bc309c6014979981ba241cfb779742), so it cannot merge until `pre-commit run --all-files` is pushed (checked 05:40 UTC Jan 2). It launches the kernel with \u2026",
