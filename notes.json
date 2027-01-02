@@ -695,46 +695,46 @@
   {
    "at": "2027-01-02T12:41:05Z",
    "done": "R11402 \u2192 R11396 (Same root error: the Kimi-K3 mla_pre kernel test fails with `TypeError: use_aiter_bpreshuffle_gemm() missing 1 required positional argument: 'input_size'` at `test/kernels/test_kimi_k3_mla_pre.py:53` ([log](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424349#step:4:5675)), one more one-argument sgl-amd-mono caller of the helper \u2026)"
+  },
+  {
+   "at": "2027-01-02T15:46:51Z",
+   "done": "R11405, R11406 \u2192 R11396 (Both are startup checks of sgl-amd-mono's `weekly (qwen38_flash_next)` that fail on `TypeError: use_aiter_bpreshuffle_gemm() missing 1 required positional argument: 'input_size'` at `qwen38_flash_next/gfx950/weights.py:374` (sgl-amd-mono main and the image's baked copy), the same one-argument call behind the sgl-amd-mono problem, whose PR-test failure of this model is already in it.)"
   }
  ],
  "day": {
   "ask": [
    "**Merge [#63825](https://github.com/sgl-project/sglang/pull/63825) before the 01:00 UTC Jan 3 PR Test (AMD)**: first re-run its two failed CUDA shards, `base-b-test-1-gpu-small` [2](https://github.com/sgl-project/sglang/actions/runs/53123838536/job/164509683829) \u00b7 [6](https://github.com/sgl-project/sglang/actions/runs/53123838536/job/164509683865), which both stopped in `Install dependencies` on runner `5090-sm4-runner-3`, whose NVIDIA driver exposed no usable CUDA device. The kv-canary scratch-lifetime test has failed all seven scheduled PR Test (AMD) runs since Dec 31, the 13:07 UTC one included.",
-   "**Fix sgl-amd-mono for the Dec 31 and Jan 1 SGLang changes in one go**: extend [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) to `kimi_k3/spec.py:562` and `test/kernels/test_kimi_k3_mla_pre.py:53` (Kimi-K3 FP8 o_proj unit checks and the `weekly (kimi_k31)` mla_pre kernel test) and merge it; merge [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) (DeepSeek-V4 MoE drift); re-pin `DSparkAttention.forward` after checking the draft stand-in against [#63442](https://github.com/sgl-project/sglang/pull/63442) (DSpark draft drift). The Jan 2 ROCm 10 images keep these SGLang changes, so without the fixes `weekly (common)` and `weekly (kimi_k31)` fail again in the next nightly.",
+   "**Fix sgl-amd-mono for the Dec 31 and Jan 1 SGLang changes, then move SGLang's pin**: extend [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), which already starts Qwen3.8-Flash-Next on image 20270101, to `kimi_k3/spec.py:562` and `test/kernels/test_kimi_k3_mla_pre.py:53` and merge it; merge [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) (DeepSeek-V4 MoE drift); re-pin `DSparkAttention.forward` after checking the draft stand-in against [#63442](https://github.com/sgl-project/sglang/pull/63442). Then move SGLang's `monokernels_hip` pin past them (the open bump [#63804](https://github.com/sgl-project/sglang/pull/63804) is at `c3a0bb8c`, without the fixes) so the next image's baked copy starts. Without this, `weekly (common)`, `weekly (kimi_k31)` and `weekly (qwen38_flash_next)` fail again in the next nightly.",
    "**Review and merge [radixark/miles#5222](https://github.com/radixark/miles/pull/5222), then run Release Docker Images Nightly Miles ROCm10 (AMD) by hand with `variant=rocm10-mi30x` before the 22:08 UTC MI30X Miles nightly**: every scheduled MI30X Miles image build since Dec 4 has failed in its aiter prebuild, Jan 2's included. For the MI35X Miles nightly, open a `[sglang-miles]` cherry-pick of [#56410](https://github.com/sgl-project/sglang/pull/56410) (Qwen3.5 BF16 weight sync) and pin `tml-renderers==0.4.2` in Miles' `docker/Dockerfile.rocm` (Inkling-Small rollout servers), then rebuild `rocm10-mi35x` by hand.",
-   "**Stage DeepSeek-R1-0528 and Muse Spark MXFP4 on every pit2 `amd-sglang` node before the 04:08 UTC Jan 3 disagg nightly**: the two disagg legs added on Jan 1 cannot start without them. Then run Nightly Test (AMD MI355X Disagg) by hand with `configs=dsr1-fp8-1k1k-1p1d-hicache,musespark-fp4-1k1k-1p1d`.",
+   "**Stage DeepSeek-R1-0528 and Muse Spark MXFP4 on every pit2 `amd-sglang` node before the 04:08 UTC Jan 3 disagg nightly**: the two disagg legs added on Jan 1 cannot start without them. Then run Nightly Test (AMD MI355X Disagg) by hand with `configs=dsr1-fp8-1k1k-1p1d-hicache,musespark-fp4-1k1k-1p1d,glm51-fp4-1k1k-2p1d-ep16`, the last to see whether the GLM-5.1 MoRI segfault comes back.",
    "**Unblock the ROCm 7.2 fixes before Sunday's ROCm 7.2.0 lane (04:00 and 06:00 UTC Jan 3)**: review [#50942](https://github.com/sgl-project/sglang/pull/50942) (Qwen3.5 text-encoder masked SDPA), [#62573](https://github.com/sgl-project/sglang/pull/62573) (gfx950 Gluon GDN prefill) and [#51487](https://github.com/sgl-project/sglang/pull/51487) (HIP batch-copy shim segfault); push the lint fix to [#54081](https://github.com/sgl-project/sglang/pull/54081) (QSA fused KV-prepare compile); open a PR that keeps torch's `lib` out of `/etc/ld.so.conf.d` so ffmpeg and ffprobe load on the ROCm 7.2.4 images; rebase [#55471](https://github.com/sgl-project/sglang/pull/55471) (ROCm 7.2 `triton-kernels` install retry) onto the reorganized `rocm.Dockerfile`.",
    "**Time the kv-canary verify benchmark with `record_violation` back on `atomicAdd`**: it has timed out every night since Dec 31, on both ROCm versions, and will likely do so again at 16:00 UTC. Re-run the other three failed jobs of [Nightly Test (AMD), Jan 2 06:05, rocm724](https://github.com/sgl-project/sglang/actions/runs/53257925200) (DeepSeek-V4-Flash MI300 memory fault, score API p95, `gpt-oss-120b` GSM8K); none has been re-run yet."
   ],
-  "better": "`[FACT]` The Qwen3.5 packed-FP8 GDN projection test passes on main with [#64047](https://github.com/sgl-project/sglang/pull/64047) ([`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068553327#step:6:15716), 13:07 UTC run). All four ROCm 7.2 images for Jan 2 are on Docker Hub, the first full set since Dec 30, as are all four ROCm 10 images. In the disagg nightly every finished leg passed except the two added on Jan 1 (34 of 36 done); in the sgl-amd-mono nightly six model jobs passed, `weekly (ergo)` the latest.",
+  "better": "`[FACT]` With [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), Qwen3.8-Flash-Next starts on image 20270101 and its KL check averaged [0.036](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:721) against 0.1 in the PR's own test. The Qwen3.5 packed-FP8 GDN projection test passes on main with [#64047](https://github.com/sgl-project/sglang/pull/64047) ([`base-b-test-1-gpu-small-amd-mi35x (rocm10)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068553327#step:6:15716)). In the disagg nightly \u2026",
   "more": [
-   "Later today: Nightly Test (AMD) on ROCm 10 at 16:00 UTC, where the kv-canary verify benchmark will likely time out for a fourth night (no fix PR); the Miles nightlies at about 22:00 UTC, on a MI35X image (`miles-rocm10-mi35x-20270102`) built without the `tml-renderers` pin or the Qwen3.5 BF16 weight-sync fix. Sunday Jan 3: PR Test (AMD) ROCm 10 at 01:00 UTC, then the ROCm 7.2.0 PR Test (04:00) and Nightly Test (06:00) on the new `rocm720-*-20270102` images.",
-   "[`weekly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323) runs on sgl-amd-mono main without [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464). `[FACT]` Its kernel tests had all passed by 11:47 UTC (partial log); its server tests may still fail at load, as the PR test of [sgl-project/sgl-amd-mono#271](https://github.com/sgl-project/sgl-amd-mono/pull/271) did on the same image.",
+   "Later today: Nightly Test (AMD) on ROCm 10 at 16:00 UTC, where the kv-canary verify benchmark will likely time out a fourth night (no fix PR); the Miles nightlies at about 22:00 UTC on `miles-rocm10-mi35x-20270102`, built without the `tml-renderers` pin or the Qwen3.5 BF16 weight-sync fix. Sunday Jan 3: PR Test (AMD) ROCm 10 at 01:00 UTC, the ROCm 7.2.0 PR Test (04:00) and Nightly Test (06:00), the disagg nightly at 04:08, and the sgl-amd-mono nightly, likely on an image that still requires `input_size` and bakes sgl-amd-mono `3c3d6343`.",
    "[#51226](https://github.com/sgl-project/sglang/pull/51226) ([`76b9c59e84`](https://github.com/sgl-project/sglang/commit/76b9c59e844edd01c630418b19f585d5392c9234)) reorganized `docker/rocm.Dockerfile` at 06:44 UTC; today's four ROCm 7.2 builds, the first with it, all passed. It kept the single, unretried `triton-kernels` install, and the retry fix [#55471](https://github.com/sgl-project/sglang/pull/55471) edits a branch of the file that no longer exists, so it needs a rebase."
   ],
-  "new": "No new problem since the last update (13:41 UTC). Today's seven: sgl-amd-mono's one-argument `use_aiter_bpreshuffle_gemm` calls (Kimi-K3 FP8 unit and kernel tests, Qwen3.8-Flash-Next load); its DSpark draft drift check flagging [#63442](https://github.com/sgl-project/sglang/pull/63442); the two disagg legs added on Jan 1 that lack their checkpoints; the Qwen3.5 packed-FP8 setup error (fixed on main by [#64047](https://github.com/sgl-project/sglang/pull/64047)); and three single-run failures: decode retraction-backup stream timing and the diffusion parallel-runtime destroy test on ROCm 7.2.4, and one Miles Qwen3 session ending in `<|endoftext|>`.",
+  "new": "One since the last update (14:39 UTC): the MI355X disagg GLM-5.1 MXFP4 2P1D EP16 leg's MoRI segfault, in one run. The `weekly (qwen38_flash_next)` failures, its image-baked startup check included, are the known sgl-amd-mono one-argument `use_aiter_bpreshuffle_gemm` problem and are grouped with it. Today's eight new problems also include sgl-amd-mono's DSpark draft drift check flagging [#63442](https://github.com/sgl-project/sglang/pull/63442), the two disagg legs without checkpoints, the Qwen3.5 packed-FP8 setup error (fixed on main by [#64047](https://github.com/sgl-project/sglang/pull/64047)), and three single-run failures: decode retraction-backup stream timing and the diffusion parallel-runtime destroy test on ROCm 7.2.4, and one Miles Qwen3 session ending in `<|endoftext|>`.",
   "since_last": [
-   "`[FACT]` [PR Test (AMD), Jan 2 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/53301609532) has one failed job so far: the kv-canary scratch-lifetime test failed in [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068576872#step:5:13716) for the seventh scheduled run in a row, as the run lacks [#63825](https://github.com/sgl-project/sglang/pull/63825). `test_qwen35_gdn_packed_fp8_in_proj.py` passed in \u2026",
-   "`[FACT]` [Release Docker Images Nightly ROCm7.2 (AMD), Jan 2 10:07](https://github.com/sgl-project/sglang/actions/runs/53282460388) finished green: [`publish (gfx950-rocm724, all)`](https://github.com/sgl-project/sglang/actions/runs/53282460388/job/165008076819) passed at 13:47 UTC, and Docker Hub has `v1.0.1-rocm724-mi35x-20270102` (pushed 13:46:59, digest `sha256:cd8611d5\u2026`). All four ROCm 7.2 images for Jan 2 are out.",
-   "`[FACT]` In [Nightly Test (AMD MI355X Disagg), Jan 2 04:08](https://github.com/sgl-project/sglang/actions/runs/53246148396), both Kimi-K2.6 MXFP4 2P1D EP16 legs passed: [`nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mxfp4, kimik26-mxfp4-mi355x-ep16-sglang, amd/Kimi...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065656) at 13:58 and [`nightly-mi355x-4n (kimik26-mxfp4-1k1k-2p1d-ep16-mtp-mxfp4, kimik26-mxfp4-mi355x-ep16-mtp-sglang, ...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065634) at 14:19 UTC. ` \u2026",
-   "`[FACT]` In [sgl-amd-mono Nightly (AMD), Jan 2 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127), [`weekly (ergo)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424361) passed at 14:23 UTC. `weekly (qwen38_flash_next)`, `weekly (glm53_mxfp4_tp2)` and `weekly (deepseek_v41)` are still running, within the 2\u20138 hours weekly jobs took on Dec 26.",
-   "Nothing moved on the fix PRs (checked 14:30 UTC): [#63825](https://github.com/sgl-project/sglang/pull/63825), [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) have no new commit or review. No failed job of [PR Test (AMD), Jan 2 04:10, rocm724](https://github.com/sgl-project/sglang/actions/runs/53246427216) or [Nightly Test (AMD), Jan 2 06:05, \u2026"
+   "`[FACT]` [Nightly Test (AMD MI355X Disagg), Jan 2 04:08](https://github.com/sgl-project/sglang/actions/runs/53246148396) finished at 15:06 UTC with 34 of 37 legs passed. New: in [`nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16, glm51-fp4-mi355x-ep16-sglang, amd/GLM-5.1-MXFP4, glm...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065663#step:5:914) a prefill rank segfaulted inside MoRI's GPU\u2013NIC topology lookup during GSM8K, while \u2026",
+   "`[FACT]` In [sgl-amd-mono Nightly (AMD), Jan 2 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127), [`weekly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:514) failed at 14:48 UTC as expected: every monokernel server, from sgl-amd-mono main and from the image's baked copy, stopped at load on the one-argument `use_aiter_bpreshuffle_gemm` call; the monokernels-off server ran the accuracy and speed checks. \u2026",
+   "`[FACT]` [PR Test (AMD), Jan 2 13:07, rocm10](https://github.com/sgl-project/sglang/actions/runs/53301609532) finished at 15:27 UTC with one failed job, the kv-canary scratch-lifetime test in [`extra-a-test-1-gpu-small-amd (rocm10, 2)`](https://github.com/sgl-project/sglang/actions/runs/53301609532/job/165068576872#step:5:13716); all six multimodal-gen jobs passed.",
+   "Nothing moved on the fix PRs (checked 15:40 UTC): [#63825](https://github.com/sgl-project/sglang/pull/63825), [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) and [radixark/miles#5222](https://github.com/radixark/miles/pull/5222) have no new commit or review."
   ],
   "status": "RED",
   "workflows": {
-   "nightly-amd-mi355x-disagg.yml": "Jan 2 04:08: only the two legs added on Jan 1 failed (checkpoints missing on the pit2 nodes); both Kimi-K2.6 MXFP4 legs passed; GLM-5.1 MXFP4 running, its MTP leg queued. `[FACT]` The Dec 31 run is not running: it finished (failure) at 17:55 UTC Dec 31",
-   "nightly-benchmark-amd.yml": "Jan 2 14:08: just started (4 jobs running, 38 queued)",
+   "nightly-amd-mi355x-disagg.yml": "Jan 2 04:08 finished at 15:06 UTC: 34 of 37 legs passed; the two legs added Jan 1 lack their checkpoints, and the GLM-5.1 MXFP4 2P1D EP16 leg lost a prefill rank to a MoRI segfault (its MTP twin passed on the same nodes)",
+   "nightly-benchmark-amd.yml": "Jan 2 14:08: still running (4 jobs running, 37 queued)",
    "nightly-test-amd-miles-rocm10-mi30x.yml": "All 5 jobs stop at the image lookup: no MI30X Miles image newer than `miles-rocm10-mi30x-20261208`",
    "nightly-test-amd-miles-rocm10.yml": "Jan 1 22:09: all 5 jobs failed on `miles-rocm10-mi35x-20270101`; tonight's image `-20270102` has neither the Qwen3.5 BF16 weight-sync nor the `tml-renderers` fix",
    "nightly-test-amd.yml": "Jan 2 06:05 rocm724: 4 failed jobs (DeepSeek-V4-Flash MI300 memory fault, score API p95, `gpt-oss-120b` GSM8K, kv-canary verify benchmark timeout), none re-run; next ROCm 10 run at 16:00 UTC",
-   "pr-test-amd.yml": "Jan 2 13:07 rocm10: one failed job so far, the kv-canary scratch-lifetime test (seventh scheduled run in a row, fix not merged); the Qwen3.5 packed-FP8 test passes with #64047; 2 multimodal-gen jobs running, 1 queued. Jan 2 04:10 rocm724: 11 failed jobs, none re-run",
+   "pr-test-amd.yml": "Jan 2 13:07 rocm10 finished at 15:27 UTC with one failed job, the kv-canary scratch-lifetime test (fix not merged); Jan 2 04:10 rocm724: 11 failed jobs, none re-run",
    "release-docker-amd-miles-rocm10-nightly.yml": "Jan 2 11:04: MI35X image pushed at 11:24 UTC; MI30X failed in its aiter prebuild again",
-   "release-docker-amd-rocm10.yml": "Jan 2 09:04: all four images pushed; MI30X at 11:41 and MI35X at 12:02 UTC",
-   "release-docker-amd-rocm720-nightly.yml": "Jan 2 10:07: all four ROCm 7.2 images pushed, the MI30X ROCm 7.2.4 one for the first time since Dec 30; `publish (gfx950-rocm724, all)` finished last, at 13:47 UTC",
-   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Jan 2 05:19: `weekly (common)` and `weekly (kimi_k31)` failed on SGLang's Dec 31 and Jan 1 changes; 6 model jobs passed, `weekly (ergo)` last at 14:23 UTC; `weekly (qwen38_flash_next)`, `weekly (glm53_mxfp4_tp2)` and `weekly (deepseek_v41)` running"
+   "sgl-project/sgl-amd-mono/nightly-amd.yml": "Jan 2 05:19: `weekly (common)`, `weekly (kimi_k31)` and `weekly (qwen38_flash_next)` failed on SGLang's Dec 31 and Jan 1 changes; 7 model jobs passed, `weekly (deepseek_v41)` last at 15:02 UTC; `weekly (glm53_mxfp4_tp2)` still running"
   }
  },
- "day_at": "2027-01-02T14:31:46Z",
+ "day_at": "2027-01-02T15:33:08Z",
  "failures": {
   "ids": []
  },
@@ -743,6 +743,7 @@
   "R11396:164868134158",
   "R11396:164915424346",
   "R11396:164915424349",
+  "R11396:164915424323",
   "R11394:164892607099",
   "R11394:164892608432",
   "R11390:164767586509",
@@ -750,6 +751,7 @@
   "R11392:164893496307",
   "R11393:164893497697",
   "R11399:164915424346",
+  "R11404:164987065663",
   "R718:164767586509",
   "R603:164767096553",
   "R603:164767096682",
@@ -773,6 +775,7 @@
   "R11378:164628778095",
   "R11378:164929989463",
   "R503:164767586509",
+  "R10165:164915424323",
   "R368:164929989546",
   "R554:164893496309",
   "R457:164893496309",
@@ -793,6 +796,7 @@
  "kinds": {
   "R10126": "continuing",
   "R10132": "continuing",
+  "R10165": "continuing",
   "R10250": "continuing",
   "R10344": "continuing",
   "R10345": "continuing",
@@ -811,6 +815,7 @@
   "R11394": "new",
   "R11396": "new",
   "R11399": "new",
+  "R11404": "new",
   "R135": "continuing",
   "R207": "continuing",
   "R272": "continuing",
@@ -823,7 +828,7 @@
   "R686": "continuing",
   "R718": "back"
  },
- "notes_at": "2027-01-02T14:31:46Z",
+ "notes_at": "2027-01-02T15:33:08Z",
  "problems": {
   "R10009": {
    "at": "2026-12-26T17:28:54Z",
@@ -959,32 +964,32 @@
    "triage": "Review [#56431](https://github.com/sgl-project/sglang/pull/56431), which skips the Rust suite outside the supported torch range, and run it on the `rocm720` image with `/tag-and-rerun-ci`. The alternative is to move the rocm720 image to torch 2.11 or later. Until then it fails one `base-b-test-1-gpu-small-amd (rocm720)` shard in every ROCm 7.2.0 run."
   },
   "R10165": {
-   "at": "2027-01-01T11:34:45Z",
+   "at": "2027-01-02T15:33:08Z",
    "evidence": [
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635662#step:4:211",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936/job/163797953336#step:4:525",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129827148/job/164523706952#step:4:700",
-    "https://github.com/sgl-project/sgl-amd-mono/pull/461",
-    "https://github.com/sgl-project/sglang/blob/7ea45bc4fe807276b7729af2cd73d3f72151521f/python/sglang/test/kl_test_utils.py#L100-L101",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/c3a0bb8cc4881c95628c14259b5c8ef5f38f8875/test/e2e/test_qwen38_flash_next_server.py#L144-L153"
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:1971",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:514",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:28966",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:721",
+    "https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/464",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/461"
    ],
    "fix": {
-    "linked": "changes `test_qwen38_flash_next_server.py`",
-    "number": 461,
+    "number": 464,
     "repo": "sgl-project/sgl-amd-mono"
    },
-   "fix_note": "Open since 11:07 UTC Jan 1, ready for review since 11:34. Test-only: the 0.1 bound stays, applied to 4 batches of 8 prompts instead of 1, and it checks that the prefill scored the decoded tokens; its labelled AMD PR test passed at 0.0375. It does not address why SGLang's prefill does not repeat on this checkpoint. \u2026",
+   "fix_note": "Fixes today's startup failure (open since 04:15 UTC Jan 2, no review). The KL check's own change, [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461), is open with no review since Jan 1. [sgl-project/sgl-amd-mono#458](https://github.com/sgl-project/sgl-amd-mono/pull/458), found by code, only changed CI gating (merged Dec 31).",
    "hypothesis": {
-    "confidence": "LOW",
-    "disconfirming": "0.56 is five times the largest prompt score of the six runs before, and it came on the first run with SGLang image 20261231, 186 commits after [`45c7377395`](https://github.com/sgl-project/sglang/commit/45c7377395d6df1b2a5f53868b037524be3e2dd7); that window was not bisected, and the PR's diagnostic ran only on image 20261231, so a wider spread on the new image is not ruled out.",
-    "text": "One outlier prompt; no change identified. The check draws new LongBench prompts every run, cut to a random 1,500 to 4,500 tokens ([`kl_test_utils.py:100-101`](https://github.com/sgl-project/sglang/blob/7ea45bc4fe807276b7729af2cd73d3f72151521f/python/sglang/test/kl_test_utils.py#L100-L101)), so each night tests other inputs. The diagnostic in [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) found single prompts of the test's documents on image 20261231 scoring up to 0.44 with the monokernels on and 0.31 off, and SGLang's own prefill scoring the same tokens differently on a second pass."
+    "confidence": "HIGH",
+    "disconfirming": "None against today's cause. `[FACT]` With [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464)'s fix, its [PR test](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:721) on the same image started the server and `test_c_covered_steps_match_prefill` averaged 0.036; one passing batch does not settle the Jan 1 outlier.",
+    "text": "[#59381](https://github.com/sgl-project/sglang/pull/59381) ([`789c0374cb`](https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b)) made `input_size` a required argument of `use_aiter_bpreshuffle_gemm` on Dec 31, and sgl-amd-mono still passes only the output size, so today's failures belong to the sgl-amd-mono one-argument-call problem, not to the KL check. `[LOW]` The Jan 1 KL outlier (0.104 against 0.1, from one of eight prompts at 0.56) stays unexplained; prompt noise is the likeliest reading."
    },
    "jobs": [
-    164411635662
+    164915424323
    ],
-   "status": "`[FACT]` In [`nightly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635662#step:4:211) on image `v1.0.1-rocm10-mi35x-20261231`, seven prompts scored 0.017 to 0.070 and one 0.561: an average of 0.1039, or 0.0385 without it. The file's other five tests, the 73 kernel tests and GSM8K passed. In the six runs from Dec 27 to Dec 31 the check averaged 0.030 to 0.047, e.g. 0.0444 in [sgl-amd-mono Nightly (AMD), Dec 31 05:20, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/52907843936/job/163797953336#step:4:525). With [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461)'s 4 batches of 8, the same image averaged [0.0375](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53129827148/job/164523706952#step:4:700) at 11:17 UTC Jan 1.",
-   "title": "Qwen3.8-Flash-Next verify-vs-prefill KL check (`test_c_covered_steps_match_prefill`) in sgl-amd-mono's nightly: 0.104 against its 0.1 bound on Jan 1, from one of eight prompts at 0.56",
-   "triage": "Review and merge [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461), then check `nightly (qwen38_flash_next)` in the next Nightly (AMD). To tell an image regression from the checkpoint's own noise, run the same prompts on images 20261230 and 20261231 and compare the per-prompt spread."
+   "status": "`[FACT]` In [`weekly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:1971) of [sgl-amd-mono Nightly (AMD), Jan 2 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127) on image `v1.0.1-rocm10-mi35x-20270101`, all 6 cases of `test_qwen38_flash_next_server.py` errored in setup because the monokernel server [exited at load](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:514) at `qwen38_flash_next/gfx950/weights.py:374`. `server-accuracy` and `server-speed` lost their monokernels-on half the same way, while the monokernels-off server ran GSM8K, GPQA, AIME26 and the speed sweep, and all 97 kernel tests passed.",
+   "title": "sgl-amd-mono nightly's Qwen3.8-Flash-Next monokernel server tests: on Jan 2 no monokernel server started (one-argument `use_aiter_bpreshuffle_gemm`), so Jan 1's failing KL check did not run",
+   "triage": "Merge [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) and run sgl-amd-mono Nightly (AMD) by hand for `qwen38_flash_next`; then check `test_c_covered_steps_match_prefill`'s average against 0.1 again, and merge [sgl-project/sgl-amd-mono#461](https://github.com/sgl-project/sgl-amd-mono/pull/461) if it is still near the bound."
   },
   "R10183": {
    "at": "2026-12-27T12:01:54Z",
@@ -3594,33 +3599,34 @@
    "triage": "Stage `deepseek-ai/DeepSeek-R1-0528` and `amd/Muse-Spark-Open-816B-A42B-Quark-MXFP4` (about 470 GB) into `/var/tmp/sglang-ci/model_coverage` on every pit2 `amd-sglang` node, with the same revision under `refs/main` and `snapshots/` on each, since the launcher requires one hash across the allocated nodes. Start with the three these legs drew (`pit2-p03-g02`, `pit2-p03-g11`, `pit2-p03-g16`). Then run Nightly Test (AMD MI355X Disagg) by hand with `configs=dsr1-fp8-1k1k-1p1d-hicache,musespark-fp4-1k1k-1p1d` and check the GSM8K gates (>0.93, and the provisional >0.91). Until then both legs fail every night after about 13 minutes."
   },
   "R11396": {
-   "at": "2027-01-02T12:33:20Z",
+   "at": "2027-01-02T15:33:08Z",
    "evidence": [
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424346#step:4:25880",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424349#step:4:5675",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:1599",
-    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635677#step:4:21912",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:514",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:47",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:101",
     "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53238501453/job/164868134158#step:4:649",
     "https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b",
-    "https://github.com/sgl-project/sgl-amd-mono/blob/c3a0bb8cc4881c95628c14259b5c8ef5f38f8875/sgl_amd_mono/kimi_k3/spec.py#L562",
     "https://github.com/sgl-project/sgl-amd-mono/pull/464"
    ],
    "fix": {
     "number": 464,
     "repo": "sgl-project/sgl-amd-mono"
    },
-   "fix_note": "Covers only the Qwen3.8-Flash-Next caller: the two Kimi-K3 calls are not in it, and no other sgl-amd-mono PR changes them (searched `use_aiter_bpreshuffle_gemm`, `input_size`, `preshuffle`, `mla_pre`, `59381` at 12:35 UTC Jan 2). Open since 04:15 UTC Jan 2, one reviewer requested, no review yet, mergeable (checked 12:35 UTC).",
+   "fix_note": "Covers only the Qwen3.8-Flash-Next caller; no sgl-amd-mono PR changes the two Kimi-K3 calls (searched `use_aiter_bpreshuffle_gemm`, `input_size`, `kimi_k3 preshuffle` and `mla_pre` at 15:40 UTC Jan 2). Open since 04:15 UTC Jan 2, no review, mergeable. The image's baked copy also needs SGLang's `monokernels_hip` pin (`3c3d6343`) moved past the fix; the open daily bump \u2026",
    "hypothesis": {
     "confidence": "HIGH",
-    "disconfirming": "None against the cause. `[FACT]` The Kimi-K3.1 server in [`weekly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424349) started with its monokernels and passed its accuracy and speed checks on image 20270101, so that serving path does not reach the one-argument call; ` \u2026",
-    "text": "[#59381](https://github.com/sgl-project/sglang/pull/59381) ([`789c0374cb`](https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b)), merged Dec 31 14:29 UTC, made `input_size` a required argument of `use_aiter_bpreshuffle_gemm` and updated SGLang's own callers. sgl-amd-mono still passes only the output size, at [`kimi_k3/spec.py:562`](https://github.com/sgl-project/sgl-amd-mono/blob/c3a0bb8cc4881c95628c14259b5c8ef5f38f8875/sgl_amd_mono/kimi_k3/spec.py#L562), `qwen38_flash_next/gfx950/weights.py:374` and [`test/kernels/test_kimi_k3_mla_pre.py:53`](https://github.com/sgl-project/sgl-amd-mono/blob/c3a0bb8cc4881c95628c14259b5c8ef5f38f8875/test/kernels/test_kimi_k3_mla_pre.py#L53). `[FACT]` The PR is in SGLang [`fe237874a9`](https://github.com/sgl-project/sglang/commit/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e) (image 20270101) and not in the SGLang of images 20261231 and 20261225."
+    "disconfirming": "None against the cause. `[FACT]` With [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464)'s fix at `weights.py:374`, its [PR test](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:101) started Qwen3.8-Flash-Next on image 20270101. The Kimi-K3.1 server in `weekly (kimi_k31)` started and passed its accuracy and speed \u2026",
+    "text": "[#59381](https://github.com/sgl-project/sglang/pull/59381) ([`789c0374cb`](https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b)), merged Dec 31 14:29 UTC, made `input_size` a required argument of `use_aiter_bpreshuffle_gemm` and updated SGLang's own callers. sgl-amd-mono still passes only the output size at `kimi_k3/spec.py:562`, `qwen38_flash_next/gfx950/weights.py:374` and `test/kernels/test_kimi_k3_mla_pre.py:53`. `[FACT]` The PR is in SGLang [`fe237874a9`](https://github.com/sgl-project/sglang/commit/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e) (image 20270101) and not in the SGLang of images 20261231 and 20261225."
    },
    "jobs": [
     164868134158,
     164915424346,
-    164915424349
+    164915424349,
+    164915424323
    ],
-   "status": "`[FACT]` In [sgl-amd-mono Nightly (AMD), Jan 2 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127) on image `v1.0.1-rocm10-mi35x-20270101` (SGLang [`fe237874a9`](https://github.com/sgl-project/sglang/commit/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e)), [`weekly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424346#step:4:25880) failed both Kimi-K3 Quark FP8 o_proj unit cases at `kimi_k3/spec.py:562`, on main and in the baked copy, and [`weekly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424349#step:4:5675) failed `TestMlaPre.test_fp8_no_indexer_matches_reference` at `test/kernels/test_kimi_k3_mla_pre.py:53`. The unit cases passed on Jan 1 on image 20261231 with the same sgl-amd-mono commit; the kernel test, unchanged since Dec 23, [passed](https://github.com/sgl-project/sgl-amd-mono/actions/runs/51902045875/job/160467606190#step:4:1599) on Dec 26 on image 20261225.",
+   "status": "`[FACT]` In sgl-amd-mono Nightly (AMD), Jan 2 05:19, on image `v1.0.1-rocm10-mi35x-20270101`: [`weekly (common)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424346#step:4:25880) failed both Kimi-K3 Quark FP8 o_proj unit cases at `kimi_k3/spec.py:562`; [`weekly (kimi_k31)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424349#step:4:5675) failed `TestMlaPre.test_fp8_no_indexer_matches_reference` at `test/kernels/test_kimi_k3_mla_pre.py:53`; and in [`weekly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:514) every monokernel server, from main and from the image's baked copy (`3c3d6343`), stopped at load at `qwen38_flash_next/gfx950/weights.py:374`. On Jan 1, on image 20261231 with the same sgl-amd-mono commit, the unit cases passed and the Qwen3.8-Flash-Next server started.",
    "suspect": {
     "cluster": "R11396",
     "confidence": "HIGH",
@@ -3633,8 +3639,8 @@
     "repo": "sgl-project/sglang",
     "sha": "789c0374cb7893132116e02f4310cf4f73fa4f6b"
    },
-   "title": "sgl-amd-mono calls `use_aiter_bpreshuffle_gemm` with one argument, but SGLang requires two since Dec 31: Qwen3.8-Flash-Next can't load, and Kimi-K3 FP8 unit and kernel tests fail",
-   "triage": "Extend [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), or add a sibling PR, to the Kimi-K3 call at `kimi_k3/spec.py:562` (input size `storage.shape[1]`) and to `test/kernels/test_kimi_k3_mla_pre.py:53` (input size `w_q.shape[1]`), reading the helper's signature as that PR does so both images work. Merge it, then run sgl-amd-mono Nightly (AMD) by hand for `common`, `kimi_k31` and `qwen38_flash_next`. `[FACT]` The Jan 2 ROCm 10 images (SGLang [`8875737d73`](https://github.com/sgl-project/sglang/commit/8875737d736acb301684d2c37c4961bb737b819f)) still require `input_size`, so tomorrow's nightly fails the same way without it."
+   "title": "sgl-amd-mono calls `use_aiter_bpreshuffle_gemm` with one argument, but SGLang requires two since Dec 31: Qwen3.8-Flash-Next can't start, and Kimi-K3 FP8 unit and kernel tests fail",
+   "triage": "Extend [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464), or add a sibling PR, to `kimi_k3/spec.py:562` (input size `storage.shape[1]`) and `test/kernels/test_kimi_k3_mla_pre.py:53` (input size `w_q.shape[1]`), reading the helper's signature as it does. Merge it, run sgl-amd-mono Nightly (AMD) by hand for `common`, `kimi_k31` and `qwen38_flash_next`, then move SGLang's pin past it. `[FACT]` The Jan 2 ROCm 10 images (SGLang [`8875737d73`](https://github.com/sgl-project/sglang/commit/8875737d736acb301684d2c37c4961bb737b819f)) still require `input_size` and bake `3c3d6343`, so the next nightly fails the same way without it."
   },
   "R11399": {
    "at": "2027-01-02T11:32:13Z",
@@ -3671,6 +3677,77 @@
    },
    "title": "sgl-amd-mono's DeepSeek-V4-Pro DSpark draft drift check fails on SGLang image 20270101: a Jan 1 SGLang PR changed the pinned `DSparkAttention.forward`",
    "triage": "Read [#63442](https://github.com/sgl-project/sglang/pull/63442)'s change next to sgl-amd-mono's `draft_attn`; if the stand-in does not rely on SGLang padding the draft query to 64 heads, add `af4978d27692d3b3` next to `7d6d0dd1563170d0` in `test/unit/test_deepseek_v4_draft_drift.py` so both images pass, for instance in [sgl-project/sgl-amd-mono#460](https://github.com/sgl-project/sgl-amd-mono/pull/460) with the MoE re-pin. Then run sgl-amd-mono Nightly (AMD) by hand for `common`."
+  },
+  "R11404": {
+   "at": "2027-01-02T15:33:08Z",
+   "evidence": [
+    "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065663#step:5:914",
+    "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065663#step:5:984",
+    "https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987067297#step:5:1262",
+    "https://github.com/sgl-project/sglang/actions/runs/53086443803/job/164493548670#step:5:1568",
+    "https://github.com/sgl-project/sglang/blob/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e/docker/rocm.Dockerfile#L519",
+    "https://github.com/sgl-project/sglang/pull/63561"
+   ],
+   "fix_note": "No fix PR: searched open sglang PRs for `mori segfault`, `mori topology`, `TopoSystem` and `MatchGpuAndNic` at 15:40 UTC Jan 2.",
+   "hypothesis": {
+    "confidence": "MEDIUM",
+    "disconfirming": "Why `TopoSystemPci::Path` faulted was not found: the prefill log in the run's artifact holds only the native stack, and this is the leg's only night on image 20270101. Of the 93 SGLang commits between the Jan 1 and Jan 2 runs, the one under `disaggregation/`, [#63561](https://github.com/sgl-project/sglang/pull/63561), edits only `decode.py`, and \u2026",
+    "text": "A sporadic native crash in MoRI while it opened an RDMA session, not a regression in SGLang or the image. The MoRI pin is `f39fa765` in both images 20261231 and 20270101 ([Dockerfile](https://github.com/sgl-project/sglang/blob/fe237874a94cdd8635a6b12407dbcc7c5e6bd03e/docker/rocm.Dockerfile#L519)); the leg [passed](https://github.com/sgl-project/sglang/actions/runs/53086443803/job/164493548670#step:5:1568) on Jan 1 on the same four nodes (GSM8K 0.943) and on 9 of the 10 nights read since Dec 21 (the other was the Dec 28 Spur outage); and its MTP twin passed on image 20270101."
+   },
+   "jobs": [
+    164987065663
+   ],
+   "status": "`[FACT]` In [`nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16, glm51-fp4-mi355x-ep16-sglang, amd/GLM-5.1-MXFP4, glm...`](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987065663#step:5:914) on image `v1.0.1-rocm10-mi35x-20270101`, at 14:32:41 UTC with GSM8K 87% done, one scheduler on prefill node `pit2-p03-g16` hit `Segfault encountered` in `mori::application::TopoSystemPci::Path`, reached from `TopoSystem::MatchGpuAndNic` while `RdmaBackend::CreateSession` opened a session for a KV `BatchWrite`. DP0's gloo gather then read `Connection reset by peer`, the prefill server exited, and no benchmark result was written. The [MTP twin](https://github.com/sgl-project/sglang/actions/runs/53246148396/job/164987067297#step:5:1262) passed next on the same four nodes, image and commit (GSM8K 0.945).",
+   "title": "MI355X disagg GLM-5.1 MXFP4 2P1D EP16 leg: a prefill rank segfaulted inside MoRI's GPU\u2013NIC topology lookup midway through GSM8K, once",
+   "triage": "Re-run the leg: Nightly Test (AMD MI355X Disagg) by hand with `configs=glm51-fp4-1k1k-2p1d-ep16` (with the two legs waiting for checkpoints, once staged). If it segfaults again, take the native stack from `prefill_pit2-p03-g16.log` in the run's artifact `mi355x-glm51-fp4-1k1k-2p1d-ep16-53246148396` to the MoRI owners with the pin `f39fa765`, noting whether the same node crashed."
+  },
+  "R11405": {
+   "at": "2027-01-02T15:33:08Z",
+   "evidence": [
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:47",
+    "https://github.com/sgl-project/sglang/blob/8875737d736acb301684d2c37c4961bb737b819f/python/pyproject_other.toml#L127",
+    "https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/464",
+    "https://github.com/sgl-project/sglang/pull/63804"
+   ],
+   "fix": {
+    "number": 464,
+    "repo": "sgl-project/sgl-amd-mono"
+   },
+   "fix_note": "[sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) fixes the call (open since 04:15 UTC Jan 2, no review). For this check it must also reach the image: SGLang's `monokernels_hip` pin has to move past it and a new ROCm 10 MI35X image be built; the open daily pin bump [#63804](https://github.com/sgl-project/sglang/pull/63804) is at `c3a0bb8c`, which does not \u2026",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "none found",
+    "text": "[#59381](https://github.com/sgl-project/sglang/pull/59381) ([`789c0374cb`](https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b)), merged Dec 31, made `input_size` a required argument of `use_aiter_bpreshuffle_gemm`. The baked sgl-amd-mono, like sgl-amd-mono main, still calls it with the output size only at `qwen38_flash_next/gfx950/weights.py:374`: the sgl-amd-mono one-argument-call problem, seen through the image's own copy."
+   },
+   "jobs": [],
+   "status": "`[FACT]` In [`weekly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:47) of [sgl-amd-mono Nightly (AMD), Jan 2 05:19, rocm10](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127), the server built from the sgl-amd-mono copy inside image `v1.0.1-rocm10-mi35x-20270101` did not start: `TypeError: use_aiter_bpreshuffle_gemm() missing 1 required positional argument: 'input_size'`. SGLang pins that copy at `3c3d6343` ([`python/pyproject_other.toml:127`](https://github.com/sgl-project/sglang/blob/8875737d736acb301684d2c37c4961bb737b819f/python/pyproject_other.toml#L127)), in the Jan 2 images too.",
+   "title": "sgl-amd-mono's image-baked Qwen3.8-Flash-Next startup check fails on SGLang image 20270101: the baked copy (`3c3d6343`) calls `use_aiter_bpreshuffle_gemm` with one argument",
+   "triage": "After [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) (with the Kimi-K3 calls added) merges, let the daily pin bump move SGLang's pin to a commit with it and merge that, so the next ROCm 10 MI35X image bakes a copy that starts. Until then this check fails every night."
+  },
+  "R11406": {
+   "at": "2027-01-02T15:33:08Z",
+   "evidence": [
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:92",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:514",
+    "https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b",
+    "https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:101",
+    "https://github.com/sgl-project/sgl-amd-mono/pull/464"
+   ],
+   "fix": {
+    "number": 464,
+    "repo": "sgl-project/sgl-amd-mono"
+   },
+   "fix_note": "Fixes exactly this call, reading the helper's signature so old and new images both work; its PR test on image 20270101 started the server and passed the monokernel and KL checks. Open since 04:15 UTC Jan 2, no review, mergeable (checked 15:40 UTC).",
+   "hypothesis": {
+    "confidence": "HIGH",
+    "disconfirming": "None against the cause: with [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464)'s fix to that line, its [PR test](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53247004741/job/164895389705#step:4:101) started the server on image 20270101.",
+    "text": "[#59381](https://github.com/sgl-project/sglang/pull/59381) ([`789c0374cb`](https://github.com/sgl-project/sglang/commit/789c0374cb7893132116e02f4310cf4f73fa4f6b)), merged Dec 31, made `input_size` a required argument of `use_aiter_bpreshuffle_gemm`; sgl-amd-mono still passes only the output size at `qwen38_flash_next/gfx950/weights.py:374`. It is in image 20270101's SGLang and not in 20261231's."
+   },
+   "jobs": [],
+   "status": "`[FACT]` In [`weekly (qwen38_flash_next)`](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:92), the TP1 monokernel server from sgl-amd-mono main (`c3a0bb8c`) [stopped at load](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53253318127/job/164915424323#step:4:514) in `proj_params` at `weights.py:374`. Every monokernels-on server of the job's server tests, accuracy and speed checks failed the same way; the monokernels-off server started and ran them. On Jan 1, on image 20261231 with the same sgl-amd-mono commit, the server [started](https://github.com/sgl-project/sgl-amd-mono/actions/runs/53093946236/job/164411635662#step:4:211).",
+   "title": "sgl-amd-mono's Qwen3.8-Flash-Next `server-startup` check fails on SGLang image 20270101: `qwen38_flash_next/gfx950/weights.py:374` calls `use_aiter_bpreshuffle_gemm` with one argument",
+   "triage": "Merge [sgl-project/sgl-amd-mono#464](https://github.com/sgl-project/sgl-amd-mono/pull/464) (with the Kimi-K3 calls added), then run sgl-amd-mono Nightly (AMD) by hand for `qwen38_flash_next`."
   },
   "R12": {
    "at": "2026-12-27T05:03:26Z",
@@ -4295,6 +4372,27 @@
    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_kimi_k3_4layer_ci.py",
    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_kimi_k3_4layer_lora_ci.py"
   ],
+  "R10165": [
+   "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-accuracy",
+   "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-speed",
+   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr164",
+   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr165",
+   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr166",
+   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr167",
+   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr169",
+   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr170",
+   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr171",
+   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr266",
+   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr292",
+   "sgl-project/sgl-amd-mono::job:test (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: Downcast from tirx.Sub to ir.IntImm failed. #pr298",
+   "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelCheck.test_the_weights_and_every_step_are_within_the_bounds",
+   "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelFault.test_a_stalled_wait_stops_the_server_without_tokens",
+   "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_a_the_tested_batches_run_the_monokernels",
+   "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_c_covered_steps_match_prefill",
+   "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_d_passkey_deep_in_a_long_prompt",
+   "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_e_gsm8k_and_accept_length",
+   "sgl-project/sglang::test/registered/amd/accuracy/test_qwen38_flash_next_fp8_eval.py::TestQwen38FlashNextFP8AMD.test_gsm8k_accuracy"
+  ],
   "R10250": [
    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_inkling_small_6layer_ci.py",
    "sgl-project/sglang::tests/e2e/megatron/model_scripts/test_inkling_small_6layer_lora_ci.py"
@@ -4368,6 +4466,8 @@
    "sgl-project/sglang::job:nightly-mi355x-2n (musespark-fp4-1k1k-1p1d, musespark-fp4-mi355x-sglang, amd/Muse-Spark-Open-816B...)::step Launch MI355X benchmark"
   ],
   "R11396": [
+   "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check image-baked-mono-server-startup::the server did not start: TypeError: use_aiter_bpreshuffle_gemm() missing _ required positional argument: 'input_size' @image-baked-mono-server-startup",
+   "sgl-project/sgl-amd-mono::job:nightly (qwen38_flash_next)::check server-startup::TP1: the server did not start: TypeError: use_aiter_bpreshuffle_gemm() missing _ required positional argument: 'input_size'",
    "sgl-project/sgl-amd-mono::test/e2e/test_qwen38_flash_next_server.py::TestMonokernelVerify.test_a_the_tested_batches_run_the_monokernels #pr271",
    "sgl-project/sgl-amd-mono::test/kernels/test_kimi_k3_mla_pre.py::TestMlaPre.test_fp8_no_indexer_matches_reference",
    "sgl-project/sgl-amd-mono::test/unit/test_kimi_k31_dsa_post.py::test_dsa_post_takes_a_quark_fp8_o_proj",
@@ -4379,6 +4479,9 @@
    "sgl-project/sgl-amd-mono::job:nightly (common)::check unit-tests::AssertionError: DSparkAttention.forward (srt/models/deepseek_v4_dspark.py) changed (7d6d0dd1563170d0 -> af4978d27692d3b3). sgl_amd_mono/deepseek_v4's draft_attn: q_norm, wq_b, RoPE, the kv write, the ",
    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_draft_drift.py::test_what_the_draft_kernels_stand_in_for_has_not_drifted[deepseek_v4_dspark.py-DSparkAttention.forward]",
    "sgl-project/sgl-amd-mono::test/unit/test_deepseek_v4_draft_drift.py::test_what_the_draft_kernels_stand_in_for_has_not_drifted[deepseek_v4_dspark.py-DSparkAttention.forward] @image-baked-mono-unit-tests"
+  ],
+  "R11404": [
+   "sgl-project/sglang::job:nightly-mi355x-4n (glm51-fp4-1k1k-2p1d-ep16, glm51-fp4-mi355x-ep16-sglang, amd/GLM-5.1-MXFP4, glm...)::step Launch MI355X benchmark"
   ],
   "R135": [
    "sgl-project/sglang::test/registered/amd/accuracy/mi35x/test_gpt_oss_eval_mi35x.py::TestGptOssEvalMI35x.test_gpt_oss_accuracy"
